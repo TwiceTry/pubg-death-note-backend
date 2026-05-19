@@ -22,6 +22,8 @@ services:
       - PUBG_API_REGION=${PUBG_API_REGION:-steam}
       - PUBG_API_TIMEOUT=30000
       - PUBG_API_RETRY_COUNT=3
+      - ENABLE_COMPRESSION=${ENABLE_COMPRESSION:-true}
+      - COMPRESSION_LEVEL=${COMPRESSION_LEVEL:-6}
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

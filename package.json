@@ -4,7 +4,7 @@
   "description": "",
   "author": "",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -30,6 +30,7 @@
     "axios": "^1.13.4",
     "better-sqlite3": "^12.6.2",
     "bottleneck": "^2.19.5",
+    "compression": "^1.8.1",
     "cron": "^4.4.0",
     "joi": "^18.0.2",
     "reflect-metadata": "^0.2.2",

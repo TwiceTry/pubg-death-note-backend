@@ -5,6 +5,7 @@ import { DualOutputLoggerService } from './common/dual-output-logger.service';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
+import * as compression from 'compression';
 
 // ============================================================
 // 常量
@@ -54,6 +55,22 @@ async function bootstrap() {
     logger,
     bufferLogs: true,
   });
+
+  const enableCompression = process.env.ENABLE_COMPRESSION !== 'false';
+  
+  if (enableCompression) {
+    app.use(compression({
+      threshold: 1024,
+      level: parseInt(process.env.COMPRESSION_LEVEL || '6', 10),
+      filter: (req, res) => {
+        if (req.headers['x-no-compression']) {
+          return false;
+        }
+        const compress = compression.filter(req, res);
+        return compress;
+      },
+    }));
+  }
 
   const publicPath = join(__dirname, '..', 'public');
 

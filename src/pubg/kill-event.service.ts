@@ -54,6 +54,7 @@ export class KillEventService {
    * - 查询指定日期范围内的击杀事件
    * - 包含关联的比赛信息
    * - 按时间倒序排列
+   * - 使用 UNION ALL 方式查询，提高索引利用率
    * 
    * @param userId - 用户 ID
    * @param startDate - 开始日期
@@ -61,9 +62,10 @@ export class KillEventService {
    * @returns 击杀事件列表
    */
   async findByUserIdAndDateRange(userId: string, startDate: Date, endDate: Date) {
-    return this.prisma.killEvent.findMany({
+    // 分别查询击杀事件和死亡事件，避免 OR 条件导致全表扫描
+    const killerEvents = await this.prisma.killEvent.findMany({
       where: {
-        OR: [{ killerId: userId }, { victimId: userId }],
+        killerId: userId,
         match: {
           playedAt: {
             gte: startDate,
@@ -78,6 +80,38 @@ export class KillEventService {
       },
       orderBy: { timestamp: 'desc' },
     });
+
+    const victimEvents = await this.prisma.killEvent.findMany({
+      where: {
+        victimId: userId,
+        match: {
+          playedAt: {
+            gte: startDate,
+            lte: endDate,
+          },
+        },
+      },
+      include: {
+        match: {
+          select: { playedAt: true, mapName: true, gameMode: true },
+        },
+      },
+      orderBy: { timestamp: 'desc' },
+    });
+
+    // 合并并去重（处理同一事件既是击杀者又是受害者的情况）
+    const allEvents = [...killerEvents, ...victimEvents];
+    const seen = new Set<string>();
+    
+    return allEvents.filter(event => {
+      // 使用事件唯一标识去重
+      const key = `${event.matchId}-${event.victimId}-${event.timestamp.getTime()}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    }).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
   }
 
   /**

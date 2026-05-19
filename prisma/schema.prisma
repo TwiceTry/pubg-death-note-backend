@@ -47,6 +47,8 @@ model KillEvent {
   @@index([victimName]) // 兼容按昵称查询
   @@index([killerId, timestamp]) // 优化按时间排序的查询
   @@index([victimId, timestamp]) // 优化按时间排序的查询
+  @@index([killerId, matchId]) // 优化按用户和比赛查询
+  @@index([victimId, matchId]) // 优化按用户和比赛查询
   
   @@unique([matchId, victimId, timestamp], name: "matchId_victimId_timestamp") // 唯一约束：同一比赛中同一时刻同一受害者只记录一次
 }
