@@ -40,11 +40,12 @@
 
       <div class="calendar-section" id="calendarSection">
         <div class="calendar-header">
-          <button class="calendar-nav-btn" onclick="calendarPrevCycle()">◀◀</button>
-          <button class="calendar-nav-btn" onclick="calendarPrev()">◀</button>
-          <span class="calendar-title" id="calendarTitle" onclick="toggleCalendarExpand()"></span>
-          <button class="calendar-nav-btn" onclick="calendarNext()">▶</button>
-          <button class="calendar-nav-btn" onclick="calendarNextCycle()">▶▶</button>
+          <button class="calendar-nav-btn" title="上一年" onclick="calendarPrevCycle()">◀◀</button>
+          <button class="calendar-nav-btn" title="上一月" onclick="calendarPrev()">◀</button>
+          <button class="calendar-range-btn" id="btnRange" title="选择日期范围" onclick="toggleRangeMode()">📅</button>
+          <span class="calendar-title" id="calendarTitle" title="点击切换日历显示" onclick="toggleCalendarExpand()"></span>
+          <button class="calendar-nav-btn" title="下一月" onclick="calendarNext()">▶</button>
+          <button class="calendar-nav-btn" title="下一年" onclick="calendarNextCycle()">▶▶</button>
         </div>
         <div class="calendar-grid" id="calendarGrid"></div>
       </div>

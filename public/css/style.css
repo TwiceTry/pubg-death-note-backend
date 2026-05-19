@@ -202,6 +202,26 @@ input[type="date"] {
   gap: 6px;
 }
 
+.calendar-range-btn {
+  padding: 6px 10px;
+  background: rgba(255, 165, 0, 0.1);
+  border: 1px solid rgba(255, 165, 0, 0.3);
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.calendar-range-btn:hover {
+  background: rgba(255, 165, 0, 0.2);
+  border-color: rgba(255, 165, 0, 0.5);
+}
+
+.calendar-range-btn.active {
+  background: rgba(255, 165, 0, 0.3);
+  border-color: #ffa500;
+}
+
 .calendar-title {
   flex: 1;
   text-align: center;
