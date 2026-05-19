@@ -2,6 +2,7 @@ var currentDeathNotePage = 1;
 var currentDeathNoteNickname = '';
 var currentCalendarDate = new Date();
 var selectedDate = null;
+var selectedDateRange = { start: null, end: null };
 var availableDates = [];
 var winDates = [];
 var allDaysData = [];
@@ -117,6 +118,11 @@ function toggleCalendarExpand() {
   renderCalendar();
 }
 
+function isDateInRange(dateStr) {
+  if (!selectedDateRange.start || !selectedDateRange.end) return false;
+  return dateStr >= selectedDateRange.start && dateStr <= selectedDateRange.end;
+}
+
 function renderCalendar() {
   var year = currentCalendarDate.getFullYear();
   var month = currentCalendarDate.getMonth();
@@ -148,6 +154,7 @@ function renderCalendar() {
       var classes = 'calendar-day';
       if (d.getTime() === today.getTime()) classes += ' today';
       if (selectedDate === dateStr) classes += ' selected';
+      if (isDateInRange(dateStr)) classes += ' in-range';
       if (availableDates.indexOf(dateStr) !== -1) classes += ' has-kills';
       if (winDates.indexOf(dateStr) !== -1) classes += ' has-win';
 
@@ -172,6 +179,7 @@ function renderCalendar() {
       var classes = 'calendar-day';
       if (dateObj.getTime() === today.getTime()) classes += ' today';
       if (selectedDate === dateStr) classes += ' selected';
+      if (isDateInRange(dateStr)) classes += ' in-range';
       if (availableDates.indexOf(dateStr) !== -1) classes += ' has-kills';
       if (winDates.indexOf(dateStr) !== -1) classes += ' has-win';
 
@@ -245,10 +253,33 @@ function calendarNextCycle() {
   loadDateData(d);
 }
 
+function selectDate(dateStr) {
+  if (!currentDeathNoteNickname) return;
+
+  if (!selectedDateRange.start || (selectedDateRange.start && selectedDateRange.end)) {
+    selectedDateRange.start = dateStr;
+    selectedDateRange.end = null;
+    selectedDate = dateStr;
+    renderCalendar();
+    fetchDateData(dateStr);
+  } else if (selectedDateRange.start && !selectedDateRange.end) {
+    if (dateStr < selectedDateRange.start) {
+      selectedDateRange.end = selectedDateRange.start;
+      selectedDateRange.start = dateStr;
+    } else {
+      selectedDateRange.end = dateStr;
+    }
+    selectedDate = null;
+    renderCalendar();
+    fetchDateRangeData(selectedDateRange.start, selectedDateRange.end);
+  }
+}
+
 function loadDateData(date) {
   if (!currentDeathNoteNickname) return;
   var dateStr = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
   selectedDate = dateStr;
+  selectedDateRange = { start: null, end: null };
   renderCalendar();
   fetchDateData(dateStr);
 }
@@ -289,6 +320,47 @@ async function fetchDateData(dateStr) {
     resultEl.innerHTML = statsHtml + resultEl.innerHTML;
   } catch (error) {
     console.error('Failed to load date data:', error);
+  }
+}
+
+async function fetchDateRangeData(startDate, endDate) {
+  try {
+    var url = getApiBase() + '/death-note/nickname/' + encodeURIComponent(currentDeathNoteNickname) + '/matches?startDate=' + startDate + '&endDate=' + endDate;
+    var sniperUrl = getApiBase() + '/death-note/nickname/' + encodeURIComponent(currentDeathNoteNickname) + '/snipers';
+
+    var [response, sniperResponse] = await Promise.all([
+      fetch(url),
+      fetch(sniperUrl)
+    ]);
+
+    var data = await response.json();
+    var sniperData = await sniperResponse.json();
+
+    if (sniperData.success && sniperData.snipers) {
+      sniperPlayerIds = new Set(sniperData.snipers.map(function (s) { return s.killerId; }).filter(function (id) { return !!id; }));
+    }
+
+    if (!response.ok || !data.success) {
+      return;
+    }
+
+    var rangeLabel = startDate + ' ~ ' + endDate;
+
+    if (data.days.length === 0) {
+      showSuccess('result-deathnote',
+        '<div class="result-title">死亡笔记 - ' + rangeLabel + '</div>' +
+        '<div class="empty-state">该日期范围没有击杀记录</div>'
+      );
+      return;
+    }
+
+    renderDays(data.days, rangeLabel);
+
+    var resultEl = document.getElementById('result-deathnote');
+    var statsHtml = buildStatsHtml(data, rangeLabel);
+    resultEl.innerHTML = statsHtml + resultEl.innerHTML;
+  } catch (error) {
+    console.error('Failed to load date range data:', error);
   }
 }
 
@@ -895,6 +967,8 @@ async function queryDeathNote(page) {
     var todayStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
     currentViewDate = new Date(todayStr + 'T00:00:00');
     currentCalendarDate = new Date(currentViewDate);
+
+    selectedDateRange = { start: null, end: null };
 
     if (availableDates.indexOf(todayStr) !== -1) {
       selectedDate = todayStr;

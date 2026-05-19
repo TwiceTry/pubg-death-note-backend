@@ -314,6 +314,11 @@ input[type="date"] {
   border-color: #ffa500;
 }
 
+.calendar-day.in-range {
+  background: rgba(255, 165, 0, 0.15);
+  border-color: rgba(255, 165, 0, 0.4);
+}
+
 .result {
   margin-top: 15px;
   padding: 15px;

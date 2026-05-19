@@ -329,6 +329,73 @@ export class DeathNoteService {
     return result;
   }
 
+  /**
+   * 获取指定日期范围的死亡笔记数据
+   * 
+   * @param nickname - 用户昵称
+   * @param startDate - 开始日期（YYYY-MM-DD）
+   * @param endDate - 结束日期（YYYY-MM-DD）
+   * @returns 日期范围内的死亡笔记数据
+   */
+  async getDeathNoteByDateRange(
+    nickname: string,
+    startDate: string,
+    endDate: string,
+  ): Promise<DeathNotePaginatedResponse> {
+    const cacheKey = `deathnote:${nickname}:range:${startDate}:${endDate}`;
+    const cached = await cache.get<DeathNotePaginatedResponse>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
+    if (!cachedUser) {
+      return this.createEmptyPaginatedResponse(nickname, 1, 1);
+    }
+
+    const userId = cachedUser.pubgId;
+    const startDateTime = new Date(startDate + 'T00:00:00.000Z');
+    const endDateTime = new Date(endDate + 'T23:59:59.999Z');
+
+    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
+    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
+
+    const dayMatches = Array.from(matchMap.values())
+      .filter(match => match.kills > 0 || match.deaths > 0)
+      .sort((a, b) => {
+        const timeA = a.matchTime?.getTime() || 0;
+        const timeB = b.matchTime?.getTime() || 0;
+        return timeB - timeA;
+      });
+
+    const totalKills = dayMatches.reduce((sum, m) => sum + m.kills, 0);
+    const totalDeaths = dayMatches.reduce((sum, m) => sum + m.deaths, 0);
+
+    const dayData = dayMatches.length > 0
+      ? { date: startDate + ' ~ ' + endDate, matches: dayMatches, kills: totalKills, deaths: totalDeaths }
+      : null;
+
+    const allDates = await this.killEventService.getMatchDates(userId);
+    const { startDate: globalStartDate, endDate: globalEndDate } = this.killEventService.calculateDateRange(
+      allDates.map(d => ({ date: d, matches: [], kills: 0, deaths: 0 })),
+    );
+
+    const result: DeathNotePaginatedResponse = {
+      userId,
+      nickname: cachedUser.nickname,
+      totalDays: allDates.length,
+      startDate: globalStartDate,
+      endDate: globalEndDate,
+      page: 1,
+      pageSize: allDates.length,
+      totalPages: 1,
+      days: dayData ? [dayData] : [],
+    };
+
+    await cache.set(cacheKey, result, this.CACHE_TTL);
+    return result;
+  }
+
   // ============================================================
   // 公开 API - 狙击查询
   // ============================================================
