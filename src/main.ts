@@ -5,7 +5,7 @@ import { DualOutputLoggerService } from './common/dual-output-logger.service';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
-import * as compression from 'compression';
+import compression from 'compression';
 
 // ============================================================
 // 常量
