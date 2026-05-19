@@ -154,6 +154,7 @@ export class DeathNoteController {
    * 分页获取死亡笔记数据（按天分组）
    * GET /api/v1/death-note/nickname/:nickname/matches?page=1&pageSize=10
    * GET /api/v1/death-note/nickname/:nickname/matches?date=2024-01-01
+   * GET /api/v1/death-note/nickname/:nickname/matches?startDate=2024-01-01&endDate=2024-01-07
    */
   @Get('nickname/:nickname/matches')
   async getDeathNoteMatches(
@@ -161,6 +162,8 @@ export class DeathNoteController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('date') date?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
   ) {
     try {
       validateNickname(nickname);
@@ -171,6 +174,15 @@ export class DeathNoteController {
           throw new HttpException('Invalid date format, use YYYY-MM-DD', HttpStatus.BAD_REQUEST);
         }
         const result = await this.deathNoteService.getDeathNoteByDate(nickname, date);
+        return this.successResponse(result);
+      }
+      
+      if (startDate && endDate) {
+        const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+        if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
+          throw new HttpException('Invalid date format, use YYYY-MM-DD', HttpStatus.BAD_REQUEST);
+        }
+        const result = await this.deathNoteService.getDeathNoteByDateRange(nickname, startDate, endDate);
         return this.successResponse(result);
       }
       
