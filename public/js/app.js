@@ -11,6 +11,10 @@ var calendarExpanded = false;
 var currentViewDate = null;
 var allStatsData = null;
 var sniperPlayerIds = new Set();
+var isRangeMode = false;
+var hasSelectedRange = false;
+var victimNickname = null;
+var currentView = 'sniper';
 
 var mapNames = {};
 var gameModes = {};
@@ -255,33 +259,96 @@ function calendarNextCycle() {
 
 function selectDate(dateStr) {
   if (!currentDeathNoteNickname) return;
+  var isDeathnoteTab = document.getElementById('panel-deathnote').classList.contains('active');
 
-  if (!selectedDateRange.start || (selectedDateRange.start && selectedDateRange.end)) {
-    selectedDateRange.start = dateStr;
-    selectedDateRange.end = null;
+  if (!isRangeMode) {
     selectedDate = dateStr;
+    selectedDateRange = { start: null, end: null };
+    if (isDeathnoteTab) {
+      window.history.replaceState({}, '', window.location.pathname + '?tab=deathnote&date=' + dateStr);
+    }
     renderCalendar();
     fetchDateData(dateStr);
-  } else if (selectedDateRange.start && !selectedDateRange.end) {
-    if (dateStr < selectedDateRange.start) {
-      selectedDateRange.end = selectedDateRange.start;
+  } else {
+    if (!selectedDateRange.start || (selectedDateRange.start && selectedDateRange.end)) {
       selectedDateRange.start = dateStr;
-    } else {
-      selectedDateRange.end = dateStr;
+      selectedDateRange.end = null;
+      selectedDate = dateStr;
+      if (isDeathnoteTab) {
+        window.history.replaceState({}, '', window.location.pathname + '?tab=deathnote&date=' + dateStr);
+      }
+      renderCalendar();
+      fetchDateData(dateStr);
+    } else if (selectedDateRange.start && !selectedDateRange.end) {
+      if (dateStr < selectedDateRange.start) {
+        selectedDateRange.end = selectedDateRange.start;
+        selectedDateRange.start = dateStr;
+      } else {
+        selectedDateRange.end = dateStr;
+      }
+      selectedDate = null;
+      hasSelectedRange = true;
+      if (isDeathnoteTab) {
+        window.history.replaceState({}, '', window.location.pathname + '?tab=deathnote&startDate=' + selectedDateRange.start + '&endDate=' + selectedDateRange.end);
+      }
+      renderCalendar();
+      fetchDateRangeData(selectedDateRange.start, selectedDateRange.end);
+      isRangeMode = false;
+      document.getElementById('btnRange').classList.remove('active');
+      document.getElementById('btnRange').innerHTML = '✕';
     }
-    selectedDate = null;
-    renderCalendar();
-    fetchDateRangeData(selectedDateRange.start, selectedDateRange.end);
   }
 }
 
 function loadDateData(date) {
   if (!currentDeathNoteNickname) return;
   var dateStr = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
-  selectedDate = dateStr;
-  selectedDateRange = { start: null, end: null };
+  
+  if (!isRangeMode) {
+    selectedDate = dateStr;
+    selectedDateRange = { start: null, end: null };
+    fetchDateData(dateStr);
+  }
+  
   renderCalendar();
-  fetchDateData(dateStr);
+}
+
+function clearDateRange() {
+  selectedDate = null;
+  selectedDateRange = { start: null, end: null };
+  isRangeMode = false;
+  hasSelectedRange = false;
+  window.history.replaceState({}, '', window.location.pathname + '?tab=deathnote');
+  document.getElementById('btnRange').classList.remove('active');
+  document.getElementById('btnRange').innerHTML = '📅';
+  renderCalendar();
+}
+
+function toggleRangeMode() {
+  if (!currentDeathNoteNickname) {
+    showError('result-deathnote', '请先查询玩家死亡笔记');
+    return;
+  }
+  
+  var rangeBtn = document.getElementById('btnRange');
+  
+  if (hasSelectedRange) {
+    clearDateRange();
+  } else {
+    isRangeMode = !isRangeMode;
+    
+    if (isRangeMode) {
+      rangeBtn.classList.add('active');
+      selectedDateRange = { start: null, end: null };
+      if (!calendarExpanded) {
+        toggleCalendarExpand();
+      }
+      showSuccess('result-deathnote', '<div class="range-mode-hint">📅 请依次选择起始日期和结束日期（可跨月选择）</div>');
+    } else {
+      rangeBtn.classList.remove('active');
+      selectedDateRange = { start: null, end: null };
+    }
+  }
 }
 
 async function fetchDateData(dateStr) {
@@ -448,15 +515,6 @@ function buildStatsHtml(data, dateRange) {
     '</div>';
 }
 
-function selectDate(dateStr) {
-  selectedDate = dateStr;
-  var d = new Date(dateStr + 'T00:00:00');
-  currentViewDate = d;
-  currentCalendarDate = new Date(d);
-  renderCalendar();
-  fetchDateData(dateStr);
-}
-
 function filterByDate(dateStr) {
   var filteredDays = allDaysData.filter(function (day) {
     return day.date === dateStr;
@@ -547,7 +605,7 @@ function renderDays(days, title) {
         '<div class="match-stat-label">死亡</div>' +
         '</div>' +
         '</div>' +
-        '<span class="match-toggle" id="' + matchId + '-toggle">▶</span>' +
+        '<span class="match-toggle" id="' + matchId + '-toggle" title="点击展开查看比赛详情">▶</span>' +
         '</div>' +
         '</div>' +
         '<div class="match-details" id="' + matchId + '-details">' +
@@ -652,6 +710,10 @@ async function queryVictimHistory() {
     return;
   }
 
+  victimNickname = targetNickname;
+  currentView = 'victim';
+  switchTab('victim');
+  
   var btn = document.getElementById('btn-victim');
   btn.disabled = true;
   showLoading('result-victim');
@@ -743,6 +805,10 @@ async function querySniperForVictim() {
     return;
   }
 
+  victimNickname = null;
+  currentView = 'sniper';
+  switchTab('victim');
+  
   var btn = document.getElementById('btn-sniper-victim');
   btn.disabled = true;
   showLoading('result-victim');
@@ -777,7 +843,7 @@ async function querySniperForVictim() {
         '<span class="sniper-total">总互动: <strong>' + sniper.totalInteractions + '</strong> 次</span>' +
         '</div>' +
         '</div>' +
-        '<div class="sniper-expand-icon">▶</div>' +
+        '<div class="sniper-expand-icon" title="点击展开查看详情">▶</div>' +
         '</div>' +
         '<div class="sniper-details" style="display:none;"></div>';
     }).join('');
@@ -1115,11 +1181,7 @@ async function toggleSniperDetails(nickname, targetNickname, el) {
 
 document.querySelectorAll('.tab').forEach(function (tab) {
   tab.addEventListener('click', function () {
-    document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
-    document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
-
-    tab.classList.add('active');
-    document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
+    switchTab(tab.dataset.tab);
   });
 });
 
@@ -1160,6 +1222,34 @@ async function fetchAvailableDates(nickname) {
   }
 }
 
+function getUrlParam(name) {
+  var urlParams = new URLSearchParams(window.location.search);
+  return urlParams.get(name);
+}
+
+function switchTab(tabId) {
+  document.querySelectorAll('.tab').forEach(function(tab) {
+    tab.classList.remove('active');
+  });
+  document.querySelectorAll('.panel').forEach(function(panel) {
+    panel.classList.remove('active');
+  });
+  document.querySelector('.tab[data-tab="' + tabId + '"]').classList.add('active');
+  document.getElementById('panel-' + tabId).classList.add('active');
+  
+  if (tabId === 'deathnote') {
+    window.history.replaceState({}, '', window.location.pathname + '?tab=deathnote' + 
+      (selectedDate ? '&date=' + selectedDate : '') +
+      (selectedDateRange.start && selectedDateRange.end ? '&startDate=' + selectedDateRange.start + '&endDate=' + selectedDateRange.end : '')
+    );
+  } else if (tabId === 'victim') {
+    window.history.replaceState({}, '', window.location.pathname + '?tab=victim' + 
+      (victimNickname ? '&victim=' + encodeURIComponent(victimNickname) : '') +
+      (currentView === 'sniper' ? '&view=sniper' : '')
+    );
+  }
+}
+
 (function init() {
   loadGameDataI18n().then(function() {
     var path = window.location.pathname;
@@ -1173,6 +1263,36 @@ async function fetchAvailableDates(nickname) {
       
       currentDeathNoteNickname = pageNickname;
       fetchAvailableDates(pageNickname);
+      
+      var tab = getUrlParam('tab') || 'deathnote';
+      var date = getUrlParam('date');
+      var startDate = getUrlParam('startDate');
+      var endDate = getUrlParam('endDate');
+      var victim = getUrlParam('victim');
+      var view = getUrlParam('view');
+      
+      if (tab === 'victim') {
+        switchTab('victim');
+        if (victim) {
+          victimNickname = victim;
+          currentView = 'victim';
+          document.getElementById('victim-target').value = victim;
+          queryVictimHistory();
+        } else {
+          querySniperForVictim();
+        }
+      } else {
+        switchTab('deathnote');
+        if (startDate && endDate) {
+          selectedDateRange = { start: startDate, end: endDate };
+          hasSelectedRange = true;
+          document.getElementById('btnRange').innerHTML = '✕';
+          fetchDateRangeData(startDate, endDate);
+        } else if (date) {
+          selectedDate = date;
+          fetchDateData(date);
+        }
+      }
     }
   });
 })();
