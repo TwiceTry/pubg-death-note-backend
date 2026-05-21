@@ -80,15 +80,7 @@ export class PubgMatchService {
    * @returns 比赛原始数据
    */
   async fetchMatchDataFromApi(matchId: string): Promise<MatchDataResult> {
-    const matchData = await this.pubgApi.getMatch(matchId);
-
-    const telemetryUrl = (matchData.included || [])
-      .find(item => item.type === 'asset' && item.attributes?.name === 'telemetry')
-      ?.attributes?.URL;
-
-    const telemetryEvents = telemetryUrl
-      ? await this.pubgApi.getMatchTelemetry(telemetryUrl)
-      : [];
+    const { matchData, telemetryEvents } = await this.pubgApi.getMatchWithTelemetry(matchId);
 
     const dateStr = this.extractDateFromMatchData(matchData);
     const datedPaths = this.getMatchPaths(matchId, dateStr);
@@ -306,7 +298,7 @@ export class PubgMatchService {
    * @param matchId - 比赛 ID
    * @returns 是否存在
    */
-  async exists(matchId: string): Promise<boolean> {
+  async existsInDatabase(matchId: string): Promise<boolean> {
     const match = await this.prisma.match.findUnique({
       where: { id: matchId },
       select: { id: true },
@@ -669,7 +661,7 @@ export class PubgMatchService {
    * @param paths - 文件路径对象
    */
   private async saveMatchData(matchData: any, telemetryEvents: any[], paths: MatchPaths): Promise<void> {
-    fs.writeFileSync(paths.matchFilePath, JSON.stringify({ data: matchData.data, included: matchData.included }, null, 2));
+    fs.writeFileSync(paths.matchFilePath, JSON.stringify(matchData, null, 2));
     fs.writeFileSync(paths.telemetryFilePath, JSON.stringify(telemetryEvents, null, 2));
   }
 
@@ -768,7 +760,7 @@ export class PubgMatchService {
     deathNoteUserIds: Set<string>,
   ): Promise<{ newMatches: number; updatedMatches: number; newUserMatches: number; newKillEvents: number }> {
     const matchData = await this.getMatchOriginalData(matchId);
-    const existingMatch = await this.exists(matchId);
+    const existingMatch = await this.existsInDatabase(matchId);
 
     await this.saveMatch(matchId, matchData);
 
