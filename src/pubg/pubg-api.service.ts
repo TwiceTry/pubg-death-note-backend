@@ -1,7 +1,7 @@
 // src/pubg/pubg-api.service.ts
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios from 'axios';
+import axios, { AxiosInstance } from 'axios';
 import Bottleneck from 'bottleneck';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -21,12 +21,23 @@ interface ApiTokenConfig {
   lastUsed: number;
 }
 
+export interface AxiosInstanceOptions {
+  timeout?: number;
+  proxy?: {
+    host: string;
+    port: number;
+    auth?: { username: string; password: string };
+  };
+}
+
 @Injectable()
 export class PubgApiService implements OnModuleInit {
   private apiTokens: ApiTokenConfig[] = [];
   private currentTokenIndex = 0;
-  
+
   private readonly MAX_BATCH_SIZE = PUBG_API_MAX_BATCH_SIZE;
+  private cachedAxiosInstance: AxiosInstance | null = null;
+  private cachedAxiosOptions: AxiosInstanceOptions | null = null;
 
   constructor(
     private configService: ConfigService,
@@ -40,6 +51,60 @@ export class PubgApiService implements OnModuleInit {
 
   async onModuleInit() {
     await this.initializeLastRequestTime();
+  }
+
+  /**
+   * 获取或创建 Axios 实例
+   * 
+   * 功能说明：
+   * - 如果已存在缓存实例且配置相同，则返回缓存实例
+   * - 如果配置变化或不存在缓存，则创建新实例并缓存
+   * - 支持自定义配置（超时、代理等）
+   * 
+   * @param options - 可选的实例配置
+   * @returns Axios 实例
+   */
+  getOrCreateAxiosInstance(options?: AxiosInstanceOptions): AxiosInstance {
+    if (this.cachedAxiosInstance && this.cachedAxiosOptions && this.isOptionsEqual(options, this.cachedAxiosOptions)) {
+      return this.cachedAxiosInstance;
+    }
+
+    const http = require('http');
+    const https = require('https');
+
+    const instanceOptions: any = {
+      maxContentLength: Infinity,
+      maxBodyLength: Infinity,
+      headers: {
+        'Accept-Encoding': 'gzip,deflate',
+      },
+      decompress: true,
+      timeout: options?.timeout || this.configService.get<number>('PUBG_TELEMETRY_TIMEOUT', 120000),
+      httpAgent: new http.Agent({ keepAlive: true, maxSockets: 10 }),
+      httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 10 }),
+    };
+
+    if (options?.proxy) {
+      instanceOptions.proxy = options.proxy;
+    }
+
+    this.cachedAxiosInstance = axios.create(instanceOptions);
+    this.cachedAxiosOptions = options || {};
+
+    return this.cachedAxiosInstance;
+  }
+
+  /**
+   * 比较两个配置对象是否相等
+   */
+  private isOptionsEqual(options1?: AxiosInstanceOptions, options2?: AxiosInstanceOptions): boolean {
+    if (!options1 && !options2) return true;
+    if (!options1 || !options2) return false;
+    
+    const timeoutEqual = options1.timeout === options2.timeout;
+    const proxyEqual = JSON.stringify(options1.proxy) === JSON.stringify(options2.proxy);
+    
+    return timeoutEqual && proxyEqual;
   }
 
   // ============================================================
@@ -256,20 +321,23 @@ export class PubgApiService implements OnModuleInit {
    * - 不使用 Bottleneck 限流器
    * - 支持自动重试
    * - 记录请求详情
+   * - 支持自定义 axios 实例（用于遥测数据等特殊场景）
    * 
    * @param url - 请求 URL
    * @param config - Axios 配置
    * @param retryCount - 重试次数
    * @param endpoint - 端点类型
+   * @param axiosInstance - 可选的自定义 axios 实例
    * @returns Axios 响应
    */
-  private async makeDirectRequest<T>(url: string, config: any, retryCount: number, endpoint: string): Promise<any> {
+  private async makeDirectRequest<T>(url: string, config: any, retryCount: number, endpoint: string, axiosInstance: AxiosInstance = axios): Promise<any> {
     let attempts = 0;
     const startTime = Date.now();
+    const isTelemetry = endpoint === 'telemetry';
     
     while (attempts < retryCount) {
       try {
-        const response = await axios.get<T>(url, config);
+        const response = await axiosInstance.get<T>(url, config);
         const responseTime = Date.now() - startTime;
         
         let responseData: string | undefined;
@@ -285,6 +353,11 @@ export class PubgApiService implements OnModuleInit {
           url, 'GET', 'direct', responseTime, true, endpoint, undefined, responseData
         );
         
+        if (isTelemetry) {
+          const eventCount = Array.isArray(response.data) ? response.data.length : 0;
+          this.logger.log(`Telemetry downloaded in ${responseTime}ms: ${eventCount} events`);
+        }
+        
         return response;
       } catch (error) {
         attempts++;
@@ -298,8 +371,9 @@ export class PubgApiService implements OnModuleInit {
           
           throw error;
         }
+        const delay = isTelemetry ? Math.min(5000 * attempts, 30000) : 1000 * attempts;
         this.logger.warn(`Direct request failed, retrying (${attempts}/${retryCount})...`);
-        await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
+        await new Promise(resolve => setTimeout(resolve, delay));
       }
     }
     throw new Error('Max retries exceeded');
@@ -314,12 +388,13 @@ export class PubgApiService implements OnModuleInit {
    * 
    * 功能说明：
    * - 从 PUBG API 获取指定比赛的详细信息
-   * - 返回比赛数据和包含的玩家/队伍信息
+   * - 返回完整的 API 响应数据
    * 
    * @param matchId - 比赛 ID
-   * @returns 比赛数据（data 和 included）
+   * @param axiosInstance - 可选的自定义 axios 实例（用于代理共享等场景）
+   * @returns 完整的 match API 响应
    */
-  async getMatch(matchId: string): Promise<{ data: any; included: any[] }> {
+  async getMatch(matchId: string, axiosInstance?: AxiosInstance): Promise<PubgMatchResponse> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
@@ -329,12 +404,9 @@ export class PubgApiService implements OnModuleInit {
     const response = await this.makeDirectRequest<PubgMatchResponse>(matchUrl, {
       headers: { Accept: 'application/vnd.api+json' },
       timeout,
-    }, retryCount, 'match');
+    }, retryCount, 'match', axiosInstance);
 
-    return {
-      data: response.data.data,
-      included: response.data.included,
-    };
+    return response.data;
   }
 
   /**
@@ -342,23 +414,53 @@ export class PubgApiService implements OnModuleInit {
    * 
    * 功能说明：
    * - 从遥测 URL 获取比赛事件数据
-   * - 支持大文件下载（无内容长度限制）
+   * - 独立超时配置（默认 120 秒）
    * 
    * @param telemetryUrl - 遥测数据 URL
+   * @param axiosInstance - 可选的自定义 axios 实例（用于代理共享等场景）
    * @returns 遥测事件列表
    */
-  async getMatchTelemetry(telemetryUrl: string): Promise<TelemetryEvent[]> {
-    const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
+  async getMatchTelemetry(telemetryUrl: string, axiosInstance?: AxiosInstance): Promise<TelemetryEvent[]> {
     const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
 
     const response = await this.makeDirectRequest<TelemetryEvent[]>(telemetryUrl, {
       maxContentLength: Infinity,
       maxBodyLength: Infinity,
-      headers: { 'Accept-Encoding': 'gzip,deflate,compress' },
-      timeout,
-    }, retryCount, 'telemetry');
+      headers: { 'Accept-Encoding': 'gzip,deflate' },
+    }, retryCount, 'telemetry', axiosInstance);
 
     return response.data;
+  }
+
+  /**
+   * 获取比赛数据及遥测数据（原子操作）
+   * 
+   * 功能说明：
+   * - 严格按照 PUBG API 规范，先获取 match 数据，再获取遥测数据
+   * - 保证同一比赛的 match 与 telemetry 按顺序连续请求
+   * - 遥测 URL 从 match 数据的 included assets 中提取
+   * - 内部使用同一个 axios 实例（便于网络代理共享）
+   * 
+   * @param matchId - 比赛 ID
+   * @returns 包含完整 match 数据和遥测事件的结果
+   */
+  async getMatchWithTelemetry(matchId: string): Promise<{ matchData: PubgMatchResponse; telemetryEvents: TelemetryEvent[] }> {
+    const axiosInstance = this.getOrCreateAxiosInstance();
+
+    const matchData = await this.getMatch(matchId, axiosInstance);
+
+    const telemetryUrl = (matchData.included || [])
+      .find(item => item.type === 'asset' && item.attributes?.name === 'telemetry')
+      ?.attributes?.URL;
+
+    const telemetryEvents = telemetryUrl
+      ? await this.getMatchTelemetry(telemetryUrl, axiosInstance)
+      : [];
+
+    return {
+      matchData,
+      telemetryEvents,
+    };
   }
 
   // ============================================================

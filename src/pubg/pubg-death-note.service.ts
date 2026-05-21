@@ -528,7 +528,7 @@ export class PubgDeathNoteService {
    * @param forceReparse 是否强制重新拉取并解析（忽略本地缓存）
    */
   private async processSingleMatch(userId: string, matchId: string, forceReparse = false): Promise<void> {
-    const matchExists = await this.matchService.exists(matchId);
+    const matchExists = await this.matchService.existsInDatabase(matchId);
     let matchData: MatchDataResult;
 
     if (!matchExists || forceReparse) {

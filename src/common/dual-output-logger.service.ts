@@ -46,10 +46,46 @@ export class DualOutputLoggerService implements LoggerService {
     return `${getPart('year')}-${getPart('month')}-${getPart('day')}T${getPart('hour')}:${getPart('minute')}:${getPart('second')}`;
   }
 
+  private getCallerInfo(): string {
+    const stack = new Error().stack;
+    if (!stack) return '';
+
+    const stackLines = stack.split('\n').slice(1);
+    const projectRoot = process.cwd();
+
+    for (let i = 0; i < stackLines.length; i++) {
+      const line = stackLines[i];
+      
+      if (line.includes('dual-output-logger.service')) {
+        continue;
+      }
+      
+      const match = line.match(/at\s+(?:.*\s+)?\(?(.+?):(\d+):(\d+)\)?/);
+      if (match) {
+        let filePath = match[1];
+        const lineNum = match[2];
+        
+        if (filePath.startsWith(projectRoot)) {
+          filePath = filePath.substring(projectRoot.length + 1);
+        } else if (filePath.includes('/src/')) {
+          const srcIndex = filePath.indexOf('/src/');
+          filePath = filePath.substring(srcIndex + 1);
+        }
+        
+        filePath = filePath.replace(/\.js$/, '.ts');
+        
+        return `[${filePath}:${lineNum}]`;
+      }
+    }
+    
+    return '';
+  }
+
   private formatMessage(level: string, message: string, context?: string): string {
     const timestamp = this.formatTimestamp();
+    const callerInfo = this.getCallerInfo();
     const ctx = context ? `[${context}]` : '';
-    return `[${timestamp}] [${level}] ${ctx} ${message}`;
+    return `[${timestamp}] [${level}] ${callerInfo} ${ctx} ${message}`;
   }
 
   private writeToFile(filePath: string, message: string): void {
