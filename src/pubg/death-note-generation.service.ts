@@ -176,38 +176,55 @@ export class DeathNoteGenerationService {
    * @returns 死亡笔记概览列表
    */
   async getAllOverviews(): Promise<DeathNoteOverview[]> {
-    const generations = await this.findAll();
-    const results: DeathNoteOverview[] = [];
+    const generations = await this.prisma.deathNoteGeneration.findMany({
+      orderBy: { updatedAt: 'desc' },
+    });
 
-    for (const gen of generations) {
-      const [user, firstTask, latestTask] = await Promise.all([
-        this.userService.getUserById(gen.userId),
-        this.prisma.task.findFirst({
-          where: { userId: gen.userId },
-          orderBy: { createdAt: 'asc' },
-          select: { createdAt: true },
-        }),
-        this.prisma.task.findFirst({
-          where: { userId: gen.userId },
-          orderBy: { createdAt: 'desc' },
-          select: { status: true, progress: true, type: true, completedAt: true },
-        }),
-      ]);
+    if (generations.length === 0) {
+      return [];
+    }
 
-      results.push({
+    const userIds = generations.map(g => g.userId);
+
+    const [users, firstTasks, latestTasks] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { pubgId: { in: userIds } },
+        select: { pubgId: true, nickname: true },
+      }),
+      this.prisma.task.findMany({
+        where: { userId: { in: userIds } },
+        orderBy: { createdAt: 'asc' },
+        distinct: ['userId'],
+        select: { userId: true, createdAt: true },
+      }),
+      this.prisma.task.findMany({
+        where: { userId: { in: userIds } },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['userId'],
+        select: { userId: true, status: true, progress: true, type: true, completedAt: true },
+      }),
+    ]);
+
+    const userMap = new Map(users.map(u => [u.pubgId, u.nickname]));
+    const firstTaskMap = new Map(firstTasks.map(t => [t.userId, t.createdAt]));
+    const latestTaskMap = new Map(latestTasks.map(t => [t.userId, t]));
+
+    return generations.map(gen => {
+      const latestTask = latestTaskMap.get(gen.userId);
+      const firstCreatedAt = firstTaskMap.get(gen.userId);
+
+      return {
         userId: gen.userId,
-        nickname: user.name,
+        nickname: userMap.get(gen.userId) || 'Unknown',
         isGenerated: gen.isGenerated,
         createdAt: gen.createdAt,
         dailyIncrementalEnabled: gen.dailyIncrementalEnabled,
         latestTaskStatus: latestTask?.status ?? null,
         latestTaskProgress: latestTask?.progress ?? 0,
         latestTaskType: latestTask?.type ?? null,
-        firstRequestTime: firstTask?.createdAt ?? gen.createdAt,
+        firstRequestTime: firstCreatedAt ?? gen.createdAt,
         lastUpdateTime: latestTask?.completedAt ?? null,
-      });
-    }
-
-    return results;
+      };
+    });
   }
 }

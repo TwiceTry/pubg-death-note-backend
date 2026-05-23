@@ -215,36 +215,23 @@ export class PubgMatchService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      for (const parsed of parsedEvents) {
-        await tx.killEvent.upsert({
-          where: {
-            matchId_victimId_timestamp: {
-              matchId,
-              victimId: parsed.victimId,
-              timestamp: parsed.timestamp,
-            },
-          },
-          update: {
-            killerId: parsed.killerId,
-            killerName: parsed.killerName,
-            victimName: parsed.victimName,
-            weaponId: parsed.weaponId,
-            distance: parsed.distance,
-            isHeadshot: parsed.isHeadshot,
-          },
-          create: {
-            matchId,
-            killerId: parsed.killerId,
-            killerName: parsed.killerName,
-            victimId: parsed.victimId,
-            victimName: parsed.victimName,
-            weaponId: parsed.weaponId,
-            distance: parsed.distance,
-            isHeadshot: parsed.isHeadshot,
-            timestamp: parsed.timestamp,
-          },
-        });
-      }
+      await tx.killEvent.deleteMany({
+        where: { matchId },
+      });
+
+      await tx.killEvent.createMany({
+        data: parsedEvents.map(parsed => ({
+          matchId,
+          killerId: parsed.killerId,
+          killerName: parsed.killerName,
+          victimId: parsed.victimId,
+          victimName: parsed.victimName,
+          weaponId: parsed.weaponId,
+          distance: parsed.distance,
+          isHeadshot: parsed.isHeadshot,
+          timestamp: parsed.timestamp,
+        })),
+      });
     });
 
     this.logger.log(`Successfully saved ${parsedEvents.length} kill events for match ${matchId}`);
