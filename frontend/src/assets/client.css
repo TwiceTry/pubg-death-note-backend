@@ -1,0 +1,1102 @@
+/* ==================== 客户端样式（暗色主题） ==================== */
+/* 迁移自 public/css/style.css，保留原有外观 */
+
+@import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto+Condensed:wght@400;700&display=swap');
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Roboto Condensed', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #0a0a0a;
+  background-image:
+    radial-gradient(ellipse at top, rgba(255, 165, 0, 0.08) 0%, transparent 60%),
+    linear-gradient(180deg, #0a0a0a 0%, #1a1a1a 100%);
+  min-height: 100vh;
+  color: #e0e0e0;
+  padding: 15px;
+}
+
+.container {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+h1 {
+  text-align: center;
+  font-family: 'Black Ops One', cursive;
+  color: #ffa500;
+  margin-bottom: 25px;
+  font-size: 2.2em;
+  text-shadow:
+    0 0 10px rgba(255, 165, 0, 0.5),
+    2px 2px 4px rgba(0, 0, 0, 0.8);
+  letter-spacing: 3px;
+}
+
+.subtitle {
+  text-align: center;
+  color: #888;
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+
+.subtitle span {
+  color: #ffa500;
+  font-weight: 700;
+}
+
+.tabs {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 15px;
+  flex-wrap: wrap;
+}
+
+.tab {
+  flex: 1;
+  min-width: 120px;
+  padding: 10px 15px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 165, 0, 0.3);
+  color: #ccc;
+  cursor: pointer;
+  font-family: 'Roboto Condensed', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: all 0.3s;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.tab:hover {
+  background: rgba(255, 165, 0, 0.2);
+}
+
+.tab.active {
+  background: linear-gradient(135deg, #ffa500 0%, #ff6b00 100%);
+  color: #000;
+  border-color: #ffa500;
+}
+
+.panel {
+  display: none;
+  background: rgba(20, 20, 20, 0.9);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: 4px;
+  padding: 20px;
+}
+
+.panel.active {
+  display: block;
+}
+
+.victim-guide {
+  text-align: center;
+  padding: 15px;
+  margin-bottom: 15px;
+  background: rgba(255, 165, 0, 0.08);
+  border: 1px dashed rgba(255, 165, 0, 0.3);
+  border-radius: 4px;
+}
+
+.guide-icon {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+
+.guide-text {
+  color: #ffa500;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.form-group {
+  margin-bottom: 15px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  color: #ffa500;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+input[type="text"],
+input[type="date"] {
+  width: 100%;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 165, 0, 0.3);
+  border-radius: 2px;
+  color: #fff;
+  font-size: 14px;
+  font-family: 'Roboto Condensed', sans-serif;
+  transition: border-color 0.3s;
+}
+
+input[type="text"]:focus,
+input[type="date"]:focus {
+  outline: none;
+  border-color: #ffa500;
+  box-shadow: 0 0 5px rgba(255, 165, 0, 0.3);
+}
+
+.btn {
+  width: 100%;
+  padding: 12px;
+  background: linear-gradient(135deg, #ffa500 0%, #ff6b00 100%);
+  border: none;
+  border-radius: 2px;
+  color: #000;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: 'Roboto Condensed', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  cursor: pointer;
+  transition: all 0.2s;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.btn:hover {
+  background: linear-gradient(135deg, #ffb732 0%, #ffa500 100%);
+  box-shadow: 0 0 15px rgba(255, 165, 0, 0.4);
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-sniper {
+  background: #ffa500;
+  border-color: #ffa500;
+  color: #0a0a0a;
+  font-weight: 700;
+}
+
+.btn-sniper:hover {
+  background: #ffcc00;
+  border-color: #ffcc00;
+  color: #0a0a0a;
+}
+
+.victim-buttons {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.victim-buttons .btn {
+  flex: 1;
+}
+
+/* ==================== 日历 ==================== */
+
+.calendar-section {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: 4px;
+  display: block;
+}
+
+.calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+  gap: 6px;
+}
+
+.calendar-range-btn {
+  padding: 6px 10px;
+  background: rgba(255, 165, 0, 0.1);
+  border: 1px solid rgba(255, 165, 0, 0.3);
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.calendar-range-btn:hover {
+  background: rgba(255, 165, 0, 0.2);
+  border-color: rgba(255, 165, 0, 0.5);
+}
+
+.calendar-range-btn.active {
+  background: rgba(255, 165, 0, 0.3);
+  border-color: #ffa500;
+}
+
+.calendar-title {
+  flex: 1;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffa500;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.calendar-title:hover {
+  color: #ffb732;
+}
+
+.calendar-expand-hint {
+  font-size: 11px;
+  color: #888;
+  margin-left: 8px;
+}
+
+.calendar-nav-btn {
+  width: 32px;
+  height: 32px;
+  background: rgba(255, 165, 0, 0.2);
+  border: 1px solid rgba(255, 165, 0, 0.4);
+  border-radius: 2px;
+  color: #ffa500;
+  cursor: pointer;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.calendar-nav-btn:hover {
+  background: rgba(255, 165, 0, 0.4);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.calendar-weekday {
+  text-align: center;
+  padding: 6px 4px;
+  font-size: 12px;
+  color: #888;
+  text-transform: uppercase;
+}
+
+.calendar-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  font-size: 15px;
+  cursor: pointer;
+  transition: all 0.2s;
+  position: relative;
+  height: 36px;
+}
+
+.calendar-day:hover {
+  background: rgba(255, 165, 0, 0.2);
+  border-color: #ffa500;
+}
+
+.calendar-day.selected {
+  background: #ffa500;
+  color: #000;
+  font-weight: 700;
+}
+
+.calendar-day.has-kills::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  background: #2ed573;
+  border-radius: 50%;
+}
+
+.calendar-day.has-win::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  background: #ffd700;
+  border-radius: 50%;
+}
+
+.calendar-day.other-month {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.calendar-day.today {
+  border-color: #ffa500;
+}
+
+.calendar-day.in-range {
+  background: rgba(255, 165, 0, 0.15);
+  border-color: rgba(255, 165, 0, 0.4);
+}
+
+/* ==================== 结果区域 ==================== */
+
+.result {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(0, 0, 0, 0.4);
+  border-left: 3px solid #ffa500;
+  border-radius: 0 4px 4px 0;
+  display: none;
+}
+
+.result.show {
+  display: block;
+}
+
+.result.error {
+  border-left-color: #ff4757;
+}
+
+.result.success {
+  border-left-color: #2ed573;
+}
+
+.result-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  color: #ffa500;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.stat-row:last-child {
+  border-bottom: none;
+}
+
+.stat-label {
+  color: #888;
+  font-size: 13px;
+  text-transform: uppercase;
+}
+
+.stat-value {
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+/* ==================== 日期卡片 ==================== */
+
+.day-card {
+  background: rgba(255, 165, 0, 0.05);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: 4px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.day-card:last-child {
+  margin-bottom: 0;
+}
+
+.day-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 2px solid rgba(255, 165, 0, 0.4);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.day-header:hover {
+  background: rgba(255, 165, 0, 0.1);
+}
+
+.day-date {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffa500;
+}
+
+.day-stats {
+  display: flex;
+  gap: 10px;
+}
+
+.day-stat {
+  font-size: 12px;
+  color: #aaa;
+  padding: 3px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 2px;
+}
+
+.day-stat.kills {
+  color: #2ed573;
+}
+
+.day-stat.deaths {
+  color: #ff4757;
+}
+
+.day-matches {
+  padding: 10px;
+}
+
+/* ==================== 对局卡片 ==================== */
+
+.match-card {
+  background: rgba(0, 0, 0, 0.3);
+  border-left: 3px solid #ffa500;
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.match-card:last-child {
+  margin-bottom: 0;
+}
+
+.match-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.match-header:hover {
+  background: rgba(255, 165, 0, 0.05);
+}
+
+.match-toggle {
+  color: #ffa500;
+  font-size: 12px;
+  transition: transform 0.3s;
+  margin-left: 8px;
+}
+
+.match-toggle.expanded {
+  transform: rotate(90deg);
+}
+
+.match-details {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease-out;
+}
+
+.match-details.expanded {
+  max-height: 2000px;
+  transition: max-height 0.5s ease-in;
+}
+
+.match-details-inner {
+  padding: 0 12px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 10px;
+}
+
+.match-info {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.chicken-dinner-badge {
+  background: linear-gradient(135deg, #ffd700, #ff8c00);
+  color: #1a1a2e;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: bold;
+  animation: chicken-glow 2s ease-in-out infinite alternate;
+}
+
+@keyframes chicken-glow {
+  from { box-shadow: 0 0 5px rgba(255, 215, 0, 0.5); }
+  to { box-shadow: 0 0 15px rgba(255, 215, 0, 0.8); }
+}
+
+.match-map {
+  font-weight: 700;
+  color: #fff;
+  font-size: 14px;
+}
+
+.match-mode {
+  background: rgba(255, 165, 0, 0.3);
+  color: #ffa500;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.match-time {
+  color: #888;
+  font-size: 12px;
+}
+
+.match-stats {
+  display: flex;
+  gap: 12px;
+}
+
+.match-stat {
+  text-align: center;
+}
+
+.match-stat-value {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.match-stat-value.kills {
+  color: #2ed573;
+}
+
+.match-stat-value.deaths {
+  color: #ff4757;
+}
+
+.match-stat-label {
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+}
+
+/* ==================== 击杀条目 ==================== */
+
+.kill-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: rgba(255, 165, 0, 0.05);
+  border: 1px solid rgba(255, 165, 0, 0.1);
+  border-radius: 2px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kill-item:last-child {
+  margin-bottom: 0;
+}
+
+.kill-item.death-item {
+  background: rgba(255, 71, 87, 0.05);
+  border-color: rgba(255, 71, 87, 0.15);
+}
+
+.kill-section-title,
+.death-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 10px 0 6px 0;
+  padding: 4px 8px;
+  border-radius: 2px;
+}
+
+.kill-section-title {
+  color: #2ed573;
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.death-section-title {
+  color: #ff4757;
+  background: rgba(255, 71, 87, 0.1);
+}
+
+.kill-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kill-weapon {
+  background: #ffa500;
+  color: #000;
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.kill-victim {
+  color: #ddd;
+  font-size: 13px;
+}
+
+.kill-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kill-headshot {
+  background: #ff4757;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.ai-badge {
+  background: #9b59b6;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 6px;
+}
+
+.kill-distance {
+  color: #888;
+  font-size: 12px;
+}
+
+.kill-time {
+  color: #aaa;
+  font-size: 12px;
+}
+
+.sniper-badge {
+  background: #00cec9;
+  color: #0a0a0a;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 6px;
+  border: 1px solid #00cec9;
+  box-shadow: 0 0 6px rgba(0, 206, 201, 0.5);
+}
+
+/* ==================== VS 对比 ==================== */
+
+.vs-stats {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding: 15px;
+  margin: 10px 0;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: 4px;
+}
+
+.vs-stat {
+  text-align: center;
+}
+
+.vs-stat-value {
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.vs-stat-value.kills {
+  color: #2ed573;
+}
+
+.vs-stat-value.deaths {
+  color: #ff4757;
+}
+
+.vs-stat-label {
+  font-size: 12px;
+  color: #888;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
+.vs-divider {
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffa500;
+  font-family: 'Black Ops One', cursive;
+}
+
+.vs-header {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding: 15px 0 5px;
+}
+
+.vs-player {
+  font-size: 18px;
+  font-weight: 700;
+  color: #e0e0e0;
+}
+
+.vs-section {
+  margin-top: 15px;
+}
+
+.vs-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 2px;
+}
+
+.vs-section-title.kills {
+  color: #2ed573;
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.vs-section-title.deaths {
+  color: #ff4757;
+  background: rgba(255, 71, 87, 0.1);
+}
+
+/* ==================== 狙击榜单 ==================== */
+
+.sniper-count {
+  text-align: center;
+  color: #ffa500;
+  font-size: 14px;
+  margin-bottom: 15px;
+}
+
+.sniper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sniper-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: 4px;
+  transition: all 0.2s;
+  cursor: pointer;
+}
+
+.sniper-item:hover {
+  background: rgba(255, 165, 0, 0.05);
+  border-color: rgba(255, 165, 0, 0.4);
+}
+
+.sniper-item.expanded {
+  background: rgba(255, 165, 0, 0.08);
+  border-color: rgba(255, 165, 0, 0.5);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+}
+
+.sniper-rank {
+  font-size: 18px;
+  font-weight: 700;
+  color: #888;
+  min-width: 40px;
+  text-align: center;
+  font-family: 'Black Ops One', cursive;
+}
+
+.sniper-info {
+  flex: 1;
+}
+
+.sniper-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffa500;
+  margin-bottom: 6px;
+}
+
+.sniper-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: #aaa;
+}
+
+.sniper-expand-icon {
+  font-size: 12px;
+  color: #888;
+  transition: transform 0.2s;
+  min-width: 20px;
+  text-align: center;
+}
+
+.sniper-details {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  padding: 15px;
+  margin-top: -10px;
+  margin-bottom: 10px;
+}
+
+.sniper-details-loading,
+.sniper-details-error,
+.sniper-details-empty {
+  text-align: center;
+  padding: 20px;
+  color: #888;
+  font-size: 13px;
+}
+
+.sniper-details-error {
+  color: #ff4757;
+}
+
+/* ==================== 分享链接 ==================== */
+
+.share-link {
+  margin: 10px auto 15px auto;
+  max-width: 500px;
+  padding: 10px 15px;
+  background: rgba(255, 165, 0, 0.08);
+  border: 1px dashed rgba(255, 165, 0, 0.3);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.share-link-text {
+  color: #ffa500;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.share-link-url {
+  color: #2ed573;
+  font-size: 14px;
+  font-weight: 500;
+  word-break: break-all;
+  padding: 6px 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  letter-spacing: 0.5px;
+}
+
+.share-link-url:hover {
+  background: rgba(46, 213, 115, 0.1);
+  color: #7bed9f;
+}
+
+/* ==================== 通用 ==================== */
+
+.loading {
+  text-align: center;
+  padding: 20px;
+  color: #ffa500;
+}
+
+.loading::after {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #ffa500;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.empty-state {
+  text-align: center;
+  padding: 25px;
+  color: #666;
+  font-size: 14px;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 165, 0, 0.2);
+  flex-wrap: wrap;
+}
+
+.page-btn {
+  padding: 8px 14px;
+  background: rgba(255, 165, 0, 0.1);
+  border: 1px solid rgba(255, 165, 0, 0.3);
+  border-radius: 2px;
+  color: #ffa500;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: 'Roboto Condensed', sans-serif;
+  transition: all 0.2s;
+}
+
+.page-btn:hover:not(:disabled) {
+  background: rgba(255, 165, 0, 0.3);
+}
+
+.page-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.page-info {
+  color: #888;
+  font-size: 13px;
+}
+
+.range-mode-hint {
+  text-align: center;
+  padding: 20px;
+  color: #ffa500;
+  font-size: 14px;
+}
+
+/* ==================== 响应式 ==================== */
+
+@media (max-width: 600px) {
+  body {
+    padding: 10px;
+  }
+
+  h1 {
+    font-size: 1.6em;
+    margin-bottom: 20px;
+  }
+
+  .tabs {
+    gap: 3px;
+  }
+
+  .tab {
+    min-width: 90px;
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+
+  .panel {
+    padding: 15px;
+  }
+
+  .day-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .day-stats {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .match-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .match-stats {
+    width: 100%;
+    justify-content: space-around;
+  }
+
+  .kill-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .kill-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pagination {
+    gap: 5px;
+  }
+
+  .page-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .calendar-day {
+    font-size: 12px;
+  }
+
+  .calendar-weekday {
+    font-size: 10px;
+    padding: 6px 2px;
+  }
+}
+
+@media (max-width: 400px) {
+  h1 {
+    font-size: 1.4em;
+  }
+
+  .tab {
+    min-width: 80px;
+    font-size: 10px;
+    padding: 6px 8px;
+  }
+
+  .match-map {
+    font-size: 13px;
+  }
+
+  .kill-weapon {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+}
