@@ -1,3 +1,6 @@
+/* ==================== 客户端样式（暗色主题） ==================== */
+/* 迁移自 public/css/style.css，保留原有外观 */
+
 @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto+Condensed:wght@400;700&display=swap');
 
 * {
@@ -88,6 +91,10 @@ h1 {
   padding: 20px;
 }
 
+.panel.active {
+  display: block;
+}
+
 .victim-guide {
   text-align: center;
   padding: 15px;
@@ -106,10 +113,6 @@ h1 {
   color: #ffa500;
   font-size: 14px;
   line-height: 1.5;
-}
-
-.panel.active {
-  display: block;
 }
 
 .form-group {
@@ -145,11 +148,6 @@ input[type="date"]:focus {
   box-shadow: 0 0 5px rgba(255, 165, 0, 0.3);
 }
 
-input[type="date"] {
-  color-scheme: dark;
-  cursor: pointer;
-}
-
 .btn {
   width: 100%;
   padding: 12px;
@@ -181,6 +179,31 @@ input[type="date"] {
   cursor: not-allowed;
 }
 
+.btn-sniper {
+  background: #ffa500;
+  border-color: #ffa500;
+  color: #0a0a0a;
+  font-weight: 700;
+}
+
+.btn-sniper:hover {
+  background: #ffcc00;
+  border-color: #ffcc00;
+  color: #0a0a0a;
+}
+
+.victim-buttons {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.victim-buttons .btn {
+  flex: 1;
+}
+
+/* ==================== 日历 ==================== */
+
 .calendar-section {
   margin-top: 15px;
   padding: 15px;
@@ -189,10 +212,6 @@ input[type="date"] {
   border-radius: 4px;
   display: block;
 }
-
-/* .calendar-section.show {
-  display: block;
-} */
 
 .calendar-header {
   display: flex;
@@ -240,11 +259,6 @@ input[type="date"] {
   font-size: 11px;
   color: #888;
   margin-left: 8px;
-}
-
-.calendar-nav {
-  display: flex;
-  gap: 6px;
 }
 
 .calendar-nav-btn {
@@ -339,6 +353,8 @@ input[type="date"] {
   border-color: rgba(255, 165, 0, 0.4);
 }
 
+/* ==================== 结果区域 ==================== */
+
 .result {
   margin-top: 15px;
   padding: 15px;
@@ -391,6 +407,8 @@ input[type="date"] {
   font-weight: 700;
   font-size: 14px;
 }
+
+/* ==================== 日期卡片 ==================== */
 
 .day-card {
   background: rgba(255, 165, 0, 0.05);
@@ -449,6 +467,8 @@ input[type="date"] {
 .day-matches {
   padding: 10px;
 }
+
+/* ==================== 对局卡片 ==================== */
 
 .match-card {
   background: rgba(0, 0, 0, 0.3);
@@ -573,6 +593,8 @@ input[type="date"] {
   text-transform: uppercase;
 }
 
+/* ==================== 击杀条目 ==================== */
+
 .kill-item {
   display: flex;
   justify-content: space-between;
@@ -593,18 +615,6 @@ input[type="date"] {
 .kill-item.death-item {
   background: rgba(255, 71, 87, 0.05);
   border-color: rgba(255, 71, 87, 0.15);
-}
-
-.kill-vs {
-  font-size: 13px;
-  font-weight: 600;
-  color: #e0e0e0;
-  width: 100%;
-  margin-bottom: 4px;
-}
-
-.kill-item.death-item .kill-vs {
-  color: #ff6b81;
 }
 
 .kill-section-title,
@@ -628,47 +638,78 @@ input[type="date"] {
   background: rgba(255, 71, 87, 0.1);
 }
 
-.killer-card {
-  background: rgba(255, 71, 87, 0.05);
-  border: 1px solid rgba(255, 71, 87, 0.2);
-  border-radius: 4px;
-  margin-bottom: 12px;
-  overflow: hidden;
-}
-
-.killer-card:last-child {
-  margin-bottom: 0;
-}
-
-.killer-header {
+.kill-left {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 10px 12px;
-  background: rgba(0, 0, 0, 0.3);
-  border-bottom: 2px solid rgba(255, 71, 87, 0.4);
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.killer-name {
-  font-size: 15px;
+.kill-weapon {
+  background: #ffa500;
+  color: #000;
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-size: 11px;
   font-weight: 700;
-  color: #ff4757;
 }
 
-.killer-count {
+.kill-victim {
+  color: #ddd;
   font-size: 13px;
-  color: #ffa500;
-  font-weight: 700;
 }
 
-.killer-details {
-  padding: 10px;
+.kill-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kill-headshot {
+  background: #ff4757;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.ai-badge {
+  background: #9b59b6;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 6px;
+}
+
+.kill-distance {
+  color: #888;
+  font-size: 12px;
 }
 
 .kill-time {
   color: #aaa;
   font-size: 12px;
 }
+
+.sniper-badge {
+  background: #00cec9;
+  color: #0a0a0a;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 6px;
+  border: 1px solid #00cec9;
+  box-shadow: 0 0 6px rgba(0, 206, 201, 0.5);
+}
+
+/* ==================== VS 对比 ==================== */
 
 .vs-stats {
   display: flex;
@@ -751,70 +792,171 @@ input[type="date"] {
   background: rgba(255, 71, 87, 0.1);
 }
 
-.kill-left {
+/* ==================== 狙击榜单 ==================== */
+
+.sniper-count {
+  text-align: center;
+  color: #ffa500;
+  font-size: 14px;
+  margin-bottom: 15px;
+}
+
+.sniper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sniper-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 15px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: 4px;
+  transition: all 0.2s;
+  cursor: pointer;
 }
 
-.kill-weapon {
-  background: #ffa500;
-  color: #000;
-  padding: 3px 8px;
-  border-radius: 2px;
-  font-size: 11px;
+.sniper-item:hover {
+  background: rgba(255, 165, 0, 0.05);
+  border-color: rgba(255, 165, 0, 0.4);
+}
+
+.sniper-item.expanded {
+  background: rgba(255, 165, 0, 0.08);
+  border-color: rgba(255, 165, 0, 0.5);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+}
+
+.sniper-rank {
+  font-size: 18px;
   font-weight: 700;
+  color: #888;
+  min-width: 40px;
+  text-align: center;
+  font-family: 'Black Ops One', cursive;
 }
 
-.kill-victim {
-  color: #ddd;
+.sniper-info {
+  flex: 1;
+}
+
+.sniper-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffa500;
+  margin-bottom: 6px;
+}
+
+.sniper-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: #aaa;
+}
+
+.sniper-expand-icon {
+  font-size: 12px;
+  color: #888;
+  transition: transform 0.2s;
+  min-width: 20px;
+  text-align: center;
+}
+
+.sniper-details {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  padding: 15px;
+  margin-top: -10px;
+  margin-bottom: 10px;
+}
+
+.sniper-details-loading,
+.sniper-details-error,
+.sniper-details-empty {
+  text-align: center;
+  padding: 20px;
+  color: #888;
   font-size: 13px;
 }
 
-.kill-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.sniper-details-error {
+  color: #ff4757;
 }
 
-.kill-headshot {
-  background: #ff4757;
-  color: #fff;
-  padding: 2px 6px;
-  border-radius: 2px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
+/* ==================== 分享链接 ==================== */
+
+.share-link {
+  margin: 10px auto 15px auto;
+  max-width: 500px;
+  padding: 10px 15px;
+  background: rgba(255, 165, 0, 0.08);
+  border: 1px dashed rgba(255, 165, 0, 0.3);
+  border-radius: 8px;
+  text-align: center;
 }
 
-.ai-badge {
-  background: #9b59b6;
-  color: #fff;
-  padding: 2px 6px;
-  border-radius: 2px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  margin-left: 6px;
+.share-link-text {
+  color: #ffa500;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
 }
 
-.kill-distance {
-  color: #888;
-  font-size: 12px;
+.share-link-url {
+  color: #2ed573;
+  font-size: 14px;
+  font-weight: 500;
+  word-break: break-all;
+  padding: 6px 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  letter-spacing: 0.5px;
 }
 
-.sniper-badge {
-  background: #00cec9;
-  color: #0a0a0a;
-  padding: 2px 6px;
-  border-radius: 2px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  margin-left: 6px;
-  border: 1px solid #00cec9;
-  box-shadow: 0 0 6px rgba(0, 206, 201, 0.5);
+.share-link-url:hover {
+  background: rgba(46, 213, 115, 0.1);
+  color: #7bed9f;
+}
+
+/* ==================== 通用 ==================== */
+
+.loading {
+  text-align: center;
+  padding: 20px;
+  color: #ffa500;
+}
+
+.loading::after {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #ffa500;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.empty-state {
+  text-align: center;
+  padding: 25px;
+  color: #666;
+  font-size: 14px;
 }
 
 .pagination {
@@ -855,250 +997,14 @@ input[type="date"] {
   font-size: 13px;
 }
 
-.loading {
+.range-mode-hint {
   text-align: center;
   padding: 20px;
   color: #ffa500;
-}
-
-.loading::after {
-  content: '';
-  display: inline-block;
-  width: 18px;
-  height: 18px;
-  border: 2px solid #ffa500;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin-left: 8px;
-  vertical-align: middle;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.empty-state {
-  text-align: center;
-  padding: 25px;
-  color: #666;
   font-size: 14px;
 }
 
-.toggle-calendar-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  background: rgba(255, 165, 0, 0.1);
-  border: 1px solid rgba(255, 165, 0, 0.3);
-  border-radius: 2px;
-  color: #ffa500;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  font-family: 'Roboto Condensed', sans-serif;
-  transition: all 0.2s;
-  width: 100%;
-}
-
-.toggle-calendar-btn:hover {
-  background: rgba(255, 165, 0, 0.2);
-}
-
-.calendar-icon {
-  font-size: 16px;
-}
-
-.share-link {
-  margin: 10px auto 15px auto;
-  max-width: 500px;
-  padding: 10px 15px;
-  background: rgba(255, 165, 0, 0.08);
-  border: 1px dashed rgba(255, 165, 0, 0.3);
-  border-radius: 8px;
-  text-align: center;
-}
-
-.share-link-text {
-  color: #ffa500;
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.share-link-url {
-  color: #2ed573;
-  font-size: 14px;
-  font-weight: 500;
-  word-break: break-all;
-  padding: 6px 10px;
-  background: rgba(0, 0, 0, 0.3);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-  letter-spacing: 0.5px;
-}
-
-.share-link-url:hover {
-  background: rgba(46, 213, 115, 0.1);
-  color: #7bed9f;
-}
-
-.sniper-guide {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 15px;
-  margin-bottom: 15px;
-  background: rgba(255, 165, 0, 0.05);
-  border: 1px solid rgba(255, 165, 0, 0.15);
-  border-radius: 4px;
-}
-
-.sniper-section {
-  margin-top: 20px;
-  padding: 15px;
-  background: rgba(255, 165, 0, 0.03);
-  border: 1px solid rgba(255, 165, 0, 0.15);
-  border-radius: 4px;
-}
-
-.sniper-section-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #ffa500;
-  margin-bottom: 12px;
-  text-align: center;
-}
-
-.sniper-count {
-  text-align: center;
-  color: #ffa500;
-  font-size: 14px;
-  margin-bottom: 15px;
-}
-
-.sniper-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sniper-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 15px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 165, 0, 0.2);
-  border-radius: 4px;
-  transition: all 0.2s;
-}
-
-.sniper-item:hover {
-  background: rgba(255, 165, 0, 0.05);
-  border-color: rgba(255, 165, 0, 0.4);
-}
-
-.sniper-rank {
-  font-size: 18px;
-  font-weight: 700;
-  color: #888;
-  min-width: 40px;
-  text-align: center;
-  font-family: 'Black Ops One', cursive;
-}
-
-.sniper-info {
-  flex: 1;
-}
-
-.sniper-name {
-  font-size: 15px;
-  font-weight: 700;
-  color: #ffa500;
-  margin-bottom: 6px;
-}
-
-.sniper-link {
-  color: #ffa500;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 0.2s;
-}
-
-.sniper-link:hover {
-  color: #ffcc00;
-  text-decoration: underline;
-}
-
-.sniper-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.sniper-kills-by-them {
-  color: #ff4757;
-  font-size: 13px;
-}
-
-.sniper-kills-by-me {
-  color: #2ed573;
-  font-size: 13px;
-}
-
-.sniper-total {
-  color: #ffa500;
-  font-size: 13px;
-}
-
-.sniper-item {
-  cursor: pointer;
-}
-
-.sniper-item.expanded {
-  background: rgba(255, 165, 0, 0.08);
-  border-color: rgba(255, 165, 0, 0.5);
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
-}
-
-.sniper-expand-icon {
-  font-size: 12px;
-  color: #888;
-  transition: transform 0.2s;
-  min-width: 20px;
-  text-align: center;
-}
-
-.sniper-details {
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 165, 0, 0.2);
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  padding: 15px;
-  margin-top: -10px;
-  margin-bottom: 10px;
-}
-
-.sniper-details-loading,
-.sniper-details-error,
-.sniper-details-empty {
-  text-align: center;
-  padding: 20px;
-  color: #888;
-  font-size: 13px;
-}
-
-.sniper-details-error {
-  color: #ff4757;
-}
+/* ==================== 响应式 ==================== */
 
 @media (max-width: 600px) {
   body {
@@ -1193,27 +1099,4 @@ input[type="date"] {
     font-size: 10px;
     padding: 2px 6px;
   }
-}
-
-.victim-buttons {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 15px;
-}
-
-.victim-buttons .btn {
-  flex: 1;
-}
-
-.btn-sniper {
-  background: #ffa500;
-  border-color: #ffa500;
-  color: #0a0a0a;
-  font-weight: 700;
-}
-
-.btn-sniper:hover {
-  background: #ffcc00;
-  border-color: #ffcc00;
-  color: #0a0a0a;
 }
