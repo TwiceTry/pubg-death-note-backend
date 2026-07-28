@@ -16,6 +16,8 @@ RUN npm run build
 
 RUN npm prune --production
 
+RUN cd frontend && npm install && npm run build && cd ..
+
 # ============================================================
 
 FROM node:20-slim
@@ -27,8 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tzdata openssl 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
-
-COPY public ./public
+COPY --from=builder /app/public ./public
 
 ENV TZ=Asia/Shanghai
 ENV NODE_ENV=production
