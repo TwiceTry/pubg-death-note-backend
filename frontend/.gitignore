@@ -1,0 +1,84 @@
+# dependencies
+node_modules/
+.pnpm-store/
+bower_components/
+
+# compiled output
+dist/
+build/
+.next/
+.nuxt/
+.output/
+.vite/
+dist-ssr/
+*.local
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# tests
+coverage/
+.nyc_output/
+
+# IDEs and editors
+.idea/
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# IDE - VSCode
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# dotenv environment variable files
+.env
+.env.development.local
+.env.test.local
+.env.production.local
+.env.local
+
+# temp directory
+.temp/
+.tmp/
+tmp/
+
+# Runtime data
+*.pid
+*.seed
+*.pid.lock
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Caches and tool artifacts
+.eslintcache
+.prettiercache
+.cache/
+.parcel-cache/
+.jest/
+
+# Node REPL history
+.node_repl_history
+
+# Editor swap / temp files
+*~
+*.swp
+*.swo
+
+# gzip
+*.tar
