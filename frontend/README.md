@@ -1,19 +1,5 @@
 # PUBG Death Note Frontend
 
-## 概述
-
-前端项目基于 Vue 3 + TypeScript + Vite 构建，使用 Pinia 进行状态管理，Vue Router 进行路由控制。
-
-## 技术栈
-
-| 技术 | 版本 | 用途 |
-|------|------|------|
-| Vue | ^3.5.16 | 前端框架 |
-| TypeScript | ^5.8.3 | 类型安全 |
-| Vite | ^6.3.5 | 构建工具 |
-| Pinia | ^3.0.2 | 状态管理 |
-| Vue Router | ^4.5.1 | 路由管理 |
-
 ## 项目结构
 
 ```
@@ -134,33 +120,6 @@ frontend/
 | translateMap | mapName | 翻译地图名称 |
 | translateMode | modeName | 翻译游戏模式 |
 | translateWeapon | weaponId | 翻译武器名称 |
-
-## API 类型定义
-
-### 公开接口类型
-
-| 类型 | 说明 |
-|------|------|
-| KillDetail | 击杀详情 |
-| MatchDetail | 对局详情 |
-| DayData | 每日数据 |
-| DeathNoteResponse | 死亡笔记响应 |
-| AvailableDatesResponse | 可用日期响应 |
-| SniperInfo | 狙击者信息 |
-| SnipersResponse | 狙击者列表响应 |
-| VictimHistoryResponse | 受害者历史响应 |
-| GameDataI18nResponse | 游戏数据国际化响应 |
-
-### 管理接口类型
-
-| 类型 | 说明 |
-|------|------|
-| Task | 任务 |
-| TaskListResponse | 任务列表响应 |
-| TaskStatusResponse | 任务状态响应 |
-| CreateTaskResponse | 创建任务响应 |
-| DeathNoteRecord | 死亡笔记记录 |
-| DeathNoteListResponse | 死亡笔记列表响应 |
 
 ## 组合式函数
 
