@@ -146,15 +146,6 @@ frontend/
 - **构建输出**: `../public` (根目录)
 - **路径别名**: `@` → `src/`
 
-### 脚本命令
-
-| 命令 | 说明 |
-|------|------|
-| `npm run dev` | 启动开发服务器 |
-| `npm run build` | 生产构建（含类型检查） |
-| `npm run build:no-check` | 生产构建（跳过类型检查） |
-| `npm run preview` | 预览构建产物 |
-
 ## 开发说明
 
 1. 确保后端服务运行在 `http://localhost:3000`

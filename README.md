@@ -40,7 +40,7 @@
 ### 本地开发
 
 ```bash
-# 1. 安装依赖
+# 1. 安装后端依赖
 npm install
 
 # 2. 配置环境变量
@@ -50,7 +50,13 @@ cp .env.example .env
 # 3. 初始化数据库
 npx prisma migrate deploy
 
-# 4. 启动服务
+# 4. 安装前端依赖并构建
+cd frontend
+npm install
+npm run build
+cd ..
+
+# 5. 启动服务
 npm run start:dev
 ```
 
@@ -96,14 +102,8 @@ docker compose logs -f
 │   └── task/                       # 任务状态管理
 │       ├── task.service.ts         # 任务 CRUD 与执行
 │       └── task.decorator.ts       # @ExecutableTask 装饰器
-├── public/                         # 静态前端资源
-│   ├── index.html                  # 客户端页面
-│   ├── css/style.css
-│   ├── js/app.js
-│   └── admin/                      # 管理后台
-│       ├── index.html
-│       ├── css/style.css
-│       └── js/app.js
+├── frontend/                       # 前端项目（Vue 3 + TypeScript + Vite），详见 frontend/README.md
+├── public/                         # 前端构建产物（frontend/build 输出）
 ├── prisma/
 │   ├── schema.prisma               # 数据库模型
 │   └── migrations/                 # 数据库迁移
@@ -127,23 +127,6 @@ docker compose logs -f
 | `PORT` | ❌ | 服务端口，默认 `3000` |
 | `LOG_LEVEL` | ❌ | 日志级别，默认 `info` |
 | `CACHE_TTL` | ❌ | 缓存过期时间（秒），默认 `3600` |
-
-## 常用命令
-
-```bash
-
-# 重新安装依赖
-npm install
-
-# 初始化数据库
-npx prisma migrate deploy
-
-# 构建
-npm run build
-
-# 启动
-npm run start:prod
-```
 
 ## URL 参数说明
 
