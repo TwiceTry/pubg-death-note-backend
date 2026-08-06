@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { DayData, DeathNoteResponse, SniperInfo } from '@/api/types'
+import type { DayData, SniperInfo } from '@/api/types'
 import { fetchMatches, fetchSnipers, fetchAvailableDates } from '@/api/death-note'
 
 export const useDeathNoteStore = defineStore('death-note', () => {

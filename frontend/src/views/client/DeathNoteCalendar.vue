@@ -66,7 +66,7 @@
 import { computed } from 'vue'
 import { useCalendarStore } from '@/stores/calendar'
 
-const props = defineProps<{
+defineProps<{
   availableDates: string[]
   winDates: string[]
 }>()

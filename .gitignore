@@ -108,3 +108,4 @@ yarn.lock
 
 # gzip
 *.tar    
+prisma/dev.db-journal

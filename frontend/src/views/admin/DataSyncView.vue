@@ -7,7 +7,7 @@
       </div>
       <div class="card-body">
         <p class="desc">从 game-data 目录读取本地比赛数据，同步到数据库（Match、UserMatch、KillEvent）</p>
-        <button class="btn btn-primary" :disabled="syncPolling.running" @click="doSync">开始同步</button>
+        <button class="btn btn-primary" :disabled="syncPolling.running.value" @click="doSync">开始同步</button>
         <ProgressBar :percent="syncPolling.progress.value" :visible="syncPolling.running.value" />
         <div class="result-box" :class="syncResultClass" v-if="syncMessage">{{ syncMessage }}</div>
       </div>
@@ -23,8 +23,8 @@
           <label>Match ID</label>
           <input type="text" v-model="matchId" placeholder="输入 Match ID">
         </div>
-        <button class="btn btn-primary" :disabled="reparsePolling.running" @click="doReparseMatch">重解析单场</button>
-        <button class="btn btn-secondary" :disabled="reparsePolling.running" @click="doReparseAll">重解析全部</button>
+        <button class="btn btn-primary" :disabled="reparsePolling.running.value" @click="doReparseMatch">重解析单场</button>
+        <button class="btn btn-secondary" :disabled="reparsePolling.running.value" @click="doReparseAll">重解析全部</button>
         <ProgressBar :percent="reparsePolling.progress.value" :visible="reparsePolling.running.value" />
         <div class="result-box" :class="reparseResultClass" v-if="reparseMessage">{{ reparseMessage }}</div>
       </div>
@@ -72,7 +72,7 @@ const reparseResultClass = computed(() => {
 
 async function doSync() {
   try {
-    const data = await store.doSyncLocalMatches()
+    await store.doSyncLocalMatches()
     syncPolling.start(store.activeTaskId!)
   } catch (e: any) {
     syncPolling.error.value = e.message

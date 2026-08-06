@@ -60,6 +60,7 @@ export interface SniperInfo {
 
 export interface SnipersResponse {
   success: boolean
+  message?: string
   nickname: string
   totalSnipers: number
   snipers: SniperInfo[]

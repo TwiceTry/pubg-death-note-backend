@@ -10,9 +10,9 @@
           <label>玩家昵称</label>
           <input type="text" v-model="nickname" placeholder="输入 PUBG 昵称">
         </div>
-        <button class="btn btn-primary" :disabled="polling.running" @click="doGenerate">初次生成</button>
-        <button class="btn btn-success" :disabled="polling.running" @click="doIncremental">增量更新</button>
-        <button class="btn btn-danger" :disabled="polling.running" @click="doForce">强制重新生成</button>
+        <button class="btn btn-primary" :disabled="polling.running.value" @click="doGenerate">初次生成</button>
+        <button class="btn btn-success" :disabled="polling.running.value" @click="doIncremental">增量更新</button>
+        <button class="btn btn-danger" :disabled="polling.running.value" @click="doForce">强制重新生成</button>
         <ProgressBar :percent="polling.progress.value" :visible="polling.running.value" />
         <div class="result-box" :class="resultClass" v-if="message">{{ message }}</div>
       </div>
