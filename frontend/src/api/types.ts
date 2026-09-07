@@ -36,9 +36,10 @@ export interface DeathNoteResponse {
   success: boolean
   message?: string
   nickname: string
-  totalMatches: number
-  totalKills: number
-  totalDeaths: number
+  // 后端可能在响应中提供终身/区间汇总统计；缺失时由前端从 days 推导
+  totalMatches?: number
+  totalKills?: number
+  totalDeaths?: number
   startDate?: string
   endDate?: string
   days: DayData[]
@@ -70,6 +71,18 @@ export interface VictimHistoryResponse {
   success: boolean
   message?: string
   killDetails: KillDetail[]
+}
+
+// 两名玩家相互击杀的汇总（与狙击手详情结构一致）
+export interface VsKillSummary {
+  myKills: number
+  theirKills: number
+  myKillDetails: KillDetail[]
+  theirKillDetails: KillDetail[]
+}
+
+export interface VictimResult extends VsKillSummary {
+  targetName: string
 }
 
 export interface GameDataI18nResponse {

@@ -13,7 +13,6 @@
         v-for="(match, idx) in day.matches"
         :key="idx"
         :match="match"
-        :sniper-player-ids="sniperPlayerIds"
       />
     </div>
   </div>
@@ -26,7 +25,6 @@ import MatchCard from './MatchCard.vue'
 
 defineProps<{
   day: DayData
-  sniperPlayerIds?: Set<string>
 }>()
 
 const collapsed = ref(false)

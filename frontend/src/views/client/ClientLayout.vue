@@ -10,6 +10,8 @@
       <div class="share-link-url" @click="copyShareLink">{{ store.shareLink }}</div>
     </div>
 
+    <ToastContainer />
+
     <div class="tabs">
       <button class="tab" :class="{ active: currentTab === 'deathnote' }" @click="switchTab('deathnote')">死亡笔记</button>
       <button class="tab" :class="{ active: currentTab === 'victim' }" @click="switchTab('victim')">查询相互击杀记录</button>
@@ -24,11 +26,14 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDeathNoteStore } from '@/stores/death-note'
 import { useI18nStore } from '@/stores/i18n'
+import { useToast } from '@/composables/useToast'
+import ToastContainer from '@/components/ToastContainer.vue'
 
 const route = useRoute()
 const router = useRouter()
 const store = useDeathNoteStore()
 const i18nStore = useI18nStore()
+const toast = useToast()
 
 const currentTab = ref('deathnote')
 
@@ -53,7 +58,7 @@ function onQueryDone(nickname: string) {
 
 function copyShareLink() {
   if (navigator.clipboard) {
-    navigator.clipboard.writeText(store.shareLink).then(() => alert('链接已复制'))
+    navigator.clipboard.writeText(store.shareLink).then(() => toast.success('链接已复制'))
   }
 }
 

@@ -109,3 +109,8 @@ yarn.lock
 # gzip
 *.tar    
 prisma/dev.db-journal
+
+# Douyin poster publishing assets (抖音图文发布素材)
+/docs/douyin-poster.html
+/docs/douyin-shots/
+/docs/shot.mjs

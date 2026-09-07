@@ -12,11 +12,13 @@ export function useFormat() {
   }
 
   function formatDistance(centimeters: number): string {
-    const meters = centimeters / 100
+    const cm = Number(centimeters)
+    if (!isFinite(cm)) return '-'
+    const meters = cm / 100
     if (meters >= 1000) return (meters / 1000).toFixed(2) + ' km'
     if (meters >= 100) return Math.round(meters) + ' m'
     if (meters >= 1) return meters.toFixed(1) + ' m'
-    return Math.round(centimeters) + ' cm'
+    return Math.round(cm) + ' cm'
   }
 
   function isAIPlayer(playerId: string): boolean {
@@ -42,5 +44,20 @@ export function useFormat() {
     return new Date(dateStr).toLocaleString('zh-CN', { hour12: false })
   }
 
-  return { formatDate, formatDistance, isAIPlayer, formatTaskType, formatDateTime }
+  function toDateStr(date: Date): string {
+    return (
+      date.getFullYear() +
+      '-' +
+      String(date.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(date.getDate()).padStart(2, '0')
+    )
+  }
+
+  function isArcadeMode(gameMode: string): boolean {
+    const mode = (gameMode || '').toLowerCase()
+    return mode.includes('tdm') || mode.includes('war') || mode.includes('arena')
+  }
+
+  return { formatDate, formatDistance, isAIPlayer, formatTaskType, formatDateTime, toDateStr, isArcadeMode }
 }

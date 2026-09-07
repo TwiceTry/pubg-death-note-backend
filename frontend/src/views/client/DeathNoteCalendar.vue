@@ -65,6 +65,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useCalendarStore } from '@/stores/calendar'
+import { useFormat } from '@/composables/useFormat'
+
+const { toDateStr } = useFormat()
 
 defineProps<{
   availableDates: string[]
@@ -78,10 +81,6 @@ const emit = defineEmits<{
 
 const calStore = useCalendarStore()
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-
-function toDateStr(d: Date): string {
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
-}
 
 const calendarTitle = computed(() => {
   const d = calStore.currentDate
@@ -156,20 +155,23 @@ const trailingDays = computed(() => {
 function onDayClick(dateStr: string) {
   if (!calStore.isRangeMode) {
     emit('select-date', dateStr)
-  } else {
-    const { start, end } = calStore.selectedRange
-    if (!start || (start && end)) {
-      calStore.selectedRange = { start: dateStr, end: null }
-      emit('select-date', dateStr)
-    } else if (start && !end) {
-      let s = start
-      let e = dateStr
-      if (dateStr < start) {
-        s = dateStr
-        e = start
-      }
-      emit('select-range', s, e)
+    return
+  }
+  // 区间模式：第一次点击只记录起点，不 emit 'select-date'，
+  // 否则父组件 onSelectDate -> setDate 会把 selectedRange 清空，导致永远组不成区间。
+  const { start, end } = calStore.selectedRange
+  if (!start || (start && end)) {
+    calStore.selectedRange = { start: dateStr, end: null }
+    calStore.selectedDate = dateStr
+  } else if (start && !end) {
+    let s = start
+    let e = dateStr
+    if (dateStr < start) {
+      s = dateStr
+      e = start
     }
+    calStore.selectedRange = { start: s, end: e }
+    emit('select-range', s, e)
   }
 }
 </script>

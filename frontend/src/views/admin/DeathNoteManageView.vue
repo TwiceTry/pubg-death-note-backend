@@ -10,10 +10,10 @@
           <label>玩家昵称</label>
           <input type="text" v-model="nickname" placeholder="输入 PUBG 昵称">
         </div>
-        <button class="btn btn-primary" :disabled="polling.running.value" @click="doGenerate">初次生成</button>
-        <button class="btn btn-success" :disabled="polling.running.value" @click="doIncremental">增量更新</button>
-        <button class="btn btn-danger" :disabled="polling.running.value" @click="doForce">强制重新生成</button>
-        <ProgressBar :percent="polling.progress.value" :visible="polling.running.value" />
+        <button class="btn btn-primary" :disabled="running" @click="doGenerate">初次生成</button>
+        <button class="btn btn-success" :disabled="running" @click="doIncremental">增量更新</button>
+        <button class="btn btn-danger" :disabled="running" @click="doForce">强制重新生成</button>
+        <ProgressBar :percent="progress" :visible="running" />
         <div class="result-box" :class="resultClass" v-if="message">{{ message }}</div>
       </div>
     </div>
@@ -77,30 +77,31 @@ import { ref, computed, onMounted } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
+import { generateDeathNote, incrementalUpdate, forceGenerate } from '@/api/admin'
 import ProgressBar from '@/components/ProgressBar.vue'
 
 const store = useAdminStore()
-const polling = useTaskPolling()
+const { progress, running, result, error, start } = useTaskPolling()
 const { formatTaskType, formatDateTime } = useFormat()
 
 const nickname = ref('')
 
 const message = computed(() => {
-  if (polling.error.value) return polling.error.value
-  if (polling.result.value) return polling.result.value
-  if (polling.running.value) return '任务已创建，正在处理...'
+  if (error.value) return error.value
+  if (result.value) return result.value
+  if (running.value) return '任务已创建，正在处理...'
   return ''
 })
 
 const resultClass = computed(() => {
-  if (polling.error.value) return 'error'
-  if (polling.result.value) return 'success'
+  if (error.value) return 'error'
+  if (result.value) return 'success'
   return 'info'
 })
 
 function validateNickname(): boolean {
   if (!nickname.value.trim()) {
-    polling.error.value = '请输入玩家昵称'
+    error.value = '请输入玩家昵称'
     return false
   }
   return true
@@ -109,20 +110,22 @@ function validateNickname(): boolean {
 async function doGenerate() {
   if (!validateNickname()) return
   try {
-    await store.doGenerateDeathNote(nickname.value.trim())
-    polling.start(store.activeTaskId!)
+    const data = await generateDeathNote(nickname.value.trim())
+    if (!data.success) throw new Error('创建任务失败')
+    start(data.taskId)
   } catch (e: any) {
-    polling.error.value = e.message
+    error.value = e.message
   }
 }
 
 async function doIncremental() {
   if (!validateNickname()) return
   try {
-    await store.doIncrementalUpdate(nickname.value.trim())
-    polling.start(store.activeTaskId!)
+    const data = await incrementalUpdate(nickname.value.trim())
+    if (!data.success) throw new Error('创建任务失败')
+    start(data.taskId)
   } catch (e: any) {
-    polling.error.value = e.message
+    error.value = e.message
   }
 }
 
@@ -130,10 +133,11 @@ async function doForce() {
   if (!validateNickname()) return
   if (!confirm('确定要强制重新生成吗？这将清除已有进度重新开始。')) return
   try {
-    await store.doForceGenerate(nickname.value.trim())
-    polling.start(store.activeTaskId!)
+    const data = await forceGenerate(nickname.value.trim())
+    if (!data.success) throw new Error('创建任务失败')
+    start(data.taskId)
   } catch (e: any) {
-    polling.error.value = e.message
+    error.value = e.message
   }
 }
 

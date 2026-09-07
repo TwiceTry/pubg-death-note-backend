@@ -15,28 +15,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import type { KillDetail } from '@/api/types'
 import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
+import { sniperIdsKey } from '@/composables/sniperIds'
 
 const props = defineProps<{
   item: KillDetail
   isDeath?: boolean
-  sniperPlayerIds?: Set<string>
 }>()
 
 const i18n = useI18nStore()
 const { formatDistance, isAIPlayer } = useFormat()
+const sniperIds = inject(sniperIdsKey)
 
-const isAI = computed(() => {
-  const id = props.isDeath ? props.item.killerId : props.item.victimId
-  return isAIPlayer(id)
-})
+const relevantId = computed(() => (props.isDeath ? props.item.killerId : props.item.victimId))
 
-const isSniper = computed(() => {
-  if (!props.sniperPlayerIds) return false
-  const id = props.isDeath ? props.item.killerId : props.item.victimId
-  return props.sniperPlayerIds.has(id)
-})
+const isAI = computed(() => isAIPlayer(relevantId.value))
+
+const isSniper = computed(() => !!sniperIds?.value && sniperIds.value.has(relevantId.value))
 </script>

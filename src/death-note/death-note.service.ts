@@ -209,6 +209,8 @@ export class DeathNoteService {
       allDates.map(date => ({ date, matches: [], kills: 0, deaths: 0 })),
     );
 
+    const lifetime = await this.computeLifetimeTotals(userId, allDates);
+
     const result: DeathNotePaginatedResponse = {
       userId,
       nickname: cachedUser.nickname,
@@ -219,6 +221,7 @@ export class DeathNoteService {
       pageSize,
       totalPages,
       days: pageDays,
+      ...lifetime,
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -323,6 +326,9 @@ export class DeathNoteService {
       pageSize: allDates.length,
       totalPages: 1,
       days: dayData ? [dayData] : [],
+      totalKills,
+      totalDeaths,
+      totalMatches: dayMatches.length,
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -390,6 +396,9 @@ export class DeathNoteService {
       pageSize: allDates.length,
       totalPages: 1,
       days: dayData ? [dayData] : [],
+      totalKills,
+      totalDeaths,
+      totalMatches: dayMatches.length,
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -480,6 +489,32 @@ export class DeathNoteService {
       pageSize,
       totalPages,
       days: [],
+      totalKills: 0,
+      totalDeaths: 0,
+      totalMatches: 0,
+    };
+  }
+
+  /**
+   * 按用户全部有数据的日期汇总终身击杀/死亡/比赛场次统计
+   * 用于补全响应中缺失的 totalKills/totalDeaths/totalMatches（前端面板依赖这些字段）
+   */
+  private async computeLifetimeTotals(
+    userId: string,
+    allDates: string[],
+  ): Promise<{ totalKills: number; totalDeaths: number; totalMatches: number }> {
+    if (allDates.length === 0) {
+      return { totalKills: 0, totalDeaths: 0, totalMatches: 0 };
+    }
+    const startDateTime = new Date(allDates[allDates.length - 1] + 'T00:00:00.000Z');
+    const endDateTime = new Date(allDates[0] + 'T23:59:59.999Z');
+    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
+    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
+    const matches = Array.from(matchMap.values()).filter((m) => m.kills > 0 || m.deaths > 0);
+    return {
+      totalKills: matches.reduce((sum, m) => sum + m.kills, 0),
+      totalDeaths: matches.reduce((sum, m) => sum + m.deaths, 0),
+      totalMatches: matches.length,
     };
   }
 

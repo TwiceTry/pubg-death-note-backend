@@ -117,11 +117,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useDeathNoteStore } from '@/stores/death-note'
+import { useToast } from '@/composables/useToast'
 import { fetchVictimHistory, fetchKilledBy, fetchSnipers } from '@/api/death-note'
-import type { KillDetail, SniperInfo } from '@/api/types'
+import type { SniperInfo, VsKillSummary, VictimResult } from '@/api/types'
 import KillItem from '@/components/KillItem.vue'
 
 const store = useDeathNoteStore()
+const toast = useToast()
 
 const targetNickname = ref('')
 const loading = ref(false)
@@ -129,33 +131,32 @@ const error = ref('')
 const expandedSniper = ref<string | null>(null)
 const sniperDetailLoading = ref(false)
 
-interface VictimResult {
-  targetName: string
-  myKills: number
-  theirKills: number
-  myKillDetails: KillDetail[]
-  theirKillDetails: KillDetail[]
-}
-
-interface SniperDetail {
-  myKills: number
-  theirKills: number
-  myKillDetails: KillDetail[]
-  theirKillDetails: KillDetail[]
-}
-
 const victimResult = ref<VictimResult | null>(null)
 const sniperResult = ref<SniperInfo[] | null>(null)
-const sniperDetail = ref<SniperDetail | null>(null)
+const sniperDetail = ref<VsKillSummary | null>(null)
+
+// 查询 name 与 target 的相互击杀汇总
+async function queryVs(target: string): Promise<VsKillSummary> {
+  const [data1, data2] = await Promise.all([
+    fetchVictimHistory(store.pageNickname, target),
+    fetchKilledBy(store.pageNickname, target),
+  ])
+  return {
+    myKills: data1.success ? data1.killDetails.length : 0,
+    theirKills: data2.success ? data2.killDetails.length : 0,
+    myKillDetails: data1.success ? data1.killDetails : [],
+    theirKillDetails: data2.success ? data2.killDetails : [],
+  }
+}
 
 async function queryVictim() {
   if (!store.pageNickname) {
-    alert('请先查询死亡笔记')
+    toast.error('请先查询死亡笔记')
     return
   }
   const target = targetNickname.value.trim()
   if (!target) {
-    alert('请填写另一位玩家昵称')
+    toast.error('请填写另一位玩家昵称')
     return
   }
 
@@ -165,18 +166,7 @@ async function queryVictim() {
   sniperResult.value = null
 
   try {
-    const [data1, data2] = await Promise.all([
-      fetchVictimHistory(store.pageNickname, target),
-      fetchKilledBy(store.pageNickname, target),
-    ])
-
-    victimResult.value = {
-      targetName: target,
-      myKills: data1.success ? data1.killDetails.length : 0,
-      theirKills: data2.success ? data2.killDetails.length : 0,
-      myKillDetails: data1.success ? data1.killDetails : [],
-      theirKillDetails: data2.success ? data2.killDetails : [],
-    }
+    victimResult.value = { targetName: target, ...(await queryVs(target)) }
   } catch (e: any) {
     error.value = e.message
   } finally {
@@ -186,7 +176,7 @@ async function queryVictim() {
 
 async function querySnipers() {
   if (!store.pageNickname) {
-    alert('请先查询死亡笔记')
+    toast.error('请先查询死亡笔记')
     return
   }
 
@@ -221,17 +211,7 @@ async function toggleSniperDetail(sniper: SniperInfo) {
   sniperDetail.value = null
 
   try {
-    const [data1, data2] = await Promise.all([
-      fetchVictimHistory(store.pageNickname, sniper.killerName),
-      fetchKilledBy(store.pageNickname, sniper.killerName),
-    ])
-
-    sniperDetail.value = {
-      myKills: data1.success ? data1.killDetails.length : 0,
-      theirKills: data2.success ? data2.killDetails.length : 0,
-      myKillDetails: data1.success ? data1.killDetails : [],
-      theirKillDetails: data2.success ? data2.killDetails : [],
-    }
+    sniperDetail.value = await queryVs(sniper.killerName)
   } catch (e) {
     sniperDetail.value = null
   } finally {

@@ -31,7 +31,6 @@
             v-for="(kill, idx) in match.killDetails"
             :key="'kill-' + idx"
             :item="kill"
-            :sniper-player-ids="sniperPlayerIds"
           />
         </template>
         <template v-if="match.deathDetails.length > 0">
@@ -41,7 +40,6 @@
             :key="'death-' + idx"
             :item="death"
             :is-death="true"
-            :sniper-player-ids="sniperPlayerIds"
           />
         </template>
       </div>
@@ -58,15 +56,11 @@ import KillItem from './KillItem.vue'
 
 const props = defineProps<{
   match: MatchDetail
-  sniperPlayerIds?: Set<string>
 }>()
 
 const i18n = useI18nStore()
-const { formatDate } = useFormat()
+const { formatDate, isArcadeMode } = useFormat()
 const expanded = ref(false)
 
-const isArcade = computed(() => {
-  const mode = (props.match.gameMode || '').toLowerCase()
-  return mode.includes('tdm') || mode.includes('war') || mode.includes('arena')
-})
+const isArcade = computed(() => isArcadeMode(props.match.gameMode))
 </script>

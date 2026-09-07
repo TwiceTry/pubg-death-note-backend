@@ -13,9 +13,19 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const sniperPlayerIds = ref<Set<string>>(new Set())
   const availableDates = ref<string[]>([])
   const winDates = ref<string[]>([])
-  const totalMatches = ref(0)
-  const totalKills = ref(0)
-  const totalDeaths = ref(0)
+  // 后端会在响应中尽量提供 totalKills/totalDeaths/totalMatches（按全部/区间日期汇总）。
+  // 优先使用后端值；若缺失（老后端）则回退到从已加载 days 推导，保证始终是数字，
+  // 避免 undefined 触发 prop 告警且面板空白。
+  const lifetimeTotals = ref<{ kills?: number; deaths?: number; matches?: number }>({})
+  const totalMatches = computed(() =>
+    lifetimeTotals.value.matches ?? days.value.reduce((sum, d) => sum + (d.matches?.length || 0), 0),
+  )
+  const totalKills = computed(() =>
+    lifetimeTotals.value.kills ?? days.value.reduce((sum, d) => sum + (d.kills || 0), 0),
+  )
+  const totalDeaths = computed(() =>
+    lifetimeTotals.value.deaths ?? days.value.reduce((sum, d) => sum + (d.deaths || 0), 0),
+  )
   const startDate = ref('')
   const endDate = ref('')
   const loading = ref(false)
@@ -24,14 +34,15 @@ export const useDeathNoteStore = defineStore('death-note', () => {
 
   // 计算属性
   const kdRatio = computed(() => {
-    if (totalDeaths.value > 0) return (totalKills.value / totalDeaths.value).toFixed(2)
-    return totalKills.value.toFixed(2)
+    const k = Number(totalKills.value) || 0
+    const d = Number(totalDeaths.value) || 0
+    return d > 0 ? (k / d).toFixed(2) : k.toFixed(2)
   })
 
   const totalWins = computed(() => {
     let wins = 0
-    days.value.forEach(day => {
-      day.matches.forEach(match => {
+    days.value.forEach((day) => {
+      day.matches.forEach((match) => {
         if (match.won) wins++
       })
     })
@@ -40,9 +51,9 @@ export const useDeathNoteStore = defineStore('death-note', () => {
 
   const totalAIKills = computed(() => {
     let count = 0
-    days.value.forEach(day => {
-      day.matches.forEach(match => {
-        match.killDetails.forEach(kill => {
+    days.value.forEach((day) => {
+      day.matches.forEach((match) => {
+        match.killDetails.forEach((kill) => {
           if (kill.victimId && kill.victimId.toLowerCase().startsWith('ai')) count++
         })
       })
@@ -52,110 +63,87 @@ export const useDeathNoteStore = defineStore('death-note', () => {
 
   const sniperMatchCount = computed(() => {
     let count = 0
-    days.value.forEach(day => {
-      day.matches.forEach(match => {
+    days.value.forEach((day) => {
+      day.matches.forEach((match) => {
         const hasSniper =
-          match.killDetails.some(k => sniperPlayerIds.value.has(k.victimId)) ||
-          match.deathDetails.some(d => sniperPlayerIds.value.has(d.killerId))
+          match.killDetails.some((k) => sniperPlayerIds.value.has(k.victimId)) ||
+          match.deathDetails.some((d) => sniperPlayerIds.value.has(d.killerId))
         if (hasSniper) count++
       })
     })
     return count
   })
 
-  // 动作
-  async function queryDeathNote(name: string, page = 1, pageSize = 30) {
+  // 内部：拉取比赛 + 狙击数据，统一写入 days / sniperPlayerIds
+  async function fetchMatchesAndSnipers(
+    name: string,
+    params: { page?: number; pageSize?: number; date?: string; startDate?: string; endDate?: string },
+  ) {
     loading.value = true
     error.value = ''
-    nickname.value = name
-
     try {
       const [data, sniperData] = await Promise.all([
-        fetchMatches(name, { page, pageSize }),
+        fetchMatches(name, params),
         fetchSnipers(name),
       ])
 
       if (sniperData.success && sniperData.snipers) {
         snipers.value = sniperData.snipers
         sniperPlayerIds.value = new Set(
-          sniperData.snipers.map(s => s.killerId).filter(id => !!id)
+          sniperData.snipers.map((s) => s.killerId).filter((id) => !!id),
         )
       }
 
       if (!data.success) {
         error.value = data.message || '请求失败'
-        return
+        return null
       }
-
-      totalMatches.value = data.totalMatches
-      totalKills.value = data.totalKills
-      totalDeaths.value = data.totalDeaths
-      startDate.value = data.startDate || ''
-      endDate.value = data.endDate || ''
-      allDaysData.value = data.days
-      days.value = data.days
-      pageNickname.value = name
-      shareLink.value = window.location.origin + '/n/' + encodeURIComponent(name)
-
-      // 提取可用日期
-      availableDates.value = data.days.map(day => day.date)
-      winDates.value = data.days
-        .filter(day => day.matches.some(m => m.won))
-        .map(day => day.date)
+      return data
     } catch (e: any) {
       error.value = e.message || '网络错误'
+      return null
     } finally {
       loading.value = false
     }
   }
 
+  async function queryDeathNote(name: string, page = 1, pageSize = 30) {
+    nickname.value = name
+    const data = await fetchMatchesAndSnipers(name, { page, pageSize })
+    if (!data) return
+
+    startDate.value = data.startDate || ''
+    endDate.value = data.endDate || ''
+    lifetimeTotals.value = {
+      kills: data.totalKills,
+      deaths: data.totalDeaths,
+      matches: data.totalMatches,
+    }
+    allDaysData.value = data.days
+    days.value = data.days
+    pageNickname.value = name
+    shareLink.value = window.location.origin + '/n/' + encodeURIComponent(name)
+
+    // 提取可用日期
+    availableDates.value = data.days.map((day) => day.date)
+    winDates.value = data.days
+      .filter((day) => day.matches.some((m) => m.won))
+      .map((day) => day.date)
+  }
+
   async function queryByDate(name: string, date: string) {
-    loading.value = true
-    error.value = ''
-
-    try {
-      const [data, sniperData] = await Promise.all([
-        fetchMatches(name, { date }),
-        fetchSnipers(name),
-      ])
-
-      if (sniperData.success && sniperData.snipers) {
-        sniperPlayerIds.value = new Set(
-          sniperData.snipers.map(s => s.killerId).filter(id => !!id)
-        )
-      }
-
-      if (!data.success) return
+    const data = await fetchMatchesAndSnipers(name, { date })
+    if (data) {
       days.value = data.days
-    } catch (e: any) {
-      error.value = e.message
-    } finally {
-      loading.value = false
+      lifetimeTotals.value = { kills: data.totalKills, deaths: data.totalDeaths, matches: data.totalMatches }
     }
   }
 
   async function queryByDateRange(name: string, start: string, end: string) {
-    loading.value = true
-    error.value = ''
-
-    try {
-      const [data, sniperData] = await Promise.all([
-        fetchMatches(name, { startDate: start, endDate: end }),
-        fetchSnipers(name),
-      ])
-
-      if (sniperData.success && sniperData.snipers) {
-        sniperPlayerIds.value = new Set(
-          sniperData.snipers.map(s => s.killerId).filter(id => !!id)
-        )
-      }
-
-      if (!data.success) return
+    const data = await fetchMatchesAndSnipers(name, { startDate: start, endDate: end })
+    if (data) {
       days.value = data.days
-    } catch (e: any) {
-      error.value = e.message
-    } finally {
-      loading.value = false
+      lifetimeTotals.value = { kills: data.totalKills, deaths: data.totalDeaths, matches: data.totalMatches }
     }
   }
 

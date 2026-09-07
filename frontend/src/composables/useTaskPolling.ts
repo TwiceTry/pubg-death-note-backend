@@ -1,5 +1,22 @@
 import { ref, onUnmounted } from 'vue'
 import { fetchTaskStatus } from '@/api/admin'
+import type { Task } from '@/api/types'
+
+export function formatTaskResult(task: Task): string {
+  const r = task.result || {}
+  switch (task.type) {
+    case 'sync_local_matches':
+      return `同步完成！比赛数: ${r.totalMatches}, 新增: ${r.newMatches}, 更新: ${r.updatedMatches}`
+    case 'death_note_generate':
+    case 'death_note_force_generate':
+    case 'death_note_resume':
+      return `生成完成！用户: ${r.nickname}, 比赛数: ${r.totalMatches}, 处理: ${r.processedMatches}`
+    case 'death_note_incremental_update':
+      return `增量更新完成！用户: ${r.nickname}, API获取: ${r.totalMatches}, 处理: ${r.processedMatches}`
+    default:
+      return r.message || '完成'
+  }
+}
 
 export function useTaskPolling() {
   const progress = ref(0)
@@ -37,7 +54,7 @@ export function useTaskPolling() {
 
         if (task.status === 'completed') {
           stop()
-          result.value = task.result?.message || '完成'
+          result.value = formatTaskResult(task)
           if (onSuccess) onSuccess(task.result)
         } else if (task.status === 'failed') {
           stop()

@@ -129,6 +129,10 @@ export interface DeathNotePaginatedResponse {
   pageSize: number;
   totalPages: number;
   days: DayMatchGroup[];
+  // 终身/区间汇总统计（由后端按全部日期计算，前端优先使用，避免面板空白）
+  totalKills?: number;
+  totalDeaths?: number;
+  totalMatches?: number;
 }
 
 export interface SniperPlayer {
