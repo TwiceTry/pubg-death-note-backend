@@ -1,3 +1,4 @@
+import { SnipingModule } from '../sniping/sniping.module';
 import { Module } from '@nestjs/common';
 import { PubgApiService } from './pubg-api.service';
 import { PubgUserService } from './pubg-user.service';
@@ -15,7 +16,7 @@ import { PubgTaskController } from './pubg-task.controller';
 import { TaskModule } from '../task/task.module';
 
 @Module({
-  imports: [TaskModule],
+  imports: [TaskModule, SnipingModule],
   controllers: [PubgMatchController, PubgTaskController],
   providers: [
     PubgApiService,

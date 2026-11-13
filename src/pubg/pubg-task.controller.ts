@@ -99,12 +99,20 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/telemetry/reparse/match/:matchId
    */
   @Post('telemetry/reparse/match/:matchId')
-  async reparseMatchTelemetry(@Param('matchId') matchId: string): Promise<Record<string, any>> {
+  async reparseMatchTelemetry(
+    @Param('matchId') matchId: string,
+    @Query('forceRefresh') forceRefresh?: string,
+  ): Promise<Record<string, any>> {
     validateMatchId(matchId);
 
-    const result = await this.pubgMatchService.reparseMatchTelemetry(matchId) as unknown as AsyncTaskResult;
+    // 默认用本地缓存重解析；传 forceRefresh=true 才备份旧文件并从 API 重新下载
+    const refresh = forceRefresh === 'true' || forceRefresh === '1';
+    const result = await this.pubgMatchService.reparseMatchTelemetry(matchId, refresh) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Match telemetry reparse task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      refresh ? 'Match telemetry re-download task created' : 'Match telemetry reparse task created',
+    );
   }
 
   // ============================================================

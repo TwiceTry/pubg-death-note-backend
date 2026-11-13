@@ -19,6 +19,20 @@
       />
     </div>
 
+    <!-- 狙击分析总览：算法榜单的入口（原先的"相互击杀≥2次"名单已废弃） -->
+    <div class="sniping-overview" v-if="store.pageNickname && store.snipingReady" @click="goSniping">
+      <div class="so-title">狙击分析</div>
+      <div class="so-counts">
+        <span class="so-item alarm">预警 {{ store.snipingCounts.alarm || 0 }}</span>
+        <span class="so-item watch">观察 {{ store.snipingCounts.watch || 0 }}</span>
+        <span class="so-item prelim">落点预警 {{ store.snipingCounts.prelim || 0 }}</span>
+      </div>
+      <div class="so-right">
+        <span class="so-time" v-if="store.snipingUpdatedAt">最近分析 {{ store.snipingUpdatedAt.slice(0, 10) }}</span>
+        <span class="so-go">查看榜单 →</span>
+      </div>
+    </div>
+
     <!-- 结果区域 -->
     <div class="result" :class="{ show: true }">
       <div class="loading" v-if="store.loading">加载中</div>
@@ -60,11 +74,13 @@ import { useRoute } from 'vue-router'
 import { useDeathNoteStore } from '@/stores/death-note'
 import { useCalendarStore } from '@/stores/calendar'
 import { useFormat } from '@/composables/useFormat'
+import { useRouter } from 'vue-router'
 import { sniperIdsKey } from '@/composables/sniperIds'
 import StatsPanel from '@/components/StatsPanel.vue'
 import DayCard from '@/components/DayCard.vue'
 import DeathNoteCalendar from './DeathNoteCalendar.vue'
 
+const router = useRouter()
 const props = defineProps<{ nickname?: string }>()
 const emit = defineEmits<{ 'query-done': [nickname: string] }>()
 
@@ -75,6 +91,11 @@ const route = useRoute()
 
 // 狙击手集合：deathnote 查询会整体替换该 Set，用 computed 保持注入响应式
 provide(sniperIdsKey, computed(() => store.sniperPlayerIds))
+
+function goSniping() {
+  if (!store.pageNickname) return
+  router.push({ name: 'sniping', params: { nickname: store.pageNickname } })
+}
 
 const inputNickname = ref('')
 
@@ -146,3 +167,52 @@ watch(() => props.nickname, async (newNick) => {
   }
 })
 </script>
+
+<style scoped>
+.sniping-overview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  background: #151515;
+  border: 1px solid #242424;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.sniping-overview:hover {
+  border-color: #3a3a3a;
+}
+.so-title {
+  font-size: 13px;
+  color: #e6e6e6;
+  font-weight: 600;
+}
+.so-counts {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+}
+.so-item.alarm {
+  color: #ff6b6b;
+}
+.so-item.watch {
+  color: #feca57;
+}
+.so-item.prelim {
+  color: #48dbfb;
+}
+.so-right {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+  color: #8b8b8b;
+}
+.so-go {
+  color: #6ab0ff;
+}
+</style>

@@ -78,9 +78,11 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1');
 
   const httpAdapter = app.getHttpAdapter();
-  httpAdapter.get('/n/:nickname', (req: any, res: any) => {
-    res.sendFile(join(publicPath, 'index.html'));
-  });
+  // SPA 回退：客户端的子路由（如 /n/:nickname/victim、/n/:nickname/sniping）也必须能直接打开，
+  // 否则刷新或分享深链会 404。这里统一用通配匹配。
+  const sendIndex = (_req: any, res: any) => res.sendFile(join(publicPath, 'index.html'));
+  httpAdapter.get('/n/:nickname', sendIndex);
+  httpAdapter.get('/n/:nickname/*splat', sendIndex);
 
   logger.log(`Starting server on port ${process.env.PORT ?? 3000}`, 'Bootstrap');
 

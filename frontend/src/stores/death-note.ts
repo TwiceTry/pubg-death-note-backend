@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { DayData, SniperInfo } from '@/api/types'
-import { fetchMatches, fetchSnipers, fetchAvailableDates } from '@/api/death-note'
+import { fetchMatches, fetchAvailableDates } from '@/api/death-note'
+import { fetchSnipingBoard, fetchSnipingStatus } from '@/api/sniping'
 
 export const useDeathNoteStore = defineStore('death-note', () => {
   // 状态
@@ -11,6 +12,10 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const allDaysData = ref<DayData[]>([])
   const snipers = ref<SniperInfo[]>([])
   const sniperPlayerIds = ref<Set<string>>(new Set())
+  // 狙击分析总览（供死亡笔记页顶部展示）
+  const snipingReady = ref(false)
+  const snipingCounts = ref<Record<string, number>>({ alarm: 0, watch: 0, prelim: 0, normal: 0 })
+  const snipingUpdatedAt = ref<string | null>(null)
   const availableDates = ref<string[]>([])
   const winDates = ref<string[]>([])
   // 后端会在响应中尽量提供 totalKills/totalDeaths/totalMatches（按全部/区间日期汇总）。
@@ -82,17 +87,26 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     loading.value = true
     error.value = ''
     try {
-      const [data, sniperData] = await Promise.all([
+      // 狙击者名单改为来自行为分析算法（原先的"相互击杀≥2次"规则已废弃）：
+      // 只有分析判定为 预警(alarm) / 观察(watch) 的才在死亡笔记里打标，
+      // "落点预警(prelim)" 属于弱证据，不进标记，避免噪声。
+      const [data, board, st] = await Promise.all([
         fetchMatches(name, params),
-        fetchSnipers(name),
+        fetchSnipingBoard(name, { limit: 200 }).catch(() => ({ rows: [] as any[] })),
+        fetchSnipingStatus(name).catch(() => null),
       ])
 
-      if (sniperData.success && sniperData.snipers) {
-        snipers.value = sniperData.snipers
-        sniperPlayerIds.value = new Set(
-          sniperData.snipers.map((s) => s.killerId).filter((id) => !!id),
-        )
-      }
+      const rows = (board as any)?.rows || []
+      sniperPlayerIds.value = new Set(
+        rows
+          .filter((r: any) => r.level === 'alarm' || r.level === 'watch')
+          .map((r: any) => r.suspectUserId)
+          .filter((id: string) => !!id),
+      )
+      snipers.value = []
+      snipingReady.value = !!st?.ready
+      if (st?.counts) snipingCounts.value = st.counts
+      snipingUpdatedAt.value = st?.lastIngestAt || null
 
       if (!data.success) {
         error.value = data.message || '请求失败'
@@ -170,6 +184,9 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     allDaysData,
     snipers,
     sniperPlayerIds,
+    snipingReady,
+    snipingCounts,
+    snipingUpdatedAt,
     availableDates,
     winDates,
     totalMatches,

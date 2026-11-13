@@ -8,6 +8,8 @@ import { PubgApiService } from './pubg-api.service';
 import { PubgUserService } from './pubg-user.service';
 import { MatchDataResult, TelemetryKillEventV2, TelemetryEvent } from './pubg.interfaces';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { readTelemetryFile, writeTelemetryFile } from '../common/telemetry-io';
+import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import { cache } from '../common/cache.utils';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -35,6 +37,7 @@ export class PubgMatchService {
     private taskService: TaskService,
     private generationService: DeathNoteGenerationService,
     private userMatchService: UserMatchService,
+    private sniping: SnipingService,
     private logger: DualOutputLoggerService,
   ) {
     const gameDataDir = this.configService.get<string>('GAME_DATA_DIR', './game-data');
@@ -87,12 +90,71 @@ export class PubgMatchService {
     this.ensureDirectoriesExist(datedPaths);
     await this.saveMatchData(matchData, telemetryEvents, datedPaths);
 
+    // 顺手做狙击行为分析（遥测已在内存，单场约 100ms，省去二次读盘）
+    await this.ingestSnipingForMatch(matchData, telemetryEvents);
+
     return {
       attributes: matchData.data.attributes,
       included: matchData.included,
       telemetryEvents,
       dataPath: datedPaths.matchFilePath,
     };
+  }
+
+  // ============================================================
+  // 狙击行为分析（算法在 src/sniping/core）
+  // ============================================================
+
+  /**
+   * 对本场所有"已在狙击分析名单里"的玩家（= 生成过死亡笔记的人）各更新一次嫌疑状态。
+   *
+   * 注意：
+   *  - 只有 SniperTarget 里存在的玩家才处理，普通对局不做任何事；
+   *  - 整段用 try/catch 包住，**分析失败绝不能影响比赛数据的下载与落库**。
+   */
+  async ingestSnipingForMatch(matchData: any, telemetryEvents: any[]): Promise<void> {
+    try {
+      const participants: Array<{ userId: string; nickname: string }> = [];
+      for (const inc of matchData?.included ?? []) {
+        if (inc?.type !== 'participant') continue;
+        const pid = inc?.attributes?.stats?.playerId;
+        const name = inc?.attributes?.stats?.name;
+        if (pid && name) participants.push({ userId: pid, nickname: name });
+      }
+      if (!participants.length) return;
+
+      const targets = await this.prisma.sniperTarget.findMany({
+        where: { userId: { in: participants.map((x) => x.userId) } },
+        select: { userId: true, nickname: true },
+      });
+      if (!targets.length) return;
+
+      const playedAt = matchData?.data?.attributes?.createdAt
+        ? Date.parse(matchData.data.attributes.createdAt)
+        : null;
+      const matchId = matchData?.data?.id;
+
+      for (const t of targets) {
+        const r = await this.sniping.ingestMatch({
+          userId: t.userId,
+          nickname: t.nickname,
+          matchId,
+          telemetryEvents,
+          playedAt,
+        });
+        if (r.transitions.length) {
+          this.logger.log(
+            `[狙击] ${t.nickname} 分析后档位变化：` +
+              r.transitions.map((x) => `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`).join('，'),
+          );
+        }
+      }
+    } catch (e) {
+      const err = e as Error;
+      this.logger.warn(
+        `[狙击] 分析失败但不影响主流程：${err?.message || err?.name || String(e)}`,
+      );
+    }
   }
 
   // ============================================================
@@ -393,8 +455,9 @@ export class PubgMatchService {
    * 重解析单场比赛遥测数据
    * 
    * 功能说明：
-   * - 删除本地缓存
-   * - 重新从 API 获取比赛数据
+   * - **默认保留本地缓存**：有本地文件就用本地重解析（不联网）
+   * - 仅当 forceRefresh=true 时，把旧文件改名备份后从 API 重新下载
+   * - 遥测是官方只保留 14~30 天的唯一长期证据，删了补不回来
    * - 重新解析击杀事件
    * 
    * @param matchId - 比赛 ID
@@ -409,23 +472,34 @@ export class PubgMatchService {
       ...(result as Record<string, unknown>),
     }),
   })
-  async reparseMatchTelemetry(matchId: string): Promise<{ success: boolean; matchId: string; message: string }> {
+  async reparseMatchTelemetry(
+    matchId: string,
+    forceRefresh = false,
+  ): Promise<{ success: boolean; matchId: string; message: string }> {
     try {
       const dataFileName = `${matchId}.json`;
 
       const matchFile = this.findMatchFile(this.matchBaseDir, dataFileName);
       const telemetryFile = this.findMatchFile(this.telemetryBaseDir, dataFileName);
 
-      if (matchFile) {
-        fs.unlinkSync(matchFile);
+      // 默认**不删除**本地缓存：有本地文件就本地重解析（不联网、不破坏历史数据）。
+      // 只有显式 forceRefresh 时，才把旧文件**改名备份**（而非删除），再从 API 重新下载。
+      if (forceRefresh) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        for (const f of [matchFile, telemetryFile]) {
+          if (f) fs.renameSync(f, `${f}.bak.${stamp}`);
+        }
+        this.logger.log(`[reparse] ${matchId} 强制刷新：本地缓存已备份为 .bak.${stamp}（未删除）`);
       }
-      if (telemetryFile) {
-        fs.unlinkSync(telemetryFile);
-      }
+      const useLocal = !!matchFile && !!telemetryFile && !forceRefresh;
+      this.logger.log(`[reparse] ${matchId} 数据来源：${useLocal ? '本地缓存' : 'PUBG API'}`);
 
       const matchData = await this.getMatchOriginalData(matchId);
 
       if (matchData.telemetryEvents?.length > 0) {
+        // 顺序：先狙击分析，再击杀事件。
+        // 反序时（击杀解析的交互式事务之后）狙击写入会静默失效，实测见 NOTES。
+        await this.ingestSnipingForMatch(matchData, matchData.telemetryEvents);
         await this.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
       }
 
@@ -548,9 +622,15 @@ export class PubgMatchService {
    * @returns 文件路径，不存在返回 null
    */
   private findMatchFile(baseDir: string, fileName: string): string | null {
-    const directPath = path.join(baseDir, fileName);
-    if (fs.existsSync(directPath)) {
-      return directPath;
+    // 遥测压缩后是 <matchId>.json.gz；比赛元数据仍是 <matchId>.json。
+    // 两种后缀都找，兼容历史明文文件。
+    const names = [fileName, `${fileName}.gz`];
+
+    for (const n of names) {
+      const directPath = path.join(baseDir, n);
+      if (fs.existsSync(directPath)) {
+        return directPath;
+      }
     }
 
     if (!fs.existsSync(baseDir)) {
@@ -563,9 +643,11 @@ export class PubgMatchService {
     });
 
     for (const dateDir of dateDirs) {
-      const filePath = path.join(baseDir, dateDir, fileName);
-      if (fs.existsSync(filePath)) {
-        return filePath;
+      for (const n of names) {
+        const filePath = path.join(baseDir, dateDir, n);
+        if (fs.existsSync(filePath)) {
+          return filePath;
+        }
       }
     }
 
@@ -624,7 +706,7 @@ export class PubgMatchService {
 
       if (matchFile && telemetryFile) {
         const matchData = JSON.parse(fs.readFileSync(matchFile, 'utf-8'));
-        const telemetryEvents = JSON.parse(fs.readFileSync(telemetryFile, 'utf-8'));
+        const telemetryEvents = readTelemetryFile(telemetryFile) as any[];
 
         return {
           attributes: matchData.data.attributes,
@@ -648,8 +730,15 @@ export class PubgMatchService {
    * @param paths - 文件路径对象
    */
   private async saveMatchData(matchData: any, telemetryEvents: any[], paths: MatchPaths): Promise<void> {
+    // 比赛元数据很小（约 150KB），保持可读的缩进格式便于排查
     fs.writeFileSync(paths.matchFilePath, JSON.stringify(matchData, null, 2));
-    fs.writeFileSync(paths.telemetryFilePath, JSON.stringify(telemetryEvents, null, 2));
+
+    // 遥测是唯一的长期证据（官方只保留 14~30 天），必须永久保存。
+    // 转为「紧凑 JSON + gzip」：实测体积约为原来的 1/8~1/10，文件名不变。
+    const { raw, stored, path: writtenPath } = writeTelemetryFile(paths.telemetryFilePath, telemetryEvents);
+    this.logger.debug(
+      `遥测已压缩落盘 ${writtenPath}: ${(raw / 1048576).toFixed(1)}MB → ${(stored / 1048576).toFixed(1)}MB（${((stored / Math.max(raw, 1)) * 100).toFixed(1)}%）`,
+    );
   }
 
   // ============================================================
@@ -767,6 +856,8 @@ export class PubgMatchService {
         event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
       ).length;
       await this.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
+        // 重解析路径同样补做狙击分析（用于历史数据回填）
+        await this.ingestSnipingForMatch(matchData, matchData.telemetryEvents);
     }
 
     return {

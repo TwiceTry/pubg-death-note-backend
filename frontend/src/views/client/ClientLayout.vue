@@ -14,7 +14,7 @@
 
     <div class="tabs">
       <button class="tab" :class="{ active: currentTab === 'deathnote' }" @click="switchTab('deathnote')">死亡笔记</button>
-      <button class="tab" :class="{ active: currentTab === 'victim' }" @click="switchTab('victim')">查询相互击杀记录</button>
+      <button class="tab" :class="{ active: currentTab === 'sniping' }" @click="switchTab('sniping')">狙击分析</button>
     </div>
 
     <router-view :nickname="routeNickname" @query-done="onQueryDone" />
@@ -43,11 +43,8 @@ const routeNickname = computed(() => {
 
 function switchTab(tab: string) {
   currentTab.value = tab
-  if (tab === 'deathnote') {
-    router.replace({ name: 'deathnote', params: { nickname: routeNickname.value } })
-  } else {
-    router.replace({ name: 'victim', params: { nickname: routeNickname.value } })
-  }
+  const name = tab === 'deathnote' ? 'deathnote' : 'sniping'
+  router.replace({ name, params: { nickname: routeNickname.value } })
 }
 
 function onQueryDone(nickname: string) {
@@ -73,6 +70,7 @@ onMounted(async () => {
 
 watch(() => route.name, (name) => {
   if (name === 'victim') currentTab.value = 'victim'
+  else if (name === 'sniping' || name === 'sniping-suspect') currentTab.value = 'sniping'
   else currentTab.value = 'deathnote'
 }, { immediate: true })
 </script>

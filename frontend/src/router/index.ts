@@ -22,6 +22,16 @@ const router = createRouter({
           name: 'victim',
           component: () => import('@/views/client/VictimQueryView.vue'),
         },
+        {
+          path: 'sniping',
+          name: 'sniping',
+          component: () => import('@/views/client/SnipingView.vue'),
+        },
+        {
+          path: 'sniping/:suspect',
+          name: 'sniping-suspect',
+          component: () => import('@/views/client/SnipingSuspectView.vue'),
+        },
       ],
     },
     {
