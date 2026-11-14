@@ -79,11 +79,39 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     }
     if (!participants.length) return;
 
-    // 只有被监控的目标玩家才需要分析（其余人是嫌疑人，跟着目标走）
-    const targets = await this.prisma.sniperTarget.findMany({
-      where: { userId: { in: participants.map((x) => x.userId) } },
+    // 只有被监控的目标玩家才需要分析（其余人是嫌疑人，跟着目标走）。
+    //
+    // ⚠️ 这里不能只查已存在的 target——那会形成死锁：
+    //   分析需要 target 存在，而 target 只在 ingestMatch 里创建（= 分析内部）。
+    //   新环境从来没跑过分析 → sniper_targets 空 → 每场都跳过 → 永远空。
+    //   实测：生产环境死亡笔记有 17 场，狙击分析却始终 ready=false。
+    //
+    // 正确语义：参与本场、且已建立死亡笔记的用户，就是要监控的目标。
+    // 缺 target 就地创建（ensureTarget 是幂等的）。
+    const participantIds = participants.map((x) => x.userId);
+    const nicknameById = new Map(participants.map((x) => [x.userId, x.nickname]));
+
+    const existing = await this.prisma.sniperTarget.findMany({
+      where: { userId: { in: participantIds } },
       select: { userId: true, nickname: true },
     });
+    const known = new Set(existing.map((t) => t.userId));
+
+    const generated = await this.prisma.deathNoteGeneration.findMany({
+      where: { userId: { in: participantIds } },
+      select: { userId: true },
+    });
+    for (const g of generated) {
+      if (known.has(g.userId)) continue;
+      const nick = nicknameById.get(g.userId);
+      if (!nick) continue;
+      await this.sniping.ensureTarget(g.userId, nick);
+      existing.push({ userId: g.userId, nickname: nick });
+      known.add(g.userId);
+      this.logger.log(`[狙击] 为 ${nick} 建立分析目标（首次）`);
+    }
+
+    const targets = existing;
     if (!targets.length) return;
 
     for (const t of targets) {
