@@ -318,13 +318,35 @@ export class PubgMatchService {
       return;
     }
 
+    // 按 (victimId, timestamp) 去重。
+    //
+    // PUBG 遥测里确实存在完全重复的击杀事件——僵尸模式最典型：
+    // 同一毫秒同一玩家击杀 Monster.Zombie-1，会原样上报两次。
+    // 而唯一约束是 (matchId, victimId, timestamp)，不含 killerId，
+    // 两条一模一样的数据必然撞车 → createMany 直接抛 P2002，整场写入回滚。
+    //
+    // 不能靠 createMany({ skipDuplicates })：Prisma 的 SQLite 连接器不支持这个选项。
+    const seen = new Set<string>();
+    const uniqueEvents = parsedEvents.filter((p) => {
+      const key = `${p.victimId}|${p.timestamp.getTime()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const dupCount = parsedEvents.length - uniqueEvents.length;
+    if (dupCount > 0) {
+      this.logger.log(
+        `Dropped ${dupCount} duplicated kill events for match ${matchId} (same victim at same ms)`,
+      );
+    }
+
     await this.prisma.$transaction(async (tx) => {
       await tx.killEvent.deleteMany({
         where: { matchId },
       });
 
       await tx.killEvent.createMany({
-        data: parsedEvents.map(parsed => ({
+        data: uniqueEvents.map(parsed => ({
           matchId,
           killerId: parsed.killerId,
           killerName: parsed.killerName,
@@ -338,7 +360,7 @@ export class PubgMatchService {
       });
     });
 
-    this.logger.log(`Successfully saved ${parsedEvents.length} kill events for match ${matchId}`);
+    this.logger.log(`Successfully saved ${uniqueEvents.length} kill events for match ${matchId}`);
   }
 
   // ============================================================
