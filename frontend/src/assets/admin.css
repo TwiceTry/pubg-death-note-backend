@@ -3,8 +3,8 @@
 
 .admin-layout {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: #f5f7fa;
-  color: #333;
+  background: #f7f8fa;
+  color: #111827;
   display: flex;
   min-height: 100vh;
 }
@@ -13,7 +13,7 @@
 
 .admin-layout .sidebar {
   width: 220px;
-  background: #1a1a2e;
+  background: #111827;
   color: #fff;
   display: flex;
   flex-direction: column;
@@ -53,9 +53,9 @@
 
 .admin-layout .nav-item.active,
 .admin-layout .nav-item.router-link-active {
-  background: #16213e;
-  color: #4facfe;
-  border-left: 3px solid #4facfe;
+  background: #1f2937;
+  color: #3b82f6;
+  border-left: 3px solid #3b82f6;
 }
 
 /* ==================== 主内容区 ==================== */
@@ -70,7 +70,7 @@
 .admin-layout .topbar {
   background: #fff;
   padding: 16px 24px;
-  border-bottom: 1px solid #e8e8e8;
+  border-bottom: 1px solid #e5e7eb;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
   display: flex;
   align-items: center;
@@ -80,7 +80,7 @@
 .admin-layout .topbar h1 {
   font-size: 20px;
   font-weight: 600;
-  color: #1a1a2e;
+  color: #111827;
 }
 
 .admin-layout .token-input-group {
@@ -91,7 +91,7 @@
 
 .admin-layout .token-input {
   padding: 6px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid #d1d5db;
   border-radius: 4px;
   font-size: 13px;
   width: 200px;
@@ -100,7 +100,7 @@
 }
 
 .admin-layout .token-input:focus {
-  border-color: #4facfe;
+  border-color: #3b82f6;
 }
 
 .admin-layout .content-area {
@@ -119,7 +119,7 @@
 
 .admin-layout .card-header {
   padding: 16px 20px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid #f1f2f4;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -135,7 +135,7 @@
 }
 
 .admin-layout .card-body .desc {
-  color: #666;
+  color: #4b5563;
   font-size: 14px;
   margin-bottom: 16px;
 }
@@ -158,7 +158,7 @@
   width: 100%;
   max-width: 400px;
   padding: 10px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid #d1d5db;
   border-radius: 6px;
   font-size: 14px;
   transition: border-color 0.2s;
@@ -166,7 +166,7 @@
 
 .admin-layout .form-group input:focus {
   outline: none;
-  border-color: #4facfe;
+  border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgba(79, 172, 254, 0.1);
 }
 
@@ -195,7 +195,7 @@
 }
 
 .admin-layout .btn-primary {
-  background: #4facfe;
+  background: #3b82f6;
   color: #fff;
 }
 
@@ -242,14 +242,14 @@
 .admin-layout .progress-bar {
   flex: 1;
   height: 8px;
-  background: #e8e8e8;
+  background: #e5e7eb;
   border-radius: 4px;
   overflow: hidden;
 }
 
 .admin-layout .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #4facfe, #00f2fe);
+  background: linear-gradient(90deg, #3b82f6, #00f2fe);
   border-radius: 4px;
   transition: width 0.3s;
   width: 0%;
@@ -257,7 +257,7 @@
 
 .admin-layout .progress-text {
   font-size: 14px;
-  color: #666;
+  color: #4b5563;
   min-width: 40px;
 }
 
@@ -271,15 +271,15 @@
 }
 
 .admin-layout .result-box.success {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: #ecfdf5;
+  color: #047857;
   border: 1px solid #c8e6c9;
 }
 
 .admin-layout .result-box.error {
-  background: #ffebee;
+  background: #fef2f2;
   color: #c62828;
-  border: 1px solid #ffcdd2;
+  border: 1px solid #fecaca;
 }
 
 .admin-layout .result-box.info {
@@ -297,7 +297,7 @@
 
 .admin-layout .task-item {
   padding: 14px 16px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid #f1f2f4;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -305,7 +305,7 @@
 }
 
 .admin-layout .task-item:hover {
-  background: #f8f9fa;
+  background: #fafbfc;
 }
 
 .admin-layout .task-item:last-child {
@@ -319,7 +319,7 @@
 .admin-layout .task-type {
   font-weight: 500;
   font-size: 14px;
-  color: #333;
+  color: #111827;
 }
 
 .admin-layout .task-time {
@@ -338,23 +338,23 @@
 }
 
 .admin-layout .task-status.completed {
-  background: #d4edda;
-  color: #155724;
+  background: #ecfdf5;
+  color: #047857;
 }
 
 .admin-layout .task-status.running {
-  background: #cce5ff;
-  color: #004085;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 .admin-layout .task-status.failed {
-  background: #f8d7da;
-  color: #721c24;
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 .admin-layout .task-status.pending {
-  background: #fff3cd;
-  color: #856404;
+  background: #fffbeb;
+  color: #b45309;
 }
 
 .admin-layout .task-status.cancelled {
@@ -365,7 +365,7 @@
 .admin-layout .empty-state {
   text-align: center;
   padding: 40px;
-  color: #999;
+  color: #9ca3af;
   font-size: 14px;
 }
 
@@ -378,7 +378,7 @@
 }
 
 .admin-layout .death-note-table thead {
-  background: #f8f9fa;
+  background: #fafbfc;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -388,19 +388,19 @@
   padding: 12px 16px;
   text-align: left;
   font-weight: 600;
-  color: #333;
-  border-bottom: 2px solid #e8e8e8;
+  color: #111827;
+  border-bottom: 2px solid #e5e7eb;
   white-space: nowrap;
 }
 
 .admin-layout .death-note-table td {
   padding: 12px 16px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid #f1f2f4;
   vertical-align: middle;
 }
 
 .admin-layout .death-note-table tbody tr:hover {
-  background: #f8f9fa;
+  background: #fafbfc;
 }
 
 .admin-layout .nickname-cell {
@@ -408,7 +408,7 @@
 }
 
 .admin-layout .nickname-link {
-  color: #1a1a2e;
+  color: #111827;
   text-decoration: none;
   transition: color 0.2s;
 }
@@ -429,13 +429,13 @@
 }
 
 .admin-layout .status-badge.completed {
-  background: #d4edda;
-  color: #155724;
+  background: #ecfdf5;
+  color: #047857;
 }
 
 .admin-layout .status-badge.pending {
-  background: #fff3cd;
-  color: #856404;
+  background: #fffbeb;
+  color: #b45309;
 }
 
 .admin-layout .mini-progress {
@@ -446,7 +446,7 @@
 
 .admin-layout .mini-progress-bar {
   height: 6px;
-  background: #4facfe;
+  background: #3b82f6;
   border-radius: 3px;
   min-width: 60px;
   max-width: 120px;
@@ -455,7 +455,7 @@
 
 .admin-layout .mini-progress span {
   font-size: 12px;
-  color: #666;
+  color: #4b5563;
   min-width: 35px;
 }
 
@@ -468,13 +468,13 @@
 }
 
 .admin-layout .incremental-badge.enabled {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: #ecfdf5;
+  color: #047857;
 }
 
 .admin-layout .incremental-badge.disabled {
   background: #f5f5f5;
-  color: #999;
+  color: #9ca3af;
 }
 
 /* ==================== 分页 ==================== */
@@ -489,7 +489,7 @@
 
 .admin-layout .page-info {
   font-size: 14px;
-  color: #666;
+  color: #4b5563;
 }
 
 /* ==================== 响应式 ==================== */
@@ -520,4 +520,278 @@
   .admin-layout .form-group input {
     max-width: 100%;
   }
+}
+
+/* ==================== 视觉细则（覆盖上面的旧规则） ==================== */
+
+.admin-layout {
+  background: #f7f8fa;
+  color: #111827;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 卡片：更轻的边框 + 稍大圆角 */
+.admin-layout .card {
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow: none;
+  overflow: hidden;
+}
+.admin-layout .card + .card {
+  margin-top: 16px;
+}
+.admin-layout .card-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid #f1f2f4;
+  background: #fcfcfd;
+}
+.admin-layout .card-header h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #111827;
+}
+.admin-layout .card-body {
+  padding: 18px;
+}
+
+/* 按钮：统一高度与圆角 */
+.admin-layout .btn {
+  border-radius: 7px;
+  font-weight: 500;
+  transition: all 0.15s;
+}
+.admin-layout .btn + .btn {
+  margin-left: 8px;
+}
+
+/* 输入框 */
+.admin-layout .form-group input {
+  border-radius: 7px;
+  border-color: #d1d5db;
+}
+.admin-layout .form-group input:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+/* 表格：去掉斑马纹，用细线分隔，数字等宽 */
+.admin-layout table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.admin-layout table thead th {
+  background: #fafbfc;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+.admin-layout table tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #f1f2f4;
+  font-size: 13px;
+  color: #374151;
+}
+.admin-layout table tbody tr:last-child td {
+  border-bottom: none;
+}
+.admin-layout table tbody tr:hover td {
+  background: #fafbfc;
+}
+
+/* 侧边栏：中性深灰 + 左侧色条 */
+.admin-layout .sidebar {
+  background: #111827;
+  border-right: 1px solid #1f2937;
+}
+.admin-layout .sidebar-header {
+  border-bottom: 1px solid #1f2937;
+}
+.admin-layout .sidebar-header h2 {
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+.admin-layout .nav-item {
+  border-left: 3px solid transparent;
+  font-size: 13.5px;
+}
+.admin-layout .nav-item.active,
+.admin-layout .nav-item.router-link-active {
+  background: #1f2937;
+  color: #93c5fd;
+  border-left-color: #3b82f6;
+}
+
+/* topbar */
+.admin-layout .topbar {
+  border-bottom: 1px solid #e5e7eb;
+  box-shadow: none;
+  background: #fff;
+}
+.admin-layout .topbar h1 {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* 页面标题（AdminLayout 去掉了 topbar，每个页面自己带标题） */
+.admin-layout .page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.admin-layout .page-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #111827;
+}
+.admin-layout .page-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+/* ==================================================================
+   与 client.css 的隔离层
+   （client.css 在 main.ts 里全局引入，它的 .btn/.tab/.panel 会漏到管理端：
+    .btn 带 width:100% + clip-path 斜切 → 所有按钮变成全宽梯形）
+   ================================================================== */
+.admin-layout .btn {
+  width: auto;
+  clip-path: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 7px 15px;
+  border-radius: 8px;
+  margin-right: 0;
+  margin-bottom: 0;
+  background: #fff;
+  border: 1px solid #d1d5db;
+  color: #111827;
+}
+.admin-layout .btn:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+.admin-layout .btn-primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.admin-layout .btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+.admin-layout .btn-success {
+  background: #059669;
+  border-color: #059669;
+  color: #fff;
+}
+.admin-layout .btn-success:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+}
+.admin-layout .btn-danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+.admin-layout .btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.admin-layout .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.admin-layout .btn + .btn {
+  margin-left: 8px;
+}
+
+.admin-layout .tab,
+.admin-layout .panel {
+  clip-path: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: inherit;
+}
+.admin-layout .panel {
+  display: block;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+/* 旧布局残留：sticky 侧边栏已占位，不能再加 margin-left（否则内容被推到中间） */
+.admin-layout .main-content {
+  margin-left: 0;
+}
+
+/* 表单控件：明确的白底 + 清晰边界 */
+.admin-layout input[type='text'],
+.admin-layout input[type='password'],
+.admin-layout select {
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  color: #111827;
+  font-size: 13px;
+  padding: 8px 11px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.admin-layout input[type='text']:focus,
+.admin-layout input[type='password']:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.admin-layout input::placeholder {
+  color: #9ca3af;
+}
+.admin-layout .form-group label {
+  display: block;
+  font-size: 12px;
+  color: #6b7280;
+  margin-bottom: 6px;
+}
+.admin-layout .form-group input {
+  max-width: 320px;
+}
+
+/* 卡片标题不再被按钮挤成两行 */
+.admin-layout .card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-layout .card-header h3 {
+  white-space: nowrap;
+}
+
+/* 卡片在白底上要能看出边界：极轻阴影 + 稍深的边框 */
+.admin-layout .card {
+  background: #fff;
+  border: 1px solid #e3e5e9;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+}
+.admin-layout .card + .card {
+  margin-top: 14px;
+}
+/* 表单标签不要被继承成大写 */
+.admin-layout .form-group label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: #6b7280;
 }

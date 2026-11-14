@@ -35,10 +35,195 @@ async function apiFetch(url: string, options: RequestInit = {}): Promise<Respons
   return res
 }
 
+// ==================== 概览 ====================
+
+export interface OverviewStats {
+  players: number
+  matches: number
+  targets: number
+  levels: { alarm: number; watch: number; prelim: number }
+  runningTasks: number
+}
+
+export async function fetchOverview(): Promise<{ success: boolean } & OverviewStats> {
+  const res = await apiFetch('/tasks/overview')
+  return res.json()
+}
+
+// ==================== 分析队列 ====================
+
+const ANALYSIS_BASE = '/api/v1/admin/analysis'
+
+async function analysisFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const res = await fetch(`${ANALYSIS_BASE}${url}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-admin-token': adminToken,
+      ...options.headers,
+    },
+  })
+  if (res.status === 401) {
+    throw new Error('鉴权失败，请检查 Admin Token')
+  }
+  return res
+}
+
+export interface AnalysisJob {
+  id: string
+  matchId: string
+  analyzer: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+  attempts: number
+  lastError: string | null
+  startedAt: string | null
+  finishedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AnalysisStats {
+  counts: { pending: number; running: number; done: number; failed: number }
+  total: number
+  queue: { pending: number; running: number }
+  analyzers: Array<{ name: string; order: number; enabled: boolean; mode: string }>
+  byAnalyzer: Array<{ analyzer: string; status: string; count: number }>
+}
+
+export async function fetchAnalysisStats(): Promise<AnalysisStats> {
+  const res = await analysisFetch('/stats')
+  return res.json()
+}
+
+export async function fetchAnalysisJobs(
+  params: { status?: string; page?: number; limit?: number } = {},
+): Promise<{ rows: AnalysisJob[]; total: number; page: number; totalPages: number }> {
+  const qs = new URLSearchParams()
+  if (params.status && params.status !== 'all') qs.set('status', params.status)
+  if (params.page) qs.set('page', String(params.page))
+  if (params.limit) qs.set('limit', String(params.limit))
+  const res = await analysisFetch(`/jobs?${qs.toString()}`)
+  return res.json()
+}
+
+export async function retryAnalysisJob(id: string): Promise<{ success: boolean; message: string }> {
+  const res = await analysisFetch(`/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
+  return res.json()
+}
+
+export async function retryAllFailedJobs(): Promise<{ success: boolean; count: number; message: string }> {
+  const res = await analysisFetch('/retry-failed', { method: 'POST' })
+  return res.json()
+}
+
 // ==================== 任务管理 ====================
 
-export async function fetchTaskList(page = 1, limit = 20): Promise<TaskListResponse> {
-  const res = await apiFetch(`/tasks/list?page=${page}&limit=${limit}`)
+/** 单场重解析（走分析管线：分析 → 击杀） */
+export async function reparseSingleMatch(matchId: string): Promise<{ success: boolean; taskId?: string }> {
+  const res = await apiFetch(`/tasks/telemetry/reparse/match/${encodeURIComponent(matchId)}`, {
+    method: 'POST',
+  })
+  return res.json()
+}
+
+export interface LocalMatchDay {
+  date: string
+  matchFiles: number
+  telemetryFiles: number
+  inDb: number
+}
+
+export async function fetchLocalMatches(): Promise<{
+  success: boolean
+  rows: LocalMatchDay[]
+  totalDates: number
+  totalFiles: number
+  totalInDb: number
+}> {
+  const res = await apiFetch('/tasks/local-matches')
+  return res.json()
+}
+
+export interface LocalMatchFile {
+  matchId: string
+  /** 比赛开始时间（UTC ISO） */
+  playedAt: string | null
+  mapName: string | null
+  gameMode: string | null
+  /** 参与人数 */
+  playerCount: number
+  inDb: boolean
+}
+
+export async function fetchLocalMatchDetail(date: string): Promise<{
+  success: boolean
+  date: string
+  rows: LocalMatchFile[]
+}> {
+  const res = await apiFetch(`/tasks/local-matches/${encodeURIComponent(date)}`)
+  return res.json()
+}
+
+export interface PlayerMatchRow {
+  matchId: string
+  playedAt: string | null
+  mapName: string | null
+  gameMode: string | null
+  ranking: number | null
+  won: boolean
+  /** 最后一次跑完分析管线的时间；null = 从未解析 */
+  analyzedAt: string | null
+  myKills: number
+  myDeaths: number
+  modules: {
+    meta: boolean
+    kills: number
+    sniping: number
+    snipingFollow: number
+    snipingDrop: number
+    snipingKill: number
+    snipingAlarm: number
+    asyncJobs: { total: number; done: number; failed: number; pending: number } | null
+  }
+}
+
+export async function fetchPlayerMatches(
+  nickname: string,
+  page = 1,
+  limit = 30,
+  filter = 'all',
+) {
+  const qs = new URLSearchParams({ page: String(page), limit: String(limit), filter })
+  const res = await apiFetch(
+    `/tasks/player/${encodeURIComponent(nickname)}/matches?${qs.toString()}`,
+  )
+  return res.json() as Promise<{
+    success: boolean
+    nickname: string
+    userId: string
+    total: number
+    page: number
+    totalPages: number
+    hasSnipingTarget: boolean
+    isGenerated: boolean
+    counts?: Record<string, number>
+    rows: PlayerMatchRow[]
+  }>
+}
+
+export async function deleteDeathNote(nickname: string): Promise<{ success: boolean; generations: number }> {
+  const res = await apiFetch(`/tasks/death-note/${encodeURIComponent(nickname)}`, { method: 'DELETE' })
+  return res.json()
+}
+
+export async function fetchTaskList(
+  page = 1,
+  limit = 20,
+  status = 'all',
+): Promise<TaskListResponse & { counts?: Record<string, number> }> {
+  const qs = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (status && status !== 'all') qs.set('status', status)
+  const res = await apiFetch(`/tasks/list?${qs.toString()}`)
   return res.json()
 }
 

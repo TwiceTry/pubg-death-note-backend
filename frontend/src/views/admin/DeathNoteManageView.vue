@@ -1,18 +1,29 @@
 <template>
   <div class="tab-panel active">
-    <!-- 生成/更新 -->
+    <div class="page-head">
+      <div>
+        <h2>玩家</h2>
+        <p class="page-sub">新建玩家，或对已有玩家执行增量 / 重新拉取 / 删除</p>
+      </div>
+    </div>
+
+    <!-- 新建：输入框只负责新生成，其他操作都在列表行上 -->
     <div class="card">
       <div class="card-header">
-        <h3>生成/更新死亡笔记</h3>
+        <h3>新建死亡笔记</h3>
       </div>
       <div class="card-body">
-        <div class="form-group">
-          <label>玩家昵称</label>
-          <input type="text" v-model="nickname" placeholder="输入 PUBG 昵称">
+        <div class="new-row">
+          <input
+            type="text"
+            v-model="nickname"
+            placeholder="输入 PUBG 昵称"
+            @keyup.enter="doGenerate"
+          />
+          <button class="btn btn-primary" :disabled="running || !nickname.trim()" @click="doGenerate">
+            初次生成
+          </button>
         </div>
-        <button class="btn btn-primary" :disabled="running" @click="doGenerate">初次生成</button>
-        <button class="btn btn-success" :disabled="running" @click="doIncremental">增量更新</button>
-        <button class="btn btn-danger" :disabled="running" @click="doForce">强制重新生成</button>
         <ProgressBar :percent="progress" :visible="running" />
         <div class="result-box" :class="resultClass" v-if="message">{{ message }}</div>
       </div>
@@ -34,16 +45,26 @@
               <th>最近任务</th>
               <th>进度</th>
               <th>每日增量</th>
-              <th>首次请求时间</th>
-              <th>上次更新时间</th>
+              <th>更新时间</th>
+              <th class="op-th">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="record in store.deathNoteRecords" :key="record.nickname">
               <td class="nickname-cell">
-                <a :href="'/n/' + encodeURIComponent(record.nickname)" target="_blank" class="nickname-link">
+                <router-link
+                  :to="{ name: 'admin-player-detail', params: { nickname: record.nickname } }"
+                  class="nickname-link"
+                >
                   {{ record.nickname }}
-                </a>
+                </router-link>
+                <a
+                  :href="'/n/' + encodeURIComponent(record.nickname)"
+                  target="_blank"
+                  class="ext-link"
+                  title="打开用户端页面"
+                  >↗</a
+                >
               </td>
               <td>
                 <span class="status-badge" :class="record.isGenerated ? 'completed' : 'pending'">
@@ -62,8 +83,20 @@
                   {{ record.dailyIncrementalEnabled ? '启用' : '禁用' }}
                 </span>
               </td>
-              <td>{{ formatDateTime(record.firstRequestTime) }}</td>
-              <td>{{ record.lastUpdateTime ? formatDateTime(record.lastUpdateTime) : '-' }}</td>
+              <td class="time-cell" :title="'首次：' + formatDateTime(record.firstRequestTime)">
+                {{ record.lastUpdateTime ? formatDateTime(record.lastUpdateTime) : '-' }}
+              </td>
+              <td class="op-cell">
+                <button class="op-btn" :disabled="busy === record.nickname" @click="rowIncremental(record.nickname)">
+                  增量
+                </button>
+                <button class="op-btn" :disabled="busy === record.nickname" @click="rowForce(record.nickname)">
+                  拉取
+                </button>
+                <button class="op-btn danger" :disabled="busy === record.nickname" @click="rowDelete(record.nickname)">
+                  删除
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -77,7 +110,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
-import { generateDeathNote, incrementalUpdate, forceGenerate } from '@/api/admin'
+import { generateDeathNote, incrementalUpdate, forceGenerate, deleteDeathNote } from '@/api/admin'
 import ProgressBar from '@/components/ProgressBar.vue'
 
 const store = useAdminStore()
@@ -85,13 +118,18 @@ const { progress, running, result, error, start } = useTaskPolling()
 const { formatTaskType, formatDateTime } = useFormat()
 
 const nickname = ref('')
+/** 正在操作的行（按昵称标记，避免整表锁死） */
+const busy = ref('')
 
-const message = computed(() => {
+const autoMessage = computed(() => {
   if (error.value) return error.value
   if (result.value) return result.value
   if (running.value) return '任务已创建，正在处理...'
   return ''
 })
+/** 行内操作给的提示（优先于任务轮询的提示） */
+const manualMessage = ref('')
+const message = computed(() => manualMessage.value || autoMessage.value)
 
 const resultClass = computed(() => {
   if (error.value) return 'error'
@@ -118,26 +156,58 @@ async function doGenerate() {
   }
 }
 
-async function doIncremental() {
-  if (!validateNickname()) return
+/** 行内操作：把三个动作统一成「对指定昵称执行」，避免依赖顶部输入框 */
+async function runFor(name: string, action: () => Promise<any>, label: string) {
+  if (busy.value) return
+  busy.value = name
+  error.value = ''
   try {
-    const data = await incrementalUpdate(nickname.value.trim())
+    const data = await action()
     if (!data.success) throw new Error('创建任务失败')
     start(data.taskId)
+    manualMessage.value = `${name}：${label}已开始`
   } catch (e: any) {
     error.value = e.message
+  } finally {
+    busy.value = ''
   }
 }
 
-async function doForce() {
-  if (!validateNickname()) return
-  if (!confirm('确定要强制重新生成吗？这将清除已有进度重新开始。')) return
+function rowIncremental(name: string) {
+  runFor(name, () => incrementalUpdate(name), '增量更新')
+}
+
+function rowForce(name: string) {
+  if (
+    !confirm(
+      `将从 PUBG API 重新下载「${name}」的全部比赛并重新解析。\n\n` +
+        '· 不会删除已有数据\n' +
+        '· 会消耗较多 API 额度（每场 2 次请求）\n\n确定继续？',
+    )
+  )
+    return
+  runFor(name, () => forceGenerate(name), '重新拉取')
+}
+
+async function rowDelete(name: string) {
+  if (
+    !confirm(
+      `确定删除「${name}」的死亡笔记？\n\n` +
+        '· 会删除生成记录和参赛关联\n' +
+        '· 比赛数据与狙击分析数据保留（重新生成时复用）\n\n此操作不可撤销。',
+    )
+  )
+    return
+  busy.value = name
   try {
-    const data = await forceGenerate(nickname.value.trim())
-    if (!data.success) throw new Error('创建任务失败')
-    start(data.taskId)
+    const r = await deleteDeathNote(name)
+    if (!r.success) throw new Error('删除失败')
+    await store.loadDeathNoteRecords()
+    manualMessage.value = `已删除 ${name}`
   } catch (e: any) {
     error.value = e.message
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -145,3 +215,71 @@ onMounted(() => {
   store.loadDeathNoteRecords()
 })
 </script>
+<style scoped>
+/* 新建行的输入框与按钮同排 */
+.new-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.new-row input {
+  flex: 1;
+  max-width: 320px;
+}
+
+/* 操作列 */
+.op-th {
+  text-align: right !important;
+  width: 168px;
+}
+.op-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+.op-btn {
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  color: #374151;
+  font-size: 12px;
+  padding: 3px 9px;
+  margin-left: 5px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.op-btn:hover:not(:disabled) {
+  border-color: #9ca3af;
+  background: #f9fafb;
+}
+.op-btn.danger {
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.op-btn.danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #ef4444;
+}
+.op-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mini-progress-bar {
+  background: #9ca3af;
+}
+.time-cell {
+  white-space: nowrap;
+  color: #6b7280;
+  font-size: 12.5px;
+}
+
+.ext-link {
+  margin-left: 5px;
+  font-size: 11px;
+  color: #9ca3af;
+  text-decoration: none;
+}
+.ext-link:hover {
+  color: #2563eb;
+}
+</style>

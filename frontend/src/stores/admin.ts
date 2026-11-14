@@ -12,16 +12,20 @@ export const useAdminStore = defineStore('admin', () => {
   const loading = ref(false)
   const error = ref('')
 
-  async function loadTasks(page = 1) {
+  /** 各状态的条数，供页签显示数字 */
+  const taskCounts = ref<Record<string, number>>({})
+
+  async function loadTasks(page = 1, limit = 30, status = 'all') {
     loading.value = true
     error.value = ''
     try {
-      const data = await fetchTaskList(page)
+      const data = await fetchTaskList(page, limit, status)
       if (data.success) {
         tasks.value = data.tasks
         taskTotal.value = data.total
         taskPage.value = data.page
         taskTotalPages.value = data.totalPages
+        if (data.counts) taskCounts.value = data.counts
       }
     } catch (e: any) {
       error.value = e.message
@@ -50,6 +54,7 @@ export const useAdminStore = defineStore('admin', () => {
     loading,
     error,
     loadTasks,
+    taskCounts,
     loadDeathNoteRecords,
   }
 })

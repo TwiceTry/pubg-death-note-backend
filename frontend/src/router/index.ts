@@ -28,6 +28,15 @@ const router = createRouter({
           component: () => import('@/views/client/SnipingView.vue'),
         },
         {
+          // 「按场」现在是狙击分析页的一个视图，旧链接重定向过去，保持兼容
+          path: 'sniping/matches',
+          redirect: (to) => ({
+            name: 'sniping',
+            params: to.params,
+            query: { ...to.query, view: 'match' },
+          }),
+        },
+        {
           path: 'sniping/:suspect',
           name: 'sniping-suspect',
           component: () => import('@/views/client/SnipingSuspectView.vue'),
@@ -41,24 +50,43 @@ const router = createRouter({
       children: [
         {
           path: '',
-          redirect: '/admin/tasks',
+          name: 'admin-overview',
+          component: () => import('@/views/admin/OverviewView.vue'),
+        },
+        {
+          path: 'players',
+          name: 'admin-players',
+          component: () => import('@/views/admin/DeathNoteManageView.vue'),
+        },
+        {
+          // 二级页：某个玩家的对局 + 每场各模块解析情况
+          path: 'players/:nickname',
+          name: 'admin-player-detail',
+          component: () => import('@/views/admin/PlayerDetailView.vue'),
+        },
+        {
+          path: 'data',
+          name: 'admin-data',
+          component: () => import('@/views/admin/DataSyncView.vue'),
         },
         {
           path: 'tasks',
           name: 'admin-tasks',
           component: () => import('@/views/admin/TaskListView.vue'),
         },
-        {
-          path: 'sync',
-          name: 'admin-sync',
-          component: () => import('@/views/admin/DataSyncView.vue'),
-        },
-        {
-          path: 'deathnote',
-          name: 'admin-deathnote',
-          component: () => import('@/views/admin/DeathNoteManageView.vue'),
-        },
+        // 「队列」已并入「任务」页，旧链接重定向
+        { path: 'jobs', redirect: '/admin/tasks' },
+        // 旧链接保持可用
+        { path: 'sync', redirect: '/admin/data' },
+        { path: 'deathnote', redirect: '/admin/players' },
       ],
+    },
+    // 兜底：任何未匹配的路径都走 404 页。
+    // 之前没有这条，路径不对时 <router-view> 渲染空 → 整页白屏（连头部都没有）。
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('@/views/NotFoundView.vue'),
     },
   ],
 })
