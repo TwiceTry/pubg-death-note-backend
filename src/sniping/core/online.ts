@@ -58,6 +58,8 @@ export interface MatchContact {
   proximitySeconds: number;
   damageToTarget: number;
   killedTarget: boolean;
+  /** 击杀目标时的距离（米）；非击杀为 null，用于远杀硬规则 */
+  killDistM: number | null;
   killedByTarget: boolean;
   landingDistM: number | null;
   landingRank: number | null;
@@ -205,7 +207,10 @@ export interface SuspectState {
   dropOverlaps: number;
   proximitySeconds: number;
   damage: number;
+  /** 对目标的击杀场次数（每场最多 +1，天然免疫复活赛同场连杀） */
   kills: number;
+  /** 其中距离 >= FAR_KILL_M 的击杀场次数（硬规则用，不参与 LLR） */
+  farKills?: number;
   deaths: number;
 
   /**
@@ -487,7 +492,10 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     }
 
     const dmg = signals.damagePair.get(`${pid}>${targetId}`) || 0;
-    const killed = signals.kills.some((k) => k.killer === pid && k.victim === targetId);
+    // 取本场所有击杀记录：复活赛可能同场多次击杀，距离取最远那一枪
+    const killRecs = signals.kills.filter((k) => k.killer === pid && k.victim === targetId);
+    const killed = killRecs.length > 0;
+    const killDistM = killRecs.length ? Math.max(...killRecs.map((k) => k.dist ?? 0)) : null;
     const died = signals.kills.some((k) => k.killer === targetId && k.victim === pid);
 
     const dist = landingDist.get(pid) ?? null;
@@ -504,6 +512,7 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       proximitySeconds: prox,
       damageToTarget: dmg,
       killedTarget: killed,
+      killDistM,
       killedByTarget: died,
       landingDistM: dist,
       landingRank: rank,
@@ -746,7 +755,10 @@ export class OnlineDetector {
         if (c.dropOverlap) st.dropOverlaps++;
         st.proximitySeconds += c.proximitySeconds;
         st.damage += c.damageToTarget;
-        if (c.killedTarget) st.kills++;
+        if (c.killedTarget) {
+          st.kills++;
+          if ((c.killDistM ?? 0) >= VERDICT_RULES.FAR_KILL_M) st.farKills = (st.farKills ?? 0) + 1;
+        }
         if (c.killedByTarget) st.deaths++;
       }
 
@@ -960,6 +972,23 @@ export class OnlineDetector {
         const watching = scoreWatch;
         // 预警层：两次落点重合 → 2 场即可列出（不是告警，是待人工扫一眼的名单）
         const prelim = !scoreAlarm && st.earlyDropHits >= 2;
+        // ---- 击杀类硬规则：只抬档位，不参与 LLR 排序 ----
+        // 依据（榜单 181 人作正类，1,370 场）：
+        //   击杀>=2场次 → 95 人命中，90 人在榜（精度 95%），召回 28%→65%；
+        //   互相击杀（同局>=2 且双向）→ 49 人，全部在榜（精度 100%），召回→78%。
+        const killRepeat = (st.kills ?? 0) >= VERDICT_RULES.KILL_REPEAT_MIN;
+        const hardFarKills = (st.farKills ?? 0) >= VERDICT_RULES.FAR_KILL_MIN_COUNT;
+        const mutualKill =
+          (st.matches ?? 0) >= VERDICT_RULES.MUTUAL_KILL_MIN_MATCHES &&
+          (st.kills ?? 0) >= 1 &&
+          (st.deaths ?? 0) >= 1;
+        const level: SuspectSnapshot['level'] = scoreAlarm
+          ? 'alarm'
+          : watching || killRepeat || hardFarKills || mutualKill
+            ? 'watch'
+            : prelim
+              ? 'prelim'
+              : 'normal';
         return {
           ...st,
           score,
@@ -978,13 +1007,7 @@ export class OnlineDetector {
             st.closeBySuspectTotal + st.closeByTargetTotal > 0
               ? st.closeBySuspectTotal / (st.closeBySuspectTotal + st.closeByTargetTotal)
               : null,
-          level: (scoreAlarm
-            ? 'alarm'
-            : watching
-              ? 'watch'
-              : prelim
-                ? 'prelim'
-                : 'normal') as SuspectSnapshot['level'],
+          level,
         };
       })
       // 榜单按倍数排序（不饱和），同倍数再看分数与份额

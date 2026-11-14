@@ -33,6 +33,11 @@ export interface SpecSig {
   maxOtherSec: number;
   neighbours: number;
   top1: boolean;
+  /**
+   * 目标在「他关注的所有人」中的排名（1 = 最关注目标）。
+   * top1 === (targetRank === 1)。注意方向：是"他盯着目标"，不是"目标盯着他"。
+   */
+  targetRank: number;
 
   d0Median: number | null;
   dLagBest: number | null;
@@ -394,6 +399,12 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
       if (v > maxOtherSec) maxOtherSec = v;
     }
     const top1 = a.tSec > 0 && a.tSec >= maxOtherSec;
+    // 目标在他关注列表中的排名：比他更关注别人的人数 + 1（并列同名次）
+    let targetRank = 1;
+    for (const [u, v] of a.perU) {
+      if (u === targetId) continue;
+      if (v > a.tSec) targetRank++;
+    }
 
     const d0Median = median(a.d0);
     let lagTau: number | null = null;
@@ -420,6 +431,7 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
       maxOtherSec,
       neighbours: a.perU.size,
       top1,
+      targetRank,
       d0Median,
       dLagBest,
       lagTau,
