@@ -1235,6 +1235,39 @@ export class SnipingService {
   }
 
   /** 按昵称找目标（大小写不敏感，便于前端直接用 URL 里的昵称） */
+  /**
+   * target 不存在时的诊断信息（给前端空态用）。
+   *
+   * 目的：区分「还没生成死亡笔记」和「有对局但分析没跑过」——
+   * 后者是可以在管理端触发修复的，前者只能先走生成流程。
+   */
+  async diagnoseMissingTarget(
+    nickname: string,
+  ): Promise<{ hasDeathNote: boolean; matchCount: number; isGenerated: boolean }> {
+    try {
+      const user = await this.prisma.user.findFirst({
+        where: { nickname: { equals: nickname } },
+        select: { pubgId: true },
+      });
+      if (!user) return { hasDeathNote: false, matchCount: 0, isGenerated: false };
+
+      const [gen, matchCount] = await Promise.all([
+        this.prisma.deathNoteGeneration.findUnique({
+          where: { userId: user.pubgId },
+          select: { isGenerated: true },
+        }),
+        this.prisma.userMatch.count({ where: { userId: user.pubgId } }),
+      ]);
+      return {
+        hasDeathNote: !!gen,
+        isGenerated: !!gen?.isGenerated,
+        matchCount,
+      };
+    } catch {
+      return { hasDeathNote: false, matchCount: 0, isGenerated: false };
+    }
+  }
+
   async findTargetByNickname(nickname: string) {
     if (!nickname) return null;
     // 必须显式 select：stateBlob 有 20.9MB，全字段读一次要 170ms，

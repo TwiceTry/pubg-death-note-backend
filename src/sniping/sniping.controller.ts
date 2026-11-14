@@ -19,7 +19,12 @@ export class SnipingController {
     @Query('to') to?: string,
   ) {
     const target = await this.sniping.findTargetByNickname(nickname);
-    if (!target) return { ready: false, nickname };
+    if (!target) {
+      // 空态要能自证原因，否则只显示「还没有分析数据」用户无从下手。
+      // 两种情况：有对局但分析没跑过（可修复）/ 根本没生成过死亡笔记。
+      const ctx = await this.sniping.diagnoseMissingTarget(nickname);
+      return { ready: false, nickname, ...ctx };
+    }
 
     // 指定时间段：从逐场证据重算，档位是「这段时间内」的，不是累计值
     if (from || to) {

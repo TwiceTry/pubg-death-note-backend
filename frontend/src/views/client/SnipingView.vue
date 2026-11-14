@@ -16,8 +16,8 @@
     </div>
 
     <div v-else-if="!status?.ready" class="empty">
-      <div class="empty-title">还没有分析数据</div>
-      <div class="empty-sub">这类分析会在比赛数据下载后自动进行，稍后再来看看。</div>
+      <div class="empty-title">{{ emptyTitle }}</div>
+      <div class="empty-sub">{{ emptySub }}</div>
     </div>
 
     <template v-else>
@@ -251,6 +251,27 @@ const sort = ref('llr')
 const loading = ref(false)
 /** 首次加载（用来区分"还没开始"与"确实没有数据"） */
 const firstLoading = ref(true)
+
+/**
+ * 空态文案按实际原因分三种，而不是笼统一句「稍后再来看看」。
+ * 之前那句在「有对局但分析没跑过」时是错的——它永远等不到。
+ */
+const emptyTitle = computed(() => {
+  const st = status.value as any
+  if (st?.matchCount > 0) return '分析还没跑过'
+  if (st?.hasDeathNote) return '还没有比赛数据'
+  return '还没有生成死亡笔记'
+})
+const emptySub = computed(() => {
+  const st = status.value as any
+  if (st?.matchCount > 0) {
+    return `该玩家已有 ${st.matchCount} 场对局，但狙击分析尚未执行。在管理端点「增量更新」或「重新拉取比赛数据」即可生成。`
+  }
+  if (st?.hasDeathNote) {
+    return '死亡笔记已创建，但还没有拉取到对局。先去完成一次生成。'
+  }
+  return '先在死亡笔记首页生成该玩家的数据，分析会在下载比赛时自动进行。'
+})
 const showMore = ref(false)
 
 // ---- 日期范围：复用死亡笔记的 calendarStore ----
