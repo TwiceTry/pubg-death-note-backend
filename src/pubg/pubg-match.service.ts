@@ -8,6 +8,7 @@ import { PubgApiService } from './pubg-api.service';
 import { PubgUserService } from './pubg-user.service';
 import { MatchDataResult, TelemetryKillEventV2, TelemetryEvent } from './pubg.interfaces';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { readTelemetryFile, writeTelemetryFile } from '../common/telemetry-io';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
@@ -26,6 +27,8 @@ interface MatchPaths {
 
 @Injectable()
 export class PubgMatchService {
+  /** 某天本地文件明细的短期缓存（展开/收起会反复请求） */
+  private readonly localDetailCache = new Map<string, { at: number; rows: any[] }>();
   private readonly matchBaseDir: string;
   private readonly telemetryBaseDir: string;
 
@@ -39,6 +42,7 @@ export class PubgMatchService {
     private userMatchService: UserMatchService,
     private sniping: SnipingService,
     private logger: DualOutputLoggerService,
+    private analysisRunner: AnalysisRunnerService,
   ) {
     const gameDataDir = this.configService.get<string>('GAME_DATA_DIR', './game-data');
     this.matchBaseDir = path.join(gameDataDir, 'match-data');
@@ -90,8 +94,13 @@ export class PubgMatchService {
     this.ensureDirectoriesExist(datedPaths);
     await this.saveMatchData(matchData, telemetryEvents, datedPaths);
 
-    // 顺手做狙击行为分析（遥测已在内存，单场约 100ms，省去二次读盘）
-    await this.ingestSnipingForMatch(matchData, telemetryEvents);
+    // 顺手跑分析管线（遥测已在内存，省去二次读盘）。
+    // 击杀事件不在这里写——由调用方的 finalizeMatchProcessing 统一收尾。
+    await this.analyzeMatch(matchId, {
+      attributes: matchData.data.attributes,
+      included: matchData.included,
+      telemetryEvents,
+    } as MatchDataResult);
 
     return {
       attributes: matchData.data.attributes,
@@ -112,48 +121,76 @@ export class PubgMatchService {
    *  - 只有 SniperTarget 里存在的玩家才处理，普通对局不做任何事；
    *  - 整段用 try/catch 包住，**分析失败绝不能影响比赛数据的下载与落库**。
    */
-  async ingestSnipingForMatch(matchData: any, telemetryEvents: any[]): Promise<void> {
+  /**
+   * 任务结束时释放狙击分析的内存缓存（检测器持有 238MB 的状态对象）。
+   * 增量任务跑完 27 场后 RSS 会从 158MB 涨到 1.3GB，且不会自动回落。
+   */
+  releaseSnipingCaches(): void {
     try {
-      const participants: Array<{ userId: string; nickname: string }> = [];
+      (this.sniping as any)?.releaseDetector?.();
+    } catch {
+      /* 缓存释放失败不影响任务结果 */
+    }
+  }
+
+  /**
+   * 跑一遍赛后分析管线（不清空遥测）。
+   *
+   * 所有"衍生分析"（狙击、未来的弹道/物资等）都从这里统一触发，
+   * 具体有哪些模块、什么顺序，由 AnalysisModule 注册决定。
+   */
+  async analyzeMatch(matchId: string, matchData: MatchDataResult): Promise<void> {
+    const created = (matchData as any)?.attributes?.createdAt ?? (matchData as any)?.data?.attributes?.createdAt;
+    const playedAt = created ? Date.parse(created) : null;
+    await this.analysisRunner.runAll({
+      matchId,
+      matchData,
+      telemetryEvents: matchData.telemetryEvents || [],
+      playedAt: Number.isNaN(playedAt as number) ? null : playedAt,
+      // 给 async 模块用：它们执行时遥测已清空，只能按路径自己读盘
+      dataPath: (matchData as any)?.dataPath ?? null,
+    });
+
+    await this.markAnalyzed(matchId, matchData);
+  }
+
+  /**
+   * 标记「这场跑过分析管线」。
+   *
+   * 存在 user_matches.analyzedAt 上，而不是单开一张流水表——
+   * 一个字段就能区分「没解析」和「解析过但这局没证据」，这是之前做不到的。
+   * 只更新本场参与者中已建 userMatch 的行，没建就静默跳过（0 行）。
+   */
+  async markAnalyzed(matchId: string, matchData: any): Promise<void> {
+    try {
+      const uids: string[] = [];
       for (const inc of matchData?.included ?? []) {
         if (inc?.type !== 'participant') continue;
         const pid = inc?.attributes?.stats?.playerId;
-        const name = inc?.attributes?.stats?.name;
-        if (pid && name) participants.push({ userId: pid, nickname: name });
+        if (pid) uids.push(pid);
       }
-      if (!participants.length) return;
-
-      const targets = await this.prisma.sniperTarget.findMany({
-        where: { userId: { in: participants.map((x) => x.userId) } },
-        select: { userId: true, nickname: true },
+      if (!uids.length) return;
+      await this.prisma.userMatch.updateMany({
+        where: { matchId, userId: { in: uids } },
+        data: { analyzedAt: new Date() },
       });
-      if (!targets.length) return;
+    } catch {
+      /* 标记失败不影响解析结果 */
+    }
+  }
 
-      const playedAt = matchData?.data?.attributes?.createdAt
-        ? Date.parse(matchData.data.attributes.createdAt)
-        : null;
-      const matchId = matchData?.data?.id;
-
-      for (const t of targets) {
-        const r = await this.sniping.ingestMatch({
-          userId: t.userId,
-          nickname: t.nickname,
-          matchId,
-          telemetryEvents,
-          playedAt,
-        });
-        if (r.transitions.length) {
-          this.logger.log(
-            `[狙击] ${t.nickname} 分析后档位变化：` +
-              r.transitions.map((x) => `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`).join('，'),
-          );
-        }
-      }
-    } catch (e) {
-      const err = e as Error;
-      this.logger.warn(
-        `[狙击] 分析失败但不影响主流程：${err?.message || err?.name || String(e)}`,
-      );
+  /**
+   * 赛事处理收尾：**先分析、后写击杀**。
+   *
+   * 顺序是硬约束不是偏好——`parseAndSaveKillEvents` 会把 telemetryEvents 清空
+   * 来释放内存，反过来调的话所有分析模块都会收到空数组并且静默返回。
+   * 之前 syncLocalMatches / processSingleMatch 就是因为各自拼顺序漏掉了分析，
+   * 所以现在只暴露这一个入口，调用方不许自己组合。
+   */
+  async finalizeMatchProcessing(matchId: string, matchData: MatchDataResult): Promise<void> {
+    await this.analyzeMatch(matchId, matchData);
+    if (matchData.telemetryEvents?.length) {
+      await this.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
     }
   }
 
@@ -260,6 +297,9 @@ export class PubgMatchService {
       event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill'
     ) as TelemetryKillEventV2[];
 
+    // ⚠️ 就地清空调用方传入的数组（遥测可达几十 MB）。
+    // 因此本函数必须放在所有"还需要读遥测"的步骤之后——
+    // 尤其是 ingestSnipingForMatch，顺序反了会收到空数组且不报错（已踩过）。
     telemetryEvents.length = 0;
 
     if (killEvents.length === 0) {
@@ -312,6 +352,124 @@ export class PubgMatchService {
    * 
    * @returns 比赛 ID 列表
    */
+  /**
+   * 本地比赛文件按天的统计（管理端「数据」页用）。
+   *
+   * 只返回文件数量 + 该日已入库场次，不算体积——
+   * 3787 个文件逐个 stat 要几百毫秒，对"今天下载了几场"没有帮助。
+   */
+  async getLocalMatchStats(): Promise<
+    Array<{ date: string; matchFiles: number; telemetryFiles: number; inDb: number }>
+  > {
+    if (!fs.existsSync(this.matchBaseDir)) return [];
+
+    const dates = fs
+      .readdirSync(this.matchBaseDir)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()
+      .reverse();
+
+    // 数据库里每天入库多少场（一次聚合，避免逐天查）
+    // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
+    // 直接用 date(playedAt) 会整体差 8 小时、跨天场次全对不上。
+    const rows = await this.prisma.rawQuery<Array<any>>(
+      // playedAt 在 SQLite 里是整数毫秒，必须先转 unixepoch 再按 UTC+8 取日期
+      `SELECT date(playedAt / 1000, 'unixepoch', '+8 hours') AS d, COUNT(*) AS n
+       FROM "Match" GROUP BY d`,
+    );
+    const dbByDate = new Map<string, number>(
+      rows.map((r) => [String(r.d), Number(r.n || 0)]),
+    );
+
+    return dates.map((date) => {
+      const countIn = (dir: string, ext: string) => {
+        try {
+          return fs.readdirSync(path.join(dir, date)).filter((f) => f.endsWith(ext)).length;
+        } catch {
+          return 0;
+        }
+      };
+      return {
+        date,
+        matchFiles: countIn(this.matchBaseDir, '.json'),
+        telemetryFiles: countIn(this.telemetryBaseDir, '.json.gz') + countIn(this.telemetryBaseDir, '.json'),
+        inDb: dbByDate.get(date) || 0,
+      };
+    });
+  }
+
+  /**
+   * 某一天的本地比赛明细（管理端展开用）。
+   *
+   * 每天 10~20 个文件，逐个解析约几十毫秒，加 5 分钟缓存避免反复展开时重读。
+   */
+  async getLocalMatchDetail(
+    date: string,
+  ): Promise<
+    Array<{
+      matchId: string;
+      playedAt: string | null;
+      mapName: string | null;
+      gameMode: string | null;
+      playerCount: number;
+      inDb: boolean;
+    }>
+  > {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+
+    const cacheKey = `localdetail|${date}`;
+    const hit = this.localDetailCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 300000) return hit.rows;
+
+    const dir = path.join(this.matchBaseDir, date);
+    if (!fs.existsSync(dir)) return [];
+
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+    const ids = files.map((f) => f.replace(/\.json$/, ''));
+
+    // 哪些已入库
+    const dbSet = new Set<string>();
+    if (ids.length) {
+      const ph = ids.map(() => '?').join(',');
+      const rows = await this.prisma.rawQuery<Array<any>>(
+        `SELECT id FROM "Match" WHERE id IN (${ph})`,
+        ...ids,
+      );
+      for (const r of rows) dbSet.add(r.id);
+    }
+
+    const out = files.map((f, i) => {
+      const filePath = path.join(dir, f);
+      let playedAt: string | null = null;
+      let mapName: string | null = null;
+      let gameMode: string | null = null;
+      let playerCount = 0;
+      try {
+        const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        playedAt = raw?.data?.attributes?.createdAt ?? null;
+        mapName = raw?.data?.attributes?.mapName ?? null;
+        gameMode = raw?.data?.attributes?.gameMode ?? null;
+        // 参与人数 = participant 数量（included 里 type === 'participant'）
+        playerCount = Array.isArray(raw?.included)
+          ? raw.included.filter((x: any) => x?.type === 'participant').length
+          : 0;
+      } catch {
+        /* 文件损坏：仍列出来，字段留空 */
+      }
+      return { matchId: ids[i], playedAt, mapName, gameMode, playerCount, inDb: dbSet.has(ids[i]) };
+    });
+
+    // 按比赛时间倒序（readdir 是文件名字典序，和实际时间无关）
+    out.sort((a, b) => {
+      const ta = a.playedAt ? Date.parse(a.playedAt) : 0;
+      const tb = b.playedAt ? Date.parse(b.playedAt) : 0;
+      return tb - ta;
+    });
+
+    this.localDetailCache.set(cacheKey, { at: Date.now(), rows: out });
+    return out;
+  }
+
   getLocalMatchFiles(): string[] {
     if (!fs.existsSync(this.matchBaseDir)) {
       return [];
@@ -468,7 +626,7 @@ export class PubgMatchService {
     async: true,
     buildResult: (result, args) => ({
       success: true,
-      message: `Match ${(args[0] as string)} telemetry reparse completed`,
+      message: `单场重解析完成：${(args[0] as string).slice(0, 8)}`,
       ...(result as Record<string, unknown>),
     }),
   })
@@ -496,14 +654,10 @@ export class PubgMatchService {
 
       const matchData = await this.getMatchOriginalData(matchId);
 
-      if (matchData.telemetryEvents?.length > 0) {
-        // 顺序：先狙击分析，再击杀事件。
-        // 反序时（击杀解析的交互式事务之后）狙击写入会静默失效，实测见 NOTES。
-        await this.ingestSnipingForMatch(matchData, matchData.telemetryEvents);
-        await this.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
-      }
+      // 分析与击杀的顺序由 finalizeMatchProcessing 保证，调用方不再自己拼
+      await this.finalizeMatchProcessing(matchId, matchData);
 
-      return { success: true, matchId, message: 'Match telemetry reparse completed' };
+      return { success: true, matchId, message: '单场重解析完成' };
     } catch (error) {
       this.logger.error(`Error reparsing match telemetry for ${matchId}:`, error);
       return { success: false, matchId, message: error.message || 'Unknown error' };
@@ -527,7 +681,7 @@ export class PubgMatchService {
     async: true,
     buildResult: (result) => ({
       success: true,
-      message: (result as { message?: string })?.message || 'User telemetry reparse completed',
+      message: (result as { message?: string })?.message || '该玩家遥测重解析完成',
       ...(result as Record<string, unknown>),
     }),
   })
@@ -536,7 +690,7 @@ export class PubgMatchService {
 
     const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds);
 
-    return { success: true, message: `User telemetry reparse completed: ${successMatches}/${totalMatches} matches`, totalMatches, processedMatches, successMatches, failedMatches, userId };
+    return { success: true, message: `该玩家遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches, userId };
   }
 
   /**
@@ -555,7 +709,7 @@ export class PubgMatchService {
     async: true,
     buildResult: (result) => ({
       success: true,
-      message: (result as { message?: string })?.message || 'All telemetry reparse completed',
+      message: (result as { message?: string })?.message || '全部遥测重解析完成',
       ...(result as Record<string, unknown>),
     }),
   })
@@ -572,7 +726,7 @@ export class PubgMatchService {
     const matchIds = Array.from(allMatchIds);
     const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds);
 
-    return { success: true, message: `All telemetry reparse completed: ${successMatches}/${totalMatches} matches`, totalMatches, processedMatches, successMatches, failedMatches };
+    return { success: true, message: `全部遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches };
   }
 
   // ============================================================
@@ -855,9 +1009,8 @@ export class PubgMatchService {
       newKillEvents = matchData.telemetryEvents.filter(event =>
         event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
       ).length;
-      await this.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
-        // 重解析路径同样补做狙击分析（用于历史数据回填）
-        await this.ingestSnipingForMatch(matchData, matchData.telemetryEvents);
+      // 分析与击杀的顺序由 finalizeMatchProcessing 保证
+      await this.finalizeMatchProcessing(matchId, matchData);
     }
 
     return {

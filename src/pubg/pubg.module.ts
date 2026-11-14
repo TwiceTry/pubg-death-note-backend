@@ -14,9 +14,10 @@ import { ApiRequestDetailService } from './api-request-detail.service';
 import { PubgMatchController } from './pubg-match.controller';
 import { PubgTaskController } from './pubg-task.controller';
 import { TaskModule } from '../task/task.module';
+import { AnalysisModule } from '../analysis/analysis.module';
 
 @Module({
-  imports: [TaskModule, SnipingModule],
+  imports: [TaskModule, SnipingModule, AnalysisModule],
   controllers: [PubgMatchController, PubgTaskController],
   providers: [
     PubgApiService,
