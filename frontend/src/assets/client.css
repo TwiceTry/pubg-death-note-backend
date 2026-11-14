@@ -545,17 +545,17 @@ input[type="date"]:focus {
    优先级更高，不能被局数底色盖掉。 */
 /* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
    否则会出现「打了 1 局的日子比没打的日子还暗」。 */
-.calendar-day.load-1:not(.selected):not(.in-range) {
-  background: rgba(255, 255, 255, 0.065);
+.calendar-day.load-1:not(.selected) {
+  background: rgba(77, 141, 255, 0.07);
 }
-.calendar-day.load-2:not(.selected):not(.in-range) {
-  background: rgba(255, 255, 255, 0.095);
+.calendar-day.load-2:not(.selected) {
+  background: rgba(77, 141, 255, 0.11);
 }
-.calendar-day.load-3:not(.selected):not(.in-range) {
-  background: rgba(255, 255, 255, 0.13);
+.calendar-day.load-3:not(.selected) {
+  background: rgba(77, 141, 255, 0.155);
 }
-.calendar-day.load-4:not(.selected):not(.in-range) {
-  background: rgba(255, 255, 255, 0.18);
+.calendar-day.load-4:not(.selected) {
+  background: rgba(77, 141, 255, 0.21);
 }
 
 .calendar-day.selected {
@@ -567,15 +567,16 @@ input[type="date"]:focus {
    放在 selected 之后是刻意的——起点那天同时也是"选中"，
    两者都涂橙色会糊成一片，所以起止必须压过 selected。 */
 .calendar-day.in-range {
-  background: rgba(74, 168, 216, 0.14);
+  border-color: rgba(77, 141, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(77, 141, 255, 0.28);
 }
 .calendar-day.range-start {
-  background: rgba(74, 168, 216, 0.5);
-  box-shadow: inset 0 0 0 2px var(--c-prelim);
+  border-color: var(--c-prelim);
+  box-shadow: inset 0 0 0 1.5px var(--c-prelim);
 }
 .calendar-day.range-end {
-  background: rgba(46, 213, 115, 0.45);
-  box-shadow: inset 0 0 0 2px var(--c-ok);
+  border-color: var(--c-ok);
+  box-shadow: inset 0 0 0 1.5px var(--c-ok);
 }
 .calendar-day.range-start::after,
 .calendar-day.range-end::after {
