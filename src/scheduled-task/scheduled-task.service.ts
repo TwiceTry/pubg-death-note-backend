@@ -41,7 +41,9 @@ export class ScheduledTaskService implements OnModuleInit {
         data: {
           id: 'daily_incremental',
           type: 'daily_incremental',
-          cron: '0 2 * * *',
+          // 每小时整点拉一次：单次处理量小、失败影响面小、
+          // 也不会像每天一次那样堆到几小时跑不完
+          cron: '0 * * * *',
           enabled: true,
         },
       });
