@@ -40,11 +40,6 @@ model KillEvent {
   isHeadshot  Boolean  @default(false)
   timestamp   DateTime
 
-  @@index([matchId])
-  @@index([killerId]) // 直接通过 userId 查询"我杀了谁"
-  @@index([victimId]) // 直接通过 userId 查询"谁杀了我"
-  @@index([killerName]) // 兼容按昵称查询
-  @@index([victimName]) // 兼容按昵称查询
   @@index([killerId, timestamp]) // 优化按时间排序的查询
   @@index([victimId, timestamp]) // 优化按时间排序的查询
   @@index([killerId, matchId]) // 优化按用户和比赛查询
@@ -73,6 +68,9 @@ model UserMatch {
   matchId   String   @map("match_id")
   ranking   Int?
   won       Boolean  @default(false)
+  // 最后一次跑完分析管线的时间。有值 = 这场解析过；
+  // 空 = 从未解析（区别于"解析过但这局没证据"，后者 analyzedAt 有值但证据数 0）
+  analyzedAt DateTime?
   user      User     @relation(fields: [userId], references: [pubgId], onDelete: Cascade)
   match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
@@ -219,6 +217,9 @@ model SniperTarget {
   // 算法内部状态（紧凑 JSON + gzip），用于跨进程续算
   stateBlob    Bytes?
   stateVersion Int       @default(2)
+  // 已分析的对局数：从 stateBlob 里读需要 gunzip 20MB+（实测 2.8s/次），
+  // 单独存一个数字供接口直接读取
+  processedMatches Int   @default(0)
   lastIngestAt DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -246,6 +247,11 @@ model SniperSuspect {
   top1Count     Int       @default(0)
   jointCount    Int       @default(0)
   dropHits      Int       @default(0)
+  // 击杀类证据（硬规则用，界面上解释"为什么进观察档"）
+  kills         Int       @default(0) // 击杀目标的场次数
+  farKills      Int       @default(0) // 其中距离 >= 50m 的场次数
+  deaths        Int       @default(0) // 被目标击杀的场次数（双向对抗）
+  matches       Int       @default(0) // 与目标的同场总次数
   firstSeenAt   DateTime?
   lastSeenAt    DateTime?
   createdAt     DateTime  @default(now())
@@ -255,6 +261,8 @@ model SniperSuspect {
   evidence SniperMatchEvidence[]
 
   @@unique([targetId, suspectUserId])
+  // 榜单按档位过滤、统计按档分组都走这个索引（12.9 万行全表扫很慢）
+  @@index([targetId, level])
   @@index([targetId, level, llr])
   @@map("sniper_suspects")
 }
@@ -263,6 +271,8 @@ model SniperSuspect {
 model SniperMatchEvidence {
   id           Int      @id @default(autoincrement())
   suspectId    Int
+  // 冗余的目标 id：按场聚合时避免 JOIN 12.9 万行 suspects（实测省 400ms+）
+  targetId     Int      @default(0)
   matchId      String
   playedAt     DateTime
   targetSec    Float
@@ -279,10 +289,49 @@ model SniperMatchEvidence {
 
   @@unique([suspectId, matchId])
   @@index([suspectId, playedAt])
+  // 按场聚合主路径：WHERE targetId + 时间范围 → GROUP BY matchId
+  @@index([targetId, playedAt])
+  @@index([targetId, matchId])
   @@map("sniper_match_evidence")
 }
 
 // 档位变更历史（可审计：谁在第几场被升级/降级）
+// 昵称历史：pubgId 是身份锚点（改名不变），记录每个昵称的使用区间。
+// 改变名的目的是可追溯——改名后旧证据仍然挂在同一个 suspect 上，
+// 但昵称会被覆盖，没有这张表就永远不知道"这个人以前叫什么"。
+// 异步分析任务队列（落库，进程重启后可续跑）。
+// 只存轻量上下文：matchId / analyzer / payload(JSON)，不存遥测。
+model AnalysisJob {
+  id         String    @id @default(cuid())
+  matchId    String
+  analyzer   String
+  status     String    @default("pending") // pending | running | done | failed
+  payload    String?
+  attempts   Int       @default(0)
+  lastError  String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  // 同一场 + 同一模块只排一次：重复解析不会产生重复任务
+  @@unique([matchId, analyzer])
+  @@index([status, createdAt])
+  @@map("analysis_jobs")
+}
+
+model NicknameHistory {
+  id          Int      @id @default(autoincrement())
+  pubgId      String
+  nickname    String
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@unique([pubgId, nickname])
+  @@index([pubgId])
+  @@map("nickname_history")
+}
+
 model SniperTransition {
   id       Int      @id @default(autoincrement())
   targetId Int

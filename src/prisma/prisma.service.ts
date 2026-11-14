@@ -30,6 +30,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$disconnect();
   }
 
+  /**
+   * 原生查询。用于聚合类查询——Prisma 的 groupBy 无法一次拿回
+   * "分组计数 + 组内最大值 + 组内字符串聚合"，拆成两次往返要多花 20ms+。
+   */
+  rawQuery<T = any>(sql: string, ...params: any[]): Promise<T> {
+    return this.prisma.$queryRawUnsafe<T>(sql, ...params);
+  }
+
   get user() {
     return this.prisma.user;
   }
@@ -92,6 +100,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   get sniperTransition() {
     return this.prisma.sniperTransition;
+  }
+
+  get nicknameHistory() {
+    return this.prisma.nicknameHistory;
+  }
+
+  get analysisJob() {
+    return this.prisma.analysisJob;
   }
 
   get sniperIngestRun() {

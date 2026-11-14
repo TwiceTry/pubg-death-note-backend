@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { gunzipSync, gzipSync } from 'zlib';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot, OnlineState } from './core/online';
@@ -7,7 +9,7 @@ import type { SprtConfig } from './core/sprt';
 import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
 import type { MatchSignals } from './core/types';
 import { computeCoAliveSpec } from './core/coalive';
-import { computeMatchContacts, p0Top1 } from './core/online';
+import { computeMatchContacts, p0Top1, postLlr, LLR_ALARM, LLR_WATCH } from './core/online';
 import type { MatchContact } from './core/online';
 import type { SpecSig } from './core/coalive';
 
@@ -41,10 +43,142 @@ export interface IngestResult {
 @Injectable()
 export class SnipingService {
   private readonly logger = new Logger(SnipingService.name);
+  /**
+   * 批量模式：回填时状态每场都 gzip+落盘会随状态增长急剧变慢（实测 2.5→0.7 场/秒）。
+   * 开启后跳过每场落盘，由调用方定期 flushState()。崩溃最多丢一个批次的进度（可重跑）。
+   */
+  private batchMode = false;
+
+  setBatchMode(v: boolean) {
+    this.batchMode = v;
+  }
+
+  /** 手工把内存状态落盘（批量模式下由调用方定期调用） */
+  async flushState(targetId: number) {
+    const det = this.detectors.get(targetId);
+    if (!det) return;
+    await this.prisma.sniperTarget.update({
+      where: { id: targetId },
+      data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
+    });
+    this.writeStateFile(targetId, gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8')));
+  }
+
+  /**
+   * 算法状态文件目录。
+   *
+   * 为什么不再存数据库：stateBlob 是 21MB 的 gzip（解压 238MB），
+   * 属于「运行期状态」而不是「需要查询的数据」。放在 SQLite 里会溢出成
+   * 5000+ 个 overflow page，读一次要 170ms，备份还多背 21MB。
+   * 挪到文件后可以顺序读，DB 也能瘦下来。
+   */
+  private get stateDir(): string {
+    return join(process.env.GAME_DATA_DIR || './game-data', 'analysis-state');
+  }
+
+  private stateFilePath(targetId: number): string {
+    return join(this.stateDir, `${targetId}.state.gz`);
+  }
+
+  private readStateFile(targetId: number): Buffer | null {
+    try {
+      const p = this.stateFilePath(targetId);
+      if (!existsSync(p)) return null;
+      return readFileSync(p);
+    } catch {
+      return null;
+    }
+  }
+
+  /** 原子写：先写 .tmp 再 rename，避免中途崩溃留下半截状态文件 */
+  private writeStateFile(targetId: number, buf: Buffer): void {
+    const p = this.stateFilePath(targetId);
+    mkdirSync(dirname(p), { recursive: true });
+    const tmp = `${p}.tmp`;
+    writeFileSync(tmp, buf);
+    renameSync(tmp, p);
+  }
+
+  private removeStateFile(targetId: number): void {
+    try {
+      const p = this.stateFilePath(targetId);
+      if (existsSync(p)) unlinkSync(p);
+    } catch {
+      /* ignore */
+    }
+  }
+
   /** targetId(DB) -> 检测器（惰性从 stateBlob 恢复） */
   private readonly detectors = new Map<number, OnlineDetector>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {
+    // 每 60s 清理一次空闲缓存。为什么必须做：
+    // 增量任务跑完 27 场后 RSS 从 158MB 涨到 1281MB，其中 249MB 是检测器持有的
+    // 算法状态（解压后 238MB JSON），另 870MB 是 V8 已回收但未归还 OS 的堆。
+    // 两者都不会自动释放，必须主动清理并触发 GC。
+    const timer = setInterval(() => this.sweepCaches(), 60000);
+    if (typeof (timer as any).unref === 'function') (timer as any).unref();
+  }
+
+  /** targetId -> 最后一次被 ingest 访问的时间戳，用于判断缓存是否闲置 */
+  private readonly detectorAccess = new Map<number, number>();
+  private gcFn: (() => void) | null = null;
+
+  /**
+   * 清理空闲缓存并尝试把堆归还给操作系统。
+   *
+   * 阈值选择：检测器 10 分钟——增量任务本身可能跑 4~5 分钟，太短会中途重载；
+   * 查询缓存 2 分钟——榜单结果本就按 60s TTL 失效，多留一分钟给连点。
+   */
+  private sweepCaches() {
+    const now = Date.now();
+    let freed = 0;
+    for (const [k, v] of this.rangeCache) {
+      if (now - v.at > 120000) {
+        this.rangeCache.delete(k);
+        freed++;
+      }
+    }
+    for (const [id, ts] of this.detectorAccess) {
+      if (now - ts > 600000) {
+        this.detectors.delete(id);
+        this.detectorAccess.delete(id);
+        freed++;
+      }
+    }
+    if (freed > 0) {
+      this.tryGc();
+    }
+  }
+
+  /** 主动触发一次 V8 全量 GC（Node 默认不会把空闲页还给 OS） */
+  private tryGc() {
+    try {
+      if (!this.gcFn) {
+        // 运行期打开 expose-gc，无需重启进程带 --expose-gc
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const v8 = require('v8');
+        v8.setFlagsFromString('--expose-gc');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        this.gcFn = require('vm').runInNewContext('gc');
+      }
+      this.gcFn?.();
+    } catch {
+      /* 拿不到 gc 就跳过，不影响功能 */
+    }
+  }
+
+  /** 立即释放某个目标的检测器缓存（任务结束时调用，比等 10 分钟更及时） */
+  releaseDetector(targetId?: number) {
+    if (targetId !== undefined) {
+      this.detectors.delete(targetId);
+      this.detectorAccess.delete(targetId);
+    } else {
+      this.detectors.clear();
+      this.detectorAccess.clear();
+    }
+    this.tryGc();
+  }
 
   // ---------------- 目标 ----------------
 
@@ -57,23 +191,334 @@ export class SnipingService {
     });
   }
 
+  /**
+   * 逐场摘要：每场比赛有几条信号、有没有击杀。
+   *
+   * 累计榜单回答的是"谁长期盯着我"，这里回答"这一场谁在盯我"——
+   * 两者粒度不同，排查时经常需要按场看（比如"昨晚第三把我到底被谁跟了"）。
+   */
+  async matchSummaries(
+    targetId: number,
+    limit = 30,
+    from?: string,
+    to?: string,
+    offset = 0,
+  ): Promise<Array<Record<string, any>>> {
+    const target = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true },
+    });
+    if (!target) return [];
+    const me = target.userId;
+
+    const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
+    const toDateVal = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
+
+    // ---- 第一步：定位"最近的有接触场次" ----
+    // 直接对全表 GROUP BY 会触发两次临时 B-tree（GROUP BY + ORDER BY），15 万行要 550ms。
+    // 改成先用 (targetId, playedAt) 索引倒序取一个有界子集，再分组——扫描量降到几千行。
+    // 8000 行 ≈ 最近 90~150 场，足够覆盖 limit（默认 100）。
+    // 分页：外层 OFFSET 之前，子查询必须覆盖到 offset+limit 场。
+    // 每场平均 45 条证据（15.4 万条 / 3368 场），按 60 倍留余量。
+    // 之前给 3 倍（150 行）只够 3 场，导致 offset=0 也只返回 4 场。
+    const window = Math.min((offset + limit) * 60, 50000);
+    const recent = await this.prisma.rawQuery<Array<any>>(
+      `SELECT matchId, MAX(playedAt) AS playedAt
+       FROM (
+         SELECT matchId, playedAt
+         FROM sniper_match_evidence
+         WHERE targetId = ? AND playedAt >= ? AND playedAt <= ?
+         ORDER BY playedAt DESC
+         LIMIT ?
+       )
+       GROUP BY matchId
+       ORDER BY playedAt DESC
+       LIMIT ? OFFSET ?`,
+      targetId,
+      fromDate,
+      toDateVal,
+      window,
+      limit,
+      offset,
+    );
+    const ids = recent.map((r) => r.matchId).filter(Boolean);
+    if (!ids.length) return [];
+
+    const placeholders = ids.map(() => '?').join(',');
+
+    // ---- 第二步：只对命中的场次做聚合（走 (targetId, matchId) 索引） ----
+    const raw = await this.prisma.rawQuery<Array<any>>(
+      `SELECT e.matchId AS matchId,
+              MAX(e.playedAt) AS playedAt,
+              MAX(m.mapName) AS mapName,
+              MAX(m.gameMode) AS gameMode,
+              MAX(um.ranking) AS ranking,
+              MAX(um.won) AS won,
+              COUNT(*) AS total,
+              SUM(CASE WHEN e.top1 = 1 OR e.dropOverlap = 1 OR e.kill = 1 THEN 1 ELSE 0 END) AS signals,
+              SUM(CASE WHEN e.top1 = 1 THEN 1 ELSE 0 END) AS top1,
+              SUM(CASE WHEN e.dropOverlap = 1 THEN 1 ELSE 0 END) AS drops,
+              SUM(CASE WHEN e.kill = 1 THEN 1 ELSE 0 END) AS kills,
+              SUM(e.damage) AS damage,
+              SUM(CASE WHEN s.level = 'alarm' THEN 1 ELSE 0 END) AS alarmN,
+              SUM(CASE WHEN s.level = 'watch' THEN 1 ELSE 0 END) AS watchN,
+              SUM(CASE WHEN s.level = 'prelim' THEN 1 ELSE 0 END) AS prelimN,
+              SUM(CASE WHEN s.level IS NULL OR s.level = 'normal' THEN 1 ELSE 0 END) AS normalN
+       FROM sniper_match_evidence e
+       JOIN sniper_suspects s ON s.id = e.suspectId
+       LEFT JOIN "Match" m ON m.id = e.matchId
+       LEFT JOIN user_matches um ON um.match_id = e.matchId AND um.user_id = ?
+       WHERE e.targetId = ? AND e.matchId IN (${placeholders})
+       GROUP BY e.matchId`,
+      me,
+      targetId,
+      ...ids,
+    );
+
+    // 按第一步的顺序（最近优先）重排
+    const rank = new Map(ids.map((id: string, i: number) => [id, i]));
+    raw.sort((a, b) => (rank.get(a.matchId) ?? 999) - (rank.get(b.matchId) ?? 999));
+
+    // 第三步：批量查这些场的击杀/死亡（一次 IN 查询，避免相关子查询逐组执行）
+    const killBy = new Map<string, { k: number; d: number }>();
+    {
+      const krows = await this.prisma.rawQuery<Array<any>>(
+        `SELECT matchId,
+                SUM(CASE WHEN killerId = ? THEN 1 ELSE 0 END) AS k,
+                SUM(CASE WHEN victimId = ? THEN 1 ELSE 0 END) AS d
+         FROM "KillEvent"
+         WHERE matchId IN (${placeholders})
+         GROUP BY matchId`,
+        me,
+        me,
+        ...ids,
+      );
+      for (const r of krows) killBy.set(r.matchId, { k: Number(r.k || 0), d: Number(r.d || 0) });
+    }
+
+    const toDate = (v: any): Date | null => {
+      if (v === null || v === undefined) return null;
+      if (typeof v === 'bigint') return new Date(Number(v));
+      if (typeof v === 'string') return new Date(v);
+      return new Date(Number(v));
+    };
+
+    return raw.map((r) => ({
+      matchId: r.matchId,
+      playedAt: toDate(r.playedAt),
+      mapName: r.mapName || null,
+      gameMode: r.gameMode || null,
+      ranking: r.ranking === null || r.ranking === undefined ? null : Number(r.ranking),
+      won: !!Number(r.won || 0),
+      myKills: killBy.get(r.matchId)?.k ?? 0,
+      myDeaths: killBy.get(r.matchId)?.d ?? 0,
+      total: Number(r.total || 0),
+      signals: Number(r.signals || 0),
+      top1Count: Number(r.top1 || 0),
+      dropCount: Number(r.drops || 0),
+      killCount: Number(r.kills || 0),
+      damage: Math.round(Number(r.damage || 0)),
+      alarmCount: Number(r.alarmN || 0),
+      watchCount: Number(r.watchN || 0),
+      prelimCount: Number(r.prelimN || 0),
+      normalCount: Number(r.normalN || 0),
+    }));
+  }
+
+  async matchDetail(targetId: number, matchId: string): Promise<Record<string, any> | null> {
+    const rows = await this.prisma.sniperMatchEvidence.findMany({
+      where: { matchId, suspect: { targetId } },
+      select: {
+        suspectId: true,
+        targetSec: true,
+        medianDist: true,
+        damage: true,
+        kill: true,
+        dropOverlap: true,
+        top1: true,
+        joint: true,
+        playedAt: true,
+        suspect: { select: { nickname: true, level: true, llr: true, suspectUserId: true, specMatches: true } },
+      },
+    });
+    if (!rows.length) return null;
+
+    // 击杀距离/武器在 killEvent 里（证据表没存）
+    const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
+    const kills = target
+      ? await this.prisma.killEvent.findMany({
+          where: { matchId, victimId: target.userId },
+          select: { killerId: true, weaponId: true, distance: true, isHeadshot: true },
+        })
+      : [];
+    const killBy = new Map<string, { weapon: string; distM: number; headshot: boolean }>();
+    for (const k of kills) {
+      if (!k.killerId) continue;
+      killBy.set(k.killerId, {
+        weapon: (k.weaponId || '').replace(/^Weap/, '').replace(/_C$/, ''),
+        distM: Math.round((k.distance || 0) / 100),
+        headshot: !!k.isHeadshot,
+      });
+    }
+
+    const suspects = rows
+      .map((r) => ({
+        // suspectUserId 必须返回：前端要能点进这个人的详情（否则只能回榜单里翻）
+        suspectUserId: r.suspect.suspectUserId,
+        nickname: r.suspect.nickname,
+        level: r.suspect.level,
+        llr: r.suspect.llr,
+        specMatches: r.suspect.specMatches,
+        targetSec: Math.round(r.targetSec),
+        medianDist: r.medianDist === null ? null : Math.round(r.medianDist),
+        damage: Math.round(r.damage),
+        kill: r.kill,
+        dropOverlap: r.dropOverlap,
+        top1: r.top1,
+        joint: r.joint,
+        killInfo: killBy.get(r.suspect.suspectUserId) || null,
+      }))
+      .sort((a, b) => {
+        // 排序：击杀 > 跟随 > 落点 > 伤害 > 贴身
+        const score = (x: any) => (x.kill ? 1000 : 0) + (x.top1 ? 100 : 0) + (x.dropOverlap ? 10 : 0) + x.damage / 100;
+        return score(b) - score(a);
+      });
+
+    return {
+      matchId,
+      playedAt: rows[0].playedAt,
+      total: rows.length,
+      suspects,
+    };
+  }
+
+  /**
+   * 每日「狙击场次占比」：当天对局中，出现预警档(alarm)嫌疑人的场次占比。
+   *
+   * 为什么用这个而不是"有证据的场次"：落点重合几乎每场都有（总有人跳你附近），
+   * 实测 99% 的日期都是 100%，没有区分度。按档位收紧后分布才有梯度
+   * （0%:31天 / 0-20%:36天 / 20-40%:45天 / 40-60%:23天 / 60-80%:6天）。
+   */
+  async dailyRatio(targetId: number): Promise<Array<{ date: string; total: number; alarmMatches: number; watchMatches: number }>> {
+    const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
+    if (!target) return [];
+
+    // 该玩家的全部对局 + 日期
+    // 用一条 JOIN 替代两次 Prisma 查询（3400 行 × 2 → 1 次，省 ~40ms）
+    const rows = await this.prisma.rawQuery<Array<any>>(
+      `SELECT m.id AS id, m.playedAt AS playedAt
+       FROM user_matches um
+       JOIN "Match" m ON m.id = um.match_id
+       WHERE um.user_id = ?`,
+      target.userId,
+    );
+    if (!rows.length) return [];
+    const mids = rows.map((r) => r.id);
+    const dayOf = new Map<string, string>(
+      rows.map((r) => {
+        const v = r.playedAt;
+        const d = typeof v === 'bigint' ? new Date(Number(v)) : new Date(v);
+        return [r.id, d.toISOString().slice(0, 10)];
+      }),
+    );
+    const totalByDay = new Map<string, number>();
+    for (const id of mids) {
+      const d = dayOf.get(id)!;
+      totalByDay.set(d, (totalByDay.get(d) || 0) + 1);
+    }
+
+    // 预警 / 观察档嫌疑人产生的证据所在场次
+    const sus = await this.prisma.sniperSuspect.findMany({
+      where: { targetId, level: { in: ['alarm', 'watch'] } },
+      select: { id: true, level: true },
+    });
+    const levelById = new Map(sus.map((x) => [x.id, x.level]));
+    const alarmMatches = new Set<string>();
+    const watchMatches = new Set<string>();
+    if (sus.length) {
+      // 反向查：suspectId 只有一两百个，matchId 有三千多——IN 列表长度差 20 倍，
+      // SQLite 对超长 IN 会退化成全表扫（实测这一步占 200ms+）
+      const ev = await this.prisma.sniperMatchEvidence.findMany({
+        where: { targetId, suspectId: { in: sus.map((x) => x.id) } },
+        select: { matchId: true, suspectId: true },
+      });
+      for (const e of ev) {
+        const lv = levelById.get(e.suspectId);
+        if (lv === 'alarm') alarmMatches.add(e.matchId);
+        else if (lv === 'watch') watchMatches.add(e.matchId);
+      }
+    }
+
+    const alarmByDay = new Map<string, number>();
+    const watchByDay = new Map<string, number>();
+    for (const mid of alarmMatches) {
+      const d = dayOf.get(mid);
+      if (d) alarmByDay.set(d, (alarmByDay.get(d) || 0) + 1);
+    }
+    for (const mid of watchMatches) {
+      const d = dayOf.get(mid);
+      if (d) watchByDay.set(d, (watchByDay.get(d) || 0) + 1);
+    }
+
+    return [...totalByDay.entries()]
+      .map(([date, total]) => ({ date, total, alarmMatches: alarmByDay.get(date) || 0, watchMatches: watchByDay.get(date) || 0 }))
+      .sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+
+  /**
+   * 已分析的对局数。直接读列 —— 早先每次 gunzip stateBlob(20.9MB) 再 JSON.parse，
+   * 实测 2.85s/次，是 status 接口变慢的唯一原因。
+   */
+  async analyzedMatchCount(targetId: number): Promise<number> {
+    const row = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { processedMatches: true },
+    });
+    return row?.processedMatches ?? 0;
+  }
+
   /** 从 stateBlob 恢复检测器；首次调用时创建空状态 */
   private async detector(targetId: number): Promise<OnlineDetector> {
     const cached = this.detectors.get(targetId);
-    if (cached) return cached;
+    if (cached) {
+      this.detectorAccess.set(targetId, Date.now());
+      return cached;
+    }
 
-    const row = await this.prisma.sniperTarget.findUnique({ where: { id: targetId } });
+    // 不 select stateBlob：旧数据里它还有 21MB，不该为了一次恢复就把它读出来
+    const row = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true, nickname: true },
+    });
     if (!row) throw new Error(`SniperTarget ${targetId} 不存在`);
 
     let det: OnlineDetector;
-    if (row.stateBlob && row.stateBlob.length) {
-      const state = JSON.parse(gunzipSync(row.stateBlob).toString('utf-8')) as OnlineState;
+    const fileBuf = this.readStateFile(targetId);
+    if (fileBuf) {
+      const state = JSON.parse(gunzipSync(fileBuf).toString('utf-8')) as OnlineState;
       det = new OnlineDetector(state);
     } else {
-      det = OnlineDetector.create(row.userId, row.nickname, DEFAULT_CFG, {
-        halflifeDays: 30,
-        nearM: NEAR_M,
+      // 兼容：库里可能还有老格式的 stateBlob，读到后顺手迁到文件并清空列
+      const legacy = await this.prisma.sniperTarget.findUnique({
+        where: { id: targetId },
+        select: { stateBlob: true },
       });
+      if (legacy?.stateBlob && legacy.stateBlob.length) {
+        const buf = Buffer.from(legacy.stateBlob);
+        det = new OnlineDetector(
+          JSON.parse(gunzipSync(buf).toString('utf-8')) as OnlineState,
+        );
+        this.writeStateFile(targetId, buf);
+        await this.prisma.sniperTarget.update({
+          where: { id: targetId },
+          data: { stateBlob: null },
+        });
+      } else {
+        det = OnlineDetector.create(row.userId, row.nickname, DEFAULT_CFG, {
+          halflifeDays: 30,
+          nearM: NEAR_M,
+        });
+      }
     }
     this.detectors.set(targetId, det);
     return det;
@@ -118,22 +563,30 @@ export class SnipingService {
     // 本场"贴近过"的嫌疑人 → 用于取证据与算档位变化
     const contactPids = new Set<string>();
     for (const [pid, v] of spec) if (pid !== params.userId && v.targetSec > 0) contactPids.add(pid);
+    // 远距离击杀/伤害者也必须落库：他们可能从未贴近（targetSec=0），
+    // 只从 spec 取会导致 suspects 表不更新、档位永远停在 normal（Light_Jett 119m 案例）。
+    for (const [pid, c] of contacts) {
+      if (pid === params.userId) continue;
+      if (c.killedTarget || c.damageToTarget > 0) contactPids.add(pid);
+    }
 
     // 变更前的档位：直接从库里读（只为本场涉及的人查，避免全量快照）
     const pids = [...contactPids];
     const prev = pids.length
       ? await this.prisma.sniperSuspect.findMany({
           where: { targetId: target.id, suspectUserId: { in: pids } },
-          select: { suspectUserId: true, level: true },
+          select: { suspectUserId: true, level: true, nickname: true },
         })
       : [];
     const prevLevel = new Map(prev.map((r) => [r.suspectUserId, r.level]));
+    // 旧昵称：undefined 表示首次接触（要落一条历史），有值且不同表示改名
+    const prevNickname = new Map(prev.map((r) => [r.suspectUserId, r.nickname]));
 
     const events = det.ingest(signals, params.playedAt, params.matchId, { spec, contacts });
 
     // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
     // 必须落盘——否则重启后该场会被重复处理（幂等性依赖 ingested 集合持久化）。
-    const transitions = await this.persist(target.id, det, contactPids, prevLevel, params.playedAt);
+    const transitions = await this.persist(target.id, det, contactPids, prevLevel, prevNickname, params.playedAt);
 
     // 逐场证据（全量）：只记"贴近过"的人，字段足以离线复算
     await this.persistEvidence(target.id, spec, contacts, params.matchId, params.playedAt);
@@ -148,10 +601,12 @@ export class SnipingService {
     det: OnlineDetector,
     contactPids: Set<string>,
     prevLevel: Map<string, string>,
+    prevNickname: Map<string, string>,
     playedAt: number | null,
   ): Promise<IngestResult['transitions']> {
     const all = det.snapshot(1e9);
-    const touched = all.filter((s) => contactPids.has(s.userId) && s.specMatches > 0);
+    // 不再要求 specMatches>0：纯远距离击杀者 specMatches 可能为 0，但仍需落库
+    const touched = all.filter((s) => contactPids.has(s.userId));
 
     const transitions: IngestResult['transitions'] = [];
     const seen = playedAt ? new Date(playedAt) : new Date();
@@ -169,6 +624,11 @@ export class SnipingService {
         llrTop1: s.llrTop1 ?? 0,
         llrJoint: s.llrJoint ?? 0,
         llrDrop: s.llrDrop ?? 0,
+        // 击杀类计数：界面上用来解释"为什么他在观察档"（原先进不了 watch 的人没有理由可讲）
+        kills: s.kills ?? 0,
+        farKills: s.farKills ?? 0,
+        deaths: s.deaths ?? 0,
+        matches: s.matches ?? 0,
       };
       return this.prisma.sniperSuspect.upsert({
         where: { targetId_suspectUserId: { targetId, suspectUserId: s.userId } },
@@ -177,6 +637,23 @@ export class SnipingService {
         select: { id: true },
       });
     });
+    // 昵称历史：首次接触 or 改名时落一条。
+    // 这里不做"每次同场都更新 lastSeenAt"——那会产生几十万次写，
+    // 而 lastSeenAt 完全可以用 evidence 表的最大时间反推。
+    const nicknameOps: Array<ReturnType<typeof this.prisma.nicknameHistory.upsert>> = [];
+    for (const s of touched) {
+      const before = prevNickname.get(s.userId);
+      if (before !== s.nickname) {
+        nicknameOps.push(
+          this.prisma.nicknameHistory.upsert({
+            where: { pubgId_nickname: { pubgId: s.userId, nickname: s.nickname } },
+            create: { pubgId: s.userId, nickname: s.nickname },
+            update: { lastSeenAt: new Date() },
+          }),
+        );
+      }
+    }
+
     // 档位变更（只为真正变化的少数人生成写入操作）
     const transOps: Array<ReturnType<typeof this.prisma.sniperTransition.create>> = [];
     for (const s of touched) {
@@ -197,18 +674,25 @@ export class SnipingService {
       );
     }
 
-    // 状态快照（续算用）
-    const stateOp = this.prisma.sniperTarget.update({
-      where: { id: targetId },
-      data: {
-        stateBlob: gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8')),
-        lastIngestAt: new Date(),
-      },
-    });
+    // 计数走事务（和证据保持一致）；状态快照写文件，在事务提交之后做。
+    // 顺序不能反：文件超前于数据库时崩溃，会导致「状态认为算过了、证据却没写」。
+    const stateOps = this.batchMode
+      ? []
+      : [
+          this.prisma.sniperTarget.update({
+            where: { id: targetId },
+            data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
+          }),
+        ];
 
-    // 一次事务提交：suspects + transitions + stateBlob（避免多次 fsync）
-    const batch = [...ops, ...transOps, stateOp];
+    // 一次事务提交：suspects + transitions + 昵称历史 (+ stateBlob)
+    const batch = [...ops, ...transOps, ...nicknameOps, ...stateOps];
     if (batch.length) await this.prisma.$transaction(batch);
+
+    // 事务成功后再落状态文件（批量模式由 flushState 负责）
+    if (!this.batchMode) {
+      this.writeStateFile(targetId, gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8')));
+    }
 
     // 首末时间需取"最早/最晚"，不能简单用当前场覆盖（对局可能乱序到达）
     const pidsInBatch = touched.map((x) => x.userId);
@@ -252,8 +736,9 @@ export class SnipingService {
     type EvidenceRow = Parameters<SnipingService['recordEvidence']>[1][number];
     const rows: EvidenceRow[] = [];
     for (const [pid, v] of spec) {
-      if (v.targetSec <= 0) continue;
       const c = contacts.get(pid);
+      // 远距离击杀者（targetSec=0 但 killedTarget）也要留证据行，否则详情页看不到那一枪
+      if (v.targetSec <= 0 && !c?.killedTarget) continue;
       rows.push({
         suspectUserId: pid,
         matchId,
@@ -306,7 +791,8 @@ export class SnipingService {
       .map((r) => {
         // 去掉业务字段，只留 Prisma 认识的列
         const { suspectUserId, ...rest } = r;
-        return { ...rest, suspectId: idByPid.get(suspectUserId) as number };
+        // targetId 冗余写入：读的时候靠它走 (targetId, playedAt) 索引，省掉 JOIN suspects
+        return { ...rest, targetId, suspectId: idByPid.get(suspectUserId) as number };
       });
     if (!data.length) return 0;
 
@@ -333,6 +819,299 @@ export class SnipingService {
    * 前端"狙击分析"页的第一屏就是这张榜。
    */
   /**
+   * 按昵称查该目标下的嫌疑人（用于「对手查询」页跳转到某个人的分析）。
+   * 用 contains 模糊匹配，因为用户可能只记得一部分。
+   */
+  async findSuspectsByName(targetId: number, name: string) {
+    const q = (name || '').trim();
+    if (!q) return [];
+
+    const SELECT = {
+      id: true,
+      nickname: true,
+      suspectUserId: true,
+      level: true,
+      llr: true,
+      specMatches: true,
+    } as const;
+
+    // ① 当前昵称匹配
+    const byName = await this.prisma.sniperSuspect.findMany({
+      where: { targetId, nickname: { contains: q } },
+      select: SELECT,
+      orderBy: { llr: 'desc' },
+      take: 10,
+    });
+
+    // ② 曾用名匹配：历史表 → pubgId → 当前记录
+    // 这一步是必要的：对方改名后当前昵称里已经没有旧名了，
+    // 但用户记得的往往正是那个旧名（实测 167 个重点对象里有 11 个改过名）。
+    const merged: Array<(typeof byName)[number] & { matchedFormerName?: string }> = byName.map((r) => ({ ...r }));
+    const seen = new Set(byName.map((r) => r.suspectUserId));
+
+    try {
+      const hist = await this.prisma.nicknameHistory.findMany({
+        where: { nickname: { contains: q } },
+        select: { pubgId: true, nickname: true },
+        orderBy: { lastSeenAt: 'desc' },
+        take: 50,
+      });
+      const formerByUid = new Map<string, string>();
+      for (const h of hist) {
+        if (!formerByUid.has(h.pubgId)) formerByUid.set(h.pubgId, h.nickname);
+      }
+      const uids = [...formerByUid.keys()].filter((u) => !seen.has(u));
+      if (uids.length) {
+        const extra = await this.prisma.sniperSuspect.findMany({
+          where: { targetId, suspectUserId: { in: uids } },
+          select: SELECT,
+          orderBy: { llr: 'desc' },
+        });
+        for (const r of extra) {
+          merged.push({ ...r, matchedFormerName: formerByUid.get(r.suspectUserId) });
+        }
+      }
+    } catch {
+      // 历史表查不到不影响当前昵称的结果
+    }
+
+    return merged.sort((a, b) => (b.llr || 0) - (a.llr || 0)).slice(0, 10);
+  }
+
+  /**
+   * 按时间段重新分析：从逐场证据重算 LLR 与档位。
+   *
+   * ⚠️ 当前 UI 已不再使用这个方法。选时间段的正确语义是 listInRange（列人、档位取累计值），
+   * 因为窗口越短 Beta 先验收缩越强，7 天窗口下连 I-m_twist 都会从 alarm 掉到 watch 以下。
+   * 保留此方法仅用于离线分析"某段独立看会是什么样"。
+   *
+   * 为什么不直接过滤累计档位：sniper_suspects 里存的是**全量累计**的 LLR，
+   * 拿它当"最近 7 天"的结果会把三个月前的证据也带进来。
+   * 证据表里有每场的 top1/joint/drop/零假设，足以按同一公式重算。
+   *
+   * 注意：时间段越短，Beta 先验(S=5)收缩越强，LLR 会整体偏低——这是预期行为。
+   */
+  /**
+   * 列出【某时间段内出现过】的可疑对象，档位用**累计值**。
+   *
+   * 与 analyzeRange 的区别（这是两种不同的语义，别混用）：
+   *   analyzeRange —— 用该时间段的证据重算 LLR。窗口越短，Beta 先验(S=5)收缩越强，
+   *                   分数被压低，7 天窗口下连老狙击者都会掉到 normal。
+   *   listInRange  —— 档位取累计值，只把"这段时间露过面"的人筛出来。
+   *                   这才是"选时间段"的自然语义：看这段时间谁来找过我。
+   */
+  async listInRange(
+    targetId: number,
+    from?: string,
+    to?: string,
+  ): Promise<Array<Record<string, any>>> {
+    const key = `list|${targetId}|${from || ''}|${to || ''}`;
+    const hit = this.rangeCache.get(key);
+    if (hit && Date.now() - hit.at < 60000) return hit.rows;
+
+    const where: any = { targetId };
+    if (from || to) {
+      where.playedAt = {};
+      if (from) where.playedAt.gte = new Date(`${from}T00:00:00.000Z`);
+      if (to) where.playedAt.lte = new Date(`${to}T23:59:59.999Z`);
+    }
+    const ev = await this.prisma.sniperMatchEvidence.findMany({
+      where,
+      select: { suspectId: true, playedAt: true, top1: true, dropOverlap: true, kill: true, damage: true },
+    });
+    if (!ev.length) {
+      this.rangeCache.set(key, { at: Date.now(), rows: [] });
+      return [];
+    }
+
+    // 这段时间里的表现
+    const agg = new Map<number, { n: number; top1: number; drop: number; kill: number; dmg: number; first: Date; last: Date }>();
+    for (const r of ev) {
+      let a = agg.get(r.suspectId);
+      if (!a) {
+        agg.set(r.suspectId, (a = { n: 0, top1: 0, drop: 0, kill: 0, dmg: 0, first: r.playedAt, last: r.playedAt }));
+      }
+      a.n++;
+      if (r.top1) a.top1++;
+      if (r.dropOverlap) a.drop++;
+      if (r.kill) a.kill++;
+      a.dmg += r.damage || 0;
+      if (r.playedAt < a.first) a.first = r.playedAt;
+      if (r.playedAt > a.last) a.last = r.playedAt;
+    }
+
+    // 本段「被反杀」：证据表没有这个字段，从 killEvent 按时间窗聚合
+    // （killerId = 目标本人，victimId = 嫌疑人，即"我在这段时间里杀了他几次"）
+    const target = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true },
+    });
+    const deathByUid = new Map<string, number>();
+    if (target) {
+      const meta0 = await this.prisma.sniperSuspect.findMany({
+        where: { id: { in: [...agg.keys()] } },
+        select: { suspectUserId: true },
+      });
+      const uids = meta0.map((m) => m.suspectUserId);
+      if (uids.length) {
+        const tsWhere: any = {};
+        if (from) tsWhere.gte = new Date(`${from}T00:00:00.000Z`);
+        if (to) tsWhere.lte = new Date(`${to}T23:59:59.999Z`);
+        const killRows = await this.prisma.killEvent.groupBy({
+          by: ['victimId'],
+          where: {
+            killerId: target.userId,
+            victimId: { in: uids },
+            ...(from || to ? { timestamp: tsWhere } : {}),
+          },
+          _count: { _all: true },
+        });
+        for (const r of killRows) {
+          if (r.victimId) deathByUid.set(r.victimId, r._count._all);
+        }
+      }
+    }
+
+    // 累计档位（这才是排序与分档依据）
+    const meta = await this.prisma.sniperSuspect.findMany({
+      where: { id: { in: [...agg.keys()] } },
+      select: {
+        id: true, nickname: true, suspectUserId: true, level: true, llr: true,
+        specMatches: true, top1Count: true, jointCount: true, dropHits: true,
+        kills: true, farKills: true, deaths: true, matches: true,
+        firstSeenAt: true, lastSeenAt: true,
+      },
+    });
+    const out = meta.map((m) => {
+      const a = agg.get(m.id)!;
+      return {
+        ...m,
+        // 该时间段的表现（界面上和累计值并列展示）
+        rangeMatches: a.n,
+        rangeTop1: a.top1,
+        rangeDrop: a.drop,
+        rangeKills: a.kill,
+        rangeDeaths: deathByUid.get(m.suspectUserId) || 0,
+        rangeDamage: Math.round(a.dmg),
+        rangeFirst: a.first,
+        rangeLast: a.last,
+      };
+    });
+    out.sort((x, y) => (y.llr || 0) - (x.llr || 0));
+    this.rangeCache.set(key, { at: Date.now(), rows: out });
+    return out;
+  }
+
+  private rangeCache = new Map<string, { at: number; rows: Array<Record<string, any>> }>();
+
+  async analyzeRange(
+    targetId: number,
+    from?: string,
+    to?: string,
+  ): Promise<Array<Record<string, any>>> {
+    // 60 秒缓存：status 和 board 会各请求一次，不缓存就要扫两遍 15 万行证据
+    const key = `${targetId}|${from || ''}|${to || ''}`;
+    const hit = this.rangeCache.get(key);
+    if (hit && Date.now() - hit.at < 60000) return hit.rows;
+    const where: any = { suspect: { targetId } };
+    if (from || to) {
+      where.playedAt = {};
+      if (from) where.playedAt.gte = new Date(`${from}T00:00:00.000Z`);
+      if (to) where.playedAt.lte = new Date(`${to}T23:59:59.999Z`);
+    }
+    const rows = await this.prisma.sniperMatchEvidence.findMany({
+      where,
+      select: {
+        suspectId: true,
+        playedAt: true,
+        top1: true,
+        joint: true,
+        dropOverlap: true,
+        kill: true,
+        damage: true,
+        p0Top1: true,
+        dropBaseRate: true,
+      },
+    });
+    if (!rows.length) return [];
+
+    type Agg = {
+      id: number; n: number; kTop1: number; kJoint: number; kDrop: number;
+      kills: number; damage: number; sumP0: number; sumDropBase: number;
+      first: Date; last: Date;
+    };
+    const agg = new Map<number, Agg>();
+    for (const r of rows) {
+      let a = agg.get(r.suspectId);
+      if (!a) {
+        agg.set(r.suspectId, (a = {
+          id: r.suspectId, n: 0, kTop1: 0, kJoint: 0, kDrop: 0,
+          kills: 0, damage: 0, sumP0: 0, sumDropBase: 0,
+          first: r.playedAt, last: r.playedAt,
+        }));
+      }
+      a.n++;
+      if (r.top1) a.kTop1++;
+      if (r.joint) a.kJoint++;
+      if (r.dropOverlap) a.kDrop++;
+      if (r.kill) a.kills++;
+      a.damage += r.damage || 0;
+      a.sumP0 += r.p0Top1 || 0;
+      a.sumDropBase += r.dropBaseRate || 0;
+      if (r.playedAt < a.first) a.first = r.playedAt;
+      if (r.playedAt > a.last) a.last = r.playedAt;
+    }
+
+    const meta = await this.prisma.sniperSuspect.findMany({
+      where: { id: { in: [...agg.keys()] } },
+      select: { id: true, nickname: true, suspectUserId: true },
+    });
+    const metaById = new Map(meta.map((m) => [m.id, m]));
+
+    const out: Array<Record<string, any>> = [];
+    for (const a of agg.values()) {
+      const m = metaById.get(a.id);
+      if (!m) continue;
+      // 与内核同一公式：max(top1, joint) + drop
+      const muT = a.n ? a.sumP0 / a.n : 0.05;
+      const muD = a.n ? a.sumDropBase / a.n : 0.05;
+      const lTop = postLlr(a.kTop1, a.n, muT);
+      const lJoint = a.kJoint >= 2 ? postLlr(a.kJoint, a.n, muT) : 0;
+      const lDrop = a.kDrop >= 2 ? postLlr(a.kDrop, a.n, muD) : postLlr(a.kDrop, a.n, muD);
+      const llr = Math.max(lTop, lJoint) + lDrop;
+
+      let level = llr >= LLR_ALARM ? 'alarm' : llr >= LLR_WATCH ? 'watch' : 'normal';
+      if (level === 'normal' && a.kDrop >= 2) level = 'prelim';
+      // 击杀硬规则：时间段内被杀 >=2 次，同样进落点预警档
+      if (level === 'normal' && a.kills >= 2) level = 'prelim';
+
+      out.push({
+        id: a.id,
+        suspectUserId: m.suspectUserId,
+        nickname: m.nickname,
+        level,
+        llr,
+        llrTop1: lTop,
+        llrJoint: lJoint,
+        llrDrop: lDrop,
+        specMatches: a.n,
+        matches: a.n,
+        top1Count: a.kTop1,
+        jointCount: a.kJoint,
+        dropHits: a.kDrop,
+        kills: a.kills,
+        farKills: 0,
+        deaths: 0,
+        firstSeenAt: a.first,
+        lastSeenAt: a.last,
+      });
+    }
+    const sorted = out.sort((x, y) => y.llr - x.llr);
+    this.rangeCache.set(key, { at: Date.now(), rows: sorted });
+    return sorted;
+  }
+
+  /**
    * 目标被击杀的账号统计：killerId -> { name, kills, lastAt }。
    *
    * 模型的三个维度（最关注 / 联合 / 落点）都以"贴身 100m"为前提，
@@ -342,30 +1121,52 @@ export class SnipingService {
   async killCounts(
     targetUserId: string,
   ): Promise<Map<string, { name: string; kills: number; lastAt: Date | null }>> {
-    const rows = await this.prisma.killEvent.groupBy({
-      by: ['killerId'],
-      where: { victimId: targetUserId, killerId: { not: null } },
-      _count: { _all: true },
-      _max: { timestamp: true },
-    });
-    const ids = rows.map((r) => r.killerId).filter((x): x is string => !!x);
-    const names = ids.length
-      ? await this.prisma.killEvent.findMany({
-          where: { killerId: { in: ids }, victimId: targetUserId },
-          select: { killerId: true, killerName: true },
-          distinct: ['killerId'],
-        })
-      : [];
-    const nameById = new Map(names.map((n) => [n.killerId as string, n.killerName || '']));
+    // 一条原生 SQL 走 victimId 索引，替代原先的 groupBy+_max+二次 distinct 查询（33ms → 7ms）
+    const raw = await this.prisma.rawQuery<Array<{ killerId: string; name: string; n: bigint; lastAt: string | null }>>(
+      'SELECT killerId, MAX(killerName) AS name, COUNT(*) AS n, MAX(timestamp) AS lastAt' +
+        ' FROM "KillEvent" WHERE victimId = ? AND killerId IS NOT NULL GROUP BY killerId',
+      targetUserId,
+    );
+    // 原生查询在 SQLite 下会把 COUNT / DateTime 返回成 BigInt，
+    // 直接 new Date(bigint) 会抛 "Cannot convert a BigInt value to a number"（已踩）
+    const toDate = (v: any): Date | null => {
+      if (v === null || v === undefined) return null;
+      if (typeof v === 'bigint') return new Date(Number(v));
+      if (typeof v === 'string') return new Date(v);
+      return new Date(Number(v));
+    };
     const out = new Map<string, { name: string; kills: number; lastAt: Date | null }>();
-    for (const r of rows) {
+    for (const r of raw) {
       if (!r.killerId) continue;
-      out.set(r.killerId, { name: nameById.get(r.killerId) || '', kills: r._count._all, lastAt: r._max.timestamp ?? null });
+      out.set(r.killerId, {
+        name: r.name || '',
+        kills: Number(r.n),
+        lastAt: toDate(r.lastAt),
+      });
     }
     return out;
   }
 
-  async board(targetId: number, opts: { level?: string; limit?: number; sort?: string } = {}) {
+  async board(targetId: number, opts: { level?: string; limit?: number; sort?: string; from?: string; to?: string } = {}) {
+    // level === 'all' 表示"三类档位混在一起看"，等价于不按档位过滤（仍排除 normal）
+    const lv = opts.level && opts.level !== 'all' ? opts.level : undefined;
+    // ---- 指定时间段：列出这段时间露过面的人，档位仍用累计值 ----
+    // 不重算分数：短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
+    if (opts.from || opts.to) {
+      const all = await this.listInRange(targetId, opts.from, opts.to);
+      const inRange = lv ? all.filter((r) => r.level === lv) : all.filter((r) => r.level !== 'normal');
+      let list = inRange;
+      const key = opts.sort || 'llr';
+      list = list.sort((a, b) => {
+        if (key === 'matches') return b.specMatches - a.specMatches || b.llr - a.llr;
+        if (key === 'top1') return b.top1Count - a.top1Count || b.llr - a.llr;
+        if (key === 'drop') return b.dropHits - a.dropHits || b.llr - a.llr;
+        if (key === 'recent') return +new Date(b.lastSeenAt) - +new Date(a.lastSeenAt);
+        return b.llr - a.llr;
+      });
+      return this.attachFormerNames(list.slice(0, opts.limit ?? 50));
+    }
+
     const sortMap: Record<string, any[]> = {
       llr: [{ llr: 'desc' }, { specMatches: 'desc' }],
       matches: [{ specMatches: 'desc' }, { llr: 'desc' }],
@@ -374,7 +1175,7 @@ export class SnipingService {
       recent: [{ lastSeenAt: 'desc' }, { llr: 'desc' }],
     };
     const rows = (await this.prisma.sniperSuspect.findMany({
-      where: { targetId, ...(opts.level ? { level: opts.level } : { level: { not: 'normal' } }) },
+      where: { targetId, ...(lv ? { level: lv } : { level: { not: 'normal' } }) },
       orderBy: sortMap[opts.sort || 'llr'] || sortMap.llr,
       take: opts.limit ?? 50,
     })) as Array<Record<string, any>>;
@@ -420,7 +1221,7 @@ export class SnipingService {
         rows.sort((a, b) => (b.targetKills || 0) - (a.targetKills || 0) || (b.llr || 0) - (a.llr || 0));
       }
     }
-    return rows;
+    return this.attachFormerNames(rows);
   }
 
   /** 档位变更流 */
@@ -436,8 +1237,18 @@ export class SnipingService {
   /** 按昵称找目标（大小写不敏感，便于前端直接用 URL 里的昵称） */
   async findTargetByNickname(nickname: string) {
     if (!nickname) return null;
+    // 必须显式 select：stateBlob 有 20.9MB，全字段读一次要 170ms，
+    // 而每个狙击接口都会先查 target —— 这是之前所有接口 ~180ms 底噪的根因。
+    // 实测：全字段 190ms / 排除 stateBlob 11.8ms / 只 id 0.4ms。
     return this.prisma.sniperTarget.findFirst({
       where: { nickname: { equals: nickname } },
+      select: {
+        id: true,
+        userId: true,
+        nickname: true,
+        lastIngestAt: true,
+        processedMatches: true,
+      },
     });
   }
 
@@ -454,15 +1265,62 @@ export class SnipingService {
   }
 
   /** 找嫌疑人：优先按 suspectUserId，其次按昵称 */
+  /** 批量补「曾用名」：一次 IN 查询，避免逐行 N+1 */
+  private async attachFormerNames(
+    rows: Array<Record<string, any>>,
+  ): Promise<Array<Record<string, any>>> {
+    const uids = [...new Set(rows.map((r) => r.suspectUserId).filter(Boolean))];
+    if (!uids.length) return rows;
+    const hs = await this.prisma.nicknameHistory.findMany({
+      where: { pubgId: { in: uids } },
+      select: { pubgId: true, nickname: true, lastSeenAt: true },
+      orderBy: { lastSeenAt: 'asc' },
+    });
+    const byUid = new Map<string, string[]>();
+    for (const h of hs) {
+      const arr = byUid.get(h.pubgId) || [];
+      arr.push(h.nickname);
+      byUid.set(h.pubgId, arr);
+    }
+    for (const r of rows) {
+      const all = byUid.get(r.suspectUserId) || [];
+      r.formerNames = all.filter((n) => n !== r.nickname);
+    }
+    return rows;
+  }
+
   async findSuspect(targetId: number, key: string) {
     const byId = await this.prisma.sniperSuspect.findUnique({
       where: { targetId_suspectUserId: { targetId, suspectUserId: key } },
     });
-    if (byId) return byId;
-    return this.prisma.sniperSuspect.findFirst({
+    if (byId) {
+      const [withNames] = await this.attachFormerNames([{ ...byId }]);
+      return withNames;
+    }
+
+    const byName = await this.prisma.sniperSuspect.findFirst({
       where: { targetId, nickname: key },
       orderBy: { llr: 'desc' },
     });
+    if (byName) {
+      const [withNames] = await this.attachFormerNames([{ ...byName }]);
+      return withNames;
+    }
+
+    // 按旧名查：历史表 → pubgId → 当前 suspect。
+    // 没有这一步，对方改名后你搜旧名就彻底失联了。
+    const hist = await this.prisma.nicknameHistory.findFirst({
+      where: { nickname: key },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { pubgId: true },
+    });
+    if (!hist) return null;
+    const row = await this.prisma.sniperSuspect.findUnique({
+      where: { targetId_suspectUserId: { targetId, suspectUserId: hist.pubgId } },
+    });
+    if (!row) return null;
+    const [withNames] = await this.attachFormerNames([{ ...row }]);
+    return withNames;
   }
 
   /** 某个嫌疑人的逐场证据 */
