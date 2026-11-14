@@ -517,6 +517,54 @@ export class PubgApiService implements OnModuleInit {
   }
 
   /**
+   * 按 accountId 批量查玩家（昵称以这里的返回为准）。
+   *
+   * 为什么需要它：`filter[playerNames]` 是按"名字"查，玩家一旦改名就查不到了，
+   * 而 accountId 改名不变。要检测改名只能用 ID 反查当前昵称。
+   *
+   * 每批最多 10 个（PUBG API 限制），走同一个限流器。
+   */
+  async getPlayersByAccountIds(ids: string[]): Promise<PubgPlayerInfo[]> {
+    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+    const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
+    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const url = `https://api.pubg.com/shards/${region}/players`;
+
+    const list = [...new Set(ids.filter(Boolean))];
+    const out: PubgPlayerInfo[] = [];
+
+    for (let i = 0; i < list.length; i += 10) {
+      const batch = list.slice(i, i + 10);
+      try {
+        const response = await this.makeApiRequest<any>(
+          url,
+          {
+            headers: { Accept: 'application/vnd.api+json' },
+            params: { 'filter[playerIds]': batch.join(',') },
+            timeout,
+          },
+          retryCount,
+          'player',
+        );
+        const arr = response?.data?.data || [];
+        for (const u of arr) {
+          out.push({
+            id: u.id,
+            name: u.attributes.name,
+            clanId: u.attributes.clanId,
+            shardId: u.attributes.shardId,
+            matches: u.relationships?.matches?.data?.map((m: any) => m.id) || [],
+          });
+        }
+      } catch (e) {
+        // 单批失败不影响其他批
+        this.logger?.warn?.(`getPlayersByAccountIds batch failed: ${(e as Error)?.message ?? e}`);
+      }
+    }
+    return out;
+  }
+
+  /**
    * 通过昵称查询单个玩家（兼容旧接口）
    * 
    * @param nickname - 用户昵称
