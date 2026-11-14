@@ -1,6 +1,9 @@
-FROM node:20-slim AS builder
+FROM node:24-slim AS builder
 
 WORKDIR /app
+
+# 跳过 Chromium 下载：puppeteer 只是本地调试用，服务端不需要
+ENV PUPPETEER_SKIP_DOWNLOAD=1
 
 COPY package*.json ./
 COPY prisma ./prisma/
@@ -20,7 +23,7 @@ RUN cd frontend && npm install && npm run build && cd ..
 
 # ============================================================
 
-FROM node:20-slim
+FROM node:24-slim
 
 WORKDIR /app
 
