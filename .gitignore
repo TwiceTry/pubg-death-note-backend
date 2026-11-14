@@ -114,3 +114,22 @@ prisma/dev.db-journal
 /docs/douyin-poster.html
 /docs/douyin-shots/
 /docs/shot.mjs
+prisma/dev.db.bak*
+
+# ==================== 研究代码 ====================
+# 算法研究、论文、实验脚本：体积大（160MB）、变动频繁，
+# 与生产代码不同步，单独管理，不进主仓。
+/research
+
+# ==================== SQLite 副文件 ====================
+# *.db 早已忽略，但 WAL / SHM / journal 之前漏了，会被误提交
+*.db-shm
+*.db-wal
+*.db-journal
+
+# ==================== 本地调试脚本 ====================
+# 截图、抓页面用的临时脚本，不进仓库
+/click-shot.js
+/shot-tmp.js
+/*-tmp.js
+/tools/tmp-*.js
