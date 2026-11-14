@@ -13,6 +13,17 @@ function calendarSetup() {
   function setDate(dateStr: string) {
     selectedDate.value = dateStr
     selectedRange.value = { start: null, end: null }
+    // 视图跟着选中日期走。
+    //
+    // 之前只改 selectedDate 不动 currentDate，导致「选中 11-13、日历却停在
+    // 11-15~11-21 那一周」——那周没有数据，日历上一个绿点都没有，
+    // 用户会以为"每日的小点没颜色了"。
+    // 同周内选中时 currentDate 变化不会改变可见格子，所以不会有副作用。
+    const d = new Date(dateStr + 'T00:00:00')
+    if (!Number.isNaN(d.getTime())) {
+      currentDate.value = d
+      viewDate.value = new Date(d)
+    }
   }
 
   function setRange(start: string, end: string) {
