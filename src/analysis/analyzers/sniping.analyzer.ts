@@ -18,6 +18,15 @@ import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
  */
 const RANKED_MODE = /^(solo|duo|squad)(-fpp)?$/i;
 
+/**
+ * 允许分析的对局类型白名单。
+ *
+ * gameMode 白名单挡不住人机局：`airoyale` 的 gameMode 就是 squad，
+ * `tutorialatoz` 是 solo —— 会被当成正常对局。
+ * 实测有 4 场（2 场 AI 大逃杀、2 场训练/教学），其中 AI 局还产生了 13 条证据。
+ */
+const RANKED_TYPE = /^(official|competitive)$/i;
+
 @Injectable()
 export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';
@@ -39,15 +48,24 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     return String(raw || '');
   }
 
+  private getMatchType(matchData: any): string {
+    const raw =
+      matchData?.attributes?.matchType ?? matchData?.data?.attributes?.matchType ?? '';
+    return String(raw || '');
+  }
+
   async analyze(ctx: MatchAnalysisContext): Promise<void> {
     // 只对常规战术竞技做狙击分析。
     // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有战术含义，
     // 混进来会污染嫌疑人的长期行为统计。
     // 注意：比赛数据下载、击杀事件解析**仍然包含**街机模式，只有这个模块跳过。
     const mode = this.getGameMode(ctx.matchData);
-    if (!RANKED_MODE.test(mode)) {
+    const type = this.getMatchType(ctx.matchData);
+    // matchType 缺失时放行（老数据 / API 未返回），只在明确是特殊类型时跳过
+    const typeOk = !type || RANKED_TYPE.test(type);
+    if (!RANKED_MODE.test(mode) || !typeOk) {
       this.logger.log(
-        `[狙击] 跳过非战术竞技模式 ${mode || '(unknown)'} @ ${ctx.matchId.slice(0, 8)}`,
+        `[狙击] 跳过非战术竞技对局 mode=${mode || '?'} type=${type || '?'} @ ${ctx.matchId.slice(0, 8)}`,
       );
       return;
     }
