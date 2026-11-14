@@ -1,133 +1,340 @@
 <template>
   <div class="sniping">
-    <div v-if="!status?.ready" class="empty">
-      <div class="empty-title">还没有狙击分析数据</div>
-      <div class="empty-sub">
-        分析会在该玩家的比赛数据下载后自动进行。若已生成过死亡笔记，稍后再来看看。
+    <div v-if="loading && rows.length" class="top-progress"></div>
+    <!-- 首次加载：用骨架占位。之前这里直接判断 !status.ready，
+         会导致请求还没回来就先闪一下"还没有分析数据"。 -->
+    <div v-if="firstLoading" class="page-sk">
+      <div class="sk sk-line" style="width: 34%; height: 22px; margin-bottom: 10px"></div>
+      <div class="sk sk-line w60"></div>
+      <div class="sk-stats">
+        <div v-for="i in 3" :key="i" class="sk-stat">
+          <div class="sk sk-line" style="width: 44px; height: 24px; margin: 0 auto 8px"></div>
+          <div class="sk sk-line" style="width: 56px; margin: 0 auto"></div>
+        </div>
       </div>
+      <div class="sk sk-line" style="height: 44px; margin-top: 16px; border-radius: var(--r-md)"></div>
+    </div>
+
+    <div v-else-if="!status?.ready" class="empty">
+      <div class="empty-title">还没有分析数据</div>
+      <div class="empty-sub">这类分析会在比赛数据下载后自动进行，稍后再来看看。</div>
     </div>
 
     <template v-else>
-      <div class="summary">
-        <div class="summary-item">
-          <span class="k">预警</span>
-          <span class="v alarm">{{ counts.alarm || 0 }}</span>
+      <!-- 头部：结论先行 -->
+      <div class="hero">
+        <div class="hero-main">
+          <h2 class="hero-title">{{ viewMode === 'person' ? '谁在盯着你' : '按场查看' }}</h2>
+          <div class="hero-sub">
+            <template v-if="viewMode === 'person'">
+              <template v-if="status.range?.from">
+                {{ currentLabel }} 出现过的对象
+                <span class="sep">·</span>
+                档位与可疑度为<b>累计值</b>
+              </template>
+              <template v-else>
+                分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
+                <span class="sep">·</span>
+                数据更新于 {{ shortDate(status.lastIngestAt) }}
+              </template>
+            </template>
+            <template v-else>
+              {{ status.range?.from ? currentLabel + ' ' : '' }}每一局里，谁贴身跟着你、谁击杀你
+            </template>
+          </div>
         </div>
-        <div class="summary-item">
-          <span class="k">观察</span>
-          <span class="v watch">{{ counts.watch || 0 }}</span>
+        <div class="seg">
+          <button class="seg-btn" :class="{ on: viewMode === 'person' }" @click="setView('person')">
+            按对手
+          </button>
+          <button class="seg-btn" :class="{ on: viewMode === 'match' }" @click="setView('match')">
+            按场
+          </button>
         </div>
-        <div class="summary-item">
-          <span class="k">落点预警</span>
-          <span class="v prelim">{{ counts.prelim || 0 }}</span>
-        </div>
-        <div class="summary-item">
-          <span class="k">最近分析</span>
-          <span class="v small">{{ status.lastIngestAt ? fmtTime(status.lastIngestAt) : '—' }}</span>
+
+        <div class="hero-stats">
+          <div class="hs alarm">
+            <b>{{ counts.alarm || 0 }}</b><span>高度可疑</span>
+          </div>
+          <div class="hs watch">
+            <b>{{ counts.watch || 0 }}</b><span>中度可疑</span>
+          </div>
+          <div class="hs prelim">
+            <b>{{ counts.prelim || 0 }}</b><span>轻度可疑</span>
+          </div>
         </div>
       </div>
 
-      <div class="toolbar">
+      <!-- 日期筛选：复用死亡笔记的日历（同一份 calendarStore，两个页面状态互通） -->
+      <div class="date-panel">
+        <div class="dp-row">
+          <span class="dp-title">日期</span>
+          <button class="dp-chip" :class="{ active: isAll }" @click="pickAll">全部</button>
+          <button class="dp-chip" @click="pickQuick(7)">近 7 天</button>
+          <button class="dp-chip" @click="pickQuick(30)">近 30 天</button>
+          <button class="dp-chip" @click="pickQuick(90)">近 90 天</button>
+          <span class="dp-cur">{{ showCalendar ? '在日历中选择' : currentLabel }}</span>
+          <span class="spacer"></span>
+          <button class="dp-toggle" @click="showCalendar = !showCalendar">
+            {{ showCalendar ? '收起日历' : '选择日期' }}
+          </button>
+        </div>
+
+        <div v-if="showCalendar" class="dp-cal">
+          <DeathNoteCalendar
+            :available-dates="dnStore.availableDates"
+            :win-dates="[]"
+            :daily-ratios="dnStore.dailyRatios"
+            scope="sniping"
+            @select-date="onPickDate"
+            @select-range="onPickRange"
+          />
+        </div>
+      </div>
+
+      <template v-if="viewMode === 'person'">
+      <!-- 筛选 -->
+      <div class="bar">
         <div class="tabs">
           <button
             v-for="t in levels"
             :key="t.key"
             class="tab"
-            :class="{ active: level === t.key }"
+            :class="[t.key, { active: level === t.key }]"
             @click="changeLevel(t.key)"
           >
-            {{ t.label }}<span class="cnt">{{ counts[t.key] || 0 }}</span>
+            {{ t.label }}<span class="cnt">{{ tabCount(t.key) }}</span>
           </button>
         </div>
         <div class="sort">
-          <span class="sort-label">排序</span>
           <select v-model="sort" @change="loadLevel">
             <option v-for="o in sortOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
           </select>
         </div>
       </div>
 
-      <div v-if="loading" class="hint">加载中…</div>
-      <div v-else-if="!rows.length" class="hint">该档位暂无记录。</div>
+      <div class="tier-hint">{{ levelHint(level) }}</div>
 
-      <table v-else class="board">
-        <thead>
-          <tr>
-            <th class="col-name">昵称</th>
-            <th class="num">证据强度</th>
-            <th class="num">命中率</th>
-            <th class="num">同场</th>
-            <th class="num">全场最关注</th>
-            <th class="num">落点</th>
-            <th class="num">最近</th>
-            <th class="col-go"></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in rows" :key="r.id" class="row" @click="goDetail(r)">
-            <td class="col-name">
-              <span class="dot" :class="r.level"></span>{{ r.nickname }}
-            </td>
-            <td class="num mono">{{ r.llr.toFixed(1) }}</td>
-            <td class="num calib">{{ calibBand(r.llr) }}</td>
-            <td class="num">{{ r.specMatches }}</td>
-            <td class="num">{{ r.top1Count }}/{{ r.specMatches }}</td>
-            <td class="num">{{ r.dropHits }}</td>
-            <td class="num dim">{{ r.lastSeenAt ? r.lastSeenAt.slice(0, 10) : '—' }}</td>
-            <td class="col-go">›</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div class="legend">
-        证据强度 = 对数似然比（nats），越大越可疑；“命中率”是该强度区间的历史准确率（人工标注标定）。
-        点任意一行查看判据分解与逐场证据。
-        <br />
-        本结果用于<b>缩小人工复核范围</b>，不构成判定。
+      <!-- 切换档位时保留旧列表 + 顶部进度，避免整块闪成骨架 -->
+      <div v-if="loading && !rows.length" class="sk-list">
+        <div v-for="i in 4" :key="i" class="sk-card">
+          <div class="sk" style="width: 3px; align-self: stretch"></div>
+          <div class="sk-body">
+            <div class="sk sk-line w40"></div>
+            <div class="sk sk-line w80"></div>
+            <div class="sk sk-line w60"></div>
+          </div>
+        </div>
       </div>
+      <div v-else-if="!rows.length" class="hint">
+        <template v-if="currentRange.from">
+          {{ currentLabel }} 这一档没有人。<br />
+          <span class="hint-link" @click="pickAll">查看全部历史</span>
+        </template>
+        <template v-else>这一档暂时没有人。</template>
+      </div>
+
+      <!-- 卡片列表：每人一行"结论 + 证据" -->
+      <div v-else class="list">
+        <div v-for="r in rows" :key="r.id" class="card" :class="r.level" @click="goDetail(r)">
+          <div class="card-bar" :style="{ background: levelColor(r.level) }"></div>
+
+          <div class="card-body">
+            <div class="card-top">
+              <span class="nick">{{ r.nickname }}</span>
+              <span
+                v-if="r.formerNames?.length"
+                class="former"
+                :title="'曾用名：' + r.formerNames.join('、')"
+              >曾用名 {{ r.formerNames[r.formerNames.length - 1] }}</span>
+              <LevelTag :level="r.level" size="sm" />
+              <span class="score">
+                <span class="score-num">{{ suspectScore(r.llr) }}</span>
+                <span class="score-band">{{ scoreBand(suspectScore(r.llr)) }}</span>
+              </span>
+            </div>
+
+            <div class="card-reason">{{ mainReason(r) }}</div>
+
+            <div class="fact-row" v-if="cumulativeFacts(r).length">
+              <span class="fact-label">累计</span>
+              <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
+            </div>
+
+            <div class="fact-row range" v-if="rangeFacts(r).length">
+              <span class="fact-label">本段</span>
+              <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+            <div class="legend">
+        <b>可疑度</b>是模型根据"同场频率 / 贴身时长 / 跳点重合 / 击杀"综合算出的 0-100 分，
+        不是判定结论，只用来排序。
+        <span class="legend-more" @click="showMore = !showMore">{{ showMore ? '收起' : '这是怎么算的' }}</span>
+        <div v-if="showMore" class="legend-detail">
+          · <b>一路跟着你</b>：那一场里他和你贴身的时间，超过了他和场上任何其他人<br />
+          · <b>贴身开火</b>：一路跟着你，同时对你造成 50 点以上伤害<br />
+          · <b>跳同一个点</b>：开局落点在你附近（且这局落点不算热门，排除"机场人人都跳"的情况）<br />
+          · <b>高度可疑 / 中度可疑 / 轻度可疑</b>：三个证据强度档，轻度可疑只有一次同点证据，可能只是巧合
+        </div>
+      </div>
+      </template>
+
+      <!-- 按场：同一时间段内逐局的接触对象 -->
+      <MatchAnalysis
+        v-else
+        :nickname="nickname"
+        :from="currentRange.from"
+        :to="currentRange.to"
+        :focus-match-id="focusMatch"
+      />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
+import { useSnipingCalendarStore } from '@/stores/calendar'
+import { useDeathNoteStore } from '@/stores/death-note'
+import DeathNoteCalendar from './DeathNoteCalendar.vue'
+import MatchAnalysis from '@/components/sniping/MatchAnalysis.vue'
 import {
   fetchSnipingStatus,
   fetchSnipingBoard,
-  calibBand,
   type SnipingStatus,
   type SnipingSuspect,
 } from '@/api/sniping'
+import LevelTag from '@/components/sniping/LevelTag.vue'
+import {
+  levelColor,
+  levelHint,
+  suspectScore,
+  scoreBand,
+  cumulativeFacts,
+  rangeFacts,
+  mainReason,
+  shortDate,
+} from '@/utils/sniping'
 
 const props = defineProps<{ nickname: string }>()
 const router = useRouter()
+const route = useRoute()
+
+/** tab 上的数字：'all' 显示三类之和，其余取对应档位的计数 */
+function tabCount(key: string) {
+  if (key === 'all') return (counts.value.alarm || 0) + (counts.value.watch || 0) + (counts.value.prelim || 0)
+  return (counts.value as any)[key] || 0
+}
 
 const levels = [
-  { key: 'alarm', label: '预警' },
-  { key: 'watch', label: '观察' },
-  { key: 'prelim', label: '落点预警' },
+  { key: 'alarm', label: '高度可疑' },
+  { key: 'watch', label: '中度可疑' },
+  { key: 'prelim', label: '轻度可疑' },
+  { key: 'all', label: '全部' },
+]
+
+// 只保留两个真正有用的：按可疑度（默认）和按最近出现。
+// 同场/跟随/同点三个排序维度容易被误读成"可疑度"，且极少用到，先收起。
+const sortOptions = [
+  { key: 'llr', label: '可疑度' },
+  { key: 'recent', label: '最近出现' },
 ]
 
 const status = ref<SnipingStatus | null>(null)
 const rows = ref<SnipingSuspect[]>([])
 const level = ref('alarm')
 const sort = ref('llr')
-const sortOptions = [
-  { key: 'llr', label: '证据强度（默认）' },
-  { key: 'matches', label: '同场次数' },
-  { key: 'top1', label: '全场最关注' },
-  { key: 'drop', label: '落点重合' },
-  { key: 'recent', label: '最近出现' },
-]
 const loading = ref(false)
+/** 首次加载（用来区分"还没开始"与"确实没有数据"） */
+const firstLoading = ref(true)
+const showMore = ref(false)
+
+// ---- 日期范围：复用死亡笔记的 calendarStore ----
+const calStore = useSnipingCalendarStore()
+/** 日历面板是否展开（注意：calStore.expanded 是周/月视图切换，不是显示开关） */
+const showCalendar = ref(false)
+/** 视图：按对手（榜单）/ 按场（逐局） */
+const viewMode = ref<'person' | 'match'>((route.query.view as string) === 'match' ? 'match' : 'person')
+/** 从死亡笔记指定要展开的场次 */
+const focusMatch = (route.query.match as string) || ''
+const dnStore = useDeathNoteStore()
+
+function ymd(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** 当前生效的 from/to（空对象表示全部历史） */
+const currentRange = computed<{ from?: string; to?: string }>(() => {
+  const { start, end } = calStore.selectedRange
+  if (start && end) return { from: start, to: end }
+  if (calStore.selectedDate) return { from: calStore.selectedDate, to: calStore.selectedDate }
+  return {}
+})
+
+const isAll = computed(() => !calStore.selectedDate && !calStore.selectedRange.start)
+
+const currentLabel = computed(() => {
+  const r = currentRange.value
+  if (!r.from) return '全部历史'
+  const f = (d: string) => d.slice(5)
+  return r.from === r.to ? `${f(r.from)} 当天` : `${f(r.from)} ~ ${f(r.to || r.from)}`
+})
+
+function pickAll() {
+  calStore.clearSelection()
+}
+
+function pickQuick(days: number) {
+  const to = new Date()
+  const from = new Date()
+  from.setDate(to.getDate() - (days - 1))
+  calStore.setRange(ymd(from), ymd(to))
+}
+
+function onPickDate(dateStr: string) {
+  calStore.setDate(dateStr)
+}
+
+function onPickRange(start: string, end: string) {
+  calStore.setRange(start, end)
+}
+
+async function reloadAll() {
+  if (!props.nickname) return
+  const r = currentRange.value
+  try {
+    status.value = await fetchSnipingStatus(props.nickname, r)
+  } catch {
+    status.value = { ready: false, nickname: props.nickname }
+    firstLoading.value = false
+    return
+  }
+  firstLoading.value = false
+  // 当前档位没数据时，落到第一个非空档，避免切完日期看到空列表。
+  // 'all' 是"三类混合"，counts 里没有对应键，要单独放过，否则会被重置掉。
+  const c = status.value?.counts
+  if (c && level.value !== 'all' && !(c as any)[level.value]) {
+    if (c.alarm) level.value = 'alarm'
+    else if (c.watch) level.value = 'watch'
+    else if (c.prelim) level.value = 'prelim'
+  }
+  await loadLevel()
+}
 
 const counts = computed<Record<string, number>>(
   () => (status.value?.counts as Record<string, number>) || { alarm: 0, watch: 0, prelim: 0, normal: 0 },
 )
 
-function fmtTime(s: string) {
-  return s.slice(0, 10) + ' ' + s.slice(11, 16)
+/** 分析覆盖的场次：用"正常"档人数无法代表，改从统计里取 total（后端未提供时退回 0 不显示） */
+const totalMatches = computed(() => (status.value as any)?.matches ?? 0)
+
+function setView(v: 'person' | 'match') {
+  viewMode.value = v
+  router.replace({ query: { ...route.query, view: v === 'match' ? 'match' : undefined } })
 }
 
 function goDetail(r: SnipingSuspect) {
@@ -143,8 +350,9 @@ async function loadLevel() {
   try {
     const res = await fetchSnipingBoard(props.nickname, {
       level: level.value,
-      limit: 100,
+      limit: 200,
       sort: sort.value,
+      ...currentRange.value,
     })
     rows.value = res.rows || []
   } catch {
@@ -160,178 +368,512 @@ async function changeLevel(k: string) {
 }
 
 async function init() {
-  if (!props.nickname) return
-  try {
-    status.value = await fetchSnipingStatus(props.nickname)
-  } catch {
-    status.value = { ready: false, nickname: props.nickname }
+  if (!props.nickname) {
+    firstLoading.value = false
     return
   }
-  // 默认落在第一个非空档位，避免打开就是空表
-  if (status.value?.ready) {
-    const c = status.value.counts
-    if (c && !c.alarm && c.watch) level.value = 'watch'
-    else if (c && !c.alarm && !c.watch && c.prelim) level.value = 'prelim'
-    await loadLevel()
+  // 从死亡笔记跳过来时可能带了时间范围：写进 calendarStore 后由 watch 统一触发加载，
+  // 这里不再额外请求一次（否则 setRange + 手动查询会打两次接口）
+  const qf = route.query.from as string
+  const qt = route.query.to as string
+  if (qf) {
+    calStore.setRange(qf, qt || qf)
+    return
   }
+
+  // 没有任何选择时默认近 30 天：全历史有十几万人，一上来铺满屏反而不好读。
+  // 已有选择（比如从死亡笔记带回来的）则尊重它。
+  if (!calStore.selectedDate && !calStore.selectedRange.start) {
+    pickQuick(7)
+    return
+  }
+  await reloadAll()
 }
+
+// 日历选择变化（两个页面共享同一个 store）→ 重新取数
+watch(
+  () => [calStore.selectedDate, calStore.selectedRange.start, calStore.selectedRange.end],
+  () => reloadAll(),
+)
 
 watch(() => props.nickname, init, { immediate: true })
 </script>
 
 <style scoped>
 .sniping {
-  color: #e6e6e6;
+  color: var(--c-text-1);
+  padding-bottom: 24px;
 }
+
+/* ---------- 空状态 ---------- */
 .empty {
-  padding: 48px 24px;
+  padding: 56px 24px;
   text-align: center;
 }
 .empty-title {
-  font-size: 18px;
+  font-size: 17px;
   margin-bottom: 8px;
 }
 .empty-sub {
-  color: #8b8b8b;
+  color: var(--c-text-2);
   font-size: 13px;
-  line-height: 1.7;
 }
-.summary {
+
+/* ---------- 头部 ---------- */
+.hero {
   display: flex;
-  gap: 18px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
   flex-wrap: wrap;
-  padding: 12px 4px 16px;
+  padding: 4px 2px 18px;
+  border-bottom: 1px solid var(--c-line-1);
 }
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  min-width: 72px;
-}
-.summary-item .k {
-  font-size: 12px;
-  color: #8b8b8b;
-}
-.summary-item .v {
+.hero-title {
+  margin: 0;
   font-size: 20px;
   font-weight: 600;
+  letter-spacing: 0.5px;
+}
+.hero-sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--c-text-3);
+}
+.hero-sub .sep {
+  margin: 0 6px;
+  color: var(--c-line-3);
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--c-line-2);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  flex: none;
+}
+.seg-btn {
+  background: transparent;
+  border: none;
+  color: var(--c-text-3);
+  padding: 5px 14px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.seg-btn:hover {
+  color: var(--c-text-1);
+}
+.seg-btn.on {
+  background: var(--c-bg-3);
+  color: var(--c-text-1);
+  font-weight: 600;
+}
+.view-entry {
+  font-size: 12px;
+  color: var(--c-link);
+  cursor: pointer;
+  flex: none;
+  padding: 5px 2px;
+}
+.view-entry:hover {
+  color: var(--c-link-hover);
+}
+.date-panel {
+  margin-top: 14px;
+  background: var(--c-bg-2);
+  border: 1px solid var(--c-line-1);
+  border-radius: var(--r-md);
+  padding: 10px 14px;
+}
+.dp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dp-title {
+  font-size: 12px;
+  color: var(--c-text-2);
+  margin-right: 2px;
+}
+.dp-chip {
+  background: transparent;
+  border: 1px solid var(--c-line-2);
+  color: var(--c-text-2);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.dp-chip:hover {
+  border-color: #3f3f3f;
+  color: var(--c-text-1);
+}
+.dp-chip.active {
+  background: #2c2c2c;
+  color: var(--c-text-1);
+  border-color: #444;
+}
+.dp-cur {
+  font-size: 12px;
+  color: var(--c-link);
+  margin-left: 4px;
+}
+.dp-row .spacer {
+  flex: 1;
+}
+.dp-toggle {
+  background: transparent;
+  border: 1px solid var(--c-line-2);
+  color: var(--c-text-2);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dp-toggle:hover {
+  border-color: #3f3f3f;
+  color: var(--c-text-1);
+}
+.dp-cal {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--c-line-1);
+}
+/* 日历组件自带 margin/padding/边框/底色（为死亡笔记页设计），
+   在筛选面板里会套成两层框，这里压平一层 */
+.dp-cal :deep(.calendar-section) {
+  margin-top: 0;
+  padding: 6px 2px;
+  background: transparent;
+  border: none;
+}
+.hero-stats {
+  display: flex;
+  gap: 26px;
+}
+.hs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.hs b {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.hs span {
+  font-size: 11px;
+  color: var(--c-text-3);
   margin-top: 2px;
 }
-.summary-item .v.small {
-  font-size: 13px;
-  font-weight: 400;
-  color: #b5b5b5;
-  margin-top: 6px;
+.hs.alarm b {
+  color: var(--c-alarm);
 }
-.v.alarm {
-  color: #ff6b6b;
+.hs.watch b {
+  color: var(--c-watch);
 }
-.v.watch {
-  color: #feca57;
+.hs.prelim b {
+  color: var(--c-prelim);
 }
-.v.prelim {
-  color: #48dbfb;
-}
-.toolbar {
+
+/* ---------- 筛选栏 ---------- */
+.bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  margin-top: 16px;
 }
-.sort {
+.tabs {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #8b8b8b;
+  gap: 4px;
 }
-.sort select {
-  background: #1b1b1b;
-  color: #dcdcdc;
-  border: 1px solid #2c2c2c;
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
-  outline: none;
-}
-.board {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.board th {
-  text-align: left;
-  font-weight: 500;
-  color: #8b8b8b;
-  padding: 8px 10px;
-  border-bottom: 1px solid #2a2a2a;
-  white-space: nowrap;
-}
-.board td {
-  padding: 9px 10px;
-  border-bottom: 1px solid #1e1e1e;
-}
-.num {
-  text-align: right;
-  white-space: nowrap;
-}
-.mono {
-  font-variant-numeric: tabular-nums;
-}
-.calib {
-  color: #8b8b8b;
-}
-.dim {
-  color: #6f6f6f;
-}
-.row {
+.tab {
+  background: transparent;
+  border: 1px solid #262626;
+  color: var(--c-text-2);
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: 12.5px;
   cursor: pointer;
+  transition: all 0.15s;
 }
-.row:hover {
-  background: #1b1b1b;
+.tab:hover {
+  border-color: var(--c-line-3);
+  color: #d0d0d0;
 }
-.col-go {
-  width: 18px;
-  color: #4a4a4a;
-  text-align: right;
+/* 选中态：淡色背景 + 同色描边 + 同色文字。
+   之前是实心饱和色，在深色底上偏跳；而且"全部"没有对应色，选中会变透明。 */
+.tab.active {
+  font-weight: 600;
+  color: var(--c-text-1);
+  border-color: var(--c-line-3);
+  background: var(--c-bg-3);
 }
-.row:hover .col-go {
-  color: #b5b5b5;
+.tab.alarm.active {
+  background: var(--c-alarm-bg);
+  border-color: var(--c-alarm);
+  color: var(--c-alarm-weak);
 }
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-right: 8px;
-  vertical-align: 1px;
+.tab.watch.active {
+  background: var(--c-watch-bg);
+  border-color: var(--c-watch);
+  color: var(--c-watch-weak);
 }
-.dot.alarm {
-  background: #ff6b6b;
+.tab.prelim.active {
+  background: var(--c-prelim-bg);
+  border-color: var(--c-prelim);
+  color: var(--c-prelim-weak);
 }
-.dot.watch {
-  background: #feca57;
-}
-.dot.prelim {
-  background: #48dbfb;
-}
-.hint {
-  padding: 24px 10px;
-  color: #8b8b8b;
-  text-align: center;
+.tab.all.active {
+  background: rgba(120, 190, 255, 0.14);
+  border-color: var(--c-link);
+  color: var(--c-link);
 }
 .cnt {
   margin-left: 6px;
   font-size: 11px;
-  color: #8b8b8b;
+  opacity: 0.75;
 }
+.sort select {
+  background: var(--c-bg-1);
+  color: #cfcfcf;
+  border: 1px solid var(--c-line-2);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+.tier-hint {
+  margin: 10px 2px 14px;
+  font-size: 12px;
+  color: #707070;
+  line-height: 1.6;
+}
+
+/* ---------- 卡片列表 ---------- */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.card {
+  display: flex;
+  background: var(--c-bg-2);
+  border: 1px solid var(--c-line-1);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.card:hover {
+  background: var(--c-bg-3);
+  border-color: #333;
+}
+.card-bar {
+  width: 3px;
+  flex: none;
+}
+.card-body {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px 10px;
+}
+.card-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.nick {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--c-text-1);
+}
+.score {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.score-num {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-1);
+}
+.score-band {
+  font-size: 11px;
+  color: var(--c-text-3);
+}
+.former {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  border: 1px dashed var(--c-line-2);
+  border-radius: var(--r-sm);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.card-reason {
+  margin-top: 5px;
+  font-size: 13px;
+  color: #c8c8c8;
+  line-height: 1.5;
+}
+.fact-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.fact-label {
+  flex: none;
+  width: 28px;
+  color: var(--c-text-3);
+}
+.fact-list {
+  color: #b5b5b5;
+}
+.fact-row.range .fact-list {
+  color: var(--c-link);
+}
+.foot-meta {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+}
+.card-meta {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #808080;
+  line-height: 1.5;
+}
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.tag {
+  font-size: 11px;
+  color: var(--c-text-2);
+  background: var(--c-line-1);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.tag.seg {
+  color: #b0c8e0;
+  background: #1a2028;
+}
+.tag.kill {
+  color: var(--c-alarm-weak);
+  background: var(--c-alarm-bg);
+}
+.tag.far {
+  color: #ffc078;
+  background: #2a241a;
+}
+.tag.mutual {
+  color: #9ad0ff;
+  background: #1a222a;
+}
+.spacer {
+  flex: 1;
+}
+.last {
+  font-size: 11px;
+  color: var(--c-text-3);
+}
+.go {
+  color: #4a4a4a;
+  font-size: 14px;
+}
+.card:hover .go {
+  color: #b5b5b5;
+}
+
+/* ---------- 说明 ---------- */
 .legend {
-  margin-top: 18px;
-  padding: 12px;
+  margin-top: 20px;
+  padding: 12px 14px;
   font-size: 12px;
   line-height: 1.8;
-  color: #7d7d7d;
-  background: #151515;
-  border-radius: 6px;
+  color: var(--c-text-3);
+  background: var(--c-bg-1);
+  border-radius: 8px;
+}
+.legend-more {
+  margin-left: 8px;
+  color: var(--c-link);
+  cursor: pointer;
+}
+.legend-detail {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--c-line-1);
+  line-height: 1.9;
+}
+.hint-link {
+  color: var(--c-link);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.hint {
+  padding: 40px 12px;
+  color: var(--c-text-2);
+  text-align: center;
+  font-size: var(--fs-md);
+  line-height: 1.9;
+}
+
+/* ---------- 移动端 ---------- */
+@media (max-width: 560px) {
+  .hero {
+    align-items: flex-start;
+  }
+  .hero-stats {
+    gap: 16px;
+  }
+  .card-foot .last {
+    display: none;
+  }
+  .legend-detail {
+    font-size: 11px;
+  }
+}
+
+/* ---------- 骨架 ---------- */
+.page-sk {
+  padding: 18px 2px;
+}
+.sk-stats {
+  display: flex;
+  gap: 28px;
+  margin-top: 18px;
+}
+.sk-stat {
+  text-align: center;
+}
+.sk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sk-card {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  background: var(--c-bg-2);
+  border: 1px solid var(--c-line-1);
+  border-radius: var(--r-md);
+}
+.sk-body {
+  flex: 1;
 }
 </style>

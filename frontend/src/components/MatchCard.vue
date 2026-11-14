@@ -6,10 +6,25 @@
         <span class="match-mode">{{ i18n.translateMode(match.gameMode) }}</span>
         <span class="match-time">{{ formatDate(match.matchTime) }}</span>
         <span class="chicken-dinner-badge" v-if="match.ranking === 1">
-          {{ isArcade ? '🏆 胜利' : '🍗 吃鸡' }}
+          {{ isArcade ? '胜利' : '吃鸡' }}
+        </span>
+        <!-- 该场出现「高度可疑」档的数量（展开后看具体是谁） -->
+        <span
+          class="snipe-badges"
+          v-if="badge && badge.alarmCount > 0"
+          :title="`这一局有 ${badge.alarmCount} 个玩家的行为高度可疑（反复跟随/同点/击杀），点开看是谁`"
+        >
+          <span class="snipe-badge alarm"><i class="warn-dot"></i>{{ badge.alarmCount }} 人可疑</span>
         </span>
       </div>
       <div style="display:flex;align-items:center;">
+        <button
+          class="snipe-jump"
+          title="查看这一场的狙击分析"
+          @click.stop="goMatchAnalysis"
+        >
+          狙击分析
+        </button>
         <div class="match-stats">
           <div class="match-stat">
             <div class="match-stat-value kills">{{ match.kills }}</div>
@@ -20,7 +35,7 @@
             <div class="match-stat-label">死亡</div>
           </div>
         </div>
-        <span class="match-toggle" :class="{ expanded }" title="点击展开查看比赛详情">▶</span>
+        <span class="match-toggle" :class="{ expanded }" title="点击展开查看比赛详情"></span>
       </div>
     </div>
     <div class="match-details" :class="{ expanded }">
@@ -48,19 +63,113 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, inject } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import type { MatchDetail } from '@/api/types'
 import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
+import { snipingMatchKey } from '@/composables/snipingMatch'
 import KillItem from './KillItem.vue'
 
 const props = defineProps<{
   match: MatchDetail
 }>()
 
+const route = useRoute()
+const router = useRouter()
 const i18n = useI18nStore()
 const { formatDate, isArcadeMode } = useFormat()
 const expanded = ref(false)
 
 const isArcade = computed(() => isArcadeMode(props.match.gameMode))
+
+/** 跳到「按场查看」并自动展开这一场 */
+function goMatchAnalysis() {
+  const nickname = (route.params.nickname as string) || ''
+  if (!nickname || !props.match.matchId) return
+  router.push({
+    name: 'sniping',
+    params: { nickname },
+    query: { view: 'match', match: props.match.matchId },
+  })
+}
+
+// 该场的狙击摘要（由 DeathNoteView 注入），没有就返回 undefined
+const snipingByMatch = inject(snipingMatchKey, null)
+const badge = computed(() => snipingByMatch?.value?.[props.match.matchId])
 </script>
+
+
+<style scoped>
+.snipe-jump {
+  background: transparent;
+  border: 1px solid var(--c-line-2);
+  color: var(--c-text-2);
+  border-radius: var(--r-sm);
+  padding: 1px 7px;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  margin-right: 10px;
+  transition: all 0.15s;
+  white-space: nowrap;
+  flex: none;
+}
+.snipe-jump:hover {
+  border-color: var(--c-alarm);
+  color: var(--c-alarm-weak);
+}
+
+.snipe-badges {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+.snipe-badge {
+  font-size: 10.5px;
+  border-radius: 3px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+.snipe-badge.alarm {
+  color: #fff;
+  background: rgba(255, 107, 107, 0.9);
+  font-weight: 600;
+}
+.snipe-badge.follow {
+  color: var(--c-alarm-weak);
+  background: rgba(255, 107, 107, 0.14);
+}
+.snipe-badge.drop {
+  color: var(--c-prelim-weak);
+  background: rgba(72, 219, 251, 0.13);
+}
+.snipe-badge.kill {
+  color: #fff;
+  background: rgba(176, 54, 54, 0.85);
+}
+
+/* 可疑徽章前的警示点（替代 ⚠ 字符，避免字体缺失变豆腐块） */
+.snipe-badge .warn-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+/* 展开箭头用 CSS 三角，不依赖字体 */
+.match-toggle {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 0.2s;
+}
+.match-toggle.expanded {
+  transform: rotate(90deg);
+}
+</style>

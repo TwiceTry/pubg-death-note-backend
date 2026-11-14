@@ -1,22 +1,29 @@
 <template>
-  <div class="calendar-section show">
+  <div class="calendar-section show" ref="rootEl">
     <div class="calendar-header">
-      <button class="calendar-nav-btn" title="上一周期" @click="calStore.navigatePrevCycle()">◀◀</button>
-      <button class="calendar-nav-btn" title="前一天" @click="calStore.navigatePrev()">◀</button>
+      <button class="calendar-nav-btn" title="上一周期" @click="calStore.navigatePrevCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6l-6 6 6 6"/><path d="M18 6l-6 6 6 6"/></svg></button>
+      <button class="calendar-nav-btn" title="前一天" @click="calStore.navigatePrev()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
       <button
         class="calendar-range-btn"
-        :class="{ active: calStore.isRangeMode }"
-        title="选择日期范围"
+        :class="{
+          idle: !calStore.isRangeMode && !rangeDone,
+          picking: calStore.isRangeMode && !calStore.selectedRange.start,
+          awaiting: calStore.isRangeMode && !!calStore.selectedRange.start && !rangeDone,
+          done: rangeDone,
+        }"
+        :title="rangeBtnTitle"
         @click="calStore.toggleRangeMode()"
       >
-        {{ calStore.hasSelectedRange ? '✕' : '📅' }}
+        <template v-if="rangeDone">✕</template>
+        <template v-else-if="calStore.isRangeMode">◉</template>
+        <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
       </button>
       <span class="calendar-title" @click="calStore.toggleExpand()">
         {{ calendarTitle }}
         <span class="calendar-expand-hint">{{ calStore.expanded ? '点击收起' : '点击展开整月' }}</span>
       </span>
-      <button class="calendar-nav-btn" title="下一天" @click="calStore.navigateNext()">▶</button>
-      <button class="calendar-nav-btn" title="下一周期" @click="calStore.navigateNextCycle()">▶▶</button>
+      <button class="calendar-nav-btn" title="下一天" @click="calStore.navigateNext()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="calendar-nav-btn" title="下一周期" @click="calStore.navigateNextCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6l6 6-6 6"/><path d="M6 6l6 6-6 6"/></svg></button>
     </div>
     <div class="calendar-grid">
       <div class="calendar-weekday" v-for="d in weekdays" :key="d">{{ d }}</div>
@@ -29,8 +36,14 @@
             today: day.isToday,
             selected: day.dateStr === calStore.selectedDate,
             'in-range': calStore.isDateInRange(day.dateStr),
+            'range-start': calStore.selectedRange.start === day.dateStr,
+            'range-end': calStore.selectedRange.end === day.dateStr,
             'has-kills': availableDates.includes(day.dateStr),
-            'has-win': winDates.includes(day.dateStr),
+
+            'heat-1': heat(day.dateStr) === 1,
+            'heat-2': heat(day.dateStr) === 2,
+            'heat-3': heat(day.dateStr) === 3,
+            'heat-4': heat(day.dateStr) === 4,
           }"
           @click="onDayClick(day.dateStr)"
         >
@@ -49,8 +62,14 @@
             today: day.isToday,
             selected: day.dateStr === calStore.selectedDate,
             'in-range': calStore.isDateInRange(day.dateStr),
+            'range-start': calStore.selectedRange.start === day.dateStr,
+            'range-end': calStore.selectedRange.end === day.dateStr,
             'has-kills': availableDates.includes(day.dateStr),
-            'has-win': winDates.includes(day.dateStr),
+
+            'heat-1': heat(day.dateStr) === 1,
+            'heat-2': heat(day.dateStr) === 2,
+            'heat-3': heat(day.dateStr) === 3,
+            'heat-4': heat(day.dateStr) === 4,
           }"
           @click="onDayClick(day.dateStr)"
         >
@@ -63,24 +82,65 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useCalendarStore } from '@/stores/calendar'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { useCalendarStore, useSnipingCalendarStore } from '@/stores/calendar'
 import { useFormat } from '@/composables/useFormat'
 
 const { toDateStr } = useFormat()
 
-defineProps<{
+const props = defineProps<{
   availableDates: string[]
   winDates: string[]
+  /** 日期 -> 当天预警档场次占比(0~1)；用于日历热力 */
+  dailyRatios?: Record<string, number>
+  /** 状态作用域：两个页面各用一份独立的日历状态，互不影响 */
+  scope?: 'deathnote' | 'sniping'
 }>()
+
+/**
+ * 热力档位：0=不上色，1~4 递增。
+ * 阈值来自实测分布（141 天）：0% 占 31 天、0-20% 36 天、20-40% 45 天、
+ * 40-60% 23 天、60-80% 6 天，四档刚好把长尾和常规都分开。
+ */
+function heat(dateStr: string): number {
+  const r = props.dailyRatios?.[dateStr] ?? 0
+  if (r <= 0) return 0
+  if (r >= 0.6) return 4
+  if (r >= 0.4) return 3
+  if (r >= 0.2) return 2
+  return 1
+}
 
 const emit = defineEmits<{
   'select-date': [dateStr: string]
   'select-range': [start: string, end: string]
 }>()
 
-const calStore = useCalendarStore()
+const calStore = props.scope === 'sniping' ? useSnipingCalendarStore() : useCalendarStore()
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+
+/** 区间是否已选完整 */
+const rangeDone = computed(
+  () => !!(calStore.selectedRange.start && calStore.selectedRange.end),
+)
+
+const rangeBtnTitle = computed(() => {
+  if (rangeDone.value) return '清除时间段选择'
+  if (calStore.isRangeMode) {
+    return calStore.selectedRange.start ? '再选一天作为结束 →' : '请选择起始日期'
+  }
+  return '选择时间段'
+})
+
+// 脱离焦点自动收起成周视图，避免长期占满高度
+const rootEl = ref<HTMLElement | null>(null)
+function onDocMouseDown(e: MouseEvent) {
+  if (!calStore.expanded) return
+  const el = rootEl.value
+  if (el && !el.contains(e.target as Node)) calStore.expanded = false
+}
+onMounted(() => document.addEventListener('mousedown', onDocMouseDown))
+onUnmounted(() => document.removeEventListener('mousedown', onDocMouseDown))
 
 const calendarTitle = computed(() => {
   const d = calStore.currentDate
@@ -171,6 +231,7 @@ function onDayClick(dateStr: string) {
       e = start
     }
     calStore.selectedRange = { start: s, end: e }
+    calStore.hasSelectedRange = true
     emit('select-range', s, e)
   }
 }

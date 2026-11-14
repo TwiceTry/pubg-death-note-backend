@@ -1,8 +1,8 @@
 <template>
-  <div class="stats-panel">
-    <div class="stat-row" v-for="(row, idx) in rows" :key="idx">
-      <span class="stat-label">{{ row.label }}</span>
-      <span class="stat-value" :style="row.color ? { color: row.color } : undefined">{{ row.value }}</span>
+  <div class="kpi-row">
+    <div v-for="k in kpis" :key="k.label" class="kpi" :class="k.tone">
+      <b>{{ k.value }}</b>
+      <span>{{ k.label }}</span>
     </div>
   </div>
 </template>
@@ -22,19 +22,77 @@ const props = defineProps<{
   dateRange?: string
 }>()
 
-const rows = computed(() => {
-  const list: { label: string; value: string | number; color: string }[] = []
-  if (props.dateRange) list.push({ label: '数据范围', value: props.dateRange, color: '' })
-  list.push(
-    { label: '玩家', value: props.nickname, color: '' },
-    { label: '总击杀', value: props.totalKills, color: '#2ed573' },
-    { label: '总死亡', value: props.totalDeaths, color: '#ff4757' },
-    { label: 'K/D', value: props.kdRatio, color: '#3498db' },
-    { label: '比赛场次', value: props.totalMatches, color: '' },
-    { label: '吃鸡数', value: props.totalWins, color: '#ffd700' },
-    { label: '击杀AI玩家', value: props.totalAIKills, color: '#9b59b6' },
-    { label: '被狙击对局数', value: props.sniperMatchCount, color: '#00cec9' },
-  )
-  return list
-})
+/**
+ * 从 8 行竖排表格压成一行 KPI。
+ *
+ * 竖排要占 230px 高、每行只有「标签 + 数字」，扫读效率低；
+ * 横排一眼看完，省下的高度留给下面的比赛列表。
+ * 「数据范围」「玩家」两行删掉了——日历和页面标题已经表达了。
+ */
+const kpis = computed(() => [
+  { label: '击杀', value: props.totalKills, tone: 'ok' },
+  { label: '死亡', value: props.totalDeaths, tone: 'bad' },
+  { label: 'K/D', value: props.kdRatio, tone: '' },
+  { label: '场次', value: props.totalMatches, tone: '' },
+  { label: '吃鸡', value: props.totalWins, tone: 'gold' },
+  { label: 'AI 击杀', value: props.totalAIKills, tone: 'dim' },
+  {
+    label: '被狙击局',
+    value: props.sniperMatchCount,
+    tone: props.sniperMatchCount > 0 ? 'bad' : 'dim',
+  },
+])
 </script>
+
+<style scoped>
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  background: var(--c-line-1);
+  border: 1px solid var(--c-line-1);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.kpi {
+  background: rgba(18, 18, 18, 0.92);
+  padding: 11px 4px;
+  text-align: center;
+}
+.kpi b {
+  display: block;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--c-text-1);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.kpi span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--c-text-3);
+  white-space: nowrap;
+}
+.kpi.ok b {
+  color: #3ddc84;
+}
+.kpi.bad b {
+  color: #ff6b6b;
+}
+.kpi.gold b {
+  color: #f0c05a;
+}
+.kpi.dim b {
+  color: var(--c-text-2);
+}
+
+@media (max-width: 560px) {
+  .kpi-row {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .kpi b {
+    font-size: 17px;
+  }
+}
+</style>

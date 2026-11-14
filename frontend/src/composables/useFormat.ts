@@ -39,24 +39,36 @@ export function useFormat() {
     return typeMap[type] || type || '-'
   }
 
+  /**
+   * 统一按北京时间显示。
+   *
+   * 不用浏览器默认时区：后端所有日期分组（比赛目录、按天统计、档位区间）
+   * 都是按 Asia/Shanghai 算的，前端跟着用同一个时区，
+   * 才不会出现「某场比赛在 11-13 的目录里，但页面显示 11-12 20:00」。
+   */
   function formatDateTime(dateStr: string): string {
     if (!dateStr) return '-'
-    return new Date(dateStr).toLocaleString('zh-CN', { hour12: false })
+    return new Date(dateStr).toLocaleString('zh-CN', {
+      hour12: false,
+      timeZone: 'Asia/Shanghai',
+    })
   }
 
+  /** Date → YYYY-MM-DD（按北京时间，与后端日期口径一致） */
   function toDateStr(date: Date): string {
-    return (
-      date.getFullYear() +
-      '-' +
-      String(date.getMonth() + 1).padStart(2, '0') +
-      '-' +
-      String(date.getDate()).padStart(2, '0')
-    )
+    return date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
   }
 
+  /**
+   * 是否街机/非战术竞技模式。
+   *
+   * 用白名单而不是关键词匹配：原来只认 tdm/war/arena，
+   * 漏掉了 sdm（死斗团竞，库里 33 场）和 zulu（僵尸，3 场）。
+   * 白名单的好处是新模式默认被排除，不会因为忘了加关键词而漏掉。
+   */
   function isArcadeMode(gameMode: string): boolean {
     const mode = (gameMode || '').toLowerCase()
-    return mode.includes('tdm') || mode.includes('war') || mode.includes('arena')
+    return !/^(solo|duo|squad)(-fpp)?$/.test(mode)
   }
 
   return { formatDate, formatDistance, isAIPlayer, formatTaskType, formatDateTime, toDateStr, isArcadeMode }

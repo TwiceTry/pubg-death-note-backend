@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export const useCalendarStore = defineStore('calendar', () => {
+function calendarSetup() {
   const currentDate = ref(new Date())
   const viewDate = ref<Date | null>(null)
   const selectedDate = ref<string | null>(null)
@@ -46,24 +46,44 @@ export const useCalendarStore = defineStore('calendar', () => {
   }
 
   function navigatePrev() {
-    if (!viewDate.value) return
-    const d = new Date(viewDate.value)
+    ensureViewDate()
+    const d = new Date(viewDate.value!)
     d.setDate(d.getDate() - 1)
     viewDate.value = d
     currentDate.value = new Date(d)
+    // 同步选中：否则在月视图下点「前后一天」，视图不变、选中不动，
+    // 看起来就像按钮没反应。
+    selectedDate.value = toYmd(d)
+    selectedRange.value = { start: null, end: null }
+    hasSelectedRange.value = false
+    isRangeMode.value = false
   }
 
   function navigateNext() {
-    if (!viewDate.value) return
-    const d = new Date(viewDate.value)
+    ensureViewDate()
+    const d = new Date(viewDate.value!)
     d.setDate(d.getDate() + 1)
     viewDate.value = d
     currentDate.value = new Date(d)
+    // 同步选中：否则在月视图下点「前后一天」，视图不变、选中不动，
+    // 看起来就像按钮没反应。
+    selectedDate.value = toYmd(d)
+    selectedRange.value = { start: null, end: null }
+    hasSelectedRange.value = false
+    isRangeMode.value = false
+  }
+
+  /**
+   * viewDate 可能在页面初次进入时为 null（只有死亡笔记会在初始化时设置它，
+   * 狙击分析用的是独立实例，从未设过）——之前直接 return 导致「上/下月」按钮完全没反应。
+   */
+  function ensureViewDate() {
+    if (!viewDate.value) viewDate.value = new Date(currentDate.value)
   }
 
   function navigatePrevCycle() {
-    if (!viewDate.value) return
-    const d = new Date(viewDate.value)
+    ensureViewDate()
+    const d = new Date(viewDate.value!)
     if (expanded.value) {
       d.setMonth(d.getMonth() - 1)
     } else {
@@ -74,8 +94,8 @@ export const useCalendarStore = defineStore('calendar', () => {
   }
 
   function navigateNextCycle() {
-    if (!viewDate.value) return
-    const d = new Date(viewDate.value)
+    ensureViewDate()
+    const d = new Date(viewDate.value!)
     if (expanded.value) {
       d.setMonth(d.getMonth() + 1)
     } else {
@@ -110,4 +130,18 @@ export const useCalendarStore = defineStore('calendar', () => {
     navigateNextCycle,
     isDateInRange,
   }
-})
+}
+
+/**
+ * 两个页面各用一份独立的日历状态。
+ *
+ * 之前共用一个 store，导致「在狙击分析选了近 7 天，回死亡笔记也被改了」——
+ * 两页的时间语义不同（死亡笔记按天翻记录、狙击分析按区间看趋势），
+ * 共享反而互相干扰。
+ */
+function toYmd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export const useCalendarStore = defineStore('calendar', calendarSetup)
+export const useSnipingCalendarStore = defineStore('calendar-sniping', calendarSetup)

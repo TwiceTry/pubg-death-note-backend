@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { DayData, SniperInfo } from '@/api/types'
 import { fetchMatches, fetchAvailableDates } from '@/api/death-note'
-import { fetchSnipingBoard, fetchSnipingStatus } from '@/api/sniping'
+import { fetchSnipingBoard, fetchSnipingStatus, fetchSnipingDailyRatio, fetchSnipingMatches } from '@/api/sniping'
 
 export const useDeathNoteStore = defineStore('death-note', () => {
   // 状态
@@ -16,7 +16,15 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const snipingReady = ref(false)
   const snipingCounts = ref<Record<string, number>>({ alarm: 0, watch: 0, prelim: 0, normal: 0 })
   const snipingUpdatedAt = ref<string | null>(null)
+  /** 总览当前对应的时间段（null = 全部历史） */
+  const snipingRange = ref<{ from: string | null; to: string | null } | null>(null)
+  /** 「对手查询」页的输入框内容，切页不丢 */
+  const victimTarget = ref('')
   const availableDates = ref<string[]>([])
+  /** 日期 -> 当天预警档场次占比(0~1)，日历热力用 */
+  const dailyRatios = ref<Record<string, number>>({})
+  /** matchId -> 该场狙击摘要，比赛列表徽章用 */
+  const snipingByMatch = ref<Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }>>({})
   const winDates = ref<string[]>([])
   // 后端会在响应中尽量提供 totalKills/totalDeaths/totalMatches（按全部/区间日期汇总）。
   // 优先使用后端值；若缺失（老后端）则回退到从已加载 days 推导，保证始终是数字，
@@ -90,10 +98,11 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       // 狙击者名单改为来自行为分析算法（原先的"相互击杀≥2次"规则已废弃）：
       // 只有分析判定为 预警(alarm) / 观察(watch) 的才在死亡笔记里打标，
       // "落点预警(prelim)" 属于弱证据，不进标记，避免噪声。
-      const [data, board, st] = await Promise.all([
+      // 总览的计数不在这里更新：它由 loadSnipingSummary 按"当前所选时间段"统一管理，
+      // 两处都写会导致日历切换后又被覆盖回累计值。
+      const [data, board] = await Promise.all([
         fetchMatches(name, params),
         fetchSnipingBoard(name, { limit: 200 }).catch(() => ({ rows: [] as any[] })),
-        fetchSnipingStatus(name).catch(() => null),
       ])
 
       const rows = (board as any)?.rows || []
@@ -104,9 +113,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
           .filter((id: string) => !!id),
       )
       snipers.value = []
-      snipingReady.value = !!st?.ready
-      if (st?.counts) snipingCounts.value = st.counts
-      snipingUpdatedAt.value = st?.lastIngestAt || null
 
       if (!data.success) {
         error.value = data.message || '请求失败'
@@ -138,11 +144,17 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     pageNickname.value = name
     shareLink.value = window.location.origin + '/n/' + encodeURIComponent(name)
 
-    // 提取可用日期
-    availableDates.value = data.days.map((day) => day.date)
-    winDates.value = data.days
-      .filter((day) => day.matches.some((m) => m.won))
-      .map((day) => day.date)
+    // 可用日期：**合并**而不是覆盖。
+    // loadMatches 只拿到"当前查询范围的日期"（通常 1~几天），
+    // 直接赋值会把 ClientLayout 预先加载的完整日期列表（全部有对局的日子）冲掉，
+    // 表现为日历上大部分日子没有标记。
+    const dateSet = new Set<string>(availableDates.value)
+    for (const day of data.days) dateSet.add(day.date)
+    availableDates.value = [...dateSet].sort().reverse()
+
+    const winSet = new Set<string>(winDates.value)
+    for (const day of data.days) if (day.matches.some((m) => m.won)) winSet.add(day.date)
+    winDates.value = [...winSet].sort().reverse()
   }
 
   async function queryByDate(name: string, date: string) {
@@ -161,12 +173,53 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     }
   }
 
+  /**
+   * 加载狙击总览。传 from/to 时是「该时间段内独立重算」的档位，
+   * 不传则是全量累计——两者口径不同，界面上要标明。
+   */
+  async function loadSnipingSummary(name: string, from?: string, to?: string) {
+    try {
+      const st = await fetchSnipingStatus(name, { from, to })
+      snipingReady.value = !!st?.ready
+      if (st?.counts) snipingCounts.value = st.counts
+      snipingUpdatedAt.value = st?.lastIngestAt || null
+      snipingRange.value = st?.range || null
+    } catch {
+      /* 保持上次结果，避免闪空 */
+    }
+  }
+
   async function loadAvailableDates(name: string) {
     try {
-      const data = await fetchAvailableDates(name)
+      // 三个请求并行：日期列表 + 每日狙击占比 + 逐场摘要
+      const [data, ratio, perMatch] = await Promise.all([
+        fetchAvailableDates(name),
+        fetchSnipingDailyRatio(name).catch(() => null),
+        fetchSnipingMatches(name, 100).catch(() => null),
+      ])
       if (data.success) {
         availableDates.value = data.dates
         winDates.value = data.winDates || []
+      }
+      if (ratio?.days) {
+        const m: Record<string, number> = {}
+        for (const d of ratio.days) m[d.date] = d.total > 0 ? d.alarmMatches / d.total : 0
+        dailyRatios.value = m
+      }
+
+      // 逐场摘要：给比赛列表的徽章用
+      if (perMatch?.rows) {
+        const mm: Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }> = {}
+        for (const r of perMatch.rows) {
+          mm[r.matchId] = {
+            signals: r.signals,
+            top1Count: r.top1Count,
+            dropCount: r.dropCount,
+            killCount: r.killCount,
+            alarmCount: r.alarmCount,
+          }
+        }
+        snipingByMatch.value = mm
       }
     } catch (e) {
       console.error('Failed to load available dates:', e)
@@ -187,7 +240,12 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     snipingReady,
     snipingCounts,
     snipingUpdatedAt,
+    snipingRange,
+    victimTarget,
+    loadSnipingSummary,
     availableDates,
+    dailyRatios,
+    snipingByMatch,
     winDates,
     totalMatches,
     totalKills,

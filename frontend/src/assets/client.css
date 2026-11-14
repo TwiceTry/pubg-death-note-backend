@@ -3,6 +3,193 @@
 
 @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto+Condensed:wght@400;700&display=swap');
 
+
+/* 页面级骨架容器（各页 scoped 里也有，这里是给没有 style 块的页面兜底） */
+.page-sk {
+  padding: 18px 2px;
+}
+
+/* ==================== 搜索候选下拉 ==================== */
+.input-wrap {
+  position: relative;
+}
+.suggest {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 264px;
+  overflow-y: auto;
+  background: #141414;
+  border: 1px solid var(--c-line-2);
+  border-radius: var(--r-md);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+  padding: 4px;
+  animation: sg-in 0.12s ease-out;
+}
+@keyframes sg-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.suggest::-webkit-scrollbar { width: 8px; }
+.suggest::-webkit-scrollbar-thumb { background: #2e2e2e; border-radius: 4px; }
+.suggest::-webkit-scrollbar-thumb:hover { background: #3c3c3c; }
+.suggest::-webkit-scrollbar-track { background: transparent; }
+
+.sg-hint {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+}
+.sg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.sg-item.active {
+  background: #242424;
+}
+.sg-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-md);
+  color: var(--c-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sg-item.active .sg-name { color: #fff; }
+.sg-name.alarm { color: #ffb3b3; }
+.sg-name.watch { color: #ffd79a; }
+.sg-name.prelim { color: #9fd0e8; }
+/* 档位只用一个 5px 小点表示，不占文字位 */
+.sg-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+.sg-dot.alarm { background: var(--c-alarm); box-shadow: 0 0 5px rgba(255, 92, 92, 0.7); }
+.sg-dot.watch { background: var(--c-watch); }
+.sg-dot.prelim { background: var(--c-prelim); }
+
+/* ==================== 顶部加载进度条 ==================== */
+/* 用于"切换筛选条件"这类局部刷新：内容保留在原处，只在顶部走一条细光，
+   比整块换骨架更稳（不会闪）。首次加载仍用骨架。 */
+.top-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 999;
+  background: linear-gradient(90deg, transparent, var(--c-link), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: tp-slide 0.9s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes tp-slide {
+  0% { background-position: -40% 0; }
+  100% { background-position: 140% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .top-progress { animation: none; background: var(--c-link); opacity: 0.6; }
+}
+
+/* ==================== 骨架屏 / 加载占位 ==================== */
+/* 全站统一：灰色块 + 从左到右的微光扫过。不要各页面自己写 loading 文案。 */
+.sk {
+  background: linear-gradient(90deg, #191919 25%, #242424 37%, #191919 63%);
+  background-size: 400% 100%;
+  animation: sk-shimmer 1.4s ease infinite;
+  border-radius: var(--r-sm);
+}
+.sk-line {
+  height: 12px;
+  margin-bottom: 8px;
+}
+.sk-line.w40 { width: 40%; }
+.sk-line.w60 { width: 60%; }
+.sk-line.w80 { width: 80%; }
+.sk-circle {
+  border-radius: 50%;
+}
+@keyframes sk-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+/* 尊重系统的"减少动态效果"设置 */
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+    background: #1e1e1e;
+  }
+}
+
+/* ==================== 设计 token ==================== */
+/* 语义优先：改颜色只改这里，不要在组件里写死 hex。
+   档位色与交互色刻意分开——蓝色只用于「可点击」，档位用青蓝。 */
+:root {
+  /* 档位 / 状态 */
+  --c-alarm: #ff5c5c;
+  --c-alarm-weak: #ff9b9b;
+  --c-alarm-bg: rgba(255, 92, 92, 0.14);
+  --c-alarm-strong: #b03636;
+  --c-watch: #f5b942;
+  --c-watch-weak: #ffd479;
+  --c-watch-bg: rgba(245, 185, 66, 0.14);
+  --c-prelim: #4aa8d8;
+  --c-prelim-weak: #7fc8ec;
+  --c-prelim-bg: rgba(74, 168, 216, 0.13);
+
+  /* 交互 */
+  --c-link: #6ab0ff;
+  --c-link-hover: #8cc4ff;
+  --c-ok: #2ed573;
+
+  /* 文本（3 级） */
+  --c-text-1: #e6e6e6;
+  --c-text-2: #9a9a9a;
+  --c-text-3: #6f6f6f;
+
+  /* 背景 / 描边 */
+  --c-bg-page: #0a0a0a;
+  --c-bg-1: #101010;
+  --c-bg-2: #161616;
+  --c-bg-3: #1e1e1e;
+  --c-line-1: #1f1f1f;
+  --c-line-2: #2a2a2a;
+  --c-line-3: #3a3a3a;
+
+  /* 字号（只 5 档） */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13.5px;
+  --fs-lg: 17px;
+  --fs-xl: 24px;
+
+  /* 间距（4 的倍数） */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+
+  /* 圆角 */
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+}
+
+
 * {
   margin: 0;
   padding: 0;
@@ -221,24 +408,48 @@ input[type="date"]:focus {
   gap: 6px;
 }
 
+/* 时间段选择按钮：四个状态用颜色区分 */
 .calendar-range-btn {
   padding: 6px 10px;
-  background: rgba(255, 165, 0, 0.1);
-  border: 1px solid rgba(255, 165, 0, 0.3);
   border-radius: 4px;
   font-size: 16px;
   cursor: pointer;
   transition: all 0.2s;
+  background: transparent;
+  border: 1px solid var(--c-line-2);
+  color: var(--c-text-3);
 }
-
 .calendar-range-btn:hover {
-  background: rgba(255, 165, 0, 0.2);
-  border-color: rgba(255, 165, 0, 0.5);
+  border-color: var(--c-line-3);
+  color: var(--c-text-1);
 }
-
-.calendar-range-btn.active {
-  background: rgba(255, 165, 0, 0.3);
-  border-color: #ffa500;
+/* ① 未进入区间模式 */
+.calendar-range-btn.idle {
+  border-color: var(--c-line-2);
+  color: var(--c-text-2);
+}
+/* ② 已进入，等待选起点 */
+.calendar-range-btn.picking {
+  border-color: var(--c-watch);
+  color: var(--c-watch);
+  background: var(--c-watch-bg);
+}
+/* ③ 选了起点，等待选终点 */
+.calendar-range-btn.awaiting {
+  border-color: var(--c-link);
+  color: var(--c-link);
+  background: rgba(106, 176, 255, 0.14);
+  animation: rangePulse 1.2s ease-in-out infinite;
+}
+/* ④ 区间已完成（点它可清除） */
+.calendar-range-btn.done {
+  border-color: var(--c-ok);
+  color: var(--c-ok);
+  background: rgba(46, 213, 115, 0.14);
+}
+@keyframes rangePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(106, 176, 255, 0.5); }
+  50% { box-shadow: 0 0 0 4px rgba(106, 176, 255, 0); }
 }
 
 .calendar-title {
@@ -262,18 +473,29 @@ input[type="date"]:focus {
 }
 
 .calendar-nav-btn {
-  width: 32px;
-  height: 32px;
-  background: rgba(255, 165, 0, 0.2);
-  border: 1px solid rgba(255, 165, 0, 0.4);
-  border-radius: 2px;
-  color: #ffa500;
+  width: 30px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  color: var(--c-text-2);
   cursor: pointer;
   font-size: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  transition: all 0.15s;
+}
+.calendar-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--c-text-1);
+}
+/* SVG 图标统一尺寸，避免各浏览器 button 内 svg 基线错位 */
+.calendar-nav-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 .calendar-nav-btn:hover {
@@ -284,6 +506,10 @@ input[type="date"]:focus {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
+  /* 不铺满整宽：900px 容器里 7 等分会让每格变成 125×36 的横条，
+     限宽 560px 后接近方形，才像"日历"而不是"一排按钮"。 */
+  max-width: 560px;
+  margin: 0 auto;
 }
 
 .calendar-weekday {
@@ -300,12 +526,12 @@ input[type="date"]:focus {
   justify-content: center;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
-  font-size: 15px;
+  border-radius: 6px;
+  font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
   position: relative;
-  height: 36px;
+  height: 42px;
 }
 
 .calendar-day:hover {
@@ -313,31 +539,66 @@ input[type="date"]:focus {
   border-color: #ffa500;
 }
 
+
 .calendar-day.selected {
   background: #ffa500;
   color: #000;
   font-weight: 700;
 }
+/* 区间：中间浅底；起止用独立配色 + 内描边。
+   放在 selected 之后是刻意的——起点那天同时也是"选中"，
+   两者都涂橙色会糊成一片，所以起止必须压过 selected。 */
+.calendar-day.in-range {
+  background: rgba(74, 168, 216, 0.14);
+}
+.calendar-day.range-start {
+  background: rgba(74, 168, 216, 0.5);
+  box-shadow: inset 0 0 0 2px var(--c-prelim);
+}
+.calendar-day.range-end {
+  background: rgba(46, 213, 115, 0.45);
+  box-shadow: inset 0 0 0 2px var(--c-ok);
+}
+.calendar-day.range-start::after,
+.calendar-day.range-end::after {
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.5) !important;
+}
 
+/* 有对局的标记点。颜色 = 当天被盯的强度（数值来源 dailyRatios）。
+   刻意不用背景色：背景要留给「选中」和「区间内」，
+   否则热力红会把选中橙盖住，用户就看不出自己选了哪天。 */
 .calendar-day.has-kills::after {
   content: '';
   position: absolute;
   bottom: 3px;
   width: 4px;
   height: 4px;
-  background: #2ed573;
+  background: #5a5f66; /* 中性灰：仅有对局、当天没有狙击信号 */
   border-radius: 50%;
+  transition: transform 0.15s;
+}
+.calendar-day.heat-1.has-kills::after {
+  background: #8b949e;
+}
+.calendar-day.heat-2.has-kills::after {
+  background: var(--c-watch);
+  transform: scale(1.15);
+}
+.calendar-day.heat-3.has-kills::after {
+  background: #ff8a4c;
+  transform: scale(1.35);
+}
+.calendar-day.heat-4.has-kills::after {
+  background: var(--c-alarm);
+  transform: scale(1.6);
+  box-shadow: 0 0 4px rgba(255, 92, 92, 0.8);
+}
+/* 选中时点的颜色不变——点的颜色是"这天被盯多狠"，选中只是个操作态，
+   不该把信息抹掉。只加一圈深色描边，保证在橙色底上仍能分辨。 */
+.calendar-day.selected::after {
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55) !important;
 }
 
-.calendar-day.has-win::after {
-  content: '';
-  position: absolute;
-  bottom: 3px;
-  width: 4px;
-  height: 4px;
-  background: #ffd700;
-  border-radius: 50%;
-}
 
 .calendar-day.other-month {
   opacity: 0.3;
@@ -346,11 +607,6 @@ input[type="date"]:focus {
 
 .calendar-day.today {
   border-color: #ffa500;
-}
-
-.calendar-day.in-range {
-  background: rgba(255, 165, 0, 0.15);
-  border-color: rgba(255, 165, 0, 0.4);
 }
 
 /* ==================== 结果区域 ==================== */

@@ -1,88 +1,116 @@
 <template>
   <div class="detail">
-    <div class="back" @click="goBack">← 返回榜单</div>
+    <div class="back" @click="goBack">← 返回</div>
 
-    <div v-if="loading" class="hint">加载中…</div>
-    <div v-else-if="!suspect" class="hint">未找到该嫌疑人。</div>
+    <div v-if="loading" class="page-sk">
+      <div class="sk sk-line" style="width: 45%; height: 20px; margin-bottom: 10px"></div>
+      <div class="sk sk-line w40"></div>
+      <div class="sk-cards">
+        <div v-for="i in 3" :key="i" class="sk-card">
+          <div class="sk sk-line w60"></div>
+          <div class="sk sk-line" style="width: 40px; height: 22px; margin-bottom: 6px"></div>
+          <div class="sk sk-line w80" style="margin-bottom: 0"></div>
+        </div>
+      </div>
+      <div class="sk sk-line" style="height: 70px; margin-top: 16px; border-radius: var(--r-md)"></div>
+    </div>
+    <div v-else-if="!suspect" class="hint">没找到这个人。</div>
 
     <template v-else>
+      <!-- 头部 -->
       <div class="head">
         <div class="head-left">
-          <div class="name">
-            <span class="dot" :class="suspect.level"></span>{{ suspect.nickname }}
+          <div class="name-row">
+            <span class="dot" :style="{ background: levelColor(suspect.level) }"></span>
+            <span class="nick">{{ suspect.nickname }}</span>
+            <span
+              v-if="suspect.formerNames?.length"
+              class="former"
+              :title="'曾用名：' + suspect.formerNames.join('、')"
+            >曾用名 {{ suspect.formerNames.join('、') }}</span>
+            <LevelTag :level="suspect.level" />
           </div>
           <div class="meta">
-            同场 {{ suspect.specMatches }} 场 · 全场最关注 {{ suspect.top1Count }} 次 ·
-            落点重合 {{ suspect.dropHits }} 次
-          </div>
-          <div class="meta dim">
-            首次 {{ fmtDate(suspect.firstSeenAt) }} · 最近 {{ fmtDate(suspect.lastSeenAt) }}
+            同场 {{ suspect.matches || suspect.specMatches }} 次
+            <span class="sep">·</span>
+            首次 {{ shortDate(suspect.firstSeenAt) }}
+            <span class="sep">·</span>
+            最近 {{ shortDate(suspect.lastSeenAt) }}
           </div>
         </div>
         <div class="head-right">
-          <div class="llr">{{ suspect.llr.toFixed(1) }}<span class="unit">nats</span></div>
-          <div class="calib">该强度历史命中率 {{ calibBand(suspect.llr) }}</div>
+          <div class="score">{{ suspectScore(suspect.llr) }}</div>
+          <div class="score-label">可疑度 {{ scoreBand(suspectScore(suspect.llr)) }}</div>
         </div>
       </div>
 
-      <div class="section-title">判据分解（为什么是他）</div>
-      <div class="bars">
-        <div class="bar-row">
-          <div class="bar-label">全场最关注</div>
-          <div class="bar-track">
-            <div class="bar-fill top1" :style="{ width: pct(suspect.llrTop1) }"></div>
-          </div>
-          <div class="bar-val">{{ suspect.llrTop1.toFixed(1) }}</div>
+      <div class="conclusion">{{ mainReason(suspect) }}</div>
+
+      <!-- 三个迹象 -->
+      <div class="cards">
+        <div class="sig" :class="{ off: !suspect.top1Count }">
+          <div class="sig-title">一路跟着你</div>
+          <div class="sig-num">{{ suspect.top1Count }}<span class="unit">次</span></div>
+          <div class="sig-sub">{{ freqText(suspect.top1Count, suspect.matches || suspect.specMatches) }}</div>
         </div>
-        <div class="bar-row">
-          <div class="bar-label">联合（最关注+伤害≥50）</div>
-          <div class="bar-track">
-            <div class="bar-fill joint" :style="{ width: pct(suspect.llrJoint) }"></div>
-          </div>
-          <div class="bar-val">{{ suspect.llrJoint.toFixed(1) }}</div>
+        <div class="sig" :class="{ off: !suspect.jointCount }">
+          <div class="sig-title">贴身开火</div>
+          <div class="sig-num">{{ suspect.jointCount }}<span class="unit">次</span></div>
+          <div class="sig-sub">{{ suspect.jointCount ? '跟着你并打中过你' : '没有发生在贴身状态下的伤害' }}</div>
         </div>
-        <div class="bar-row">
-          <div class="bar-label">落点重合</div>
-          <div class="bar-track">
-            <div class="bar-fill drop" :style="{ width: pct(suspect.llrDrop) }"></div>
-          </div>
-          <div class="bar-val">{{ suspect.llrDrop.toFixed(1) }}</div>
+        <div class="sig" :class="{ off: !suspect.dropHits }">
+          <div class="sig-title">跳同一个点</div>
+          <div class="sig-num">{{ suspect.dropHits }}<span class="unit">次</span></div>
+          <div class="sig-sub">{{ freqText(suspect.dropHits, suspect.matches || suspect.specMatches) }}</div>
         </div>
-      </div>
-      <div class="note">
-        「全场最关注」与「联合」取较高者计入总分（两者高度相关），落点维度另计。
-        当前合计 <b>{{ suspect.llr.toFixed(1) }}</b> nats。
       </div>
 
-      <div class="section-title">逐场证据（{{ evidence.length }} 场贴近）</div>
-      <div class="evidence-wrap">
-        <table class="evidence">
-          <thead>
-            <tr>
-              <th>日期</th>
-              <th class="num">贴近(s)</th>
-              <th class="num">中位距离(m)</th>
-              <th class="num">伤害</th>
-              <th class="num">击杀</th>
-              <th class="num">落点</th>
-              <th class="num">最关注</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="e in evidence" :key="e.id">
-              <td>{{ fmtDate(e.playedAt) }}</td>
-              <td class="num">{{ Math.round(e.targetSec) }}</td>
-              <td class="num">{{ e.medianDist == null ? '—' : Math.round(e.medianDist) }}</td>
-              <td class="num">{{ Math.round(e.damage) }}</td>
-              <td class="num">{{ e.kill ? '✓' : '' }}</td>
-              <td class="num">{{ e.dropOverlap ? '✓' : '' }}</td>
-              <td class="num">{{ e.top1 ? '✓' : '' }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <!-- 击杀往来 -->
+      <div v-if="(suspect.kills ?? 0) > 0 || (suspect.deaths ?? 0) > 0" class="killbox">
+        <div class="kb-title">击杀往来</div>
+        <div class="kb-row" v-if="(suspect.kills ?? 0) > 0">
+          <span class="kb-k">他击杀你</span>
+          <span class="kb-v">{{ suspect.kills }} 次</span>
+          <span class="kb-note" v-if="(suspect.farKills ?? 0) > 0">其中 {{ suspect.farKills }} 次在 50 米外（远距离狙杀）</span>
+        </div>
+        <div class="kb-row" v-if="(suspect.deaths ?? 0) > 0">
+          <span class="kb-k">你击杀他</span>
+          <span class="kb-v">{{ suspect.deaths }} 次</span>
+          <span class="kb-note">双方有来有往，更可能是长期对手</span>
+        </div>
       </div>
-      <div class="note">
-        证据用于人工核对，非判定依据。落点重合与「最关注」同时出现时，可信度更高。
+
+      <!-- 逐场记录 -->
+      <div class="section-title">
+        逐场记录
+        <span class="count">{{ evidence.length }} 场</span>
+      </div>
+
+      <div v-if="!evidence.length" class="hint small">没有逐场证据。</div>
+
+      <div v-else class="timeline">
+        <div v-for="e in evidence" :key="e.id" class="tl-item">
+          <div class="tl-date">{{ shortDateTime(e.playedAt) }}</div>
+          <div class="tl-marks">
+            <SignalBadges
+              :follow="e.top1 ? 1 : 0"
+              :drop="e.dropOverlap ? 1 : 0"
+              :kill="e.kill ? 1 : 0"
+              :damage="e.kill ? 0 : Math.round(e.damage)"
+              size="sm"
+            />
+          </div>
+          <div class="tl-detail">
+            <span v-if="e.targetSec > 0">贴身 {{ durText(e.targetSec) }}</span>
+            <span v-if="e.targetSec > 0 && e.medianDist != null" class="sep">·</span>
+            <span v-if="e.medianDist != null && e.targetSec > 0">平均距离 {{ Math.round(e.medianDist) }}m</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="legend">
+        这些是模型从遥测里提取的原始事实，用来辅助人工判断，不是结论。
+        红色「跟随」表示那一场里他和你贴身的时间超过了他和场上任何其他人。
       </div>
     </template>
   </div>
@@ -94,10 +122,21 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   fetchSnipingSuspect,
   fetchSnipingEvidence,
-  calibBand,
   type SnipingSuspect,
   type SnipingEvidence,
 } from '@/api/sniping'
+import LevelTag from '@/components/sniping/LevelTag.vue'
+import SignalBadges from '@/components/sniping/SignalBadges.vue'
+import {
+  levelColor,
+  suspectScore,
+  scoreBand,
+  mainReason,
+  freqText,
+  shortDate,
+  shortDateTime,
+  durText,
+} from '@/utils/sniping'
 
 const route = useRoute()
 const router = useRouter()
@@ -109,21 +148,6 @@ const loading = ref(false)
 
 const suspectKey = computed(() => (route.params.suspect as string) || '')
 
-/** 三个维度中最大值作为 100% 参考，保证柱形可比 */
-const maxLlr = computed(() => {
-  const s = suspect.value
-  if (!s) return 1
-  return Math.max(s.llrTop1, s.llrJoint, s.llrDrop, 1)
-})
-
-function pct(v: number) {
-  return Math.max(2, Math.round((v / maxLlr.value) * 100)) + '%'
-}
-
-function fmtDate(s: string | null) {
-  return s ? s.slice(0, 10) : '—'
-}
-
 function goBack() {
   router.push({ name: 'sniping', params: { nickname: props.nickname } })
 }
@@ -134,7 +158,8 @@ async function load() {
   try {
     suspect.value = await fetchSnipingSuspect(props.nickname, suspectKey.value)
     const ev = await fetchSnipingEvidence(props.nickname, suspectKey.value, 500)
-    evidence.value = ev.rows || []
+    // 最近的在上面
+    evidence.value = (ev.rows || []).slice().sort((a, b) => (a.playedAt < b.playedAt ? 1 : -1))
   } catch {
     suspect.value = null
     evidence.value = []
@@ -148,161 +173,313 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 
 <style scoped>
 .detail {
-  color: #e6e6e6;
+  color: var(--c-text-1);
+  padding-bottom: 28px;
 }
 .back {
   display: inline-block;
-  margin: 4px 0 14px;
+  margin: 2px 0 14px;
   font-size: 13px;
-  color: #8b8b8b;
+  color: var(--c-text-2);
   cursor: pointer;
 }
 .back:hover {
-  color: #e6e6e6;
+  color: var(--c-text-1);
 }
+
+/* 头部 */
 .head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 20px;
-  padding: 14px 16px;
-  background: #161616;
-  border-radius: 8px;
+  padding: 16px 18px;
+  background: var(--c-bg-2);
+  border-radius: var(--r-md);
 }
-.name {
-  font-size: 20px;
+.name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.nick {
+  font-size: 19px;
   font-weight: 600;
 }
-.meta {
-  margin-top: 6px;
+.level-tag {
   font-size: 12px;
-  color: #9a9a9a;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 1px 6px;
+  opacity: 0.9;
 }
-.meta.dim {
-  color: #6f6f6f;
+.meta {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+.meta .sep {
+  margin: 0 6px;
+  color: var(--c-line-3);
 }
 .head-right {
   text-align: right;
+  flex: none;
 }
-.llr {
-  font-size: 30px;
+.score {
+  font-size: 34px;
   font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.unit {
+.score-label {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--c-text-3);
+}
+
+.conclusion {
+  margin: 14px 2px 0;
+  padding: 10px 14px;
+  background: #171717;
+  border-left: 3px solid #333;
+  border-radius: 0 6px 6px 0;
+  font-size: 13.5px;
+  color: #cfcfcf;
+  line-height: 1.6;
+}
+
+/* 三个迹象 */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+.sig {
+  background: var(--c-bg-2);
+  border: 1px solid var(--c-line-1);
+  border-radius: var(--r-md);
+  padding: 13px 14px;
+}
+.sig.off {
+  opacity: 0.42;
+}
+.sig-title {
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+.sig-num {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.sig-num .unit {
   font-size: 12px;
   font-weight: 400;
-  color: #8b8b8b;
-  margin-left: 4px;
+  color: var(--c-text-3);
+  margin-left: 3px;
 }
-.calib {
+.sig-sub {
   margin-top: 4px;
-  font-size: 12px;
-  color: #8b8b8b;
+  font-size: 11.5px;
+  color: #757575;
+  line-height: 1.5;
 }
+
+/* 击杀往来 */
+.killbox {
+  margin-top: 12px;
+  padding: 13px 16px;
+  background: #1a1616;
+  border: 1px solid #2a2020;
+  border-radius: var(--r-md);
+}
+.kb-title {
+  font-size: 12px;
+  color: #a08080;
+  margin-bottom: 8px;
+}
+.kb-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  margin-top: 5px;
+}
+.kb-k {
+  color: var(--c-text-2);
+  width: 72px;
+  flex: none;
+}
+.kb-v {
+  color: #f0b0b0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.kb-note {
+  font-size: 11.5px;
+  color: #777;
+}
+
+/* 逐场记录 */
 .section-title {
-  margin: 22px 0 10px;
+  margin: 24px 2px 10px;
   font-size: 13px;
   color: #b5b5b5;
 }
-.bars {
-  padding: 4px 0;
+.count {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--c-text-3);
 }
-.bar-row {
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 520px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--c-bg-1);
+}
+.tl-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 9px;
+  gap: 12px;
+  padding: 9px 14px;
+  background: var(--c-bg-2);
+  font-size: 12.5px;
 }
-.bar-label {
-  width: 170px;
-  font-size: 12px;
-  color: #9a9a9a;
+.tl-item:hover {
+  background: var(--c-bg-3);
+}
+.tl-date {
+  width: 88px;
   flex: none;
-}
-.bar-track {
-  flex: 1;
-  height: 8px;
-  background: #202020;
-  border-radius: 4px;
-  overflow: hidden;
-}
-.bar-fill {
-  height: 100%;
-  border-radius: 4px;
-}
-.bar-fill.top1 {
-  background: #ff6b6b;
-}
-.bar-fill.joint {
-  background: #feca57;
-}
-.bar-fill.drop {
-  background: #48dbfb;
-}
-.bar-val {
-  width: 44px;
-  text-align: right;
-  font-size: 12px;
+  color: var(--c-text-2);
   font-variant-numeric: tabular-nums;
-  color: #cfcfcf;
 }
-.evidence-wrap {
-  max-height: 460px;
-  overflow: auto;
-  border-radius: 6px;
-  background: #131313;
+.tl-marks {
+  display: flex;
+  gap: 5px;
+  flex: none;
+  min-width: 150px;
 }
-.evidence {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
+.mark {
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 1.5px 6px;
 }
-.evidence th {
-  position: sticky;
-  top: 0;
-  background: #191919;
+.mark.follow {
+  color: var(--c-alarm-weak);
+  background: var(--c-alarm-bg);
+}
+.mark.drop {
+  color: var(--c-prelim-weak);
+  background: var(--c-prelim-bg);
+}
+.mark.kill {
+  color: #fff;
+  background: var(--c-alarm-strong);
+  font-weight: 600;
+}
+.mark.dmg {
+  color: #cfa870;
+  background: #241f16;
+}
+.tl-detail {
   color: #7a7a7a;
-  font-weight: 500;
-  padding: 8px;
-  text-align: left;
+  font-size: 11.5px;
 }
-.evidence td {
-  padding: 7px 8px;
-  border-bottom: 1px solid #1a1a1a;
+.tl-detail .sep {
+  margin: 0 5px;
+  color: var(--c-line-3);
 }
-.num {
-  text-align: right;
-}
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-right: 8px;
-  vertical-align: 2px;
-}
-.dot.alarm {
-  background: #ff6b6b;
-}
-.dot.watch {
-  background: #feca57;
-}
-.dot.prelim {
-  background: #48dbfb;
-}
-.dot.normal {
-  background: #555;
-}
-.note {
-  margin-top: 10px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: #7d7d7d;
+
+.legend {
+  margin-top: 16px;
+  padding: 11px 14px;
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--c-text-3);
+  background: var(--c-bg-1);
+  border-radius: 7px;
 }
 .hint {
-  padding: 30px 10px;
+  padding: 40px 12px;
+  color: var(--c-text-2);
   text-align: center;
-  color: #8b8b8b;
+  font-size: var(--fs-md);
+  line-height: 1.9;
+}
+.hint.small {
+  padding: 18px 10px;
+  font-size: 12px;
+}
+
+/* ---------- 移动端 ---------- */
+@media (max-width: 480px) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+  .head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .head-right {
+    text-align: left;
+  }
+  .tl-item {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tl-marks {
+    min-width: 0;
+  }
+}
+
+/* ---------- 骨架 ---------- */
+.page-sk {
+  padding: 18px 2px;
+}
+.sk-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+.sk-card {
+  padding: 12px;
+  background: var(--c-bg-2);
+  border: 1px solid var(--c-line-1);
+  border-radius: var(--r-md);
+}
+@media (max-width: 480px) {
+  .sk-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 曾用名：低调的虚线标签，不抢主昵称的注意力 */
+.former {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  border: 1px dashed var(--c-line-2);
+  border-radius: var(--r-sm);
+  padding: 0 5px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: 2px;
 }
 </style>
