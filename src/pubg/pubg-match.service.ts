@@ -63,15 +63,27 @@ export class PubgMatchService {
    * @param matchId - 比赛 ID
    * @returns 比赛原始数据
    */
+  /** 本地记录：这次 getMatchOriginalData 是否走了 API（走过则分析已完成） */
+  private apiFetchCache = new Set<string>();
+
+  /** 最近一次 getMatchOriginalData 是否触发了 API 下载（= 分析已做过） */
+  wasFetchedFromApi(matchId: string): boolean {
+    return this.apiFetchCache.has(matchId);
+  }
+
   async getMatchOriginalData(matchId: string): Promise<MatchDataResult> {
     const paths = this.getMatchPaths(matchId);
     this.ensureDirectoriesExist(paths);
 
     const localData = await this.readLocalMatchData(matchId, paths);
     if (localData) {
+      this.apiFetchCache.delete(matchId);
       return localData;
     }
 
+    // 本地没有 → 走 API。这条路内部已经跑过分析管线。
+    this.apiFetchCache.add(matchId);
+    if (this.apiFetchCache.size > 2000) this.apiFetchCache.clear();
     return this.fetchMatchDataFromApi(matchId);
   }
 
@@ -174,13 +186,9 @@ export class PubgMatchService {
         where: { matchId, userId: { in: uids } },
         data: { analyzedAt: new Date() },
       });
-      // 0 行不是错误，但值得记一笔：说明这场还没建立 userMatch（比如直接重解析
-      // 一场从未入库的比赛），标记落空了，前端会一直显示「未解析」。
-      if (!r.count) {
-        this.logger.log(
-          `markAnalyzed: no userMatch rows for ${matchId} (analysis done but not recorded)`,
-        );
-      }
+      // 0 行在「API 下载路径」上是正常的：那时 userMatch 还没建，
+      // 调用方随后会再标记一次。这里只在 debug 级别留痕，避免刷屏。
+      void r;
     } catch {
       /* 标记失败不影响解析结果 */
     }

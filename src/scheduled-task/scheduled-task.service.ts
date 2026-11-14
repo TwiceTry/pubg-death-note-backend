@@ -6,9 +6,18 @@ import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../pubg/pubg-api.service';
 
+/**
+ * 单个用户的增量上限。超过就取消该任务继续下一个。
+ * 27 场 × 2 请求 × 7 秒 ≈ 6.5 分钟是正常值，20 分钟足够覆盖异常慢的情况。
+ */
+const USER_INCREMENTAL_TIMEOUT_MS = 20 * 60 * 1000;
+
 @Injectable()
 export class ScheduledTaskService implements OnModuleInit {
   private cronJobs: Map<string, CronJob> = new Map();
+
+  /** 防重入：上一次增量还没跑完就不再叠加新的 */
+  private dailyIncrementalRunning = false;
 
   constructor(
     private prisma: PrismaService,
@@ -149,21 +158,34 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   async executeDailyIncremental() {
+    // ⚠️ 防重入是这里最重要的一行。
+    //
+    // 原来没有锁：node-cron 每次到点都无条件起一个新循环，而上一个可能还在跑。
+    // 再叠加一个更隐蔽的问题——incrementalUpdate 带 @ExecutableTask({async:true})，
+    // 它的 await 只等到"taskId 创建完成"，不等任务本身跑完。
+    // 于是 for 循环瞬间把 N 个用户的任务全部甩到后台并发，
+    // 同时抢一个 8.5 req/min 的限流器、各自持有 238MB 算法状态，
+    // 5 个用户就能把机器拖死，而且每天都在叠加。
+    if (this.dailyIncrementalRunning) {
+      this.logger.warn('Daily incremental already running, skip this trigger');
+      return;
+    }
+    this.dailyIncrementalRunning = true;
     this.logger.log('Starting daily incremental task...');
 
     try {
       const users = await this.prisma.deathNoteGeneration.findMany({
-        where: {
-          isGenerated: true,
-        },
+        where: { isGenerated: true },
         select: { userId: true },
       });
 
       this.logger.log(`Found ${users.length} users for daily incremental`);
+      await this.resumeOrphanedTasks();
 
       let successCount = 0;
       let skipCount = 0;
       let failCount = 0;
+      let timeoutCount = 0;
 
       for (const { userId } of users) {
         try {
@@ -174,9 +196,22 @@ export class ScheduledTaskService implements OnModuleInit {
             continue;
           }
 
-          await (this.pubgDeathNoteService as any).incrementalUpdate(userId);
+          // async 装饰器：拿到的是 taskId，任务在后台跑
+          const ret = (await (this.pubgDeathNoteService as any).incrementalUpdate(userId)) as {
+            taskId?: string;
+          };
+          const taskId = ret?.taskId;
+          if (!taskId) {
+            failCount++;
+            continue;
+          }
 
-          successCount++;
+          // 关键：等这个用户真正跑完，再进下一个。
+          // 否则又退回"全部并发"的老问题。
+          const outcome = await this.waitForTask(taskId, USER_INCREMENTAL_TIMEOUT_MS);
+          if (outcome === 'completed') successCount++;
+          else if (outcome === 'timeout') timeoutCount++;
+          else failCount++;
         } catch (error) {
           this.logger.error(`Daily incremental failed for user ${userId}:`, error);
           failCount++;
@@ -185,14 +220,68 @@ export class ScheduledTaskService implements OnModuleInit {
 
       await this.prisma.scheduledTaskConfig.update({
         where: { type: 'daily_incremental' },
-        data: {
-          lastRun: new Date(),
-        },
+        data: { lastRun: new Date() },
       });
 
-      this.logger.log(`Daily incremental completed: ${successCount} success, ${skipCount} skipped, ${failCount} failed`);
+      this.logger.log(
+        `Daily incremental completed: ${successCount} success, ${skipCount} skipped, ` +
+          `${timeoutCount} timeout, ${failCount} failed`,
+      );
     } catch (error) {
       this.logger.error('Daily incremental task failed:', error);
+    } finally {
+      this.dailyIncrementalRunning = false;
     }
   }
+
+  /**
+   * 等任务进入终态。
+   * 超时后主动取消——只 return 不取消的话后台任务还在跑，
+   * 下一个用户的任务会和它并发抢额度，等于没修。
+   */
+  private async waitForTask(
+    taskId: string,
+    timeoutMs: number,
+  ): Promise<'completed' | 'failed' | 'timeout'> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const task = await this.taskService.getTask(taskId).catch(() => null);
+      if (!task) return 'failed';
+      if (task.status === 'completed') return 'completed';
+      if (task.status === 'failed' || task.status === 'cancelled') return 'failed';
+    }
+    this.logger.warn(`Task ${taskId} exceeded ${Math.round(timeoutMs / 60000)}min, cancelling`);
+    await this.taskService.setTaskCancelled(taskId).catch(() => undefined);
+    return 'timeout';
+  }
+
+  /**
+   * 进程重启后清理上次遗留的增量任务。
+   * 不清理的话 getRunningTask 会永远挡住这个用户（天天"跳过"）。
+   */
+  private async resumeOrphanedTasks(): Promise<void> {
+    try {
+      const stale = await this.prisma.task.findMany({
+        where: {
+          type: 'death_note_incremental_update',
+          status: { in: ['pending', 'running'] },
+        },
+        select: { id: true },
+      });
+      if (!stale.length) return;
+      this.logger.warn(`Cleaning ${stale.length} orphaned incremental tasks from previous run`);
+      await this.prisma.task.updateMany({
+        where: { id: { in: stale.map((t) => t.id) } },
+        data: {
+          status: 'failed',
+          error: '进程重启导致任务中断（下次触发会重新执行）',
+          completedAt: new Date(),
+        },
+      });
+    } catch (e) {
+      this.logger.warn(`resumeOrphanedTasks failed: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
 }

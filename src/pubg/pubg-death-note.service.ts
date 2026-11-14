@@ -598,6 +598,9 @@ export class PubgDeathNoteService {
       } else {
         this.logger.log(`Match ${matchId} not found, fetching from API...`);
         matchData = await this.matchService.getMatchOriginalData(matchId);
+        // 本地没文件时 getMatchOriginalData 会调 API，那条路已经分析过了；
+        // 不标记的话下面 finalizeMatchProcessing 会再跑一次（实测每场多 7 秒）。
+        if (this.matchService.wasFetchedFromApi(matchId)) snipingDone = true;
       }
       await this.matchService.saveMatch(matchId, matchData);
     } else {
