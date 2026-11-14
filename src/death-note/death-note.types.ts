@@ -54,6 +54,8 @@ export interface VictimKillDetail {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType?: string | null;
   weaponId: string;
   distance: number;
   isHeadshot: boolean;
@@ -89,6 +91,8 @@ export interface MatchKillDetail {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType?: string | null;
   weaponId: string;
   victimName: string;
   victimId: string;
@@ -104,6 +108,8 @@ export interface MatchGroup {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType: string | null;
   ranking: number | null;
   won: boolean;
   kills: number;

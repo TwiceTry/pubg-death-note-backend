@@ -15,6 +15,9 @@ model Match {
   id             String     @id
   mapName        String?
   gameMode       String?
+  // 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz
+  // 之前只在原始 JSON 里，查一次要读 150KB 文件；入库后前端可直接标记
+  matchType      String?
   playedAt       DateTime
   dataPath       String?
   createdAt      DateTime   @default(now())

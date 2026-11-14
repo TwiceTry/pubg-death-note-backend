@@ -41,7 +41,7 @@ export class KillEventService {
       orderBy: { timestamp: 'desc' },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
     });
@@ -75,7 +75,7 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -93,7 +93,7 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -134,7 +134,7 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -179,7 +179,7 @@ export class KillEventService {
       where,
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -405,6 +405,7 @@ export class KillEventService {
         playedAt: Date;
         mapName: string | null;
         gameMode: string | null;
+        matchType: string | null;
       } | null;
     }>,
     userId: string,
@@ -430,6 +431,7 @@ export class KillEventService {
           matchTime: event.match?.playedAt ?? null,
           mapName: event.match?.mapName ?? null,
           gameMode: event.match?.gameMode ?? null,
+          matchType: event.match?.matchType ?? null,
           ranking: rankingMap.get(matchId) ?? null,
           won: wonMap.get(matchId) ?? false,
           kills: 0,
@@ -625,6 +627,7 @@ export class KillEventService {
       matchTime: group.matchTime,
       mapName: group.mapName,
       gameMode: group.gameMode,
+      matchType: group.matchType ?? null,
       ranking: group.ranking,
       won: group.won,
       kills: group.kills,

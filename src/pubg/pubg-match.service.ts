@@ -269,6 +269,7 @@ export class PubgMatchService {
       update: {
         gameMode: matchData.attributes.gameMode,
         mapName: matchData.attributes.mapName,
+        matchType: (matchData.attributes as any).matchType ?? null,
         playedAt: new Date(matchData.attributes.createdAt),
         updatedAt: new Date(),
       },
@@ -276,6 +277,7 @@ export class PubgMatchService {
         id: matchId,
         gameMode: matchData.attributes.gameMode,
         mapName: matchData.attributes.mapName,
+        matchType: (matchData.attributes as any).matchType ?? null,
         playedAt: new Date(matchData.attributes.createdAt),
       },
     });

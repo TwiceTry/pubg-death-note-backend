@@ -16,6 +16,8 @@ export interface MatchDetail {
   matchId: string
   mapName: string
   gameMode: string
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType?: string | null
   matchTime: string
   kills: number
   deaths: number

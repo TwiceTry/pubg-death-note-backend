@@ -5,6 +5,8 @@
         <span class="match-map">{{ i18n.translateMap(match.mapName) }}</span>
         <span class="match-mode">{{ i18n.translateMode(match.gameMode) }}</span>
         <span class="match-time">{{ formatDate(match.matchTime) }}</span>
+        <!-- 非普通匹配才标注（official 占 97%，满屏标签反而干扰） -->
+        <span v-if="typeTag" class="type-tag" :class="match.matchType">{{ typeTag }}</span>
         <span class="chicken-dinner-badge" v-if="match.ranking === 1">
           {{ isArcade ? '胜利' : '吃鸡' }}
         </span>
@@ -80,6 +82,19 @@ const router = useRouter()
 const i18n = useI18nStore()
 const { formatDate, isArcadeMode } = useFormat()
 const expanded = ref(false)
+
+/** 只有非 official 才显示类型标签 */
+const TYPE_TAG: Record<string, string> = {
+  competitive: '竞技',
+  event: '活动',
+  arcade: '街机',
+  airoyale: '人机',
+  tutorialatoz: '训练',
+}
+const typeTag = computed(() => {
+  const t = props.match.matchType || ''
+  return TYPE_TAG[t] || ''
+})
 
 const isArcade = computed(() => isArcadeMode(props.match.gameMode))
 
@@ -171,5 +186,29 @@ const badge = computed(() => snipingByMatch?.value?.[props.match.matchId])
 }
 .match-toggle.expanded {
   transform: rotate(90deg);
+}
+
+/* 对局类型标签：只用左侧细线和淡色，不抢主信息 */
+.type-tag {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--c-text-3);
+  white-space: nowrap;
+}
+.type-tag.competitive {
+  color: #f0c05a;
+  border-color: rgba(240, 192, 90, 0.45);
+}
+.type-tag.event {
+  color: #9fd0e8;
+  border-color: rgba(159, 208, 232, 0.4);
+}
+.type-tag.arcade,
+.type-tag.airoyale,
+.type-tag.tutorialatoz {
+  color: var(--c-text-3);
+  border-style: dashed;
 }
 </style>
