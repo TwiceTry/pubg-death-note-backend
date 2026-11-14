@@ -83,6 +83,9 @@ async function bootstrap() {
   const sendIndex = (_req: any, res: any) => res.sendFile(join(publicPath, 'index.html'));
   httpAdapter.get('/n/:nickname', sendIndex);
   httpAdapter.get('/n/:nickname/*splat', sendIndex);
+  // 管理后台同样要能直接打开/刷新，之前漏了这两条，导致 /admin/* 全部 404
+  httpAdapter.get('/admin', sendIndex);
+  httpAdapter.get('/admin/*splat', sendIndex);
 
   logger.log(`Starting server on port ${process.env.PORT ?? 3000}`, 'Bootstrap');
 

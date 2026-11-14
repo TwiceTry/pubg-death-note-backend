@@ -141,6 +141,198 @@ export class UserMatchService {
    * 
    * @param userId - 用户 ID
    */
+  /**
+   * 玩家对局列表 + 每场各分析模块产出（管理端二级页）。
+   * 分三次查而不是一条大 SQL：KillEvent 和 evidence 都是一对多，
+   * 同时 LEFT JOIN 会互相放大行数，COUNT 全错。
+   */
+  async listMatchesWithModules(
+    userId: string,
+    targetId: number | null,
+    page = 1,
+    limit = 30,
+    filter = 'all',
+  ): Promise<{ rows: any[]; total: number; counts?: Record<string, number> }> {
+    const skip = (Math.max(page, 1) - 1) * limit;
+
+    // 筛选条件走 SQL 而不是前端过滤——否则只筛当前页，翻页就断了
+    const conds: string[] = ['um.user_id = ?'];
+    const params: any[] = [userId];
+    if (filter === 'no-analysis') {
+      // 真正的"没解析过"——analyzedAt 为空
+      conds.push('um.analyzedAt IS NULL');
+    } else if (filter === 'no-meta') {
+      conds.push('m.id IS NULL');
+    } else if (filter === 'no-kills') {
+      conds.push('NOT EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = um.match_id)');
+    } else if (filter === 'no-sniping' && targetId) {
+      // 解析过、但这一场没有任何证据（正常情况：没人靠近你）
+      conds.push('um.analyzedAt IS NOT NULL');
+      conds.push(
+        'NOT EXISTS (SELECT 1 FROM sniper_match_evidence e WHERE e.matchId = um.match_id AND e.targetId = ?)',
+      );
+      params.push(targetId);
+    } else if (filter === 'job-failed') {
+      conds.push(
+        `EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.matchId = um.match_id AND j.status = 'failed')`,
+      );
+    }
+    const whereSql = conds.join(' AND ');
+
+    const raw = await this.prisma.rawQuery<Array<any>>(
+      `SELECT um.match_id AS matchId, m.playedAt AS playedAt,
+              m.mapName AS mapName, m.gameMode AS gameMode,
+              um.ranking AS ranking, um.won AS won,
+              um.analyzedAt AS analyzedAt
+       FROM user_matches um
+       LEFT JOIN "Match" m ON m.id = um.match_id
+       WHERE ${whereSql}
+       ORDER BY m.playedAt DESC
+       LIMIT ? OFFSET ?`,
+      ...params, limit, skip,
+    );
+    if (!raw.length) {
+      const c = await this.prisma.rawQuery<Array<any>>(
+        `SELECT COUNT(*) AS n FROM user_matches um
+         LEFT JOIN "Match" m ON m.id = um.match_id
+         WHERE ${whereSql}`,
+        ...params,
+      );
+      return { rows: [], total: Number(c[0]?.n || 0) };
+    }
+
+    const ids = raw.map((r) => r.matchId);
+    const ph = ids.map(() => '?').join(',');
+
+    const killRows = await this.prisma.rawQuery<Array<any>>(
+      `SELECT matchId,
+              SUM(CASE WHEN killerId = ? THEN 1 ELSE 0 END) AS k,
+              SUM(CASE WHEN victimId = ? THEN 1 ELSE 0 END) AS d
+       FROM "KillEvent" WHERE matchId IN (${ph}) GROUP BY matchId`,
+      userId, userId, ...ids,
+    );
+    const killBy = new Map(killRows.map((r) => [r.matchId, { k: Number(r.k || 0), d: Number(r.d || 0) }]));
+
+    const evBy = new Map<string, any>();
+    if (targetId) {
+      const evRows = await this.prisma.rawQuery<Array<any>>(
+        `SELECT e.matchId AS matchId, COUNT(*) AS n,
+                SUM(CASE WHEN e.top1 = 1 THEN 1 ELSE 0 END) AS top1,
+                SUM(CASE WHEN e.dropOverlap = 1 THEN 1 ELSE 0 END) AS drops,
+                SUM(CASE WHEN e.kill = 1 THEN 1 ELSE 0 END) AS kills,
+                SUM(CASE WHEN s.level = 'alarm' THEN 1 ELSE 0 END) AS alarm
+         FROM sniper_match_evidence e
+         JOIN sniper_suspects s ON s.id = e.suspectId
+         WHERE e.targetId = ? AND e.matchId IN (${ph})
+         GROUP BY e.matchId`,
+        targetId, ...ids,
+      );
+      for (const r of evRows) {
+        evBy.set(r.matchId, {
+          n: Number(r.n || 0), follow: Number(r.top1 || 0), drop: Number(r.drops || 0),
+          kill: Number(r.kills || 0), alarm: Number(r.alarm || 0),
+        });
+      }
+    }
+
+    // 异步分析模块（analysis_jobs）：当前没有 async 模块时全为空
+    const jobBy = new Map<string, { total: number; done: number; failed: number; pending: number }>();
+    try {
+      const jobRows = await this.prisma.rawQuery<Array<any>>(
+        `SELECT matchId, status, COUNT(*) AS n FROM analysis_jobs
+         WHERE matchId IN (${ph}) GROUP BY matchId, status`,
+        ...ids,
+      );
+      for (const r of jobRows) {
+        const cur = jobBy.get(r.matchId) || { total: 0, done: 0, failed: 0, pending: 0 };
+        const n = Number(r.n || 0);
+        cur.total += n;
+        if (r.status === 'done') cur.done += n;
+        else if (r.status === 'failed') cur.failed += n;
+        else cur.pending += n;
+        jobBy.set(r.matchId, cur);
+      }
+    } catch {
+      /* 表不存在时忽略 */
+    }
+
+    const toDate = (v: any) => (v == null ? null : typeof v === 'bigint' ? new Date(Number(v)) : new Date(v));
+
+    const rows = raw.map((r) => {
+      const k = killBy.get(r.matchId) || { k: 0, d: 0 };
+      const e = evBy.get(r.matchId);
+      return {
+        matchId: r.matchId,
+        playedAt: toDate(r.playedAt),
+        mapName: r.mapName || null,
+        gameMode: r.gameMode || null,
+        ranking: r.ranking == null ? null : Number(r.ranking),
+        won: !!Number(r.won || 0),
+        analyzedAt: toDate(r.analyzedAt),
+        myKills: k.k,
+        myDeaths: k.d,
+        modules: {
+          meta: !!r.playedAt,
+          kills: k.k + k.d,
+          sniping: e ? e.n : 0,
+          snipingFollow: e ? e.follow : 0,
+          snipingDrop: e ? e.drop : 0,
+          snipingKill: e ? e.kill : 0,
+          snipingAlarm: e ? e.alarm : 0,
+          asyncJobs: jobBy.get(r.matchId) || null,
+        },
+      };
+    });
+    // 各筛选项的场次数（只在 filter=all 时算，避免翻页重复计算）
+    let counts: Record<string, number> | undefined;
+    if (!filter || filter === 'all') {
+      const c = async (cond: string, params: any[] = []) => {
+        const r = await this.prisma.rawQuery<Array<any>>(
+          `SELECT COUNT(*) AS n FROM user_matches um
+           LEFT JOIN "Match" m ON m.id = um.match_id
+           WHERE um.user_id = ? AND ${cond}`,
+          userId,
+          ...params,
+        );
+        return Number(r[0]?.n || 0);
+      };
+      const [noKills, noMeta, jobFailed] = await Promise.all([
+        c('NOT EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = um.match_id)'),
+        c('m.id IS NULL'),
+        c(`EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.matchId = um.match_id AND j.status = 'failed')`).catch(() => 0),
+      ]);
+      const noAnalysis = await c('um.analyzedAt IS NULL');
+      const noSniping = targetId
+        ? await c(
+            'NOT EXISTS (SELECT 1 FROM sniper_match_evidence e WHERE e.matchId = um.match_id AND e.targetId = ?)',
+            [targetId],
+          )
+        : 0;
+      counts = {
+        'no-analysis': noAnalysis,
+        'no-sniping': noSniping,
+        'no-kills': noKills,
+        'no-meta': noMeta,
+        'job-failed': jobFailed,
+      };
+    }
+
+    // total 与筛选条件保持一致（否则分页数字对不上）
+    const countRows = await this.prisma.rawQuery<Array<any>>(
+      `SELECT COUNT(*) AS n FROM user_matches um
+       LEFT JOIN "Match" m ON m.id = um.match_id
+       WHERE ${whereSql}`,
+      ...params,
+    );
+    const total = Number(countRows[0]?.n || 0);
+
+    return { rows, total, counts };
+  }
+
+  async countByUserId(userId: string): Promise<number> {
+    return this.prisma.userMatch.count({ where: { userId } });
+  }
+
   async deleteByUserId(userId: string): Promise<void> {
     await this.prisma.userMatch.deleteMany({ where: { userId } });
   }

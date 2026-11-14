@@ -2,6 +2,7 @@
 import {
   Controller,
   Post,
+  Delete,
   Get,
   Param,
   Query,
@@ -13,6 +14,7 @@ import {
 import { PubgMatchService } from './pubg-match.service';
 import { PubgDeathNoteService } from './pubg-death-note.service';
 import { PubgUserService } from './pubg-user.service';
+import { UserMatchService } from './user-match.service';
 import { TaskService } from '../task/task.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
@@ -28,6 +30,7 @@ export class PubgTaskController {
     private readonly pubgMatchService: PubgMatchService,
     private readonly pubgDeathNoteService: PubgDeathNoteService,
     private readonly pubgUserService: PubgUserService,
+    private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
     private readonly logger: DualOutputLoggerService,
   ) {}
@@ -123,6 +126,25 @@ export class PubgTaskController {
    * 获取全局最新任务状态
    * GET /api/v1/pubg/tasks/latest
    */
+  /** 本地比赛文件按天统计（管理端「数据」页） */
+  @Get('local-matches')
+  async localMatches() {
+    const rows = await this.pubgMatchService.getLocalMatchStats();
+    return this.successResponse({
+      rows,
+      totalDates: rows.length,
+      totalFiles: rows.reduce((a, r) => a + r.matchFiles, 0),
+      totalInDb: rows.reduce((a, r) => a + r.inDb, 0),
+    });
+  }
+
+  /** 某天本地比赛明细（数据页展开用） */
+  @Get('local-matches/:date')
+  async localMatchDetail(@Param('date') date: string) {
+    const rows = await this.pubgMatchService.getLocalMatchDetail(date);
+    return this.successResponse({ date, rows });
+  }
+
   @Get('latest')
   async getLatestTask(): Promise<Record<string, any>> {
     const task = await this.taskService.getLatestGlobalTask();
@@ -138,9 +160,43 @@ export class PubgTaskController {
    * 获取所有任务列表（分页）
    * GET /api/v1/pubg/tasks/list?page=1&limit=20
    */
+  /**
+   * 控制台概览：一次拿齐首页要显示的所有数字。
+   * 分开查要 5 个请求，管理后台首屏没必要这么碎。
+   */
+  @Get('overview')
+  async overview(): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const [players, matches, targets, alarm, watch, prelim, runningTasks] = await Promise.all([
+      prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
+      prisma.match.count(),
+      prisma.sniperTarget.count(),
+      prisma.sniperSuspect.count({ where: { level: 'alarm' } }),
+      prisma.sniperSuspect.count({ where: { level: 'watch' } }),
+      prisma.sniperSuspect.count({ where: { level: 'prelim' } }),
+      prisma.task.count({ where: { status: { in: ['pending', 'running'] } } }),
+    ]);
+    return this.successResponse({
+      players,
+      matches,
+      targets,
+      levels: { alarm, watch, prelim },
+      runningTasks,
+    });
+  }
+
   @Get('list')
-  async getAllTasks(@Query('page') page?: string, @Query('limit') limit?: string): Promise<Record<string, any>> {
-    const result = await this.taskService.getAllTasks(Number(page) || 1, Number(limit) || 20);
+  async getAllTasks(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('status') status?: string,
+  ): Promise<Record<string, any>> {
+    const result = await this.taskService.getAllTasks(
+      Number(page) || 1,
+      Number(limit) || 20,
+      undefined,
+      status,
+    );
     return this.successResponse(result);
   }
 
@@ -315,6 +371,56 @@ export class PubgTaskController {
    * 获取所有死亡笔记列表
    * GET /api/v1/pubg/tasks/death-note/list
    */
+  /** 某个玩家的对局列表 + 每场各分析模块的产出（管理端二级页） */
+  @Get('player/:nickname/matches')
+  async playerMatches(
+    @Param('nickname') nickname: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('filter') filter?: string,
+  ) {
+    const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
+    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
+
+    const prisma = (this.pubgMatchService as any).prisma;
+    const target = await prisma.sniperTarget.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    const gen = await prisma.deathNoteGeneration.findUnique({ where: { userId: user.id } });
+
+    const p = Math.max(Number(page) || 1, 1);
+    const l = Math.min(Number(limit) || 30, 100);
+    const { rows, total, counts } = await this.userMatchService.listMatchesWithModules(
+      user.id,
+      target?.id ?? null,
+      p,
+      l,
+      filter || 'all',
+    );
+
+    return this.successResponse({
+      nickname: user.name,
+      userId: user.id,
+      total,
+      page: p,
+      totalPages: Math.ceil(total / l) || 1,
+      hasSnipingTarget: !!target,
+      isGenerated: !!gen?.isGenerated,
+      counts: counts || {},
+      rows,
+    });
+  }
+
+  /** 删除某个玩家的死亡笔记（共享的比赛与狙击数据保留） */
+  @Delete('death-note/:nickname')
+  async deleteDeathNote(@Param('nickname') nickname: string) {
+    const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
+    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
+    const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);
+    return this.successResponse({ ...result, nickname });
+  }
+
   @Get('death-note/list')
   async getDeathNoteList(): Promise<Record<string, any>> {
     const deathNotes = await this.pubgDeathNoteService.getAllDeathNotes();
