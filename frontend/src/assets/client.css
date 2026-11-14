@@ -524,8 +524,8 @@ input[type="date"]:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 6px;
   font-size: 14px;
   cursor: pointer;
@@ -546,16 +546,25 @@ input[type="date"]:focus {
 /* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
    否则会出现「打了 1 局的日子比没打的日子还暗」。 */
 .calendar-day.load-1:not(.selected) {
-  background: rgba(77, 141, 255, 0.07);
+  background: rgba(88, 148, 255, 0.16);
 }
 .calendar-day.load-2:not(.selected) {
-  background: rgba(77, 141, 255, 0.11);
+  background: rgba(88, 148, 255, 0.27);
 }
 .calendar-day.load-3:not(.selected) {
-  background: rgba(77, 141, 255, 0.155);
+  background: rgba(88, 148, 255, 0.38);
 }
 .calendar-day.load-4:not(.selected) {
-  background: rgba(77, 141, 255, 0.21);
+  background: rgba(88, 148, 255, 0.52);
+}
+
+/* 蓝色底越深，数字越要亮，否则 load-4 上几乎看不清 */
+.calendar-day.load-3,
+.calendar-day.load-4 {
+  color: #eef2f8;
+}
+.calendar-day.load-4 {
+  font-weight: 600;
 }
 
 .calendar-day.selected {
