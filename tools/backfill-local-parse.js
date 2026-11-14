@@ -36,6 +36,8 @@ const telDir = path.join(DATA_DIR, 'telemetry-data');
   const prisma = new PrismaService();
   await prisma.onModuleInit();
   const sniping = new SnipingService(prisma);
+  // 批量模式：跳过每场 stateBlob 落盘（否则状态越大越慢，实测 2.5→0.7 场/秒）
+  sniping.setBatchMode(true);
   const logger = { log: () => {}, debug: () => {}, warn: (m) => console.log('[warn]', m), error: () => {} };
   const svc = new PubgMatchService(prisma, null, null, { get: (_k, d) => d }, null, null, null, sniping, logger);
 
@@ -85,6 +87,12 @@ const telDir = path.join(DATA_DIR, 'telemetry-data');
       if (failed <= 5) console.log(`  ✗ ${day}/${matchId.slice(0, 8)} ${e.message}`);
     }
 
+    // 每 50 场把内存状态落盘一次（批量模式）
+    if ((i + 1) % 50 === 0) {
+      const tg = await prisma.sniperTarget.findFirst({ select: { id: true } });
+      if (tg) await sniping.flushState(tg.id);
+    }
+
     if ((i + 1) % 25 === 0) {
       const el = (Date.now() - t0) / 1000;
       const rate = (i + 1) / el;
@@ -95,6 +103,13 @@ const telDir = path.join(DATA_DIR, 'telemetry-data');
           `嫌疑人 ${sp} 证据 ${evn} | ${rate.toFixed(2)} 场/秒 ETA ${Math.ceil(eta / 60)} 分钟`,
       );
     }
+  }
+
+  // 循环结束后强制落盘一次：批量模式下最后不足 50 场的部分否则会丢，
+  // 导致下次重跑时这些场次被重复 ingest（击杀/远杀计数会翻倍）。
+  {
+    const tg = await prisma.sniperTarget.findFirst({ select: { id: true } });
+    if (tg) await sniping.flushState(tg.id);
   }
 
   const sec = ((Date.now() - t0) / 1000).toFixed(0);
