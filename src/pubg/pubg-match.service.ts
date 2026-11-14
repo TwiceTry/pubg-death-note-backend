@@ -170,10 +170,17 @@ export class PubgMatchService {
         if (pid) uids.push(pid);
       }
       if (!uids.length) return;
-      await this.prisma.userMatch.updateMany({
+      const r = await this.prisma.userMatch.updateMany({
         where: { matchId, userId: { in: uids } },
         data: { analyzedAt: new Date() },
       });
+      // 0 行不是错误，但值得记一笔：说明这场还没建立 userMatch（比如直接重解析
+      // 一场从未入库的比赛），标记落空了，前端会一直显示「未解析」。
+      if (!r.count) {
+        this.logger.log(
+          `markAnalyzed: no userMatch rows for ${matchId} (analysis done but not recorded)`,
+        );
+      }
     } catch {
       /* 标记失败不影响解析结果 */
     }
