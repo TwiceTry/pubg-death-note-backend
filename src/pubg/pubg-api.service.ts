@@ -303,9 +303,26 @@ export class PubgApiService implements OnModuleInit {
             
             throw error;
           }
-          this.logger.warn(`API request failed, retrying (${attempts}/${retryCount})...`);
-          rateLimited = true;
-          await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
+          // 429 的限流窗口是整分钟，等 1/2/3 秒再试必然还是 429。
+          // 优先用 Retry-After，其次保守等 60 秒——否则重试纯属浪费额度，
+          // 而且会把失败一路放大成"任务永远跑不完"。
+          const status = (error as any)?.response?.status;
+          const retryAfterRaw = (error as any)?.response?.headers?.['retry-after'];
+          const retryAfterSec = Number(retryAfterRaw);
+          let waitMs: number;
+          if (status === 429) {
+            waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? retryAfterSec * 1000
+              : 60_000;
+            rateLimited = true;
+            this.logger.warn(
+              `API rate limited (429), waiting ${Math.round(waitMs / 1000)}s before retry (${attempts}/${retryCount})...`,
+            );
+          } else {
+            waitMs = 1000 * attempts;
+            this.logger.warn(`API request failed, retrying (${attempts}/${retryCount})...`);
+          }
+          await new Promise(resolve => setTimeout(resolve, waitMs));
         } finally {
           await this.updateLastRequestTime();
         }
