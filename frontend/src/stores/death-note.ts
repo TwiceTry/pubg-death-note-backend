@@ -23,6 +23,8 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const availableDates = ref<string[]>([])
   /** 日期 -> 当天预警档场次占比(0~1)，日历热力用 */
   const dailyRatios = ref<Record<string, number>>({})
+  /** 日期 -> 当天对局数（日历背景深浅用） */
+  const dailyTotals = ref<Record<string, number>>({})
   /** matchId -> 该场狙击摘要，比赛列表徽章用 */
   const snipingByMatch = ref<Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }>>({})
   const winDates = ref<string[]>([])
@@ -203,8 +205,13 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       }
       if (ratio?.days) {
         const m: Record<string, number> = {}
-        for (const d of ratio.days) m[d.date] = d.total > 0 ? d.alarmMatches / d.total : 0
+        const t: Record<string, number> = {}
+        for (const d of ratio.days) {
+          m[d.date] = d.total > 0 ? d.alarmMatches / d.total : 0
+          t[d.date] = d.total
+        }
         dailyRatios.value = m
+        dailyTotals.value = t
       }
 
       // 逐场摘要：给比赛列表的徽章用
@@ -245,6 +252,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     loadSnipingSummary,
     availableDates,
     dailyRatios,
+    dailyTotals,
     snipingByMatch,
     winDates,
     totalMatches,

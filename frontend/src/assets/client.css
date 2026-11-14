@@ -540,6 +540,24 @@ input[type="date"]:focus {
 }
 
 
+/* 背景深浅 = 当天局数（1~4 档）。
+   :not(.selected):not(.in-range) 是必须的——选中和区间是操作态，
+   优先级更高，不能被局数底色盖掉。 */
+/* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
+   否则会出现「打了 1 局的日子比没打的日子还暗」。 */
+.calendar-day.load-1:not(.selected):not(.in-range) {
+  background: rgba(255, 255, 255, 0.065);
+}
+.calendar-day.load-2:not(.selected):not(.in-range) {
+  background: rgba(255, 255, 255, 0.095);
+}
+.calendar-day.load-3:not(.selected):not(.in-range) {
+  background: rgba(255, 255, 255, 0.13);
+}
+.calendar-day.load-4:not(.selected):not(.in-range) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
 .calendar-day.selected {
   background: #ffa500;
   color: #000;
@@ -564,31 +582,29 @@ input[type="date"]:focus {
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.5) !important;
 }
 
-/* 有对局的标记点。颜色 = 当天被盯的强度（数值来源 dailyRatios）。
-   刻意不用背景色：背景要留给「选中」和「区间内」，
-   否则热力红会把选中橙盖住，用户就看不出自己选了哪天。 */
-.calendar-day.has-kills::after {
+/* 小点 = 「这天有高度可疑对象」，按占比分三档。
+   没有特殊事件的日子不再画点（灰点曾和背景深浅重复表达同一件事）。
+   背景色负责「打了几局」，小点负责「有没有被盯」——两个维度分开。 */
+.calendar-day.heat-2::after,
+.calendar-day.heat-3::after,
+.calendar-day.heat-4::after {
   content: '';
   position: absolute;
   bottom: 3px;
   width: 4px;
   height: 4px;
-  background: #5a5f66; /* 中性灰：仅有对局、当天没有狙击信号 */
   border-radius: 50%;
   transition: transform 0.15s;
 }
-.calendar-day.heat-1.has-kills::after {
-  background: #8b949e;
-}
-.calendar-day.heat-2.has-kills::after {
+.calendar-day.heat-2::after {
   background: var(--c-watch);
   transform: scale(1.15);
 }
-.calendar-day.heat-3.has-kills::after {
+.calendar-day.heat-3::after {
   background: #ff8a4c;
   transform: scale(1.35);
 }
-.calendar-day.heat-4.has-kills::after {
+.calendar-day.heat-4::after {
   background: var(--c-alarm);
   transform: scale(1.6);
   box-shadow: 0 0 4px rgba(255, 92, 92, 0.8);

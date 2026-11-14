@@ -6,6 +6,7 @@
         scope="deathnote"
         :available-dates="store.availableDates"
         :daily-ratios="store.dailyRatios"
+        :daily-totals="store.dailyTotals"
         :win-dates="store.winDates"
         @select-date="onSelectDate"
         @select-range="onSelectRange"

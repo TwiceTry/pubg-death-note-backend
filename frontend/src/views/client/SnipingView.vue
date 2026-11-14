@@ -85,6 +85,7 @@
             :available-dates="dnStore.availableDates"
             :win-dates="[]"
             :daily-ratios="dnStore.dailyRatios"
+        :daily-totals="dnStore.dailyTotals"
             scope="sniping"
             @select-date="onPickDate"
             @select-range="onPickRange"

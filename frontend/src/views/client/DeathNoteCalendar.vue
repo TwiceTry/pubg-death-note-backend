@@ -39,6 +39,7 @@
             'range-start': calStore.selectedRange.start === day.dateStr,
             'range-end': calStore.selectedRange.end === day.dateStr,
             'has-kills': availableDates.includes(day.dateStr),
+            ['load-' + loadLevel(day.dateStr)]: loadLevel(day.dateStr) > 0,
 
             'heat-1': heat(day.dateStr) === 1,
             'heat-2': heat(day.dateStr) === 2,
@@ -65,6 +66,7 @@
             'range-start': calStore.selectedRange.start === day.dateStr,
             'range-end': calStore.selectedRange.end === day.dateStr,
             'has-kills': availableDates.includes(day.dateStr),
+            ['load-' + loadLevel(day.dateStr)]: loadLevel(day.dateStr) > 0,
 
             'heat-1': heat(day.dateStr) === 1,
             'heat-2': heat(day.dateStr) === 2,
@@ -91,8 +93,10 @@ const { toDateStr } = useFormat()
 const props = defineProps<{
   availableDates: string[]
   winDates: string[]
-  /** 日期 -> 当天预警档场次占比(0~1)；用于日历热力 */
+  /** 日期 -> 当天预警档场次占比(0~1)；用于彩点 */
   dailyRatios?: Record<string, number>
+  /** 日期 -> 当天对局数；用于背景深浅 */
+  dailyTotals?: Record<string, number>
   /** 状态作用域：两个页面各用一份独立的日历状态，互不影响 */
   scope?: 'deathnote' | 'sniping'
 }>()
@@ -102,6 +106,19 @@ const props = defineProps<{
  * 阈值来自实测分布（141 天）：0% 占 31 天、0-20% 36 天、20-40% 45 天、
  * 40-60% 23 天、60-80% 6 天，四档刚好把长尾和常规都分开。
  */
+/**
+ * 当天局数分档（1~4），用于背景深浅。
+ * 阈值按实测分布：多数日子 13~18 场，少数 20+ 或 1~3 场。
+ */
+function loadLevel(dateStr: string): number {
+  const n = props.dailyTotals?.[dateStr] ?? 0
+  if (n <= 0) return 0
+  if (n >= 20) return 4
+  if (n >= 10) return 3
+  if (n >= 5) return 2
+  return 1
+}
+
 function heat(dateStr: string): number {
   const r = props.dailyRatios?.[dateStr] ?? 0
   if (r <= 0) return 0
