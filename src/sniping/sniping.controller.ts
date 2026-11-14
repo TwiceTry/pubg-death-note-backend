@@ -13,16 +13,91 @@ export class SnipingController {
 
   /** 分析是否就绪 + 榜单规模概况 */
   @Get('nickname/:nickname/status')
-  async status(@Param('nickname') nickname: string) {
+  async status(
+    @Param('nickname') nickname: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) return { ready: false, nickname };
+
+    // 指定时间段：从逐场证据重算，档位是「这段时间内」的，不是累计值
+    if (from || to) {
+      // 档位用累计值，只统计"这段时间出现过"的人
+      const rows = await this.sniping.listInRange(target.id, from, to);
+      const counts: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
+      for (const r of rows) counts[r.level as string] = (counts[r.level as string] || 0) + 1;
+      return {
+        ready: true,
+        nickname: target.nickname,
+        lastIngestAt: target.lastIngestAt,
+        counts,
+        matches: 0,
+        range: { from: from || null, to: to || null },
+      };
+    }
+
     const counts = await this.sniping.levelCounts(target.id);
+    const matches = await this.sniping.analyzedMatchCount(target.id);
     return {
       ready: true,
       nickname: target.nickname,
       lastIngestAt: target.lastIngestAt,
       counts,
+      matches,
+      range: null,
     };
+  }
+
+  /**
+   * 每日狙击场次占比（日历热力用）
+   * GET /api/v1/sniping/nickname/:nickname/daily-ratio
+   */
+  @Get('nickname/:nickname/daily-ratio')
+  async dailyRatio(@Param('nickname') nickname: string) {
+    const target = await this.sniping.findTargetByNickname(nickname);
+    if (!target) return { nickname, days: [] };
+    const days = await this.sniping.dailyRatio(target.id);
+    return { nickname: target.nickname, days };
+  }
+
+  /** 按昵称查嫌疑人（对手查询页用） */
+  @Get('nickname/:nickname/find')
+  async find(@Param('nickname') nickname: string, @Query('q') q?: string) {
+    const target = await this.sniping.findTargetByNickname(nickname);
+    if (!target || !q) return { rows: [] };
+    const rows = await this.sniping.findSuspectsByName(target.id, q);
+    return { rows };
+  }
+
+  /** 逐场摘要（最近 N 场，每场信号数/击杀数） */
+  @Get('nickname/:nickname/matches')
+  async matchList(
+    @Param('nickname') nickname: string,
+    @Query('limit') limit?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const target = await this.sniping.findTargetByNickname(nickname);
+    if (!target) return { nickname, rows: [] };
+    const rows = await this.sniping.matchSummaries(
+      target.id,
+      Math.min(Number(limit) || 50, 200),
+      from || undefined,
+      to || undefined,
+      Math.max(Number(offset) || 0, 0),
+    );
+    return { nickname: target.nickname, rows };
+  }
+
+  /** 单场明细：这一场谁盯你、谁跳同点、谁击杀（含距离/武器） */
+  @Get('nickname/:nickname/match/:matchId')
+  async matchDetail(@Param('nickname') nickname: string, @Param('matchId') matchId: string) {
+    const target = await this.sniping.findTargetByNickname(nickname);
+    if (!target) return { found: false };
+    const detail = await this.sniping.matchDetail(target.id, matchId);
+    return detail ? { found: true, ...detail } : { found: false, matchId };
   }
 
   /** 榜单：默认只返回非 normal 的（alarm/watch/prelim），按 LLR 降序 */
@@ -32,6 +107,8 @@ export class SnipingController {
     @Query('level') level?: string,
     @Query('limit') limit?: string,
     @Query('sort') sort?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) return { nickname, rows: [] };
@@ -39,6 +116,8 @@ export class SnipingController {
       level: level || undefined,
       limit: Math.min(Number(limit) || 50, 200),
       sort: sort || 'llr',
+      from: from || undefined,
+      to: to || undefined,
     });
     return { nickname: target.nickname, rows };
   }
