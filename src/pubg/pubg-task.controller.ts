@@ -168,50 +168,56 @@ export class PubgTaskController {
 
     // 排除 AI 怪物（Monster.Zombie-1 / Monster.Bear-1 之类），
     // 它们也在遥测里被记进 nickname_history，但不是玩家。
-    const where: string[] = ["pubgId NOT LIKE 'Monster.%'"];
+    const where: string[] = ["isCurrent = 1", "pubgId NOT LIKE 'Monster.%'"];
     const params: any[] = [];
     if (kw) {
       where.push('(pubgId LIKE ? OR nickname LIKE ?)');
       params.push(`%${kw}%`, `%${kw}%`);
     }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-
-    // 先按 pubgId 分组，再取每组最近一次出现的昵称作为"当前昵称"
-    const base = `
-      SELECT pubgId,
-             COUNT(*) AS namesCount,
-             MAX(lastSeenAt) AS lastSeenAt,
-             (SELECT nickname FROM nickname_history h2
-               WHERE h2.pubgId = h1.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
-      FROM nickname_history h1
-      ${whereSql}
-      GROUP BY pubgId
-      ${changedOnly === 'true' ? 'HAVING COUNT(*) > 1' : ''}
-    `;
+    if (changedOnly === 'true') {
+      // 改过名的 = 该 id 在历史表里有多行
+      where.push(
+        '(SELECT COUNT(*) FROM nickname_history h2 WHERE h2.pubgId = nickname_history.pubgId) > 1',
+      );
+    }
+    const whereSql = `WHERE ${where.join(' AND ')}`;
 
     const cacheKey = `nicknames:${kw}:${changedOnly}:${p}:${l}`;
     const cached = nicknamesCache.get(cacheKey);
     if (cached && Date.now() - cached.at < 60_000) return this.successResponse(cached.value);
 
     const t0 = Date.now();
+    // isCurrent 让主查询直接走索引，不再对 13 万行做 GROUP BY（原来 1.1 秒）
     const rows = await prisma.rawQuery(
-      `SELECT * FROM (${base}) ORDER BY lastSeenAt DESC LIMIT ? OFFSET ?`,
+      `SELECT pubgId, nickname, lastSeenAt FROM nickname_history
+       ${whereSql}
+       ORDER BY lastSeenAt DESC
+       LIMIT ? OFFSET ?`,
       ...params,
       l,
       offset,
     );
     const totalRow = await prisma.rawQuery(
-      `SELECT COUNT(*) AS n FROM (${base})`,
+      `SELECT COUNT(*) AS n FROM nickname_history ${whereSql}`,
       ...params,
     );
-    const ms = Date.now() - t0;
 
-    // 巡检状态（可能还没巡检过）
-    const ids = rows.map((r) => r.pubgId);
+    // 昵称数只对当前页这 50 条算，不扫全表
+    const ids = rows.map((r: any) => r.pubgId);
+    const countRows = ids.length
+      ? await prisma.rawQuery(
+          `SELECT pubgId, COUNT(*) AS n FROM nickname_history
+           WHERE pubgId IN (${ids.map(() => '?').join(',')}) GROUP BY pubgId`,
+          ...ids,
+        )
+      : [];
+    const countMap = new Map((countRows as any[]).map((r) => [r.pubgId, Number(r.n)]));
+
     const checks = ids.length
       ? await prisma.nicknameCheckState.findMany({ where: { pubgId: { in: ids } } })
       : [];
     const checkMap = new Map(checks.map((c: any) => [c.pubgId, c]));
+    const ms = Date.now() - t0;
 
     const payload = {
       rows: rows.map((r) => {
@@ -219,7 +225,7 @@ export class PubgTaskController {
         return {
           pubgId: r.pubgId,
           nickname: r.nickname,
-          namesCount: Number(r.namesCount),
+          namesCount: countMap.get(r.pubgId) ?? 1,
           lastSeenAt: toIsoString(r.lastSeenAt),
           lastCheckedAt: c?.lastCheckedAt ?? null,
           changeCount: c?.changeCount ?? 0,
@@ -240,14 +246,15 @@ export class PubgTaskController {
   async nicknameHistory(@Param('pubgId') pubgId: string): Promise<Record<string, any>> {
     const prisma = (this.pubgMatchService as any).prisma;
     const rows = await prisma.rawQuery(
-      `SELECT nickname, firstSeenAt, lastSeenAt FROM nickname_history
-       WHERE pubgId = ? ORDER BY lastSeenAt DESC`,
+      `SELECT nickname, firstSeenAt, lastSeenAt, isCurrent FROM nickname_history
+       WHERE pubgId = ? ORDER BY isCurrent DESC, lastSeenAt DESC`,
       pubgId,
     );
     return this.successResponse({
       pubgId,
       rows: rows.map((r) => ({
         nickname: r.nickname,
+        isCurrent: r.isCurrent === 1 || r.isCurrent === true,
         firstSeenAt: toIsoString(r.firstSeenAt),
         lastSeenAt: toIsoString(r.lastSeenAt),
       })),

@@ -653,18 +653,27 @@ export class SnipingService {
     // 昵称历史：首次接触 or 改名时落一条。
     // 这里不做"每次同场都更新 lastSeenAt"——那会产生几十万次写，
     // 而 lastSeenAt 完全可以用 evidence 表的最大时间反推。
-    const nicknameOps: Array<ReturnType<typeof this.prisma.nicknameHistory.upsert>> = [];
+    const nicknameOps: any[] = [];
     for (const s of touched) {
       const before = prevNickname.get(s.userId);
-      if (before !== s.nickname) {
+      if (before === s.nickname) continue;
+      // 先把该 id 的旧「当前」标记清掉，再写新行。
+      // isCurrent 保证每个 pubgId 只有一行，名册页就不用再对 13 万行做子查询了。
+      if (before !== undefined) {
         nicknameOps.push(
-          this.prisma.nicknameHistory.upsert({
-            where: { pubgId_nickname: { pubgId: s.userId, nickname: s.nickname } },
-            create: { pubgId: s.userId, nickname: s.nickname },
-            update: { lastSeenAt: new Date() },
+          this.prisma.nicknameHistory.updateMany({
+            where: { pubgId: s.userId, isCurrent: true },
+            data: { isCurrent: false },
           }),
         );
       }
+      nicknameOps.push(
+        this.prisma.nicknameHistory.upsert({
+          where: { pubgId_nickname: { pubgId: s.userId, nickname: s.nickname } },
+          create: { pubgId: s.userId, nickname: s.nickname, isCurrent: true },
+          update: { lastSeenAt: new Date(), isCurrent: true },
+        }),
+      );
     }
 
     // 档位变更（只为真正变化的少数人生成写入操作）

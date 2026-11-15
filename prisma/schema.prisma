@@ -331,11 +331,16 @@ model NicknameHistory {
   id          Int      @id @default(autoincrement())
   pubgId      String
   nickname    String
+  /// 该 pubgId 当前使用的昵称。每个 pubgId 只有一行 true。
+  /// 有了它就不用「按 lastSeenAt 排序取第一行」的子查询了
+  /// （13 万行的名册页原来就是被这个子查询拖到 1.1 秒）。
+  isCurrent   Boolean  @default(false)
   firstSeenAt DateTime @default(now())
   lastSeenAt  DateTime @default(now())
 
   @@unique([pubgId, nickname])
   @@index([pubgId])
+  @@index([isCurrent, pubgId])
   @@map("nickname_history")
 }
 

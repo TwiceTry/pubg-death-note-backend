@@ -182,7 +182,11 @@ export class ScheduledTaskService implements OnModuleInit {
         changed++;
         this.logger.log(`Nickname changed: ${r.nickname} -> ${cur}`);
         await this.prisma.$transaction([
-          // 旧名入历史（可能已经在了，只更新时间）
+          // 旧名入历史（可能已经在了，只更新时间），并清掉它的 current 标记
+          this.prisma.nicknameHistory.updateMany({
+            where: { pubgId: r.pubgId, isCurrent: true },
+            data: { isCurrent: false },
+          }),
           this.prisma.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname } },
             create: { pubgId: r.pubgId, nickname: r.nickname },
@@ -190,8 +194,8 @@ export class ScheduledTaskService implements OnModuleInit {
           }),
           this.prisma.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
-            create: { pubgId: r.pubgId, nickname: cur },
-            update: { lastSeenAt: new Date() },
+            create: { pubgId: r.pubgId, nickname: cur, isCurrent: true },
+            update: { lastSeenAt: new Date(), isCurrent: true },
           }),
           // 榜单/证据里到处在用 suspects.nickname，必须同步，
           // 否则列表还是旧名字
