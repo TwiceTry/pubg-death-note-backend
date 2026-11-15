@@ -58,6 +58,8 @@ export interface MatchContact {
   proximitySeconds: number;
   damageToTarget: number;
   killedTarget: boolean;
+  /** 击杀发生时自己在圈外、目标在圈内 */
+  outOfZoneKill?: boolean;
   /** 击杀目标时的距离（米）；非击杀为 null，用于远杀硬规则 */
   killDistM: number | null;
   killedByTarget: boolean;
@@ -211,6 +213,14 @@ export interface SuspectState {
   kills: number;
   /** 其中距离 >= FAR_KILL_M 的击杀场次数（硬规则用，不参与 LLR） */
   farKills?: number;
+  /**
+   * 击杀目标时自己站在安全区外、目标在圈内的场次数。
+   *
+   * 实测极稀疏：60 场 5693 次击杀里只有 16 次（0.28%），所以不单独抬档，
+   * 只给「已经有嫌疑的人」加一档（prelim → watch）。
+   * 单独用它抬 normal 会误伤——被毒圈逼着往圈里打一枪也会落进这个判定。
+   */
+  outOfZoneKills?: number;
   deaths: number;
 
   /**
@@ -496,6 +506,7 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     const killRecs = signals.kills.filter((k) => k.killer === pid && k.victim === targetId);
     const killed = killRecs.length > 0;
     const killDistM = killRecs.length ? Math.max(...killRecs.map((k) => k.dist ?? 0)) : null;
+    const outOfZoneKill = killRecs.some((k) => k.killerOutsideZone);
     const died = signals.kills.some((k) => k.killer === targetId && k.victim === pid);
 
     const dist = landingDist.get(pid) ?? null;
@@ -513,6 +524,7 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       damageToTarget: dmg,
       killedTarget: killed,
       killDistM,
+      outOfZoneKill,
       killedByTarget: died,
       landingDistM: dist,
       landingRank: rank,
@@ -708,6 +720,7 @@ export class OnlineDetector {
           jointPList: [],
           jointP: 1,
           earlyDropHits: 0,
+          outOfZoneKills: 0,
           dropHitCount: 0,
           dropPList: [],
           lagPassCount: 0,
@@ -758,6 +771,7 @@ export class OnlineDetector {
         if (c.killedTarget) {
           st.kills++;
           if ((c.killDistM ?? 0) >= VERDICT_RULES.FAR_KILL_M) st.farKills = (st.farKills ?? 0) + 1;
+          if (c.outOfZoneKill) st.outOfZoneKills = (st.outOfZoneKills ?? 0) + 1;
         }
         if (c.killedByTarget) st.deaths++;
       }
@@ -982,9 +996,12 @@ export class OnlineDetector {
           (st.matches ?? 0) >= VERDICT_RULES.MUTUAL_KILL_MIN_MATCHES &&
           (st.kills ?? 0) >= 1 &&
           (st.deaths ?? 0) >= 1;
+        // 圈外击杀：只在「已经被盯上」的人身上加一档。
+        // 单独拿它抬 normal 会误伤——被毒圈逼着反击一枪也会命中这个判定。
+        const outOfZoneUpgrade = prelim && (st.outOfZoneKills ?? 0) >= 1;
         const level: SuspectSnapshot['level'] = scoreAlarm
           ? 'alarm'
-          : watching || killRepeat || hardFarKills || mutualKill
+          : watching || killRepeat || hardFarKills || mutualKill || outOfZoneUpgrade
             ? 'watch'
             : prelim
               ? 'prelim'

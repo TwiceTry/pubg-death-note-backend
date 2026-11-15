@@ -36,6 +36,18 @@ export interface KillRecord {
   dist: number | null;
   reason: string | null;
   weapon: string | null;
+
+  /**
+   * 击杀发生时，凶手在安全区外、受害者在安全区内。
+   *
+   * 这是很强的意图信号：为了杀一个人甘愿在毒圈里掉血。正常人不会这么干。
+   * 只有拿到双方位置与当期安全区时才判定，缺数据一律 undefined（不猜）。
+   */
+  killerOutsideZone?: boolean;
+  /**
+   * 更严格的一种：凶手在击杀前 30 秒还在圈内，说明是"专门跑出来"而非一直趴圈外。
+   */
+  cameFromInside?: boolean;
 }
 
 /** 载具乘坐区间 */

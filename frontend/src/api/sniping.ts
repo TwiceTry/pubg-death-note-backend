@@ -35,6 +35,8 @@ export interface SnipingSuspect {
   kills?: number
   /** 其中距离 >= 50m 的击杀场次 */
   farKills?: number
+  /** 击杀目标时自己在安全区外、目标在圈内的次数 */
+  outOfZoneKills?: number
   /** 被目标击杀的场次数 */
   deaths?: number
   /** 曾用名（按时间升序，不含当前昵称） */

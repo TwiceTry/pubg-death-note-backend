@@ -315,5 +315,79 @@ export async function extractMatchSignals(
   }
   signals.circle.sort((a, b) => a.t - b.t);
 
+  markZoneKills(signals);
+
   return signals;
+}
+
+/**
+ * 标记「从圈外击杀圈内目标」的击杀。
+ *
+ * 为什么值得单独看：为了杀一个人甘愿在毒圈里掉血，几乎不可能是巧合。
+ * 正常玩家被毒圈压着的时候只会往安全区跑，反方向的行为只有"追人"一个解释。
+ *
+ * 判定需要三份数据同时可用：击杀时刻的圈、凶手位置、受害者位置。
+ * 任一缺失就跳过——宁可漏判，也不要用错位的圈把无辜的人标上。
+ */
+const ZONE_LOOKBACK_MS = 30_000;
+const POS_WINDOW_MS = 8_000;
+
+function markZoneKills(signals: MatchSignals): void {
+  if (!signals.circle.length || !signals.kills.length) return;
+
+  const circleAt = (t: number): { cx: number; cy: number; r: number } | null => {
+    let lo = 0;
+    let hi = signals.circle.length - 1;
+    let best: { cx: number; cy: number; r: number } | null = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const c = signals.circle[mid];
+      if (c.t <= t) {
+        best = { cx: c.cx, cy: c.cy, r: c.r };
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return best;
+  };
+
+  /** 取 t 附近（±window）最近的一条位置 */
+  const posAt = (pid: string, t: number, window = POS_WINDOW_MS) => {
+    const list = signals.positions.get(pid);
+    if (!list || !list.length) return null;
+    let lo = 0;
+    let hi = list.length - 1;
+    let bestIdx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].t <= t) {
+        bestIdx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (bestIdx < 0) return null;
+    const s = list[bestIdx];
+    return Math.abs(s.t - t) <= window ? s : null;
+  };
+
+  const outside = (p: { x: number; y: number }, c: { cx: number; cy: number; r: number }) =>
+    Math.hypot(p.x - c.cx, p.y - c.cy) > c.r;
+
+  for (const k of signals.kills) {
+    const c = circleAt(k.t);
+    if (!c) continue;
+    const kp = posAt(k.killer, k.t);
+    const vp = posAt(k.victim, k.t);
+    if (!kp || !vp) continue;
+
+    if (!outside(kp, c) || outside(vp, c)) continue;
+
+    k.killerOutsideZone = true;
+    // 30 秒前还在圈内 → 是"专门跑出来"，不是一直趴圈外蹲人
+    const prev = posAt(k.killer, k.t - ZONE_LOOKBACK_MS, ZONE_LOOKBACK_MS + POS_WINDOW_MS);
+    k.cameFromInside = prev ? !outside(prev, c) : false;
+  }
 }

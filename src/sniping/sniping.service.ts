@@ -640,6 +640,7 @@ export class SnipingService {
         // 击杀类计数：界面上用来解释"为什么他在观察档"（原先进不了 watch 的人没有理由可讲）
         kills: s.kills ?? 0,
         farKills: s.farKills ?? 0,
+        outOfZoneKills: s.outOfZoneKills ?? 0,
         deaths: s.deaths ?? 0,
         matches: s.matches ?? 0,
       };
@@ -1010,7 +1011,7 @@ export class SnipingService {
       select: {
         id: true, nickname: true, suspectUserId: true, level: true, llr: true,
         specMatches: true, top1Count: true, jointCount: true, dropHits: true,
-        kills: true, farKills: true, deaths: true, matches: true,
+        kills: true, farKills: true, outOfZoneKills: true, deaths: true, matches: true,
         firstSeenAt: true, lastSeenAt: true,
       },
     });
@@ -1132,7 +1133,9 @@ export class SnipingService {
         jointCount: a.kJoint,
         dropHits: a.kDrop,
         kills: a.kills,
+        // 按时间段重算时只从 evidence 聚合，这几项没有对应字段
         farKills: 0,
+        outOfZoneKills: 0,
         deaths: 0,
         firstSeenAt: a.first,
         lastSeenAt: a.last,

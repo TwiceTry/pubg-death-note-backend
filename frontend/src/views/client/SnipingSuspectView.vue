@@ -72,6 +72,10 @@
           <span class="kb-k">他击杀你</span>
           <span class="kb-v">{{ suspect.kills }} 次</span>
           <span class="kb-note" v-if="(suspect.farKills ?? 0) > 0">其中 {{ suspect.farKills }} 次在 50 米外（远距离狙杀）</span>
+          <span
+            class="kb-note warn"
+            v-if="(suspect.outOfZoneKills ?? 0) > 0"
+          >其中 {{ suspect.outOfZoneKills }} 次他站在圈外、你在圈内（甘愿掉血也要杀）</span>
         </div>
         <div class="kb-row" v-if="(suspect.deaths ?? 0) > 0">
           <span class="kb-k">你击杀他</span>
@@ -481,5 +485,10 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: 2px;
+}
+
+/* 圈外击杀：证据里最强的一条，值得用警示色 */
+.kb-note.warn {
+  color: #ff6b6b;
 }
 </style>

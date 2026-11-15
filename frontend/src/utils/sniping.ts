@@ -114,6 +114,10 @@ export function mainReason(s: SnipingSuspect): string {
   const kills = s.kills ?? 0
   const farKills = s.farKills ?? 0
 
+  // 圈外击杀是最强的意图信号：为了杀你甘愿在毒圈里掉血
+  if ((s.outOfZoneKills ?? 0) >= 1) {
+    return `曾在安全区外击杀你（为了杀你不惜掉血）`
+  }
   if (farKills >= 2) return `在 ${farKills} 场里远距离狙杀你`
   if (kills >= 2) return `反复击杀你 ${kills} 次`
   if (s.top1Count >= 2 && s.dropHits >= 2) return '跟着你跑，还总跳同一个点'
