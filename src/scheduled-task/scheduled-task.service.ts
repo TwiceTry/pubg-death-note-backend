@@ -113,8 +113,9 @@ export class ScheduledTaskService implements OnModuleInit {
    * 范围是「id ↔ 昵称对应表」（nickname_history）里的全部账号，
    * 不是某个 target 的嫌疑人——改名这件事和谁盯着谁无关。
    *
-   * 范围实测 526 人（525 有档位 + 1 个已生成玩家），10 个一批约 6 分钟，
-   * 一次就能跑完；仍保留按 lastCheckedAt 轮转的写法，将来范围变大也不会失控。
+   * 只巡检 alarm/watch（167 人）+ 已生成玩家：prelim 有 358 人，
+   * 命中率低且不是用户实际会看的档位，为它多花 36 个请求不值。
+   * 10 个一批约 2 分钟，一次跑完。
    */
   async executeNicknameRefresh(batchSize = 800): Promise<{ changed: number; checked: number }> {
     // 和增量更新共用同一个 Bottleneck（每个 token 一个）。
@@ -134,16 +135,16 @@ export class ScheduledTaskService implements OnModuleInit {
 
     // 巡检范围：有档位的嫌疑人 + 已生成死亡笔记的玩家。
     //
-    // 不取「有狙击证据的人」——evidence 只要求"同场"，覆盖 13.1 万条，
-    // 等于全量。真正需要维护的是有分析结论的（prelim 及以上，实测 525 人）；
-    // normal 档的改名会在下次解析该场时由 ingest 自动同步，不需要主动巡检。
+    // 不取「有狙击证据的人」——evidence 只要求"同场"，覆盖 13.1 万条，等于全量。
+    // 只维护真正会展示的档位（alarm/watch，实测 167 人）；
+    // prelim 及以下的改名会在下次解析该场时由 ingest 自动同步，不用主动巡检。
     const rows = (await this.prisma.rawQuery(
       `SELECT t.pubgId AS pubgId,
               (SELECT nickname FROM nickname_history h2
                 WHERE h2.pubgId = t.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
        FROM (
          SELECT suspectUserId AS pubgId FROM sniper_suspects
-           WHERE level IN ('alarm', 'watch', 'prelim')
+           WHERE level IN ('alarm', 'watch')
          UNION
          SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
        ) t
@@ -298,11 +299,11 @@ export class ScheduledTaskService implements OnModuleInit {
     });
     for (const u of dbUsers) nicknameById.set(u.pubgId, u.nickname);
 
-    // 巡检实际覆盖多少人（有档位 + 已生成玩家）
+    // 巡检实际覆盖多少人（alarm/watch + 已生成玩家）
     const rosterRow = (await this.prisma.rawQuery(
       `SELECT COUNT(*) AS n FROM (
          SELECT suspectUserId AS pubgId FROM sniper_suspects
-           WHERE level IN ('alarm','watch','prelim')
+           WHERE level IN ('alarm','watch')
          UNION
          SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
        )`,

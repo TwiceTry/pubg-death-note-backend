@@ -44,7 +44,7 @@
                   已选 {{ c.scopeUsers.length }} 人
                 </div>
                 <div class="t-desc" v-if="c.type === 'nickname_refresh' && rosterTotal">
-                  覆盖 {{ rosterTotal.toLocaleString() }} 人（有档位 + 已生成）
+                  覆盖 {{ rosterTotal.toLocaleString() }} 人（可疑 + 已生成）
                   ≈ {{ Math.round((rosterTotal / 10) * 7 / 60) }} 分钟
                   {{ rosterTotal > refreshBatchSize ? '· 分 ' + Math.ceil(rosterTotal / refreshBatchSize) + ' 轮' : '· 一次跑完' }}
                 </div>
@@ -181,7 +181,7 @@ const TYPE_LABEL: Record<string, string> = {
 }
 const TYPE_DESC: Record<string, string> = {
   daily_incremental: '拉取新比赛并做解析与分析',
-  nickname_refresh: '按 accountId 反查有分析结论的玩家当前昵称',
+  nickname_refresh: '按 accountId 反查高度/中度可疑者的当前昵称',
 }
 
 function typeLabel(t: string) {
@@ -209,7 +209,7 @@ function describeCron(expr: string): string {
 }
 
 function scopeLabel(c: ScheduledTaskConfig) {
-  if (c.type === 'nickname_refresh' && c.scopeType === 'all') return '有分析结论的玩家'
+  if (c.type === 'nickname_refresh' && c.scopeType === 'all') return '可疑 + 已生成玩家'
   return c.scopeType === 'all' ? '全部玩家' : '指定玩家'
 }
 
