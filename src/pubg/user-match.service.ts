@@ -181,7 +181,7 @@ export class UserMatchService {
 
     const raw = await this.prisma.rawQuery<Array<any>>(
       `SELECT um.match_id AS matchId, m.playedAt AS playedAt,
-              m.mapName AS mapName, m.gameMode AS gameMode,
+              m.mapName AS mapName, m.gameMode AS gameMode, m.matchType AS matchType,
               um.ranking AS ranking, um.won AS won,
               um.analyzedAt AS analyzedAt
        FROM user_matches um
@@ -266,6 +266,7 @@ export class UserMatchService {
         playedAt: toDate(r.playedAt),
         mapName: r.mapName || null,
         gameMode: r.gameMode || null,
+        matchType: r.matchType || null,
         ranking: r.ranking == null ? null : Number(r.ranking),
         won: !!Number(r.won || 0),
         analyzedAt: toDate(r.analyzedAt),

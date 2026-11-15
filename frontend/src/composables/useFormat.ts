@@ -1,3 +1,51 @@
+export interface ModeInfo {
+  /** 队伍规模：单排 / 双排 / 四排 / — */
+  team: string
+  /** 视角：TPP / FPP / — */
+  view: string
+  /** 玩法：战术竞技 / 团队竞技 / 僵尸 / 未收录 */
+  kind: string
+  /** 一行摘要，如「四排 FPP」「团队竞技 TDM」 */
+  label: string
+  /** 悬停用的完整描述 */
+  detail: string
+  /** 原始 gameMode */
+  raw: string
+  /** 是否参与狙击分析（战术竞技） */
+  ranked: boolean
+}
+
+const TEAM_NAMES: Record<string, string> = {
+  solo: '单排',
+  duo: '双排',
+  squad: '四排',
+}
+
+/** 非战术竞技的特殊玩法（库里实测出现的都已收录） */
+const SPECIAL_MODES: Record<string, { label: string; kind: string }> = {
+  tdm: { label: '团队竞技 TDM', kind: '团队竞技' },
+  'tdm-fpp': { label: '团队竞技 TDM (FPP)', kind: '团队竞技' },
+  sdm: { label: '死斗模式 SDM', kind: '团队竞技' },
+  'sdm-fpp': { label: '死斗模式 SDM (FPP)', kind: '团队竞技' },
+  war: { label: '战争模式', kind: '团队竞技' },
+  'war-fpp': { label: '战争模式 (FPP)', kind: '团队竞技' },
+  arena: { label: '竞技场', kind: '竞技场' },
+  'arena-fpp': { label: '竞技场 (FPP)', kind: '竞技场' },
+  zulu_hell: { label: '僵尸围城', kind: '僵尸' },
+  'zulu_hell-fpp': { label: '僵尸围城 (FPP)', kind: '僵尸' },
+}
+
+/** 对局类型的中文名 */
+const TYPE_NAMES: Record<string, string> = {
+  official: '普通匹配',
+  competitive: '竞技',
+  event: '活动',
+  arcade: '街机',
+  airoyale: '人机局',
+  tutorialatoz: '训练场',
+  custom: '自定义',
+}
+
 export function useFormat() {
   function formatDate(dateStr: string): string {
     if (!dateStr) return '未知'
@@ -71,5 +119,66 @@ export function useFormat() {
     return !/^(solo|duo|squad)(-fpp)?$/.test(mode)
   }
 
-  return { formatDate, formatDistance, isAIPlayer, formatTaskType, formatDateTime, toDateStr, isArcadeMode }
+  /**
+   * 把 gameMode / matchType 拆成可读的结构化信息。
+   *
+   * 原始值形如 `squad-fpp`、`sdm-fpp`、`zulu_hell-fpp`——直接显示给用户
+   * 既看不懂，也丢掉了「队伍规模 / 视角 / 玩法」三个独立维度。
+   * 这里统一解析，前端各处（管理端对局列表、用户端比赛卡片）共用一套口径。
+   */
+  function parseMode(gameMode?: string | null, matchType?: string | null): ModeInfo {
+    const raw = (gameMode || '').toLowerCase()
+    const type = (matchType || '').toLowerCase()
+    const typeName = TYPE_NAMES[type] || type
+
+    const special = SPECIAL_MODES[raw]
+    if (special) {
+      return {
+        team: '—',
+        view: raw.endsWith('-fpp') ? 'FPP' : 'TPP',
+        kind: special.kind,
+        label: special.label,
+        detail: `${raw} · ${special.kind} · ${typeName}`,
+        raw,
+        ranked: false,
+      }
+    }
+
+    const m = raw.match(/^(solo|duo|squad)(-fpp)?$/)
+    if (m) {
+      const team = TEAM_NAMES[m[1]] || '—'
+      const view = m[2] ? 'FPP' : 'TPP'
+      return {
+        team,
+        view,
+        kind: '战术竞技',
+        label: `${team} ${view}`,
+        detail: `${raw} · ${team} · ${view} · ${typeName}`,
+        raw,
+        ranked: true,
+      }
+    }
+
+    // 未知模式：原样显示，但标明不参与分析
+    return {
+      team: '—',
+      view: '—',
+      kind: '未收录',
+      label: raw || '未知模式',
+      detail: `${raw || '(空)'} · 未收录的模式 · ${typeName}`,
+      raw,
+      ranked: false,
+    }
+  }
+
+  return {
+    formatDate,
+    formatDistance,
+    isAIPlayer,
+    formatTaskType,
+    formatDateTime,
+    toDateStr,
+    isArcadeMode,
+    parseMode,
+  }
 }

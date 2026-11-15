@@ -64,8 +64,14 @@
             <td class="time">{{ shortTime(r.playedAt) }}</td>
             <td>
               <span class="map">{{ mapName(r.mapName) }}</span>
-              <span class="mode">{{ modeName(r.gameMode) }}</span>
-              <span v-if="isArcadeMode(r.gameMode || '')" class="arcade-tag">街机</span>
+              <!-- 模式：队伍 + 视角；悬停显示原始值、玩法与对局类型 -->
+              <span class="mode" :title="modeOf(r).detail">{{ modeOf(r).label }}</span>
+              <span
+                v-if="typeTagOf(r)"
+                class="type-tag"
+                :class="typeTagOf(r).cls"
+                :title="modeOf(r).detail"
+              >{{ typeTagOf(r).text }}</span>
             </td>
             <td class="num">
               <span v-if="r.won" class="win">第 1</span>
@@ -147,7 +153,7 @@ import { useFormat } from '@/composables/useFormat'
 
 const route = useRoute()
 
-const { isArcadeMode } = useFormat()
+const { isArcadeMode, parseMode } = useFormat()
 
 const nickname = computed(() => (route.params.nickname as string) || '')
 const rows = ref<PlayerMatchRow[]>([])
@@ -188,25 +194,37 @@ const MAP_NAMES: Record<string, string> = {
   Chimera_Main: '奇美拉',
   Summerland_Main: '避风港',
   Haven: '避难所',
+  // 非战术竞技地图（街机 / 活动 / 训练），库里都出现过
+  Zulu_Main: '僵尸地图',
+  Italy_TDM_Main: '意大利（团竞）',
+  Tutorial_Main: '训练场',
+  Range_Main: '靶场',
+  PillarCompound_Main: '训练场',
+  Boardwalk_Main: '海滨',
 }
-const MODE_NAMES: Record<string, string> = {
-  solo: '单排',
-  duo: '双排',
-  squad: '四排',
-  'solo-fpp': '单排 FPP',
-  'duo-fpp': '双排 FPP',
-  'squad-fpp': '四排 FPP',
+/** 对局类型标签：只在非 official 时显示 */
+const TYPE_TAGS: Record<string, { text: string; cls: string }> = {
+  competitive: { text: '竞技', cls: 'competitive' },
+  event: { text: '活动', cls: 'event' },
+  arcade: { text: '街机', cls: 'arcade' },
+  airoyale: { text: '人机', cls: 'muted' },
+  tutorialatoz: { text: '训练', cls: 'muted' },
+  custom: { text: '自定义', cls: 'muted' },
+}
+
+function modeOf(r: PlayerMatchRow) {
+  return parseMode(r.gameMode, (r as any).matchType)
+}
+
+function typeTagOf(r: PlayerMatchRow) {
+  const t = (r as any).matchType || ''
+  return TYPE_TAGS[t] || null
 }
 
 function mapName(v: string | null) {
   if (!v) return '未知地图'
   return MAP_NAMES[v] || v
 }
-function modeName(v: string | null) {
-  if (!v) return ''
-  return MODE_NAMES[v] || v
-}
-
 function shortTime(v: string | null) {
   if (!v) return '—'
   const d = new Date(v)
@@ -574,5 +592,33 @@ td.mod {
 .badge.skip {
   background: #f3f4f6;
   color: #9ca3af;
+}
+
+/* 对局类型标签 */
+.type-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 3px;
+  border: 1px solid #e5e7eb;
+  color: #6b7280;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.type-tag.competitive {
+  color: #b45309;
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+.type-tag.event {
+  color: #0369a1;
+  border-color: #bae6fd;
+  background: #f0f9ff;
+}
+.type-tag.arcade,
+.type-tag.muted {
+  color: #6b7280;
+  border-style: dashed;
 }
 </style>
