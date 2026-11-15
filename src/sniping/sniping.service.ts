@@ -667,12 +667,22 @@ export class SnipingService {
           }),
         );
       }
+      // 用比赛时间而不是"解析时间"：后者会让所有昵称的 lastSeenAt
+      // 都变成同一次解析的时刻，重名时无法判断谁先改的名。
+      // 同时用 MAX/MIN 保证单调——重放老比赛不会把时间戳改回去。
       nicknameOps.push(
-        this.prisma.nicknameHistory.upsert({
-          where: { pubgId_nickname: { pubgId: s.userId, nickname: s.nickname } },
-          create: { pubgId: s.userId, nickname: s.nickname, isCurrent: true },
-          update: { lastSeenAt: new Date(), isCurrent: true },
-        }),
+        this.prisma.rawExecute(
+          `INSERT INTO nickname_history (pubgId, nickname, isCurrent, firstSeenAt, lastSeenAt)
+           VALUES (?, ?, 1, ?, ?)
+           ON CONFLICT(pubgId, nickname) DO UPDATE SET
+             firstSeenAt = MIN(nickname_history.firstSeenAt, excluded.firstSeenAt),
+             lastSeenAt  = MAX(nickname_history.lastSeenAt, excluded.lastSeenAt),
+             isCurrent   = 1`,
+          s.userId,
+          s.nickname,
+          seen.getTime(),
+          seen.getTime(),
+        ),
       );
     }
 

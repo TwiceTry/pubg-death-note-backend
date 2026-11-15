@@ -38,6 +38,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$queryRawUnsafe<T>(sql, ...params);
   }
 
+  /** 原生写入（UPSERT 等 Prisma 表达不了的语句） */
+  rawExecute(sql: string, ...params: any[]): Promise<number> {
+    return this.prisma.$executeRawUnsafe(sql, ...params);
+  }
+
   get user() {
     return this.prisma.user;
   }
