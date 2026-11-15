@@ -236,8 +236,24 @@ export interface SuspectState {
    * 当前有效值 = llr · 2^(-(now - llrAt)/halflife)
    */
   llr: number;
+  /**
+   * 与该目标的全部同场时间（升序，毫秒）。
+   *
+   * 会话统计（sessionMatches / sessionContacts / maxSessionMatches）
+   * 原来按处理顺序累加，先解析 11-13 还是先解析 11-11 会得到不同的值。
+   * 改成存时间点、快照时按时间重算，就与解析顺序无关了。
+   * 体积很小：绝大多数嫌疑人与目标只同场 1~2 次。
+   */
+  matchTimes?: Array<{ t: number; contact: boolean }>;
   /** llr 的参考时刻（毫秒） */
   llrAt: number;
+  /**
+   * 最后一次产生影响 LLR 的证据的比赛时间（取 max，可交换）。
+   *
+   * 有效值衰减用它而不是滚动推进的 llrAt：后者只在 now > llrAt 时前移，
+   * 乱序解析时晚到的旧场次不会倒推，同一份数据换顺序会得到不同的 effLlr。
+   */
+  lastEvidenceAt?: number;
   /** 历史峰值（衰减后口径），用于展示"曾经到过多高" */
   peakLlr: number;
 
@@ -268,6 +284,16 @@ export interface SuspectState {
   jointMatches: number;
   jointPList: number[];
   jointP: number;
+
+  /**
+   * 时间上最早的 2 次同场样本（按 playedAt 升序，最多 2 条）。
+   *
+   * 原实现是「处理顺序的前 2 场」（`if (st.specMatches < 2)`），
+   * 于是先解析 11-13 还是先解析 11-11 会得到不同的 earlyDropHits。
+   * 改成显式保留最早两条，这个聚合就满足交换律：无论解析顺序如何，
+   * 最终留下的都是同一个「最早两场」集合。
+   */
+  earlyDropSamples?: Array<{ t: number; drop: boolean }>;
 
   /**
    * 前 2 次同场里"落点重合"的次数（0~2）。
@@ -815,17 +841,26 @@ export class OnlineDetector {
 
       // 先衰减推进，再叠加本场证据（顺序很重要）
       this.bringForward(st, now);
+      // 证据时间取最大，与解析顺序无关
+      if (!st.lastEvidenceAt || now > st.lastEvidenceAt) st.lastEvidenceAt = now;
 
-      st.nickname = name || st.nickname;
-      st.lastSeenAt = at;
+      // 只在「不早于已记录时间」时覆盖：乱序解析时，晚到的旧场次
+      // 不能把已记录的新昵称/新时间冲掉（可交换性的必要条件）。
+      if (!st.lastSeenAt || !at || at >= st.lastSeenAt) {
+        st.nickname = name || st.nickname;
+        st.lastSeenAt = at;
+      }
       st.matches++;
-      st.sessionMatches++;
-      if (st.sessionMatches > st.maxSessionMatches) st.maxSessionMatches = st.sessionMatches;
+      // 只记录时间点；会话统计放到 snapshot 里按时间重算（顺序无关）
+      if (now) {
+        const times = st.matchTimes ?? (st.matchTimes = []);
+        const isContactNow = !!c?.contact;
+        if (times.length < 4000) times.push({ t: now, contact: isContactNow });
+      }
 
       const isContact = !!c?.contact;
       if (isContact) {
         st.contacts++;
-        st.sessionContacts++;
       }
       if (c) {
         if (c.dropOverlap) st.dropOverlaps++;
@@ -851,9 +886,24 @@ export class OnlineDetector {
       // 避免目标先死导致后续时间稀释份额（Whitaker 2006 §6.4 的 event-dependent exposure）。
       const sig = spec.get(pid);
       if (sig && sig.neighbours > 0 && sig.targetSec > 0) {
-        // 预警层：只统计"前两次同场"的落点重合（用第 3 次以后会迅速失守）
         if (c?.dropOverlap) st.dropHitCount += 1;
-        if (st.specMatches < 2 && c?.dropOverlap) st.earlyDropHits += 1;
+        // 预警层：只统计「按比赛时间最早两次同场」的落点重合。
+        // 用有序小集合（容量 2）而不是计数器，保证与解析顺序无关。
+        if (now) {
+          const samples = st.earlyDropSamples ?? (st.earlyDropSamples = []);
+          const sample = { t: now, drop: !!c?.dropOverlap };
+          if (samples.length < 2) {
+            samples.push(sample);
+            samples.sort((a, b) => a.t - b.t);
+          } else if (now < samples[1].t) {
+            samples[1] = sample;
+            samples.sort((a, b) => a.t - b.t);
+          }
+          st.earlyDropHits = samples.filter((x) => x.drop).length;
+        } else if (st.specMatches < 2 && c?.dropOverlap) {
+          // 没有 playedAt 的老数据只能退回顺序计数（不可交换，但不影响新数据）
+          st.earlyDropHits += 1;
+        }
         st.nearTargetSec += sig.targetSec;
         st.nearOthersSec += sig.othersSec;
         st.specMatches += 1;
@@ -1036,7 +1086,6 @@ export class OnlineDetector {
   /** 单个嫌疑人的指标计算（snapshot 与 snapshotOf 共用） */
   private buildSnapshot(st: SuspectState): SuspectSnapshot {
     const at = this.state.clockAt;
-    const eff = this.effLlr(st, at);
     const meanP0 = st.pList.length ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length : 1;
     const totalSec = st.nearTargetSec + st.nearOthersSec;
     // 单一分数：排名维度与联合维度取较高者（都是"高于基线"的后验概率）
@@ -1064,6 +1113,11 @@ export class OnlineDetector {
         : MU_DROP;
     const llrDrop = postLlr(st.dropHitCount ?? 0, st.specMatches, Math.max(muDrop, 0.01));
     const llr = llrPos + llrDrop;
+    // 有效值 = 完整 llr × 自最后证据起的衰减。
+    // 用 lastEvidenceAt（max，可交换）而不是 st.llr 的滚动缓存——
+    // 滚动值依赖推进顺序，同一份数据换解析顺序会得到不同结果。
+    const evidenceAt = st.lastEvidenceAt ?? st.llrAt;
+    const eff = llr * this.decayFactor(Math.max(0, (at ?? evidenceAt) - evidenceAt));
     const jointOk = st.jointMatches >= this.state.joint.minHits && st.jointP < this.state.spec.alpha;
     const alarming =
       (st.specMatches >= this.state.spec.minMatches && st.specP < this.state.spec.alpha) || jointOk;
@@ -1100,8 +1154,35 @@ export class OnlineDetector {
         : prelim
           ? 'prelim'
           : 'normal';
+    // 会话统计：按时间排序后重算连续段（与解析顺序无关）
+    const times = st.matchTimes ?? [];
+    // 旧状态没有 matchTimes，退回已存的值（不清零，避免展示突然变成 0）
+    let sessionMatches = st.sessionMatches;
+    let sessionContacts = st.sessionContacts;
+    let maxSessionMatches = st.maxSessionMatches;
+    if (times.length) {
+      const sortedT = [...times].sort((a, b) => a.t - b.t);
+      const gapMs = (this.state.gapMinutes ?? 90) * 60_000;
+      let curM = 0;
+      let curC = 0;
+      for (let i = 0; i < sortedT.length; i++) {
+        if (i === 0 || sortedT[i].t - sortedT[i - 1].t > gapMs) {
+          curM = 0;
+          curC = 0;
+        }
+        curM++;
+        if (sortedT[i].contact) curC++;
+        if (curM > maxSessionMatches) maxSessionMatches = curM;
+      }
+      sessionMatches = curM;
+      sessionContacts = curC;
+    }
+
     return {
       ...st,
+      sessionMatches,
+      sessionContacts,
+      maxSessionMatches,
       score,
       llr,
       llrTop1,
