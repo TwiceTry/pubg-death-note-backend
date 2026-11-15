@@ -20,13 +20,10 @@
             type="text"
             v-model="nickname"
             placeholder="输入 PUBG 昵称"
-            @keyup.enter="doGenerate"
+            @keyup.enter="doInit"
           />
-          <button class="btn" :disabled="running || !nickname.trim()" @click="doInit">
-            新建（用本地数据）
-          </button>
-          <button class="btn btn-primary" :disabled="running || !nickname.trim()" @click="doGenerate">
-            直接生成（走 API）
+          <button class="btn btn-primary" :disabled="!nickname.trim()" @click="doInit">
+            新建
           </button>
         </div>
         <ProgressBar :percent="progress" :visible="running" />
@@ -38,13 +35,32 @@
     <div class="card">
       <div class="card-header">
         <h3>已生成死亡笔记列表</h3>
-        <button class="btn btn-primary" @click="store.loadDeathNoteRecords()">刷新</button>
+        <div class="head-ops">
+          <span v-if="selected.length" class="sel-hint">已选 {{ selected.length }} 人</span>
+          <button
+            v-if="selected.length"
+            class="btn btn-primary btn-sm"
+            :disabled="running"
+            @click="syncSelected"
+          >
+            同步本地数据
+          </button>
+          <button class="btn btn-sm" @click="store.loadDeathNoteRecords()">刷新</button>
+        </div>
       </div>
       <div class="card-body">
         <div class="empty-state" v-if="store.deathNoteRecords.length === 0">暂无死亡笔记记录</div>
         <table class="death-note-table" v-else>
           <thead>
             <tr>
+              <th class="cb-th">
+                <input
+                  type="checkbox"
+                  :checked="allSelected"
+                  :indeterminate.prop="selected.length > 0 && !allSelected"
+                  @change="toggleAll"
+                />
+              </th>
               <th>昵称</th>
               <th>生成状态</th>
               <th>最近任务</th>
@@ -56,6 +72,9 @@
           </thead>
           <tbody>
             <tr v-for="record in store.deathNoteRecords" :key="record.nickname">
+              <td class="cb-td">
+                <input type="checkbox" :value="record.userId" v-model="selected" />
+              </td>
               <td class="nickname-cell">
                 <router-link
                   :to="{ name: 'admin-player-detail', params: { nickname: record.nickname } }"
@@ -98,6 +117,14 @@
                 <button class="op-btn" :disabled="busy === record.nickname" @click="rowForce(record.nickname)">
                   拉取
                 </button>
+                <button
+                  class="op-btn"
+                  :disabled="busy === record.nickname"
+                  title="只用本地 game-data 补齐，不消耗 API"
+                  @click="rowSyncLocal(record)"
+                >
+                  同步
+                </button>
                 <button class="op-btn danger" :disabled="busy === record.nickname" @click="rowDelete(record.nickname)">
                   删除
                 </button>
@@ -115,7 +142,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
-import { generateDeathNote, incrementalUpdate, forceGenerate, deleteDeathNote, initDeathNotePlayer } from '@/api/admin'
+import { incrementalUpdate, forceGenerate, deleteDeathNote, initDeathNotePlayer, syncLocalMatchesForUsers } from '@/api/admin'
 import ProgressBar from '@/components/ProgressBar.vue'
 
 const store = useAdminStore()
@@ -155,6 +182,43 @@ function validateNickname(): boolean {
  * 之后由「数据」页的「同步本地数据」用 game-data 补齐——适合复制了
  * 数据目录到新环境、但不想立刻消耗 API 额度的场景。
  */
+const selected = ref<string[]>([])
+
+const allSelected = computed(
+  () =>
+    store.deathNoteRecords.length > 0 && selected.value.length === store.deathNoteRecords.length,
+)
+
+function toggleAll() {
+  selected.value = allSelected.value ? [] : store.deathNoteRecords.map((r) => r.userId)
+}
+
+/**
+ * 同步本地数据：只用 game-data 补齐，不消耗 API。
+ * 单个玩家走行内按钮，多个走顶部的批量按钮。
+ */
+async function syncLocal(userIds: string[], label: string) {
+  if (running.value || !userIds.length) return
+  manualMessage.value = ''
+  try {
+    const r = await syncLocalMatchesForUsers(userIds)
+    if (!r.taskId) throw new Error(r.message || '创建任务失败')
+    start(r.taskId)
+    manualMessage.value = `${label}：本地同步已开始`
+    selected.value = []
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+function rowSyncLocal(record: any) {
+  syncLocal([record.userId], record.nickname)
+}
+
+function syncSelected() {
+  syncLocal(selected.value, `${selected.value.length} 个玩家`)
+}
+
 async function doInit() {
   if (!validateNickname()) return
   try {
@@ -162,17 +226,6 @@ async function doInit() {
     if (!r.success) throw new Error(r.message || '新建失败')
     manualMessage.value = r.message || '已新建'
     await store.loadDeathNoteRecords()
-  } catch (e: any) {
-    error.value = e.message
-  }
-}
-
-async function doGenerate() {
-  if (!validateNickname()) return
-  try {
-    const data = await generateDeathNote(nickname.value.trim())
-    if (!data.success) throw new Error('创建任务失败')
-    start(data.taskId)
   } catch (e: any) {
     error.value = e.message
   }
@@ -303,5 +356,28 @@ onMounted(() => {
 }
 .ext-link:hover {
   color: #2563eb;
+}
+
+.head-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sel-hint {
+  font-size: 12px;
+  color: #2563eb;
+}
+.cb-th,
+.cb-td {
+  width: 32px;
+  text-align: center;
+  padding-left: 12px !important;
+}
+.cb-th input,
+.cb-td input {
+  cursor: pointer;
+  width: 14px;
+  height: 14px;
+  accent-color: #2563eb;
 }
 </style>

@@ -126,6 +126,8 @@ export interface CreateTaskResponse {
 }
 
 export interface DeathNoteRecord {
+  /** account.xxx，批量操作要用 */
+  userId: string
   nickname: string
   isGenerated: boolean
   latestTaskType: string

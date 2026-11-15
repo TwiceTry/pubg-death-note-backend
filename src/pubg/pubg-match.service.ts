@@ -591,7 +591,7 @@ export class PubgMatchService {
       ...(result as Record<string, unknown>),
     }),
   })
-  async syncLocalMatches(): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; newMatches: number; updatedMatches: number; newUserMatches: number; newKillEvents: number }> {
+  async syncLocalMatches(userIds?: string[]): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; newMatches: number; updatedMatches: number; newUserMatches: number; newKillEvents: number }> {
     const localMatchIds = this.getLocalMatchFiles();
     const totalMatches = localMatchIds.length;
 
@@ -604,7 +604,17 @@ export class PubgMatchService {
     // 而 isGenerated 恰恰要等同步出数据后才置位，是同一个死锁模式。
     const deathNoteUsers = await this.generationService.findAll();
     const pendingUsers = deathNoteUsers.filter((u) => !u.isGenerated).map((u) => u.userId);
-    const deathNoteUserIds = new Set(deathNoteUsers.map((u) => u.userId));
+
+    // 指定了玩家就只同步他们（行内「同步本地」用这个路径）；
+    // 没指定则是全局同步（数据页的「同步本地数据」按钮）。
+    const onlyUsers = userIds?.filter(Boolean) ?? [];
+    const scoped = onlyUsers.length > 0;
+    const deathNoteUserIds = new Set(
+      scoped ? onlyUsers.filter((u) => deathNoteUsers.some((g) => g.userId === u)) : deathNoteUsers.map((u) => u.userId),
+    );
+    if (scoped) {
+      this.logger.log(`[同步] 限定玩家 ${deathNoteUserIds.size} 人：${onlyUsers.map((x) => x.slice(0, 14)).join(', ')}`);
+    }
 
     let processedMatches = 0;
     let newMatches = 0;
@@ -617,9 +627,14 @@ export class PubgMatchService {
     // 之前每一场都要读 1.9MB 遥测 + 解压 + JSON.parse(30MB) + 跑分析 + 写 22MB 状态，
     // 3796 场全走一遍要 2 小时 44 分。而绝大多数场次在数据库里早就完整了，
     // 同步的目的只是把「本地新增的文件」补进来。
-    const alreadyDone = await this.findAlreadySynced(localMatchIds);
+    // 限定玩家时换个判据：只跳过「这些玩家在该场已各自有 userMatch」的场次。
+    // 用全局判据会把新玩家的场次全跳过——那些场次在库里确实"完整"，
+    // 但不包含新玩家，同步就永远建不出他的记录。
+    const alreadyDone = scoped
+      ? await this.findAlreadySyncedForUsers(localMatchIds, [...deathNoteUserIds])
+      : await this.findAlreadySynced(localMatchIds);
     if (alreadyDone.size) {
-      this.logger.log(`Skip ${alreadyDone.size}/${totalMatches} matches already fully synced`);
+      this.logger.log(`Skip ${alreadyDone.size}/${totalMatches} matches already synced for target users`);
     }
 
     // 批量模式：避免每场都写一次 22MB 状态文件
@@ -1168,6 +1183,49 @@ export class PubgMatchService {
    *   2. 有击杀事件（说明遥测解析过）
    *   3. 该场没有 analyzedAt 为空的 userMatch（说明分析跑过）
    */
+  /**
+   * 限定玩家时的跳过判据：该场在库里是完整的，且这些玩家都已有关联记录。
+   *
+   * 与全局版（findAlreadySynced）的区别：全局版只要求"这场没有未分析的 userMatch"，
+   * 新玩家还没建立任何 userMatch，会被判定为已完成而永久跳过。
+   */
+  private async findAlreadySyncedForUsers(
+    matchIds: string[],
+    userIds: string[],
+  ): Promise<Set<string>> {
+    const done = new Set<string>();
+    if (!userIds.length) return done;
+    const CHUNK = 500;
+    for (let i = 0; i < matchIds.length; i += CHUNK) {
+      const batch = matchIds.slice(i, i + CHUNK);
+      const ph = batch.map(() => '?').join(',');
+      const uph = userIds.map(() => '?').join(',');
+      try {
+        const rows = (await this.prisma.rawQuery(
+          `SELECT m.id AS id FROM "Match" m
+            WHERE m.id IN (${ph})
+              AND EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = m.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM user_matches um
+                 WHERE um.match_id = m.id AND um.user_id IN (${uph})
+                   AND um.analyzedAt IS NULL
+              )
+              AND (
+                SELECT COUNT(DISTINCT um2.user_id) FROM user_matches um2
+                 WHERE um2.match_id = m.id AND um2.user_id IN (${uph})
+              ) > 0`,
+          ...batch,
+          ...userIds,
+          ...userIds,
+        )) as Array<{ id: string }>;
+        for (const r of rows) done.add(r.id);
+      } catch (e) {
+        this.logger.warn(`findAlreadySyncedForUsers failed: ${(e as Error)?.message ?? e}`);
+      }
+    }
+    return done;
+  }
+
   private async findAlreadySynced(matchIds: string[]): Promise<Set<string>> {
     const done = new Set<string>();
     const CHUNK = 500;

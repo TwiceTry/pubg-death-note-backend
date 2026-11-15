@@ -122,6 +122,18 @@ export async function rebuildSnipingAnalysis(): Promise<{ taskId: string; messag
   return d.data || d
 }
 
+/** 同步本地数据：可指定玩家（不传则全局） */
+export async function syncLocalMatchesForUsers(
+  userIds?: string[],
+): Promise<{ taskId?: string; message?: string }> {
+  const res = await apiFetch('/tasks/sync-local-matches', {
+    method: 'POST',
+    body: JSON.stringify({ userIds: userIds?.length ? userIds : undefined }),
+  })
+  const d = await res.json()
+  return d.data || d
+}
+
 /** 新建玩家：只建记录，不调 API（昵称解析只查本地库） */
 export async function initDeathNotePlayer(
   nickname: string,

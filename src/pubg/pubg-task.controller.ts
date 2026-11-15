@@ -10,6 +10,7 @@ import {
   HttpStatus,
   BadRequestException,
   UseGuards,
+  Body,
 } from '@nestjs/common';
 import { PubgMatchService } from './pubg-match.service';
 import { PubgDeathNoteService } from './pubg-death-note.service';
@@ -580,10 +581,18 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/sync-local-matches
    */
   @Post('sync-local-matches')
-  async createSyncLocalMatchesTask(): Promise<Record<string, any>> {
-    const result = await this.pubgMatchService.syncLocalMatches() as unknown as AsyncTaskResult;
+  async createSyncLocalMatchesTask(
+    @Body() body?: { userIds?: string[] },
+  ): Promise<Record<string, any>> {
+    const userIds = Array.isArray(body?.userIds) ? body!.userIds!.filter(Boolean) : undefined;
+    const result = (await this.pubgMatchService.syncLocalMatches(
+      userIds?.length ? userIds : undefined,
+    )) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Local match sync task created');
+    const msg = userIds?.length
+      ? `已开始同步 ${userIds.length} 个玩家的本地数据`
+      : '本地数据同步任务已创建';
+    return this.taskCreatedResponse(result.taskId, msg);
   }
 }
 
