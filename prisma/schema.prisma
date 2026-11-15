@@ -178,8 +178,10 @@ model ScheduledTaskConfig {
   type        String   @unique // daily_incremental | nickname_refresh
   cron        String   // cron 表达式
   enabled     Boolean  @default(true)
-  /// all = 全部已生成用户；selected = 只跑 scopeUsers 里的
+  /// all = 全部；category = 按 scopeCategory 的玩家类别；selected = 只跑 scopeUsers
   scopeType   String   @default("all")
+  /// 玩家类别：death_note（已生成笔记）| sniper_leveled（有档位嫌疑人）| roster_all（全部账号）
+  scopeCategory String?
   /// JSON 数组，元素是 PUBG userId（account.xxx）
   scopeUsers  String?
   lastRun     DateTime?

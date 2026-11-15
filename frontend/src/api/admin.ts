@@ -172,7 +172,9 @@ export interface ScheduledTaskConfig {
   type: string
   cron: string
   enabled: boolean
-  scopeType: 'all' | 'selected'
+  scopeType: 'all' | 'category' | 'selected'
+  /** 玩家类别：death_note | sniper_leveled | roster_all */
+  scopeCategory?: string | null
   scopeUsers: string[]
   lastRun: string | null
   running: boolean
@@ -211,7 +213,8 @@ export async function updateScheduledTask(
   patch: {
     cron?: string
     enabled?: boolean
-    scopeType?: 'all' | 'selected'
+    scopeType?: 'all' | 'category' | 'selected'
+    scopeCategory?: string
     scopeUsers?: string[]
   },
 ): Promise<{ success: boolean; message?: string }> {

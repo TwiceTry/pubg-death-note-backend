@@ -40,13 +40,16 @@
               </td>
               <td>
                 <div class="scope-text">{{ scopeLabel(c) }}</div>
-                <div class="t-desc" v-if="c.scopeType === 'selected'">
-                  已选 {{ c.scopeUsers.length }} 人
-                </div>
-                <div class="t-desc" v-if="c.type === 'nickname_refresh' && rosterTotal">
-                  覆盖 {{ rosterTotal.toLocaleString() }} 人（可疑 + 已生成）
-                  ≈ {{ Math.round((rosterTotal / 10) * 7 / 60) }} 分钟
-                  {{ rosterTotal > refreshBatchSize ? '· 分 ' + Math.ceil(rosterTotal / refreshBatchSize) + ' 轮' : '· 一次跑完' }}
+                <div class="t-desc" v-if="scopeCount(c) > 0">
+                  {{ scopeCount(c).toLocaleString() }} 人
+                  <template v-if="c.type === 'nickname_refresh'">
+                    ≈ {{ Math.round((scopeCount(c) / 10) * 7 / 60) }} 分钟
+                    {{
+                      scopeCount(c) > refreshBatchSize
+                        ? '· 分 ' + Math.ceil(scopeCount(c) / refreshBatchSize) + ' 轮'
+                        : '· 一次跑完'
+                    }}
+                  </template>
                 </div>
               </td>
               <td class="mono">{{ c.lastRun ? shortTs(c.lastRun) : '从未' }}</td>
@@ -97,11 +100,30 @@
                     <div class="radios">
                       <label class="radio">
                         <input v-model="draft.scopeType" type="radio" value="all" />
-                        全部玩家（{{ users.length }} 人）
+                        全部（{{ users.length }} 人）
                       </label>
                       <label class="radio">
+                        <input v-model="draft.scopeType" type="radio" value="category" />
+                        按类别
+                      </label>
+                      <label class="radio" v-if="canSelectUsers(c)">
                         <input v-model="draft.scopeType" type="radio" value="selected" />
                         指定玩家
+                      </label>
+                    </div>
+
+                    <!-- 按类别：只列该任务支持的类别，并显示实际人数 -->
+                    <div v-if="draft.scopeType === 'category'" class="cat-picker">
+                      <label
+                        v-for="cat in allowedCategories(c)"
+                        :key="cat.key"
+                        class="cat-item"
+                        :class="{ on: draft.scopeCategory === cat.key }"
+                      >
+                        <input v-model="draft.scopeCategory" type="radio" :value="cat.key" />
+                        <span class="cat-name">{{ cat.label }}</span>
+                        <span class="cat-size">{{ (categories[cat.key] ?? 0).toLocaleString() }} 人</span>
+                        <span class="cat-hint">{{ cat.hint }}</span>
                       </label>
                     </div>
 
@@ -160,12 +182,33 @@ const editing = ref('')
 const rosterTotal = ref(0)
 const checkedTotal = ref(0)
 const refreshBatchSize = ref(800)
+const categories = ref<Record<string, number>>({})
+const taskScopes = ref<Record<string, { categories: string[]; userSelectable: boolean }>>({})
 
 const draft = reactive({
   cron: '',
-  scopeType: 'all' as 'all' | 'selected',
+  scopeType: 'all' as 'all' | 'category' | 'selected',
+  scopeCategory: 'death_note',
   scopeUsers: [] as string[],
 })
+
+/** 类别元信息：说明每类实际是什么，避免选错 */
+const CATEGORY_DEFS = [
+  { key: 'death_note', label: '死亡笔记玩家', hint: '已生成笔记的人，增量更新只对他们有意义' },
+  { key: 'sniper_leveled', label: '有档位嫌疑人', hint: 'alarm / watch / prelim，真正的可疑者' },
+  { key: 'roster_all', label: '全部账号', hint: '名册里所有出现过的 id，约 13 万' },
+]
+
+function allowedCategories(c: ScheduledTaskConfig) {
+  const allowed = taskScopes.value[c.type]?.categories || ['death_note']
+  return CATEGORY_DEFS.filter((x) => allowed.includes(x.key))
+}
+
+function canSelectUsers(c: ScheduledTaskConfig) {
+  const sc = taskScopes.value[c.type]
+  // 没有声明时（如昵称巡检）默认允许，保持原来的能力
+  return sc ? sc.userSelectable : true
+}
 
 const presets = [
   { label: '每 30 分钟', cron: '*/30 * * * *' },
@@ -209,8 +252,19 @@ function describeCron(expr: string): string {
 }
 
 function scopeLabel(c: ScheduledTaskConfig) {
-  if (c.type === 'nickname_refresh' && c.scopeType === 'all') return '可疑 + 已生成玩家'
-  return c.scopeType === 'all' ? '全部玩家' : '指定玩家'
+  if (c.scopeType === 'category') {
+    const def = CATEGORY_DEFS.find((x) => x.key === c.scopeCategory)
+    return def ? def.label : c.scopeCategory || '按类别'
+  }
+  if (c.scopeType === 'selected') return '指定玩家'
+  return c.type === 'nickname_refresh' ? '可疑 + 已生成玩家' : '全部玩家'
+}
+
+/** 该配置实际会跑多少人（类别模式按类别人数，指定模式按勾选数） */
+function scopeCount(c: ScheduledTaskConfig): number {
+  if (c.scopeType === 'category') return categories.value[c.scopeCategory || ''] ?? 0
+  if (c.scopeType === 'selected') return c.scopeUsers.length
+  return c.type === 'nickname_refresh' ? rosterTotal.value : users.value.length
 }
 
 function shortTs(iso: string) {
@@ -239,6 +293,8 @@ async function load() {
     rosterTotal.value = data.rosterTotal || 0
     checkedTotal.value = data.checkedTotal || 0
     refreshBatchSize.value = data.refreshBatchSize || 800
+    categories.value = data.categories || {}
+    taskScopes.value = data.taskScopes || {}
   } catch (e: any) {
     error.value = e?.message || '加载失败'
   } finally {
@@ -253,7 +309,8 @@ function toggleEdit(c: ScheduledTaskConfig) {
   }
   editing.value = c.type
   draft.cron = c.cron
-  draft.scopeType = c.scopeType
+  draft.scopeType = (c.scopeType as any) || 'all'
+  draft.scopeCategory = c.scopeCategory || 'death_note'
   draft.scopeUsers = [...(c.scopeUsers || [])]
 }
 
@@ -273,6 +330,7 @@ async function save(c: ScheduledTaskConfig) {
     const r = await updateScheduledTask(c.type, {
       cron: draft.cron.trim(),
       scopeType: draft.scopeType,
+      scopeCategory: draft.scopeType === 'category' ? draft.scopeCategory : undefined,
       scopeUsers: draft.scopeType === 'selected' ? draft.scopeUsers : [],
     })
     if (!r.success) {
@@ -563,5 +621,47 @@ onUnmounted(() => {
   100% {
     background-position: 0 50%;
   }
+}
+
+/* 按类别选择 */
+.cat-picker {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 520px;
+}
+.cat-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.cat-item:hover {
+  border-color: #9ca3af;
+}
+.cat-item.on {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+.cat-name {
+  color: #111827;
+  font-weight: 500;
+}
+.cat-size {
+  color: #2563eb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+.cat-hint {
+  color: #9ca3af;
+  font-size: 11.5px;
+  margin-left: auto;
 }
 </style>

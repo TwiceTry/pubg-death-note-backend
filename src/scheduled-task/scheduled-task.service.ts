@@ -10,6 +10,19 @@ import { PubgApiService } from '../pubg/pubg-api.service';
  * 单个用户的增量上限。超过就取消该任务继续下一个。
  * 27 场 × 2 请求 × 7 秒 ≈ 6.5 分钟是正常值，20 分钟足够覆盖异常慢的情况。
  */
+/**
+ * 每个定时任务支持的玩家范围。
+ *
+ * 不是所有任务都对所有类别有意义：
+ *   增量更新只对「有死亡笔记的玩家」成立——其他人没有笔记可以增量
+ *   昵称巡检对三类都成立，但 roster_all 一轮要 25 小时（见 README 里的额度账）
+ *   重建狙击分析是全局操作，不需要选人
+ */
+const TASK_SCOPES: Record<string, { categories: string[]; userSelectable: boolean }> = {
+  daily_incremental: { categories: ['death_note'], userSelectable: true },
+  nickname_refresh: { categories: ['sniper_leveled', 'death_note', 'roster_all'], userSelectable: false },
+};
+
 const USER_INCREMENTAL_TIMEOUT_MS = 20 * 60 * 1000;
 
 @Injectable()
@@ -138,16 +151,35 @@ export class ScheduledTaskService implements OnModuleInit {
     // 不取「有狙击证据的人」——evidence 只要求"同场"，覆盖 13.1 万条，等于全量。
     // 只维护真正会展示的档位（alarm/watch，实测 167 人）；
     // prelim 及以下的改名会在下次解析该场时由 ingest 自动同步，不用主动巡检。
+    // 巡检范围由配置的类别决定（resolveTargetUsers 里已有同一套口径，
+    // 这里直接拼 SQL 是为了顺便把 nickname 一起取出来，省一次 13 万行的 IN）
+    const cfg = await this.ensureConfig('nickname_refresh', '30 3 * * *');
+    const cat = cfg.scopeType === 'category' ? cfg.scopeCategory || 'sniper_leveled' : 'sniper_leveled';
+
+    let sourceSql: string;
+    if (cat === 'roster_all') {
+      sourceSql = `SELECT pubgId, nickname FROM nickname_history
+                    WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'`;
+    } else if (cat === 'death_note') {
+      sourceSql = `SELECT g.userId AS pubgId,
+                          (SELECT nickname FROM nickname_history h2
+                            WHERE h2.pubgId = g.userId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
+                     FROM death_note_generations g WHERE g.isGenerated = 1`;
+    } else {
+      sourceSql = `SELECT t.pubgId AS pubgId,
+                          (SELECT nickname FROM nickname_history h2
+                            WHERE h2.pubgId = t.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
+                     FROM (
+                       SELECT suspectUserId AS pubgId FROM sniper_suspects
+                         WHERE level IN ('alarm', 'watch')
+                       UNION
+                       SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
+                     ) t`;
+    }
+
     const rows = (await this.prisma.rawQuery(
-      `SELECT t.pubgId AS pubgId,
-              (SELECT nickname FROM nickname_history h2
-                WHERE h2.pubgId = t.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
-       FROM (
-         SELECT suspectUserId AS pubgId FROM sniper_suspects
-           WHERE level IN ('alarm', 'watch')
-         UNION
-         SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
-       ) t
+      `SELECT t.pubgId AS pubgId, t.nickname AS nickname
+       FROM (${sourceSql}) t
        LEFT JOIN nickname_check_state s ON s.pubgId = t.pubgId
        ORDER BY COALESCE(s.lastCheckedAt, 0) ASC
        LIMIT ?`,
@@ -244,6 +276,62 @@ export class ScheduledTaskService implements OnModuleInit {
     return { changed, checked: checkedIds.length };
   }
 
+  /**
+   * 玩家类别 → userId 列表。
+   *
+   * 三类的实际规模差别极大（实测）：
+   *   death_note      1 人      已生成死亡笔记的玩家
+   *   sniper_leveled  478 人    有档位的嫌疑人（alarm/watch/prelim）
+   *   roster_all      132066    名册里所有账号（≈ 全量）
+   *
+   * 之所以不提供「所有嫌疑人」类别：132056 里 131578 是只同场过一次的
+   * normal 档，和全量几乎没差别，单独列出来只会误导。
+   */
+  async resolveCategory(category: string): Promise<string[]> {
+    if (category === 'death_note') {
+      const rows = await this.prisma.deathNoteGeneration.findMany({
+        where: { isGenerated: true },
+        select: { userId: true },
+      });
+      return rows.map((r) => r.userId);
+    }
+
+    if (category === 'sniper_leveled') {
+      const rows = (await this.prisma.rawQuery(
+        `SELECT DISTINCT suspectUserId AS id FROM sniper_suspects
+          WHERE level IN ('alarm', 'watch', 'prelim')`,
+      )) as Array<{ id: string }>;
+      return rows.map((r) => r.id);
+    }
+
+    if (category === 'roster_all') {
+      const rows = (await this.prisma.rawQuery(
+        `SELECT pubgId AS id FROM nickname_history
+          WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'`,
+      )) as Array<{ id: string }>;
+      return rows.map((r) => r.id);
+    }
+
+    return [];
+  }
+
+  /** 各类别的人数（给前端下拉显示） */
+  async categorySizes(): Promise<Record<string, number>> {
+    const q = async (sql: string) => {
+      const r = (await this.prisma.rawQuery(sql)) as Array<{ n: any }>;
+      return Number(r[0]?.n ?? 0);
+    };
+    return {
+      death_note: await q('SELECT COUNT(*) AS n FROM death_note_generations WHERE isGenerated = 1'),
+      sniper_leveled: await q(
+        "SELECT COUNT(*) AS n FROM sniper_suspects WHERE level IN ('alarm','watch','prelim')",
+      ),
+      roster_all: await q(
+        "SELECT COUNT(*) AS n FROM nickname_history WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'",
+      ),
+    };
+  }
+
   /** 读取配置，不存在则按默认值创建 */
   private async ensureConfig(type: string, defaultCron: string) {
     let cfg = await this.prisma.scheduledTaskConfig.findUnique({ where: { type } });
@@ -262,6 +350,12 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   async resolveTargetUsers(type = 'daily_incremental'): Promise<string[]> {
     const cfg = await this.ensureConfig(type, '0 * * * *');
+
+    // 按类别取（category 模式）
+    if (cfg.scopeType === 'category') {
+      return this.resolveCategory(cfg.scopeCategory || 'death_note');
+    }
+
     const all = await this.prisma.deathNoteGeneration.findMany({
       where: { isGenerated: true },
       select: { userId: true },
@@ -324,11 +418,15 @@ export class ScheduledTaskService implements OnModuleInit {
       rosterTotal,
       checkedTotal,
       refreshBatchSize: 800,
+      categories: await this.categorySizes(),
+      // 每个任务支持的类别（前端据此过滤下拉选项）
+      taskScopes: TASK_SCOPES,
       configs: configs.map((c) => ({
         type: c.type,
         cron: c.cron,
         enabled: c.enabled,
         scopeType: c.scopeType,
+        scopeCategory: c.scopeCategory,
         scopeUsers: c.scopeUsers ? (JSON.parse(c.scopeUsers) as string[]) : [],
         lastRun: c.lastRun,
         running: this.isRunning(c.type),
@@ -352,7 +450,13 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   async updateConfig(
     type: string,
-    patch: { cron?: string; enabled?: boolean; scopeType?: string; scopeUsers?: string[] },
+    patch: {
+      cron?: string;
+      enabled?: boolean;
+      scopeType?: string;
+      scopeCategory?: string;
+      scopeUsers?: string[];
+    },
   ) {
     if (patch.cron) {
       try {
@@ -362,14 +466,21 @@ export class ScheduledTaskService implements OnModuleInit {
         throw new Error(`cron 表达式无效：${patch.cron}`);
       }
     }
-    if (patch.scopeType && !['all', 'selected'].includes(patch.scopeType)) {
-      throw new Error('scopeType 只能是 all 或 selected');
+    if (patch.scopeType && !['all', 'category', 'selected'].includes(patch.scopeType)) {
+      throw new Error('scopeType 只能是 all / category / selected');
+    }
+    if (
+      patch.scopeCategory &&
+      !['death_note', 'sniper_leveled', 'roster_all'].includes(patch.scopeCategory)
+    ) {
+      throw new Error('scopeCategory 只能是 death_note / sniper_leveled / roster_all');
     }
 
     const data: Record<string, any> = {};
     if (patch.cron !== undefined) data.cron = patch.cron;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
     if (patch.scopeType !== undefined) data.scopeType = patch.scopeType;
+    if (patch.scopeCategory !== undefined) data.scopeCategory = patch.scopeCategory;
     if (patch.scopeUsers !== undefined) data.scopeUsers = JSON.stringify(patch.scopeUsers);
 
     const cfg = await this.prisma.scheduledTaskConfig.update({ where: { type }, data });
