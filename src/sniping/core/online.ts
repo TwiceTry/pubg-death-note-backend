@@ -60,6 +60,8 @@ export interface MatchContact {
   killedTarget: boolean;
   /** 击杀发生时自己在圈外、目标在圈内 */
   outOfZoneKill?: boolean;
+  /** 目标死后 15 秒内、100 米内自杀 */
+  suicideAfterTarget?: boolean;
   /** 击杀目标时的距离（米）；非击杀为 null，用于远杀硬规则 */
   killDistM: number | null;
   killedByTarget: boolean;
@@ -221,6 +223,8 @@ export interface SuspectState {
    * 单独用它抬 normal 会误伤——被毒圈逼着往圈里打一枪也会落进这个判定。
    */
   outOfZoneKills?: number;
+  /** 目标死后 15 秒内、100 米内自杀的场次数 */
+  suicideAfterTargets?: number;
   deaths: number;
 
   /**
@@ -507,6 +511,31 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     const killed = killRecs.length > 0;
     const killDistM = killRecs.length ? Math.max(...killRecs.map((k) => k.dist ?? 0)) : null;
     const outOfZoneKill = killRecs.some((k) => k.killerOutsideZone);
+
+    // 目标死后 15 秒内、100 米内有人自杀。
+    //
+    // 语义偏弱：遥测的 isSuicide 同时覆盖「主动自杀」和「掉线退出」，
+    // 后者是随机的。实测 50 场里只出现 1 次，所以只记计数、不单独抬档，
+    // 交给「已观测者」的补充证据用。
+    const suicideAfterTarget = (() => {
+      const targetDeaths = signals.kills.filter((k) => k.victim === targetId && !k.isSuicide);
+      if (!targetDeaths.length) return false;
+      const mine = signals.kills.filter((k) => k.isSuicide && k.victim === pid);
+      if (!mine.length) return false;
+      for (const d of targetDeaths) {
+        const dp = nearest(vp, d.t, tol);
+        if (!dp) continue;
+        for (const k of mine) {
+          const dt = k.t - d.t;
+          if (dt <= 0 || dt > 15_000) continue;
+          const sp = nearest(signals.positions.get(pid) || [], k.t, tol);
+          if (!sp) continue;
+          // 100 米 ≈ 一个街区。再放宽就失去「附近」的含义了
+          if (toM(dp.x - sp.x, dp.y - sp.y) <= 100) return true;
+        }
+      }
+      return false;
+    })();
     const died = signals.kills.some((k) => k.killer === targetId && k.victim === pid);
 
     const dist = landingDist.get(pid) ?? null;
@@ -515,7 +544,9 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       (rank !== null && rank <= VERDICT_RULES.DROP_TOP_RANK) || (dist !== null && dist <= VERDICT_RULES.DROP_DISTANCE_M);
     const contact = killed || dmg >= VERDICT_RULES.CONTACT_DAMAGE || prox >= VERDICT_RULES.CONTACT_SECONDS;
 
-    if (!contact && !dropOverlap && prox < 10 && dmg <= 0) continue;
+    // 目标死后附近自杀的人往往没有过接触（他可能全程在远处，等你死了才凑过来），
+    // 所以这条要单独放行，否则判定根本进不到下游
+    if (!contact && !dropOverlap && !suicideAfterTarget && prox < 10 && dmg <= 0) continue;
 
     out.set(pid, {
       contact,
@@ -525,6 +556,7 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       killedTarget: killed,
       killDistM,
       outOfZoneKill,
+      suicideAfterTarget,
       killedByTarget: died,
       landingDistM: dist,
       landingRank: rank,
@@ -721,6 +753,7 @@ export class OnlineDetector {
           jointP: 1,
           earlyDropHits: 0,
           outOfZoneKills: 0,
+          suicideAfterTargets: 0,
           dropHitCount: 0,
           dropPList: [],
           lagPassCount: 0,
@@ -772,6 +805,7 @@ export class OnlineDetector {
           st.kills++;
           if ((c.killDistM ?? 0) >= VERDICT_RULES.FAR_KILL_M) st.farKills = (st.farKills ?? 0) + 1;
           if (c.outOfZoneKill) st.outOfZoneKills = (st.outOfZoneKills ?? 0) + 1;
+          if (c.suicideAfterTarget) st.suicideAfterTargets = (st.suicideAfterTargets ?? 0) + 1;
         }
         if (c.killedByTarget) st.deaths++;
       }

@@ -269,6 +269,8 @@ export async function extractMatchSignals(
           dist: typeof info.distance === 'number' ? info.distance / 100 : null,
           reason: info.damageReason || null,
           weapon: info.damageCauserName || null,
+          // isSuicide 覆盖「主动自杀」和「掉线/退出」，两者在遥测里长得一样
+          isSuicide: event.isSuicide === true,
         });
         break;
       }

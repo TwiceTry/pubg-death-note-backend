@@ -76,6 +76,10 @@
             class="kb-note warn"
             v-if="(suspect.outOfZoneKills ?? 0) > 0"
           >其中 {{ suspect.outOfZoneKills }} 次他站在圈外、你在圈内（甘愿掉血也要杀）</span>
+          <span
+            class="kb-note warn"
+            v-if="(suspect.suicideAfterTargets ?? 0) > 0"
+          >{{ suspect.suicideAfterTargets }} 次在你死后 15 秒内、附近自杀</span>
         </div>
         <div class="kb-row" v-if="(suspect.deaths ?? 0) > 0">
           <span class="kb-k">你击杀他</span>

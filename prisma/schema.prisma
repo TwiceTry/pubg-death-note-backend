@@ -258,6 +258,7 @@ model SniperSuspect {
   kills         Int       @default(0) // 击杀目标的场次数
   farKills      Int       @default(0) // 其中距离 >= 50m 的场次数
   outOfZoneKills Int      @default(0) // 击杀目标时自己在安全区外、目标在圈内的场次数
+  suicideAfterTargets Int @default(0) // 目标死后 15 秒内、100 米内自杀的场次数
   deaths        Int       @default(0) // 被目标击杀的场次数（双向对抗）
   matches       Int       @default(0) // 与目标的同场总次数
   firstSeenAt   DateTime?

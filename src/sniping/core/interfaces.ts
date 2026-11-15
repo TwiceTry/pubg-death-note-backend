@@ -43,6 +43,8 @@ export interface ISnipingTelemetryEvent {
 
   // LogPlayerKillV2
   killer?: ITelemetryCharacter;
+  /** 自杀/掉线退出时为 true（两者遥测里长得一样） */
+  isSuicide?: boolean;
   killerDamageInfo?: ITelemetryDamageInfo;
 
   // LogGameStatePeriodic
