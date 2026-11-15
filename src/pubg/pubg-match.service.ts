@@ -824,22 +824,37 @@ export class PubgMatchService {
 
     let processed = 0;
     let failed = 0;
-    for (const matchId of matchIds) {
-      getCurrentTaskContext()?.checkCancelled();
-      try {
-        const data = await this.getMatchOriginalData(matchId);
-        if (data.telemetryEvents?.length) {
-          await this.finalizeMatchProcessing(matchId, data);
+
+    // ⚠️ 必须开批量模式：不开的话每场 ingest 结束都要写一次算法状态文件
+    // （238MB JSON 压缩成 22MB + 落盘），实测单场 3.5 秒里有 3 秒花在这上面。
+    // 批量模式下每 100 场落一次，单场降到 0.5 秒左右。
+    // 代价：崩溃最多丢 100 场的进度，重跑即可（分析幂等）。
+    this.sniping.setBatchMode(true);
+    try {
+      for (const matchId of matchIds) {
+        getCurrentTaskContext()?.checkCancelled();
+        try {
+          const data = await this.getMatchOriginalData(matchId);
+          if (data.telemetryEvents?.length) {
+            await this.finalizeMatchProcessing(matchId, data);
+          }
+          processed++;
+        } catch (e) {
+          failed++;
+          this.logger.warn(`[重建] ${matchId.slice(0, 8)} 失败：${(e as Error)?.message ?? e}`);
         }
-        processed++;
-      } catch (e) {
-        failed++;
-        this.logger.warn(`[重建] ${matchId.slice(0, 8)} 失败：${(e as Error)?.message ?? e}`);
+        const ctx = getCurrentTaskContext();
+        if (ctx && processed % 5 === 0) {
+          await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100));
+        }
+        if (processed % 100 === 0) {
+          await this.sniping.flushAllStates().catch(() => undefined);
+          this.logger.log(`[重建] 进度 ${processed}/${matchIds.length}，已落盘状态`);
+        }
       }
-      const ctx = getCurrentTaskContext();
-      if (ctx && processed % 5 === 0) {
-        await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100));
-      }
+    } finally {
+      this.sniping.setBatchMode(false);
+      await this.sniping.flushAllStates().catch(() => undefined);
     }
 
     this.releaseSnipingCaches();
