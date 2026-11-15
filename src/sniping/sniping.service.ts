@@ -108,6 +108,19 @@ export class SnipingService {
     }
   }
 
+  /**
+   * 批量模式下把所有脏状态一次性落盘。
+   *
+   * 为什么需要：单场 ingest 结束时写一次状态文件 = 22MB 写入 + gzip 238MB JSON。
+   * 同步 3796 场就是 83GB 磁盘 IO，实测把一次本地同步拖到 2 小时 44 分。
+   * 批量模式下只在每 N 场和结束时各落一次。
+   */
+  async flushAllStates(): Promise<void> {
+    for (const targetId of this.detectors.keys()) {
+      await this.flushState(targetId).catch(() => undefined);
+    }
+  }
+
   /** targetId(DB) -> 检测器（惰性从 stateBlob 恢复） */
   private readonly detectors = new Map<number, OnlineDetector>();
 

@@ -608,11 +608,34 @@ export class PubgMatchService {
     let newUserMatches = 0;
     let newKillEvents = 0;
 
+    // 已经「入库 + 有击杀事件 + 关联用户都分析过」的场次直接跳过。
+    //
+    // 之前每一场都要读 1.9MB 遥测 + 解压 + JSON.parse(30MB) + 跑分析 + 写 22MB 状态，
+    // 3796 场全走一遍要 2 小时 44 分。而绝大多数场次在数据库里早就完整了，
+    // 同步的目的只是把「本地新增的文件」补进来。
+    const alreadyDone = await this.findAlreadySynced(localMatchIds);
+    if (alreadyDone.size) {
+      this.logger.log(`Skip ${alreadyDone.size}/${totalMatches} matches already fully synced`);
+    }
+
+    // 批量模式：避免每场都写一次 22MB 状态文件
+    this.sniping.setBatchMode(true);
+    let processedSinceFlush = 0;
+
     for (const matchId of localMatchIds) {
       getCurrentTaskContext()?.checkCancelled();
 
+      if (alreadyDone.has(matchId)) {
+        processedMatches++;
+        continue;
+      }
+
       try {
         const result = await this.processSingleMatchSync(matchId, deathNoteUserIds);
+        processedSinceFlush++;
+        if (processedSinceFlush % 100 === 0) {
+          await this.sniping.flushAllStates().catch(() => undefined);
+        }
         newMatches += result.newMatches;
         updatedMatches += result.updatedMatches;
         newUserMatches += result.newUserMatches;
@@ -628,6 +651,10 @@ export class PubgMatchService {
         }
       }
     }
+
+    // 收尾：退出批量模式并最后落一次状态
+    this.sniping.setBatchMode(false);
+    await this.sniping.flushAllStates().catch(() => undefined);
 
     // 清除所有受影响用户的死亡笔记缓存
     await this.invalidateDeathNoteCache();
@@ -1024,6 +1051,39 @@ export class PubgMatchService {
    * @param deathNoteUserIds - 已生成死亡笔记的用户 ID 集合
    * @returns 同步结果统计
    */
+  /**
+   * 找出「已经完整处理过」的场次。
+   *
+   * 三个条件同时满足才算完成：
+   *   1. Match 行存在
+   *   2. 有击杀事件（说明遥测解析过）
+   *   3. 该场没有 analyzedAt 为空的 userMatch（说明分析跑过）
+   */
+  private async findAlreadySynced(matchIds: string[]): Promise<Set<string>> {
+    const done = new Set<string>();
+    const CHUNK = 500;
+    for (let i = 0; i < matchIds.length; i += CHUNK) {
+      const batch = matchIds.slice(i, i + CHUNK);
+      const ph = batch.map(() => '?').join(',');
+      try {
+        const rows = await this.prisma.rawQuery<Array<any>>(
+          `SELECT m.id AS id FROM "Match" m
+           WHERE m.id IN (${ph})
+             AND EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = m.id)
+             AND NOT EXISTS (
+               SELECT 1 FROM user_matches um
+               WHERE um.match_id = m.id AND um.analyzedAt IS NULL
+             )`,
+          ...batch,
+        );
+        for (const r of rows) done.add(r.id);
+      } catch (e) {
+        this.logger.warn(`findAlreadySynced chunk failed: ${(e as Error)?.message ?? e}`);
+      }
+    }
+    return done;
+  }
+
   private async processSingleMatchSync(
     matchId: string,
     deathNoteUserIds: Set<string>,
