@@ -116,6 +116,40 @@ export async function retryAllFailedJobs(): Promise<{ success: boolean; count: n
   return res.json()
 }
 
+// ==================== 玩家名册 ====================
+
+export interface RosterRow {
+  pubgId: string
+  nickname: string
+  namesCount: number
+  lastSeenAt: string | null
+  lastCheckedAt: string | null
+  changeCount: number
+}
+
+export async function fetchRoster(params: {
+  page?: number
+  limit?: number
+  search?: string
+  changedOnly?: boolean
+}): Promise<{ rows: RosterRow[]; total: number; page: number; limit: number }> {
+  const qs = new URLSearchParams()
+  if (params.page) qs.set('page', String(params.page))
+  if (params.limit) qs.set('limit', String(params.limit))
+  if (params.search) qs.set('search', params.search)
+  if (params.changedOnly) qs.set('changedOnly', 'true')
+  const res = await apiFetch(`/tasks/nicknames?${qs.toString()}`)
+  return res.json()
+}
+
+export async function fetchNicknameHistory(
+  pubgId: string,
+): Promise<{ pubgId: string; rows: Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }> }> {
+  const res = await apiFetch(`/tasks/nicknames/${encodeURIComponent(pubgId)}/history`)
+  const d = await res.json()
+  return d.data || d
+}
+
 // ==================== 定时任务 ====================
 
 export interface ScheduledTaskConfig {

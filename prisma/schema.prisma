@@ -339,6 +339,21 @@ model NicknameHistory {
   @@map("nickname_history")
 }
 
+/// 昵称巡检的轮转进度（每个参赛 id 一条）。
+///
+/// 单独建表而不是给 nickname_history 加列：
+/// 后者是「id × 昵称」的多行，加巡检时间会重复 13 万行里的每一行。
+model NicknameCheckState {
+  pubgId        String   @id
+  nickname      String
+  lastCheckedAt DateTime @default(now())
+  changedAt     DateTime?
+  changeCount   Int      @default(0)
+
+  @@index([lastCheckedAt])
+  @@map("nickname_check_state")
+}
+
 model SniperTransition {
   id       Int      @id @default(autoincrement())
   targetId Int

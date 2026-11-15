@@ -92,11 +92,11 @@
                     <div class="radios">
                       <label class="radio">
                         <input v-model="draft.scopeType" type="radio" value="all" />
-                        全部用户（{{ users.length }} 人）
+                        全部玩家（{{ users.length }} 人）
                       </label>
                       <label class="radio">
                         <input v-model="draft.scopeType" type="radio" value="selected" />
-                        指定用户
+                        指定玩家
                       </label>
                     </div>
 
@@ -114,7 +114,7 @@
                           />
                           <span>{{ u.nickname }}</span>
                         </label>
-                        <div v-if="!users.length" class="empty-mini">还没有已生成的用户</div>
+                        <div v-if="!users.length" class="empty-mini">还没有已生成的玩家</div>
                       </div>
                     </div>
                   </div>
@@ -173,7 +173,7 @@ const TYPE_LABEL: Record<string, string> = {
 }
 const TYPE_DESC: Record<string, string> = {
   daily_incremental: '拉取新比赛并做解析与分析',
-  nickname_refresh: '按 accountId 反查重点对象当前昵称',
+  nickname_refresh: '按 accountId 反查名册全部账号，分批轮转',
 }
 
 function typeLabel(t: string) {
@@ -201,7 +201,8 @@ function describeCron(expr: string): string {
 }
 
 function scopeLabel(c: ScheduledTaskConfig) {
-  return c.scopeType === 'all' ? '全部用户' : '指定用户'
+  if (c.type === 'nickname_refresh' && c.scopeType === 'all') return '名册全部账号'
+  return c.scopeType === 'all' ? '全部玩家' : '指定玩家'
 }
 
 function shortTs(iso: string) {

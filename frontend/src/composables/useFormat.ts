@@ -32,7 +32,7 @@ export function useFormat() {
       death_note_force_generate: '强制生成',
       death_note_resume: '断点续传',
       reparse_all: '重解析全部',
-      reparse_user: '用户重解析',
+      reparse_user: '玩家重解析',
       reparse_match: '单场重解析',
       sync_local_matches: '同步本地数据',
     }

@@ -10,9 +10,9 @@ export function formatTaskResult(task: Task): string {
     case 'death_note_generate':
     case 'death_note_force_generate':
     case 'death_note_resume':
-      return `生成完成！用户: ${r.nickname}, 比赛数: ${r.totalMatches}, 处理: ${r.processedMatches}`
+      return `生成完成！玩家: ${r.nickname}, 比赛数: ${r.totalMatches}, 处理: ${r.processedMatches}`
     case 'death_note_incremental_update':
-      return `增量更新完成！用户: ${r.nickname}, API获取: ${r.totalMatches}, 处理: ${r.processedMatches}`
+      return `增量更新完成！玩家: ${r.nickname}, API获取: ${r.totalMatches}, 处理: ${r.processedMatches}`
     default:
       return r.message || '完成'
   }

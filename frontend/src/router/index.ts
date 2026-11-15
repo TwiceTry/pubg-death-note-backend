@@ -70,6 +70,11 @@ const router = createRouter({
           component: () => import('@/views/admin/DataSyncView.vue'),
         },
         {
+          path: 'roster',
+          name: 'admin-roster',
+          component: () => import('@/views/admin/RosterView.vue'),
+        },
+        {
           path: 'scheduled',
           name: 'admin-scheduled',
           component: () => import('@/views/admin/ScheduledTaskView.vue'),

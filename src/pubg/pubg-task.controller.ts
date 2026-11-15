@@ -23,6 +23,8 @@ import { validateNickname, validateUserId, validateMatchId } from '../common/val
 /** 异步任务装饰器返回类型 */
 type AsyncTaskResult = { taskId: string };
 
+const nicknamesCache = new Map<string, { at: number; value: any }>();
+
 @UseGuards(AdminAuthGuard)
 @Controller('pubg/tasks')
 export class PubgTaskController {
@@ -143,6 +145,113 @@ export class PubgTaskController {
   async localMatchDetail(@Param('date') date: string) {
     const rows = await this.pubgMatchService.getLocalMatchDetail(date);
     return this.successResponse({ date, rows });
+  }
+
+  /**
+   * 玩家名册：id ↔ 昵称对应 + 曾用名数量。
+   *
+   * 数据源是 nickname_history（13 万）而不是 users（只有已生成死亡笔记的那几个）：
+   * 前者覆盖所有在比赛里出现过的账号。
+   */
+  @Get('nicknames')
+  async nicknames(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('changedOnly') changedOnly?: string,
+  ): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const p = Math.max(Number(page) || 1, 1);
+    const l = Math.min(Number(limit) || 50, 200);
+    const offset = (p - 1) * l;
+    const kw = (search || '').trim();
+
+    // 排除 AI 怪物（Monster.Zombie-1 / Monster.Bear-1 之类），
+    // 它们也在遥测里被记进 nickname_history，但不是玩家。
+    const where: string[] = ["pubgId NOT LIKE 'Monster.%'"];
+    const params: any[] = [];
+    if (kw) {
+      where.push('(pubgId LIKE ? OR nickname LIKE ?)');
+      params.push(`%${kw}%`, `%${kw}%`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+    // 先按 pubgId 分组，再取每组最近一次出现的昵称作为"当前昵称"
+    const base = `
+      SELECT pubgId,
+             COUNT(*) AS namesCount,
+             MAX(lastSeenAt) AS lastSeenAt,
+             (SELECT nickname FROM nickname_history h2
+               WHERE h2.pubgId = h1.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
+      FROM nickname_history h1
+      ${whereSql}
+      GROUP BY pubgId
+      ${changedOnly === 'true' ? 'HAVING COUNT(*) > 1' : ''}
+    `;
+
+    const cacheKey = `nicknames:${kw}:${changedOnly}:${p}:${l}`;
+    const cached = nicknamesCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 60_000) return this.successResponse(cached.value);
+
+    const t0 = Date.now();
+    const rows = await prisma.rawQuery(
+      `SELECT * FROM (${base}) ORDER BY lastSeenAt DESC LIMIT ? OFFSET ?`,
+      ...params,
+      l,
+      offset,
+    );
+    const totalRow = await prisma.rawQuery(
+      `SELECT COUNT(*) AS n FROM (${base})`,
+      ...params,
+    );
+    const ms = Date.now() - t0;
+
+    // 巡检状态（可能还没巡检过）
+    const ids = rows.map((r) => r.pubgId);
+    const checks = ids.length
+      ? await prisma.nicknameCheckState.findMany({ where: { pubgId: { in: ids } } })
+      : [];
+    const checkMap = new Map(checks.map((c: any) => [c.pubgId, c]));
+
+    const payload = {
+      rows: rows.map((r) => {
+        const c: any = checkMap.get(r.pubgId);
+        return {
+          pubgId: r.pubgId,
+          nickname: r.nickname,
+          namesCount: Number(r.namesCount),
+          lastSeenAt: toIsoString(r.lastSeenAt),
+          lastCheckedAt: c?.lastCheckedAt ?? null,
+          changeCount: c?.changeCount ?? 0,
+        };
+      }),
+      total: Number(totalRow[0]?.n ?? 0),
+      page: p,
+      limit: l,
+      ms,
+    };
+    nicknamesCache.set(cacheKey, { at: Date.now(), value: payload });
+    if (nicknamesCache.size > 200) nicknamesCache.clear();
+    return this.successResponse(payload);
+  }
+
+  /** 某个 id 的全部昵称（含当前） */
+  @Get('nicknames/:pubgId/history')
+  async nicknameHistory(@Param('pubgId') pubgId: string): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const rows = await prisma.rawQuery(
+      `SELECT nickname, firstSeenAt, lastSeenAt FROM nickname_history
+       WHERE pubgId = ? ORDER BY lastSeenAt DESC`,
+      pubgId,
+    );
+    return this.successResponse({
+      pubgId,
+      rows: rows.map((r) => ({
+        nickname: r.nickname,
+        firstSeenAt: toIsoString(r.firstSeenAt),
+        lastSeenAt: toIsoString(r.lastSeenAt),
+      })),
+    });
   }
 
   @Get('latest')
@@ -442,4 +551,18 @@ export class PubgTaskController {
 
     return this.taskCreatedResponse(result.taskId, 'Local match sync task created');
   }
+}
+
+/**
+ * rawQuery 的时间字段有两种形态：
+ *   - Prisma 能识别的行 → Date 对象
+ *   - 聚合函数（MAX/COUNT 等）产出的值 → 原始字符串，Number() 会得到 NaN
+ * 统一转成 ISO 字符串。
+ */
+function toIsoString(v: any): string | null {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (typeof v === 'number') return new Date(v).toISOString();
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }

@@ -62,7 +62,7 @@
                   :href="'/n/' + encodeURIComponent(record.nickname)"
                   target="_blank"
                   class="ext-link"
-                  title="打开用户端页面"
+                  title="打开玩家主页"
                   >↗</a
                 >
               </td>

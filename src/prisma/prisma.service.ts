@@ -106,6 +106,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.nicknameHistory;
   }
 
+  get nicknameCheckState() {
+    return this.prisma.nicknameCheckState;
+  }
+
   get analysisJob() {
     return this.prisma.analysisJob;
   }

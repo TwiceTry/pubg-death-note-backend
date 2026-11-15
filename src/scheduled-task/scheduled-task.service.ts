@@ -104,24 +104,44 @@ export class ScheduledTaskService implements OnModuleInit {
    * 免费额度 10 req/min 要跑 21 小时；而改名的信息价值集中在"值得关注的人"身上。
    * 实测 167 人 ≈ 17 批 ≈ 2 分钟。
    */
-  async executeNicknameRefresh(): Promise<{ changed: number; checked: number }> {
+  /**
+   * 昵称巡检。
+   *
+   * 范围是「id ↔ 昵称对应表」（nickname_history）里的全部账号，
+   * 不是某个 target 的嫌疑人——改名这件事和谁盯着谁无关。
+   *
+   * 13 万账号按 10 个一批、每批 7 秒，一轮要 25 小时，不可能一次跑完。
+   * 所以按 lastCheckedAt 轮转：每次取最久没查的 N 个，跑完写回时间戳，
+   * 下一轮自然轮到后面的。默认 800 个 ≈ 9 分钟，适合每小时触发；
+   * 想更快就把 cron 调密或把 batchSize 调大（注意 API 额度）。
+   */
+  async executeNicknameRefresh(batchSize = 800): Promise<{ changed: number; checked: number }> {
     const started = Date.now();
-    const target = await this.prisma.sniperTarget.findFirst({ select: { id: true, nickname: true } });
-    if (!target) return { changed: 0, checked: 0 };
 
-    const rows = await this.prisma.sniperSuspect.findMany({
-      where: { targetId: target.id, level: { in: ['alarm', 'watch'] } },
-      select: { id: true, suspectUserId: true, nickname: true, level: true },
-    });
-    this.logger.log(`Nickname refresh: ${rows.length} suspects for ${target.nickname}`);
+    const rows = (await this.prisma.rawQuery(
+      `SELECT h.pubgId AS pubgId,
+              (SELECT nickname FROM nickname_history h2
+                WHERE h2.pubgId = h.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
+       FROM (SELECT DISTINCT pubgId FROM nickname_history
+              WHERE pubgId NOT LIKE 'Monster.%') h
+       LEFT JOIN nickname_check_state s ON s.pubgId = h.pubgId
+       ORDER BY COALESCE(s.lastCheckedAt, 0) ASC
+       LIMIT ?`,
+      batchSize,
+    )) as Array<{ pubgId: string; nickname: string }>;
+
+    if (!rows.length) return { changed: 0, checked: 0 };
+    this.logger.log(`Nickname refresh: checking ${rows.length} accounts (rotating by lastCheckedAt)`);
 
     let changed = 0;
     const BATCH = 10;
+    const checkedIds: string[] = [];
+
     for (let i = 0; i < rows.length; i += BATCH) {
       const batch = rows.slice(i, i + BATCH);
       let players: Array<{ id: string; name: string }> = [];
       try {
-        players = await this.pubgApi.getPlayersByAccountIds(batch.map((r) => r.suspectUserId));
+        players = await this.pubgApi.getPlayersByAccountIds(batch.map((r) => r.pubgId));
       } catch (e) {
         this.logger.warn(`Nickname refresh batch failed: ${(e as Error)?.message ?? e}`);
         continue;
@@ -129,25 +149,58 @@ export class ScheduledTaskService implements OnModuleInit {
       const byId = new Map(players.map((p) => [p.id, p.name]));
 
       for (const r of batch) {
-        const cur = byId.get(r.suspectUserId);
+        const cur = byId.get(r.pubgId);
+        checkedIds.push(r.pubgId);
+        // API 没返回（账号注销 / 改名太快）就跳过，但时间戳照样更新，
+        // 否则它会一直排在最前面反复重试
         if (!cur || cur === r.nickname) continue;
+
         changed++;
-        this.logger.log(`Nickname changed: ${r.nickname} -> ${cur} (${r.level})`);
+        this.logger.log(`Nickname changed: ${r.nickname} -> ${cur}`);
         await this.prisma.$transaction([
-          // 旧名入历史，否则改完就永远找不回来了
+          // 旧名入历史（可能已经在了，只更新时间）
           this.prisma.nicknameHistory.upsert({
-            where: { pubgId_nickname: { pubgId: r.suspectUserId, nickname: r.nickname } },
-            create: { pubgId: r.suspectUserId, nickname: r.nickname },
+            where: { pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname } },
+            create: { pubgId: r.pubgId, nickname: r.nickname },
             update: { lastSeenAt: new Date() },
           }),
-          this.prisma.sniperSuspect.update({ where: { id: r.id }, data: { nickname: cur } }),
           this.prisma.nicknameHistory.upsert({
-            where: { pubgId_nickname: { pubgId: r.suspectUserId, nickname: cur } },
-            create: { pubgId: r.suspectUserId, nickname: cur },
+            where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
+            create: { pubgId: r.pubgId, nickname: cur },
             update: { lastSeenAt: new Date() },
+          }),
+          // 榜单/证据里到处在用 suspects.nickname，必须同步，
+          // 否则列表还是旧名字
+          this.prisma.sniperSuspect.updateMany({
+            where: { suspectUserId: r.pubgId },
+            data: { nickname: cur },
+          }),
+          this.prisma.nicknameCheckState.upsert({
+            where: { pubgId: r.pubgId },
+            create: {
+              pubgId: r.pubgId,
+              nickname: cur,
+              changedAt: new Date(),
+              changeCount: 1,
+            },
+            update: { nickname: cur, changedAt: new Date(), changeCount: { increment: 1 } },
           }),
         ]);
       }
+    }
+
+    // 统一回写巡检时间（没改名的也要记，否则下轮还是它）
+    if (checkedIds.length) {
+      const now = new Date();
+      await this.prisma.$transaction(
+        checkedIds.map((id) =>
+          this.prisma.nicknameCheckState.upsert({
+            where: { pubgId: id },
+            create: { pubgId: id, nickname: '', lastCheckedAt: now },
+            update: { lastCheckedAt: now },
+          }),
+        ),
+      );
     }
 
     await this.prisma.scheduledTaskConfig.update({
@@ -156,9 +209,10 @@ export class ScheduledTaskService implements OnModuleInit {
     });
 
     this.logger.log(
-      `Nickname refresh done: checked ${rows.length}, changed ${changed}, ${((Date.now() - started) / 1000).toFixed(0)}s`,
+      `Nickname refresh done: checked ${checkedIds.length}, changed ${changed}, ` +
+        `${((Date.now() - started) / 1000).toFixed(0)}s`,
     );
-    return { changed, checked: rows.length };
+    return { changed, checked: checkedIds.length };
   }
 
   /** 读取配置，不存在则按默认值创建 */
