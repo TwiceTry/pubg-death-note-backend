@@ -171,6 +171,7 @@ export async function extractMatchSignals(
     attacks: new Map(),
     kills: [],
     circle: [],
+    logouts: [],
     vehicles: new Map(),
     eventCount: 0,
   };
@@ -254,6 +255,12 @@ export async function extractMatchSignals(
         break;
       }
 
+      case 'LogPlayerLogout': {
+        const id = event.accountId;
+        if (id) signals.logouts.push({ id, t });
+        break;
+      }
+
       case 'LogPlayerKillV2': {
         const killer = event.killer?.accountId || '';
         const victim = event.victim?.accountId || '';
@@ -269,8 +276,10 @@ export async function extractMatchSignals(
           dist: typeof info.distance === 'number' ? info.distance / 100 : null,
           reason: info.damageReason || null,
           weapon: info.damageCauserName || null,
-          // isSuicide 覆盖「主动自杀」和「掉线/退出」，两者在遥测里长得一样
+          // isSuicide 覆盖「主动自杀」和「掉线/退出」，两者在遥测里长得一样；
+          // 带武器（victimWeapon 非空）的才是真用武器自杀
           isSuicide: event.isSuicide === true,
+          suicideWithWeapon: event.isSuicide === true && !!event.victimWeapon,
         });
         break;
       }

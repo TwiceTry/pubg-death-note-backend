@@ -42,6 +42,8 @@ export interface KillRecord {
    * 两者都是 killer 为空、无伤害来源，遥测里分不开。
    */
   isSuicide?: boolean;
+  /** 自杀时手里有武器（说明是真自杀，不是掉线） */
+  suicideWithWeapon?: boolean;
 
   /**
    * 击杀发生时，凶手在安全区外、受害者在安全区内。
@@ -86,6 +88,8 @@ export interface MatchSignals {
   attacks: Map<string, number[]>;
   kills: KillRecord[];
   circle: CircleSample[];
+  /** 登出事件（含死亡后退出观战，判定时要自己排除） */
+  logouts: Array<{ id: string; t: number }>;
   vehicles: Map<string, VehicleInterval[]>;
   /** 每场遥测的事件总数，作为数据完整性参考 */
   eventCount: number;

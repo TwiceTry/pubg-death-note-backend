@@ -60,8 +60,10 @@ export interface MatchContact {
   killedTarget: boolean;
   /** 击杀发生时自己在圈外、目标在圈内 */
   outOfZoneKill?: boolean;
-  /** 目标死后 15 秒内、100 米内自杀 */
+  /** 目标死后 15 秒内、200 米内用武器自杀 */
   suicideAfterTarget?: boolean;
+  /** 目标死后 15 秒内、200 米内「还活着却登出」（比自杀更强的信号） */
+  logoutAfterTarget?: boolean;
   /** 击杀目标时的距离（米）；非击杀为 null，用于远杀硬规则 */
   killDistM: number | null;
   killedByTarget: boolean;
@@ -223,8 +225,10 @@ export interface SuspectState {
    * 单独用它抬 normal 会误伤——被毒圈逼着往圈里打一枪也会落进这个判定。
    */
   outOfZoneKills?: number;
-  /** 目标死后 15 秒内、100 米内自杀的场次数 */
+  /** 目标死后 15 秒内、200 米内用武器自杀的场次数 */
   suicideAfterTargets?: number;
+  /** 目标死后 15 秒内、200 米内活着登出的场次数 */
+  logoutAfterTargets?: number;
   deaths: number;
 
   /**
@@ -512,29 +516,41 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     const killDistM = killRecs.length ? Math.max(...killRecs.map((k) => k.dist ?? 0)) : null;
     const outOfZoneKill = killRecs.some((k) => k.killerOutsideZone);
 
-    // 目标死后 15 秒内、100 米内有人自杀。
-    //
-    // 语义偏弱：遥测的 isSuicide 同时覆盖「主动自杀」和「掉线退出」，
-    // 后者是随机的。实测 50 场里只出现 1 次，所以只记计数、不单独抬档，
-    // 交给「已观测者」的补充证据用。
-    const suicideAfterTarget = (() => {
-      const targetDeaths = signals.kills.filter((k) => k.victim === targetId && !k.isSuicide);
-      if (!targetDeaths.length) return false;
-      const mine = signals.kills.filter((k) => k.isSuicide && k.victim === pid);
-      if (!mine.length) return false;
+    // 目标死亡后 15 秒内、200 米内的两种「反常收尾」：
+    //   ① 还活着却登出  —— 权重高（正常人不会在还有队友要打的时候退）
+    //   ② 用武器自杀    —— 权重低（含掉线的 isSuicide 更弱，这里只认带武器的）
+    const AFTER_TARGET_MS = 15_000;
+    const AFTER_TARGET_M = 200;
+
+    const targetDeaths = signals.kills.filter((k) => k.victim === targetId && !k.isSuicide);
+    const myPos = signals.positions.get(pid) || [];
+
+    const nearAfterTarget = (t: number): boolean => {
+      if (!targetDeaths.length || !myPos.length) return false;
       for (const d of targetDeaths) {
+        const dt = t - d.t;
+        if (dt <= 0 || dt > AFTER_TARGET_MS) continue;
         const dp = nearest(vp, d.t, tol);
-        if (!dp) continue;
-        for (const k of mine) {
-          const dt = k.t - d.t;
-          if (dt <= 0 || dt > 15_000) continue;
-          const sp = nearest(signals.positions.get(pid) || [], k.t, tol);
-          if (!sp) continue;
-          // 100 米 ≈ 一个街区。再放宽就失去「附近」的含义了
-          if (toM(dp.x - sp.x, dp.y - sp.y) <= 100) return true;
-        }
+        const sp = nearest(myPos, t, tol);
+        if (dp && sp && toM(dp.x - sp.x, dp.y - sp.y) <= AFTER_TARGET_M) return true;
       }
       return false;
+    };
+
+    // ① 活着登出：登出时自己还没死才算——死亡后退出观战是常态，不能算证据
+    const logoutAfterTarget = (() => {
+      const myLogouts = signals.logouts.filter((l) => l.id === pid);
+      if (!myLogouts.length) return false;
+      const myDeathT = signals.kills.find((k) => k.victim === pid)?.t ?? null;
+      return myLogouts.some(
+        (l) => (!myDeathT || l.t < myDeathT) && nearAfterTarget(l.t),
+      );
+    })();
+
+    // ② 用武器自杀（不含单纯掉线）
+    const suicideAfterTarget = (() => {
+      const mine = signals.kills.filter((k) => k.suicideWithWeapon && k.victim === pid);
+      return mine.some((k) => nearAfterTarget(k.t));
     })();
     const died = signals.kills.some((k) => k.killer === targetId && k.victim === pid);
 
@@ -546,7 +562,15 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
 
     // 目标死后附近自杀的人往往没有过接触（他可能全程在远处，等你死了才凑过来），
     // 所以这条要单独放行，否则判定根本进不到下游
-    if (!contact && !dropOverlap && !suicideAfterTarget && prox < 10 && dmg <= 0) continue;
+    if (
+      !contact &&
+      !dropOverlap &&
+      !suicideAfterTarget &&
+      !logoutAfterTarget &&
+      prox < 10 &&
+      dmg <= 0
+    )
+      continue;
 
     out.set(pid, {
       contact,
@@ -557,6 +581,7 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       killDistM,
       outOfZoneKill,
       suicideAfterTarget,
+      logoutAfterTarget,
       killedByTarget: died,
       landingDistM: dist,
       landingRank: rank,
@@ -754,6 +779,7 @@ export class OnlineDetector {
           earlyDropHits: 0,
           outOfZoneKills: 0,
           suicideAfterTargets: 0,
+          logoutAfterTargets: 0,
           dropHitCount: 0,
           dropPList: [],
           lagPassCount: 0,
@@ -806,6 +832,7 @@ export class OnlineDetector {
           if ((c.killDistM ?? 0) >= VERDICT_RULES.FAR_KILL_M) st.farKills = (st.farKills ?? 0) + 1;
           if (c.outOfZoneKill) st.outOfZoneKills = (st.outOfZoneKills ?? 0) + 1;
           if (c.suicideAfterTarget) st.suicideAfterTargets = (st.suicideAfterTargets ?? 0) + 1;
+          if (c.logoutAfterTarget) st.logoutAfterTargets = (st.logoutAfterTargets ?? 0) + 1;
         }
         if (c.killedByTarget) st.deaths++;
       }
@@ -1032,7 +1059,12 @@ export class OnlineDetector {
           (st.deaths ?? 0) >= 1;
         // 圈外击杀：只在「已经被盯上」的人身上加一档。
         // 单独拿它抬 normal 会误伤——被毒圈逼着反击一枪也会命中这个判定。
-        const outOfZoneUpgrade = prelim && (st.outOfZoneKills ?? 0) >= 1;
+        // 三种「已观测者的补充证据」，权重从高到低：
+        //   活着登出（正常人不会在队友还活着时退） = 圈外击杀（甘愿掉血追人）
+        //   > 用武器自杀（含少量掉线噪音，不参与抬档）
+        const strongEvidence =
+          (st.outOfZoneKills ?? 0) >= 1 || (st.logoutAfterTargets ?? 0) >= 1;
+        const outOfZoneUpgrade = prelim && strongEvidence;
         const level: SuspectSnapshot['level'] = scoreAlarm
           ? 'alarm'
           : watching || killRepeat || hardFarKills || mutualKill || outOfZoneUpgrade

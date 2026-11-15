@@ -642,6 +642,7 @@ export class SnipingService {
         farKills: s.farKills ?? 0,
         outOfZoneKills: s.outOfZoneKills ?? 0,
         suicideAfterTargets: s.suicideAfterTargets ?? 0,
+        logoutAfterTargets: s.logoutAfterTargets ?? 0,
         deaths: s.deaths ?? 0,
         matches: s.matches ?? 0,
       };
@@ -1012,7 +1013,7 @@ export class SnipingService {
       select: {
         id: true, nickname: true, suspectUserId: true, level: true, llr: true,
         specMatches: true, top1Count: true, jointCount: true, dropHits: true,
-        kills: true, farKills: true, outOfZoneKills: true, suicideAfterTargets: true, deaths: true, matches: true,
+        kills: true, farKills: true, outOfZoneKills: true, suicideAfterTargets: true, logoutAfterTargets: true, deaths: true, matches: true,
         firstSeenAt: true, lastSeenAt: true,
       },
     });
@@ -1138,6 +1139,7 @@ export class SnipingService {
         farKills: 0,
         outOfZoneKills: 0,
         suicideAfterTargets: 0,
+        logoutAfterTargets: 0,
         deaths: 0,
         firstSeenAt: a.first,
         lastSeenAt: a.last,

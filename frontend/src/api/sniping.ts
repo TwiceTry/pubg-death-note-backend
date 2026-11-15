@@ -39,6 +39,8 @@ export interface SnipingSuspect {
   outOfZoneKills?: number
   /** 目标死后 15 秒内、60 米内自杀的次数 */
   suicideAfterTargets?: number
+  /** 目标死后 15 秒内、200 米内活着登出的次数 */
+  logoutAfterTargets?: number
   /** 被目标击杀的场次数 */
   deaths?: number
   /** 曾用名（按时间升序，不含当前昵称） */

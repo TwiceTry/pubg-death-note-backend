@@ -80,6 +80,10 @@
             class="kb-note warn"
             v-if="(suspect.suicideAfterTargets ?? 0) > 0"
           >{{ suspect.suicideAfterTargets }} 次在你死后 15 秒内、附近自杀</span>
+          <span
+            class="kb-note warn"
+            v-if="(suspect.logoutAfterTargets ?? 0) > 0"
+          >{{ suspect.logoutAfterTargets }} 次在你死后 15 秒内、附近直接退出游戏</span>
         </div>
         <div class="kb-row" v-if="(suspect.deaths ?? 0) > 0">
           <span class="kb-k">你击杀他</span>

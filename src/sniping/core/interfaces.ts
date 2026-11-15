@@ -45,6 +45,10 @@ export interface ISnipingTelemetryEvent {
   killer?: ITelemetryCharacter;
   /** 自杀/掉线退出时为 true（两者遥测里长得一样） */
   isSuicide?: boolean;
+  /** LogPlayerLogout 的登出者 */
+  accountId?: string;
+  /** 自杀时手里拿的武器（非空 = 真用武器自杀，区别于掉线） */
+  victimWeapon?: string | null;
   killerDamageInfo?: ITelemetryDamageInfo;
 
   // LogGameStatePeriodic
