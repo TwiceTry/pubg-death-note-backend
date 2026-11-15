@@ -779,6 +779,76 @@ export class PubgMatchService {
       ...(result as Record<string, unknown>),
     }),
   })
+  /**
+   * 重建狙击分析：清空全部结果，按当前算法重新分析每一场。
+   *
+   * 和「重解析全部」的区别：
+   *   重解析走 ingestMatch，已分析的场次会被 already-ingested 挡掉，
+   *   所以算法改动后用它**不会**生效。
+   *   重建先把状态和结果删干净，再逐场重算，这样新逻辑才会真正跑一遍。
+   *
+   * 纯本地操作（读 game-data 的 gz），不调 API。
+   */
+  @ExecutableTask({
+    type: 'sniping_rebuild',
+    async: true,
+    buildResult: (r) => ({
+      success: true,
+      message: `狙击分析重建完成：${(r as any)?.processed ?? 0} 场`,
+      ...(r as any),
+    }),
+  })
+  async rebuildSnipingAnalysis(): Promise<{
+    targets: number;
+    totalMatches: number;
+    processed: number;
+    failed: number;
+  }> {
+    const reset = await this.sniping.resetAllTargets();
+    this.logger.log(
+      `[重建] 已清空 ${reset.targets} 个目标：证据 ${reset.evidence} 条 / 嫌疑人 ${reset.suspects}`,
+    );
+
+    // ⚠️ 必须用数据库里的参赛记录，不能用 getPlayersMatchesBatch——
+    // 后者调的是 PUBG API，只返回玩家「最近的 100 场」，
+    // 实测只拿到 167 场（实际库里有 3375 场），重建完证据会掉 96%。
+    const userMatchRows = (await this.prisma.rawQuery(
+      `SELECT DISTINCT match_id AS matchId FROM user_matches`,
+    )) as Array<{ matchId: string }>;
+    const matchIds = userMatchRows.map((r) => r.matchId);
+
+    // 只分析有玩家参与的场次：其余场次的 target-absent 分支虽然快，
+    // 但仍要解压 2MB 遥测，3800 场白烧十分钟
+
+    this.logger.log(`[重建] 需要重新分析 ${matchIds.length} 场`);
+
+    let processed = 0;
+    let failed = 0;
+    for (const matchId of matchIds) {
+      getCurrentTaskContext()?.checkCancelled();
+      try {
+        const data = await this.getMatchOriginalData(matchId);
+        if (data.telemetryEvents?.length) {
+          await this.finalizeMatchProcessing(matchId, data);
+        }
+        processed++;
+      } catch (e) {
+        failed++;
+        this.logger.warn(`[重建] ${matchId.slice(0, 8)} 失败：${(e as Error)?.message ?? e}`);
+      }
+      const ctx = getCurrentTaskContext();
+      if (ctx && processed % 5 === 0) {
+        await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100));
+      }
+    }
+
+    this.releaseSnipingCaches();
+    await this.invalidateDeathNoteCache();
+    this.logger.log(`[重建] 完成：${processed}/${matchIds.length} 场，失败 ${failed}`);
+
+    return { targets: reset.targets, totalMatches: matchIds.length, processed, failed };
+  }
+
   async reparseAllTelemetryWithProgress(): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
     const deathNoteUsers = await this.generationService.findAll();
     const userIds = deathNoteUsers.filter(u => u.isGenerated).map(u => u.userId);

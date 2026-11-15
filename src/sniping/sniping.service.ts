@@ -196,6 +196,56 @@ export class SnipingService {
   // ---------------- 目标 ----------------
 
   /** 取得或创建目标（生成死亡笔记时调用） */
+  /**
+   * 彻底清空某个目标的全部分析结果（重建前调用）。
+   *
+   * 为什么要连算法状态一起删：状态里记着 processed 集合，
+   * 不清掉的话重建时每一场都会被 already-ingested 挡住，
+   * 新信号（圈外击杀 / 死后登出 / 死后自杀）根本算不出来。
+   */
+  async resetTargetState(targetId: number): Promise<void> {
+    // 先移出内存，避免后续请求又用回旧状态
+    this.detectors.delete(targetId);
+    const removed: Record<string, number> = {};
+
+    const [ev, su, tr] = await this.prisma.$transaction([
+      this.prisma.sniperMatchEvidence.deleteMany({ where: { suspect: { targetId } } }),
+      this.prisma.sniperSuspect.deleteMany({ where: { targetId } }),
+      this.prisma.sniperTransition.deleteMany({ where: { targetId } }),
+    ]);
+    removed.evidence = ev.count;
+    removed.suspects = su.count;
+    removed.transitions = tr.count;
+
+    // 状态文件 + 遗留的 stateBlob 一起清
+    this.removeStateFile(targetId);
+    await this.prisma.sniperTarget.update({
+      where: { id: targetId },
+      data: { stateBlob: null, processedMatches: 0, lastIngestAt: null },
+    });
+
+    this.logger.log(
+      `[狙击] 重置目标 ${targetId}：证据 ${removed.evidence} 条 / 嫌疑人 ${removed.suspects} / 档位变更 ${removed.transitions}`,
+    );
+  }
+
+  /** 重建前把所有目标清理一遍，返回清掉的条数 */
+  async resetAllTargets(): Promise<{ targets: number; evidence: number; suspects: number }> {
+    const targets = await this.prisma.sniperTarget.findMany({ select: { id: true } });
+    let evidence = 0;
+    let suspects = 0;
+    for (const t of targets) {
+      const beforeEv = await this.prisma.sniperMatchEvidence.count({
+        where: { suspect: { targetId: t.id } },
+      });
+      const beforeSu = await this.prisma.sniperSuspect.count({ where: { targetId: t.id } });
+      await this.resetTargetState(t.id);
+      evidence += beforeEv;
+      suspects += beforeSu;
+    }
+    return { targets: targets.length, evidence, suspects };
+  }
+
   async ensureTarget(userId: string, nickname: string) {
     return this.prisma.sniperTarget.upsert({
       where: { userId },

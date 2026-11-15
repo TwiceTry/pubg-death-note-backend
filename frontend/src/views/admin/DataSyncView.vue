@@ -32,6 +32,7 @@
         </div>
         <button class="btn btn-primary" :disabled="reparseRunning" @click="doReparseMatch">重解析单场</button>
         <button class="btn btn-secondary" :disabled="reparseRunning" @click="doReparseAll">重解析全部</button>
+        <button class="btn btn-danger" :disabled="reparseRunning" @click="doRebuildSniping">重建狙击分析</button>
         <ProgressBar :percent="reparseProgress" :visible="reparseRunning" />
         <div class="result-box" :class="reparseResultClass" v-if="reparseMessage">{{ reparseMessage }}</div>
       </div>
@@ -99,6 +100,7 @@ import {
   syncLocalMatches,
   reparseMatch,
   reparseAll,
+  rebuildSnipingAnalysis,
   fetchLocalMatches,
   fetchLocalMatchDetail,
   type LocalMatchDay,
@@ -252,6 +254,30 @@ async function doReparseMatch() {
     const data = await reparseMatch(matchId.value.trim())
     if (!data.success) throw new Error('创建任务失败')
     reparseStart(data.taskId)
+  } catch (e: any) {
+    reparseError.value = e.message
+  }
+}
+
+/**
+ * 重建狙击分析：清空所有分析结果后重新跑一遍。
+ * 算法改动后必须用它——「重解析全部」会被 already-ingested 挡掉，
+ * 新加入的信号（圈外击杀、死后登出等）算不出来。
+ */
+async function doRebuildSniping() {
+  const ok = confirm(
+    '将清空全部狙击分析结果并逐场重算。\n\n' +
+      '· 证据 / 嫌疑人 / 档位会先被删除\n' +
+      '· 纯本地重算，不消耗 API\n' +
+      '· 约 3400 场，预计 20~30 分钟\n' +
+      '· 期间狙击分析页没有数据\n\n' +
+      '确定继续？',
+  )
+  if (!ok) return
+  try {
+    const r = await rebuildSnipingAnalysis()
+    if (!r.taskId) throw new Error('创建任务失败')
+    reparseStart(r.taskId)
   } catch (e: any) {
     reparseError.value = e.message
   }

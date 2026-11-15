@@ -153,6 +153,16 @@ export class PubgTaskController {
    * 数据源是 nickname_history（13 万）而不是 users（只有已生成死亡笔记的那几个）：
    * 前者覆盖所有在比赛里出现过的账号。
    */
+  /**
+   * 重建狙击分析（清空重算）。
+   * 算法改动后必须用它——「重解析全部」会被 already-ingested 挡掉。
+   */
+  @Post('rebuild-sniping')
+  async rebuildSniping(): Promise<Record<string, any>> {
+    const result = (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
+    return this.successResponse(result, '狙击分析重建任务已创建');
+  }
+
   @Get('nicknames')
   async nicknames(
     @Query('page') page?: string,

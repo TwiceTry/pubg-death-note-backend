@@ -116,6 +116,12 @@ export async function retryAllFailedJobs(): Promise<{ success: boolean; count: n
   return res.json()
 }
 
+export async function rebuildSnipingAnalysis(): Promise<{ taskId: string; message?: string }> {
+  const res = await apiFetch('/tasks/rebuild-sniping', { method: 'POST' })
+  const d = await res.json()
+  return d.data || d
+}
+
 // ==================== 玩家名册 ====================
 
 export interface RosterRow {
