@@ -1006,100 +1006,120 @@ export class OnlineDetector {
     return llrPos + postLlr(st.dropHitCount ?? 0, n, Math.max(muDrop, 0.01));
   }
 
+  /** 榜单快照：全量计算 + 排序取前 N */
   snapshot(limit = 25): SuspectSnapshot[] {
-    const { upper } = boundaries(this.state.config);
-    const watchLine = upper * 0.6;
+    const snaps: SuspectSnapshot[] = [];
+    for (const st of Object.values(this.state.suspects)) {
+      snaps.push(this.buildSnapshot(st));
+    }
+    // 榜单按倍数排序（不饱和），同倍数再看分数与份额
+    snaps.sort((a, b) => b.llr - a.llr || b.score - a.score || b.shareTarget - a.shareTarget);
+    return snaps.slice(0, limit);
+  }
+
+  /**
+   * 只对指定玩家做快照，不排序。
+   *
+   * persist 只需要「本场与目标接触过的那几十人」，但原来用的是
+   * snapshot(1e9) —— 每场都把全部 13 万嫌疑人算一遍再 filter 掉 99.9%。
+   * 单场耗时因此随重建进度线性上涨（284ms → 1830ms），总体是 O(n²)。
+   */
+  snapshotOf(pids: Set<string>): SuspectSnapshot[] {
+    const out: SuspectSnapshot[] = [];
+    for (const pid of pids) {
+      const st = this.state.suspects[pid];
+      if (st) out.push(this.buildSnapshot(st));
+    }
+    return out;
+  }
+
+  /** 单个嫌疑人的指标计算（snapshot 与 snapshotOf 共用） */
+  private buildSnapshot(st: SuspectState): SuspectSnapshot {
     const at = this.state.clockAt;
-    return Object.values(this.state.suspects)
-      .map((st) => {
-        const eff = this.effLlr(st, at);
-        const meanP0 = st.pList.length ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length : 1;
-        const totalSec = st.nearTargetSec + st.nearOthersSec;
-        // 单一分数：排名维度与联合维度取较高者（都是"高于基线"的后验概率）
-        const muTop = meanP0;
-        const muJoint = st.jointPList.length
-          ? st.jointPList.reduce((x, y) => x + y, 0) / st.jointPList.length
-          : 1;
-        const score = Math.max(
-          postProbAbove(st.top1Count, st.specMatches, muTop),
-          st.jointMatches >= 2 ? postProbAbove(st.jointCount, st.jointMatches, muJoint) : 0,
-        );
-        // 证据强度（nats）= 排名/联合维度取较高者 + 落点维度（可加，实测互不替代）
-        // 落点基线 8.63%（人群），单次落点重合 LR≈9，是当前最强也最"零成本"的一维。
-        const llrTop1 = postLlr(st.top1Count, st.specMatches, muTop);
-        const llrJoint = st.jointMatches >= 2 ? postLlr(st.jointCount, st.jointMatches, muJoint) : 0;
-        const llrPos = Math.max(llrTop1, llrJoint);
-        // 说明：llr 与 llrOf() 必须等价（档位与排序同一口径）
-        // 落点维度的零假设用**逐场基准的均值**（不是全局常数，也不是逐场累加）。
-        // 实测（NOTES §23）：逐场累加 AP 49.3 < 均值基线 AP 51.2 —— 因为个别 μ 极低的
-        // 冷门局会把 LLR 抬得过高，等于放大噪声；用均值既保留了"按场热门度归一化"，
-        // 又不让单场极端值主导。
-        const muDrop =
-          st.dropPList && st.dropPList.length
-            ? st.dropPList.reduce((x, y) => x + y, 0) / st.dropPList.length
-            : MU_DROP;
-        const llrDrop = postLlr(st.dropHitCount ?? 0, st.specMatches, Math.max(muDrop, 0.01));
-        const llr = llrPos + llrDrop;
-        const jointOk = st.jointMatches >= this.state.joint.minHits && st.jointP < this.state.spec.alpha;
-        const alarming =
-          (st.specMatches >= this.state.spec.minMatches && st.specP < this.state.spec.alpha) || jointOk;
-        // 档位统一按 llr 切（与排序同一口径）。阈值来自人工标签实测（NOTES §24）：
-        //   llr>=30 → 11 人 / 精度 73% ；llr>=15 → 19 人 / 精度 58% / 召回 52%
-        // 统计显著性（specP/jointP）保留为证据字段，不再单独决定档位。
-        const scoreAlarm = llr >= LLR_ALARM;
-        const scoreWatch = llr >= LLR_WATCH;
-        const watching = scoreWatch;
-        // 预警层：两次落点重合 → 2 场即可列出（不是告警，是待人工扫一眼的名单）
-        const prelim = !scoreAlarm && st.earlyDropHits >= 2;
-        // ---- 击杀类硬规则：只抬档位，不参与 LLR 排序 ----
-        // 依据（榜单 181 人作正类，1,370 场）：
-        //   击杀>=2场次 → 95 人命中，90 人在榜（精度 95%），召回 28%→65%；
-        //   互相击杀（同局>=2 且双向）→ 49 人，全部在榜（精度 100%），召回→78%。
-        const killRepeat = (st.kills ?? 0) >= VERDICT_RULES.KILL_REPEAT_MIN;
-        const hardFarKills = (st.farKills ?? 0) >= VERDICT_RULES.FAR_KILL_MIN_COUNT;
-        const mutualKill =
-          (st.matches ?? 0) >= VERDICT_RULES.MUTUAL_KILL_MIN_MATCHES &&
-          (st.kills ?? 0) >= 1 &&
-          (st.deaths ?? 0) >= 1;
-        // 圈外击杀：只在「已经被盯上」的人身上加一档。
-        // 单独拿它抬 normal 会误伤——被毒圈逼着反击一枪也会命中这个判定。
-        // 三种「已观测者的补充证据」，权重从高到低：
-        //   活着登出（正常人不会在队友还活着时退） = 圈外击杀（甘愿掉血追人）
-        //   > 用武器自杀（含少量掉线噪音，不参与抬档）
-        const strongEvidence =
-          (st.outOfZoneKills ?? 0) >= 1 || (st.logoutAfterTargets ?? 0) >= 1;
-        const outOfZoneUpgrade = prelim && strongEvidence;
-        const level: SuspectSnapshot['level'] = scoreAlarm
-          ? 'alarm'
-          : watching || killRepeat || hardFarKills || mutualKill || outOfZoneUpgrade
-            ? 'watch'
-            : prelim
-              ? 'prelim'
-              : 'normal';
-        return {
-          ...st,
-          score,
-          llr,
-          llrTop1,
-          llrJoint,
-          llrDrop,
-          effLlr: eff,
-          meanNeighbours: meanP0 > 0 ? 1 / meanP0 : 0,
-          meanP0,
-          shareTarget: totalSec > 0 ? st.nearTargetSec / totalSec : 0,
-          meanLagRatio: st.lagRatioN > 0 ? st.lagRatioSum / st.lagRatioN : null,
-          meanTowardRate: st.towardN > 0 ? st.towardSum / st.towardN : null,
-          meanDwellShare: st.dwellShareN > 0 ? st.dwellShareSum / st.dwellShareN : null,
-          approachShare:
-            st.closeBySuspectTotal + st.closeByTargetTotal > 0
-              ? st.closeBySuspectTotal / (st.closeBySuspectTotal + st.closeByTargetTotal)
-              : null,
-          level,
-        };
-      })
-      // 榜单按倍数排序（不饱和），同倍数再看分数与份额
-      .sort((a, b) => b.llr - a.llr || b.score - a.score || b.shareTarget - a.shareTarget)
-      .slice(0, limit);
+    const eff = this.effLlr(st, at);
+    const meanP0 = st.pList.length ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length : 1;
+    const totalSec = st.nearTargetSec + st.nearOthersSec;
+    // 单一分数：排名维度与联合维度取较高者（都是"高于基线"的后验概率）
+    const muTop = meanP0;
+    const muJoint = st.jointPList.length
+      ? st.jointPList.reduce((x, y) => x + y, 0) / st.jointPList.length
+      : 1;
+    const score = Math.max(
+      postProbAbove(st.top1Count, st.specMatches, muTop),
+      st.jointMatches >= 2 ? postProbAbove(st.jointCount, st.jointMatches, muJoint) : 0,
+    );
+    // 证据强度（nats）= 排名/联合维度取较高者 + 落点维度（可加，实测互不替代）
+    // 落点基线 8.63%（人群），单次落点重合 LR≈9，是当前最强也最"零成本"的一维。
+    const llrTop1 = postLlr(st.top1Count, st.specMatches, muTop);
+    const llrJoint = st.jointMatches >= 2 ? postLlr(st.jointCount, st.jointMatches, muJoint) : 0;
+    const llrPos = Math.max(llrTop1, llrJoint);
+    // 说明：llr 与 llrOf() 必须等价（档位与排序同一口径）
+    // 落点维度的零假设用**逐场基准的均值**（不是全局常数，也不是逐场累加）。
+    // 实测（NOTES §23）：逐场累加 AP 49.3 < 均值基线 AP 51.2 —— 因为个别 μ 极低的
+    // 冷门局会把 LLR 抬得过高，等于放大噪声；用均值既保留了"按场热门度归一化"，
+    // 又不让单场极端值主导。
+    const muDrop =
+      st.dropPList && st.dropPList.length
+        ? st.dropPList.reduce((x, y) => x + y, 0) / st.dropPList.length
+        : MU_DROP;
+    const llrDrop = postLlr(st.dropHitCount ?? 0, st.specMatches, Math.max(muDrop, 0.01));
+    const llr = llrPos + llrDrop;
+    const jointOk = st.jointMatches >= this.state.joint.minHits && st.jointP < this.state.spec.alpha;
+    const alarming =
+      (st.specMatches >= this.state.spec.minMatches && st.specP < this.state.spec.alpha) || jointOk;
+    // 档位统一按 llr 切（与排序同一口径）。阈值来自人工标签实测（NOTES §24）：
+    //   llr>=30 → 11 人 / 精度 73% ；llr>=15 → 19 人 / 精度 58% / 召回 52%
+    // 统计显著性（specP/jointP）保留为证据字段，不再单独决定档位。
+    const scoreAlarm = llr >= LLR_ALARM;
+    const scoreWatch = llr >= LLR_WATCH;
+    const watching = scoreWatch;
+    // 预警层：两次落点重合 → 2 场即可列出（不是告警，是待人工扫一眼的名单）
+    const prelim = !scoreAlarm && st.earlyDropHits >= 2;
+    // ---- 击杀类硬规则：只抬档位，不参与 LLR 排序 ----
+    // 依据（榜单 181 人作正类，1,370 场）：
+    //   击杀>=2场次 → 95 人命中，90 人在榜（精度 95%），召回 28%→65%；
+    //   互相击杀（同局>=2 且双向）→ 49 人，全部在榜（精度 100%），召回→78%。
+    const killRepeat = (st.kills ?? 0) >= VERDICT_RULES.KILL_REPEAT_MIN;
+    const hardFarKills = (st.farKills ?? 0) >= VERDICT_RULES.FAR_KILL_MIN_COUNT;
+    const mutualKill =
+      (st.matches ?? 0) >= VERDICT_RULES.MUTUAL_KILL_MIN_MATCHES &&
+      (st.kills ?? 0) >= 1 &&
+      (st.deaths ?? 0) >= 1;
+    // 圈外击杀：只在「已经被盯上」的人身上加一档。
+    // 单独拿它抬 normal 会误伤——被毒圈逼着反击一枪也会命中这个判定。
+    // 三种「已观测者的补充证据」，权重从高到低：
+    //   活着登出（正常人不会在队友还活着时退） = 圈外击杀（甘愿掉血追人）
+    //   > 用武器自杀（含少量掉线噪音，不参与抬档）
+    const strongEvidence =
+      (st.outOfZoneKills ?? 0) >= 1 || (st.logoutAfterTargets ?? 0) >= 1;
+    const outOfZoneUpgrade = prelim && strongEvidence;
+    const level: SuspectSnapshot['level'] = scoreAlarm
+      ? 'alarm'
+      : watching || killRepeat || hardFarKills || mutualKill || outOfZoneUpgrade
+        ? 'watch'
+        : prelim
+          ? 'prelim'
+          : 'normal';
+    return {
+      ...st,
+      score,
+      llr,
+      llrTop1,
+      llrJoint,
+      llrDrop,
+      effLlr: eff,
+      meanNeighbours: meanP0 > 0 ? 1 / meanP0 : 0,
+      meanP0,
+      shareTarget: totalSec > 0 ? st.nearTargetSec / totalSec : 0,
+      meanLagRatio: st.lagRatioN > 0 ? st.lagRatioSum / st.lagRatioN : null,
+      meanTowardRate: st.towardN > 0 ? st.towardSum / st.towardN : null,
+      meanDwellShare: st.dwellShareN > 0 ? st.dwellShareSum / st.dwellShareN : null,
+      approachShare:
+        st.closeBySuspectTotal + st.closeByTargetTotal > 0
+          ? st.closeBySuspectTotal / (st.closeBySuspectTotal + st.closeByTargetTotal)
+          : null,
+      level,
+    };
   }
 
   /**

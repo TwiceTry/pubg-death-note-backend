@@ -61,7 +61,12 @@ export class SnipingService {
       where: { id: targetId },
       data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
     });
-    this.writeStateFile(targetId, gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8')));
+    // level 1：压缩率降到约 6x（22MB → 38MB），但压缩耗时降到 1/4。
+    // 状态文件只在启动时读一次，写却是每批一次，所以宁可文件大也不要在写路径上耗时间。
+    this.writeStateFile(
+      targetId,
+      gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8'), { level: 1 }),
+    );
   }
 
   /**
@@ -667,9 +672,10 @@ export class SnipingService {
     prevNickname: Map<string, string>,
     playedAt: number | null,
   ): Promise<IngestResult['transitions']> {
-    const all = det.snapshot(1e9);
+    // 只算「本场接触过的人」，不要对全部 13 万嫌疑人做快照——
+    // 那是 O(总人数) 的每场开销，重建时会随进度线性变慢（实测 284ms → 1830ms）
+    const touched = det.snapshotOf(contactPids);
     // 不再要求 specMatches>0：纯远距离击杀者 specMatches 可能为 0，但仍需落库
-    const touched = all.filter((s) => contactPids.has(s.userId));
 
     const transitions: IngestResult['transitions'] = [];
     const seen = playedAt ? new Date(playedAt) : new Date();

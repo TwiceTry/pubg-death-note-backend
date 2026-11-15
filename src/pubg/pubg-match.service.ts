@@ -827,8 +827,8 @@ export class PubgMatchService {
 
     // ⚠️ 必须开批量模式：不开的话每场 ingest 结束都要写一次算法状态文件
     // （238MB JSON 压缩成 22MB + 落盘），实测单场 3.5 秒里有 3 秒花在这上面。
-    // 批量模式下每 100 场落一次，单场降到 0.5 秒左右。
-    // 代价：崩溃最多丢 100 场的进度，重跑即可（分析幂等）。
+    // 批量模式下每 500 场落一次（每 100 场太频繁：一次落盘要 gzip 238MB）。
+    // 代价：崩溃最多丢 500 场进度，重跑这 500 场约 2 分钟（分析幂等）。
     this.sniping.setBatchMode(true);
     try {
       for (const matchId of matchIds) {
@@ -847,7 +847,7 @@ export class PubgMatchService {
         if (ctx && processed % 5 === 0) {
           await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100));
         }
-        if (processed % 100 === 0) {
+        if (processed % 500 === 0) {
           await this.sniping.flushAllStates().catch(() => undefined);
           this.logger.log(`[重建] 进度 ${processed}/${matchIds.length}，已落盘状态`);
         }
