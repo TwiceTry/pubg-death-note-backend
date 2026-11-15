@@ -113,10 +113,8 @@ export class ScheduledTaskService implements OnModuleInit {
    * 范围是「id ↔ 昵称对应表」（nickname_history）里的全部账号，
    * 不是某个 target 的嫌疑人——改名这件事和谁盯着谁无关。
    *
-   * 13 万账号按 10 个一批、每批 7 秒，一轮要 25 小时，不可能一次跑完。
-   * 所以按 lastCheckedAt 轮转：每次取最久没查的 N 个，跑完写回时间戳，
-   * 下一轮自然轮到后面的。默认 800 个 ≈ 9 分钟，适合每小时触发；
-   * 想更快就把 cron 调密或把 batchSize 调大（注意 API 额度）。
+   * 范围实测 526 人（525 有档位 + 1 个已生成玩家），10 个一批约 6 分钟，
+   * 一次就能跑完；仍保留按 lastCheckedAt 轮转的写法，将来范围变大也不会失控。
    */
   async executeNicknameRefresh(batchSize = 800): Promise<{ changed: number; checked: number }> {
     // 和增量更新共用同一个 Bottleneck（每个 token 一个）。
@@ -134,13 +132,22 @@ export class ScheduledTaskService implements OnModuleInit {
     this.nicknameRefreshRunning = true;
     const started = Date.now();
 
+    // 巡检范围：有档位的嫌疑人 + 已生成死亡笔记的玩家。
+    //
+    // 不取「有狙击证据的人」——evidence 只要求"同场"，覆盖 13.1 万条，
+    // 等于全量。真正需要维护的是有分析结论的（prelim 及以上，实测 525 人）；
+    // normal 档的改名会在下次解析该场时由 ingest 自动同步，不需要主动巡检。
     const rows = (await this.prisma.rawQuery(
-      `SELECT h.pubgId AS pubgId,
+      `SELECT t.pubgId AS pubgId,
               (SELECT nickname FROM nickname_history h2
-                WHERE h2.pubgId = h.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
-       FROM (SELECT DISTINCT pubgId FROM nickname_history
-              WHERE pubgId NOT LIKE 'Monster.%') h
-       LEFT JOIN nickname_check_state s ON s.pubgId = h.pubgId
+                WHERE h2.pubgId = t.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
+       FROM (
+         SELECT suspectUserId AS pubgId FROM sniper_suspects
+           WHERE level IN ('alarm', 'watch', 'prelim')
+         UNION
+         SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
+       ) t
+       LEFT JOIN nickname_check_state s ON s.pubgId = t.pubgId
        ORDER BY COALESCE(s.lastCheckedAt, 0) ASC
        LIMIT ?`,
       batchSize,
@@ -291,9 +298,14 @@ export class ScheduledTaskService implements OnModuleInit {
     });
     for (const u of dbUsers) nicknameById.set(u.pubgId, u.nickname);
 
-    // 巡检每轮要覆盖多少账号（前端据此算"几轮跑完"）
+    // 巡检实际覆盖多少人（有档位 + 已生成玩家）
     const rosterRow = (await this.prisma.rawQuery(
-      `SELECT COUNT(DISTINCT pubgId) AS n FROM nickname_history WHERE pubgId NOT LIKE 'Monster.%'`,
+      `SELECT COUNT(*) AS n FROM (
+         SELECT suspectUserId AS pubgId FROM sniper_suspects
+           WHERE level IN ('alarm','watch','prelim')
+         UNION
+         SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
+       )`,
     )) as Array<{ n: any }>;
     const rosterTotal = Number(rosterRow[0]?.n ?? 0);
 
