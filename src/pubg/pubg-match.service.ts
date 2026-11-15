@@ -813,7 +813,12 @@ export class PubgMatchService {
     // 后者调的是 PUBG API，只返回玩家「最近的 100 场」，
     // 实测只拿到 167 场（实际库里有 3375 场），重建完证据会掉 96%。
     const userMatchRows = (await this.prisma.rawQuery(
-      `SELECT DISTINCT match_id AS matchId FROM user_matches`,
+      // 必须按时间排序：分析是累积的，顺序不同会导致落盘边界不同，
+      // 同一份数据两次重建出来的 LLR 会有微小差异（实测三次结果不一致）。
+      `SELECT DISTINCT um.match_id AS matchId
+         FROM user_matches um
+         JOIN "Match" m ON m.id = um.match_id
+        ORDER BY m.playedAt ASC`,
     )) as Array<{ matchId: string }>;
     const matchIds = userMatchRows.map((r) => r.matchId);
 
