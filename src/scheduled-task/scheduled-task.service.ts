@@ -19,6 +19,9 @@ export class ScheduledTaskService implements OnModuleInit {
   /** 防重入：上一次增量还没跑完就不再叠加新的 */
   private dailyIncrementalRunning = false;
 
+  /** 巡检是否在跑（同样要防重入，且要让增量知道） */
+  private nicknameRefreshRunning = false;
+
   constructor(
     private prisma: PrismaService,
     private taskService: TaskService,
@@ -59,7 +62,7 @@ export class ScheduledTaskService implements OnModuleInit {
     });
     if (!nickCfg) {
       nickCfg = await this.prisma.scheduledTaskConfig.create({
-        data: { id: 'nickname_refresh', type: 'nickname_refresh', cron: '0 3 * * *', enabled: true },
+        data: { id: 'nickname_refresh', type: 'nickname_refresh', cron: '30 3 * * *', enabled: true },
       });
     }
     if (nickCfg.enabled) {
@@ -116,6 +119,19 @@ export class ScheduledTaskService implements OnModuleInit {
    * 想更快就把 cron 调密或把 batchSize 调大（注意 API 额度）。
    */
   async executeNicknameRefresh(batchSize = 800): Promise<{ changed: number; checked: number }> {
+    // 和增量更新共用同一个 Bottleneck（每个 token 一个）。
+    // 巡检不是实时需求，增量在跑就让路——否则两边排队，
+    // 用户看着"增量跑了一半卡住"，实际在等巡检的 80 个请求。
+    if (this.dailyIncrementalRunning) {
+      this.logger.warn('Nickname refresh skipped: incremental update is running');
+      return { changed: 0, checked: 0 };
+    }
+
+    if (this.nicknameRefreshRunning) {
+      this.logger.warn('Nickname refresh already running, skip');
+      return { changed: 0, checked: 0 };
+    }
+    this.nicknameRefreshRunning = true;
     const started = Date.now();
 
     const rows = (await this.prisma.rawQuery(
@@ -208,6 +224,7 @@ export class ScheduledTaskService implements OnModuleInit {
       data: { lastRun: new Date() },
     });
 
+    this.nicknameRefreshRunning = false;
     this.logger.log(
       `Nickname refresh done: checked ${checkedIds.length}, changed ${changed}, ` +
         `${((Date.now() - started) / 1000).toFixed(0)}s`,
@@ -258,7 +275,7 @@ export class ScheduledTaskService implements OnModuleInit {
   async listConfigs() {
     await Promise.all([
       this.ensureConfig('daily_incremental', '0 * * * *'),
-      this.ensureConfig('nickname_refresh', '0 3 * * *'),
+      this.ensureConfig('nickname_refresh', '30 3 * * *'),
     ]);
     const configs = await this.prisma.scheduledTaskConfig.findMany({ orderBy: { type: 'asc' } });
     const users = await this.prisma.deathNoteGeneration.findMany({
@@ -274,7 +291,22 @@ export class ScheduledTaskService implements OnModuleInit {
     });
     for (const u of dbUsers) nicknameById.set(u.pubgId, u.nickname);
 
+    // 巡检每轮要覆盖多少账号（前端据此算"几轮跑完"）
+    const rosterRow = (await this.prisma.rawQuery(
+      `SELECT COUNT(DISTINCT pubgId) AS n FROM nickname_history WHERE pubgId NOT LIKE 'Monster.%'`,
+    )) as Array<{ n: any }>;
+    const rosterTotal = Number(rosterRow[0]?.n ?? 0);
+
+    // 已巡检过多少个（进度）
+    const checkedRow = (await this.prisma.rawQuery(
+      `SELECT COUNT(*) AS n FROM nickname_check_state`,
+    )) as Array<{ n: any }>;
+    const checkedTotal = Number(checkedRow[0]?.n ?? 0);
+
     return {
+      rosterTotal,
+      checkedTotal,
+      refreshBatchSize: 800,
       configs: configs.map((c) => ({
         type: c.type,
         cron: c.cron,
@@ -292,7 +324,9 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private isRunning(type: string): boolean {
-    return type === 'daily_incremental' ? this.dailyIncrementalRunning : false;
+    if (type === 'daily_incremental') return this.dailyIncrementalRunning;
+    if (type === 'nickname_refresh') return this.nicknameRefreshRunning;
+    return false;
   }
 
   /**

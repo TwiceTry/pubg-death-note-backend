@@ -43,6 +43,12 @@
                 <div class="t-desc" v-if="c.scopeType === 'selected'">
                   已选 {{ c.scopeUsers.length }} 人
                 </div>
+                <div class="t-desc" v-if="c.type === 'nickname_refresh' && rosterTotal">
+                  每轮 {{ refreshBatchSize }} 人 ≈
+                  {{ Math.round((refreshBatchSize / 10) * 7 / 60) }} 分钟；
+                  共 {{ rosterTotal.toLocaleString() }} 个账号 →
+                  {{ Math.ceil(rosterTotal / refreshBatchSize) }} 轮跑完
+                </div>
               </td>
               <td class="mono">{{ c.lastRun ? shortTs(c.lastRun) : '从未' }}</td>
               <td>
@@ -152,6 +158,9 @@ const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 const editing = ref('')
+const rosterTotal = ref(0)
+const checkedTotal = ref(0)
+const refreshBatchSize = ref(800)
 
 const draft = reactive({
   cron: '',
@@ -225,9 +234,12 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const data = await fetchScheduledTasks()
+    const data: any = await fetchScheduledTasks()
     configs.value = data.configs || []
     users.value = data.users || []
+    rosterTotal.value = data.rosterTotal || 0
+    checkedTotal.value = data.checkedTotal || 0
+    refreshBatchSize.value = data.refreshBatchSize || 800
   } catch (e: any) {
     error.value = e?.message || '加载失败'
   } finally {
