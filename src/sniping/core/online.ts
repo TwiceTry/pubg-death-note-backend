@@ -60,9 +60,9 @@ export interface MatchContact {
   killedTarget: boolean;
   /** 击杀发生时自己在圈外、目标在圈内 */
   outOfZoneKill?: boolean;
-  /** 目标死后 15 秒内、200 米内用武器自杀 */
+  /** 目标死后 25 秒内、200 米内用武器自杀 */
   suicideAfterTarget?: boolean;
-  /** 目标死后 15 秒内、200 米内「还活着却登出」（比自杀更强的信号） */
+  /** 目标死后 25 秒内、200 米内「还活着却登出」（比自杀更强的信号） */
   logoutAfterTarget?: boolean;
   /** 击杀目标时的距离（米）；非击杀为 null，用于远杀硬规则 */
   killDistM: number | null;
@@ -225,9 +225,9 @@ export interface SuspectState {
    * 单独用它抬 normal 会误伤——被毒圈逼着往圈里打一枪也会落进这个判定。
    */
   outOfZoneKills?: number;
-  /** 目标死后 15 秒内、200 米内用武器自杀的场次数 */
+  /** 目标死后 25 秒内、200 米内用武器自杀的场次数 */
   suicideAfterTargets?: number;
-  /** 目标死后 15 秒内、200 米内活着登出的场次数 */
+  /** 目标死后 25 秒内、200 米内活着登出的场次数 */
   logoutAfterTargets?: number;
   deaths: number;
 
@@ -516,10 +516,14 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     const killDistM = killRecs.length ? Math.max(...killRecs.map((k) => k.dist ?? 0)) : null;
     const outOfZoneKill = killRecs.some((k) => k.killerOutsideZone);
 
-    // 目标死亡后 15 秒内、200 米内的两种「反常收尾」：
+    // 目标死亡后 25 秒内、200 米内的两种「反常收尾」：
     //   ① 还活着却登出  —— 权重高（正常人不会在还有队友要打的时候退）
     //   ② 用武器自杀    —— 权重低（含掉线的 isSuicide 更弱，这里只认带武器的）
-    const AFTER_TARGET_MS = 15_000;
+    // 阈值来自实测（70 场 / 目标死亡 68 次 / 事件 11 次）：
+    //   15s+200m → 3 次；20s+200m → 4 次；25s+200m → 5 次；
+    //   继续放宽到 30s+300m、60s+500m 仍是 5 次（已饱和）。
+    // 所以 25 秒是这个信号的自然边界——再往后不是"跟着你死"，只是巧合。
+    const AFTER_TARGET_MS = 25_000;
     const AFTER_TARGET_M = 200;
 
     const targetDeaths = signals.kills.filter((k) => k.victim === targetId && !k.isSuicide);
