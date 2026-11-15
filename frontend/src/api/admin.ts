@@ -122,6 +122,16 @@ export async function rebuildSnipingAnalysis(): Promise<{ taskId: string; messag
   return d.data || d
 }
 
+/** 新建玩家：只建记录，不调 API（昵称解析只查本地库） */
+export async function initDeathNotePlayer(
+  nickname: string,
+): Promise<{ success: boolean; message?: string; userId?: string; nickname?: string }> {
+  const res = await apiFetch(`/tasks/death-note/${encodeURIComponent(nickname)}/init`, {
+    method: 'POST',
+  })
+  return res.json()
+}
+
 // ==================== 玩家名册 ====================
 
 export interface RosterRow {

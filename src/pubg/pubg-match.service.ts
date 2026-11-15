@@ -599,8 +599,12 @@ export class PubgMatchService {
       return { success: true, message: 'No local match files found', totalMatches: 0, processedMatches: 0, newMatches: 0, updatedMatches: 0, newUserMatches: 0, newKillEvents: 0 };
     }
 
+    // 不筛 isGenerated：新建的玩家（只有记录、还没数据）也要能用本地文件补齐。
+    // 之前只处理 isGenerated=true，导致「先新建再同步」永远同步不了——
+    // 而 isGenerated 恰恰要等同步出数据后才置位，是同一个死锁模式。
     const deathNoteUsers = await this.generationService.findAll();
-    const deathNoteUserIds = new Set(deathNoteUsers.filter(u => u.isGenerated).map(u => u.userId));
+    const pendingUsers = deathNoteUsers.filter((u) => !u.isGenerated).map((u) => u.userId);
+    const deathNoteUserIds = new Set(deathNoteUsers.map((u) => u.userId));
 
     let processedMatches = 0;
     let newMatches = 0;
@@ -656,12 +660,27 @@ export class PubgMatchService {
     this.sniping.setBatchMode(false);
     await this.sniping.flushAllStates().catch(() => undefined);
 
+    // 补齐了数据的待生成玩家 → 标记为已生成
+    let promoted = 0;
+    for (const uid of pendingUsers) {
+      const n = await this.prisma.userMatch.count({ where: { userId: uid } });
+      if (!n) continue;
+      await this.prisma.deathNoteGeneration.updateMany({
+        where: { userId: uid },
+        data: { isGenerated: true },
+      });
+      promoted++;
+      this.logger.log(`[同步] ${uid.slice(0, 18)} 本地数据补齐 ${n} 场，标记为已生成`);
+    }
+
     // 清除所有受影响用户的死亡笔记缓存
     await this.invalidateDeathNoteCache();
 
     return {
       success: true,
-      message: `Local match sync completed: ${processedMatches}/${totalMatches} matches`,
+      message:
+        `Local match sync completed: ${processedMatches}/${totalMatches} matches` +
+        (promoted ? `，${promoted} 个新玩家已补齐数据` : ''),
       totalMatches,
       processedMatches,
       newMatches,

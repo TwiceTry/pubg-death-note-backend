@@ -3,7 +3,9 @@
     <div class="page-head">
       <div>
         <h2>玩家</h2>
-        <p class="page-sub">新建玩家，或对已有玩家执行增量 / 重新拉取 / 删除</p>
+        <p class="page-sub">
+          新建玩家，或对已有玩家执行增量 / 重新拉取 / 删除
+        </p>
       </div>
     </div>
 
@@ -20,8 +22,11 @@
             placeholder="输入 PUBG 昵称"
             @keyup.enter="doGenerate"
           />
+          <button class="btn" :disabled="running || !nickname.trim()" @click="doInit">
+            新建（用本地数据）
+          </button>
           <button class="btn btn-primary" :disabled="running || !nickname.trim()" @click="doGenerate">
-            初次生成
+            直接生成（走 API）
           </button>
         </div>
         <ProgressBar :percent="progress" :visible="running" />
@@ -110,7 +115,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
-import { generateDeathNote, incrementalUpdate, forceGenerate, deleteDeathNote } from '@/api/admin'
+import { generateDeathNote, incrementalUpdate, forceGenerate, deleteDeathNote, initDeathNotePlayer } from '@/api/admin'
 import ProgressBar from '@/components/ProgressBar.vue'
 
 const store = useAdminStore()
@@ -143,6 +148,23 @@ function validateNickname(): boolean {
     return false
   }
   return true
+}
+
+/**
+ * 新建：只建记录，不调 API、不拉数据。
+ * 之后由「数据」页的「同步本地数据」用 game-data 补齐——适合复制了
+ * 数据目录到新环境、但不想立刻消耗 API 额度的场景。
+ */
+async function doInit() {
+  if (!validateNickname()) return
+  try {
+    const r = await initDeathNotePlayer(nickname.value.trim())
+    if (!r.success) throw new Error(r.message || '新建失败')
+    manualMessage.value = r.message || '已新建'
+    await store.loadDeathNoteRecords()
+  } catch (e: any) {
+    error.value = e.message
+  }
 }
 
 async function doGenerate() {

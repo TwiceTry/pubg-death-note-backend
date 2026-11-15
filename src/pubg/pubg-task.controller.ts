@@ -157,6 +157,23 @@ export class PubgTaskController {
    * 重建狙击分析（清空重算）。
    * 算法改动后必须用它——「重解析全部」会被 already-ingested 挡掉。
    */
+  /**
+   * 新建玩家死亡笔记（只建记录，不调 API、不拉数据）。
+   *
+   * 用途：复制了 game-data 之后先建好笔记，再用「同步本地数据」补齐，
+   * 全程零 API 消耗。昵称到 accountId 的解析只查本地库。
+   */
+  @Post('death-note/:nickname/init')
+  async initDeathNote(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+    try {
+      const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
+      return this.successResponse(r, `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`);
+    } catch (e) {
+      const msg = (e as Error)?.message ?? String(e);
+      return { success: false, message: msg };
+    }
+  }
+
   @Post('rebuild-sniping')
   async rebuildSniping(): Promise<Record<string, any>> {
     const result = (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;

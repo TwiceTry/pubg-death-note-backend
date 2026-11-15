@@ -17,6 +17,7 @@ import { DeathNoteProgressService } from './pubg-death-note-progress.service';
 import { DeathNoteGenerationService } from './death-note-generation.service';
 import { UserMatchService } from './user-match.service';
 import { KillEventService } from './kill-event.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 // ============================================================
 // 类型定义
@@ -40,6 +41,7 @@ export class PubgDeathNoteService {
     private readonly progressService: DeathNoteProgressService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly userMatchService: UserMatchService,
+    private readonly prisma: PrismaService,
     private readonly killEventService: KillEventService,
     private readonly logger: DualOutputLoggerService,
   ) {}
@@ -375,6 +377,63 @@ export class PubgDeathNoteService {
   /**
    * 根据昵称获取用户 ID（仅查询数据库）
    */
+  /**
+   * 只建死亡笔记记录，不拉任何比赛（不调 API）。
+   *
+   * 为什么需要它：从别的环境复制了 game-data 之后，用户想先用本地数据
+   * 建好笔记，再决定要不要走 API 补最新对局。而原来的「初次生成」
+   * 第一步就是调 API 拿比赛列表——本地明明有全量数据也用不上。
+   *
+   * 昵称到 accountId 的解析优先查本地：
+   *   users（生成过的玩家）→ nickname_history（所有出现过的账号）
+   * 都查不到才提示走「直接生成」（那条路会调 API 按昵称反查）。
+   */
+  async initDeathNotePlayer(
+    nickname: string,
+  ): Promise<{ userId: string; nickname: string; source: 'local' }> {
+    const localId = await this.resolveUserIdLocally(nickname);
+    if (!localId) {
+      throw new Error(
+        `本地没有「${nickname}」的记录（users / nickname_history 均未命中）。请用「直接生成」走 API 反查。`,
+      );
+    }
+
+    const gen = await this.generationService.findByUserId(localId);
+    if (gen?.isGenerated) {
+      throw new Error(`「${nickname}」已生成死亡笔记，请直接做增量更新`);
+    }
+    if (!gen) {
+      await this.generationService.create(localId, { isGenerated: false });
+    }
+
+    this.logger.log(`[新建] ${nickname} → ${localId}（仅建记录，未拉数据）`);
+    return { userId: localId, nickname, source: 'local' };
+  }
+
+  /** 昵称 → accountId，只查本地库 */
+  async resolveUserIdLocally(nickname: string): Promise<string | null> {
+    const n = (nickname || '').trim();
+    if (!n) return null;
+
+    // 1) 已生成过的玩家（users 表有昵称）
+    const user = await this.prisma.user.findFirst({
+      where: { nickname: { equals: n } },
+      select: { pubgId: true },
+    });
+    if (user?.pubgId) return user.pubgId;
+
+    // 2) 昵称历史里的当前昵称（覆盖所有在比赛里出现过的账号）
+    const hist = (await this.prisma.rawQuery(
+      // 排除 AI 怪物（Monster.Bear-1 之类）——它们也在昵称表里，
+      // 名字还重得离谱（"Bear" 对应三个 id），不加过滤会建出无意义的目标
+      `SELECT pubgId FROM nickname_history
+        WHERE nickname = ? AND isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'
+        ORDER BY lastSeenAt DESC LIMIT 1`,
+      n,
+    )) as Array<{ pubgId: string }>;
+    return hist[0]?.pubgId ?? null;
+  }
+
   async getUserIdByNickname(nickname: string): Promise<string | null> {
     return this.userService.getUserIdByNickname(nickname);
   }
