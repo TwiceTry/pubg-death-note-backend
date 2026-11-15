@@ -3,7 +3,7 @@
     <div class="match-header" @click="expanded = !expanded">
       <div class="match-info">
         <span class="match-map">{{ i18n.translateMap(match.mapName) }}</span>
-        <span class="match-mode">{{ i18n.translateMode(match.gameMode) }}</span>
+        <span class="match-mode" :title="modeInfo.detail">{{ modeInfo.label }}</span>
         <span class="match-time">{{ formatDate(match.matchTime) }}</span>
         <!-- 非普通匹配才标注（official 占 97%，满屏标签反而干扰） -->
         <span v-if="typeTag" class="type-tag" :class="match.matchType">{{ typeTag }}</span>
@@ -80,7 +80,7 @@ const props = defineProps<{
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
-const { formatDate, isArcadeMode } = useFormat()
+const { formatDate, isArcadeMode, parseMode } = useFormat()
 const expanded = ref(false)
 
 /** 只有非 official 才显示类型标签 */
@@ -95,6 +95,9 @@ const typeTag = computed(() => {
   const t = props.match.matchType || ''
   return TYPE_TAG[t] || ''
 })
+
+/** 结构化模式：队伍 + 视角（如「四排 TPP」），悬停给完整串 */
+const modeInfo = computed(() => parseMode(props.match.gameMode, props.match.matchType))
 
 const isArcade = computed(() => isArcadeMode(props.match.gameMode))
 

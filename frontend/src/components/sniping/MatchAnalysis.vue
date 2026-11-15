@@ -74,7 +74,7 @@
                 <div class="mr-top">
                   <span class="time">{{ fmtTime(m.playedAt) }}</span>
                   <span class="map">{{ i18n.translateMap(m.mapName || '') || '未知地图' }}</span>
-                  <span class="mode">{{ i18n.translateMode(m.gameMode || '') || '' }}</span>
+                  <span class="mode" :title="parseMode(m.gameMode, m.matchType).detail">{{ parseMode(m.gameMode, m.matchType).label }}</span>
                   <span v-if="m.won" class="place win">🏆 第 1</span>
                   <span v-else-if="m.ranking" class="place">#{{ m.ranking }}</span>
                 </div>
@@ -197,6 +197,7 @@ import LevelTag from '@/components/sniping/LevelTag.vue'
 import SignalBadges from '@/components/sniping/SignalBadges.vue'
 import { durText } from '@/utils/sniping'
 import { useI18nStore } from '@/stores/i18n'
+import { useFormat } from '@/composables/useFormat'
 
 const props = defineProps<{
   nickname: string
@@ -209,6 +210,7 @@ const props = defineProps<{
 
 const router = useRouter()
 const i18n = useI18nStore()
+const { parseMode } = useFormat()
 
 const rows = ref<SnipingMatchSummary[]>([])
 const loading = ref(false)

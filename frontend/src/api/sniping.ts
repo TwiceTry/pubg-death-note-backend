@@ -116,6 +116,8 @@ export interface SnipingMatchSummary {
   playedAt: string
   mapName?: string | null
   gameMode?: string | null
+  /** 对局类型：official / competitive / event / arcade / ... */
+  matchType?: string | null
   /** 该场我的排名 */
   ranking?: number | null
   won?: boolean
