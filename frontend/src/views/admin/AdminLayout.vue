@@ -77,6 +77,7 @@ const navItems = [
   { to: '/admin', label: '概览', icon: '◱', match: ['admin', 'admin-overview'] },
   { to: '/admin/players', label: '玩家', icon: '◉', match: ['admin-players'] },
   { to: '/admin/data', label: '数据', icon: '▤', match: ['admin-data'] },
+  { to: '/admin/scheduled', label: '定时', icon: '◷', match: ['admin-scheduled'] },
   { to: '/admin/tasks', label: '任务', icon: '≡', match: ['admin-tasks'] },
 ]
 

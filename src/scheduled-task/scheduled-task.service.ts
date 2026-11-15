@@ -70,6 +70,7 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private scheduleDailyIncremental(cron: string) {
+    this.cronJobs.get('daily_incremental')?.stop();
     const job = new CronJob(cron, async () => {
       await this.executeDailyIncremental();
     }, null, false, 'Asia/Shanghai');
@@ -81,6 +82,7 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private scheduleNicknameRefresh(cron: string) {
+    this.cronJobs.get('nickname_refresh')?.stop();
     const job = new CronJob(
       cron,
       async () => {
@@ -159,6 +161,142 @@ export class ScheduledTaskService implements OnModuleInit {
     return { changed, checked: rows.length };
   }
 
+  /** 读取配置，不存在则按默认值创建 */
+  private async ensureConfig(type: string, defaultCron: string) {
+    let cfg = await this.prisma.scheduledTaskConfig.findUnique({ where: { type } });
+    if (!cfg) {
+      cfg = await this.prisma.scheduledTaskConfig.create({
+        data: { id: type, type, cron: defaultCron, enabled: true, scopeType: 'all' },
+      });
+    }
+    return cfg;
+  }
+
+  /**
+   * 按配置的范围解析要执行哪些用户。
+   * all      → 所有已生成死亡笔记的用户
+   * selected → 只跑 scopeUsers 里列出的 userId
+   */
+  async resolveTargetUsers(type = 'daily_incremental'): Promise<string[]> {
+    const cfg = await this.ensureConfig(type, '0 * * * *');
+    const all = await this.prisma.deathNoteGeneration.findMany({
+      where: { isGenerated: true },
+      select: { userId: true },
+    });
+    const allIds = all.map((x) => x.userId);
+
+    if (cfg.scopeType !== 'selected' || !cfg.scopeUsers) return allIds;
+
+    let picked: string[] = [];
+    try {
+      const parsed = JSON.parse(cfg.scopeUsers);
+      if (Array.isArray(parsed)) picked = parsed.filter((x) => typeof x === 'string');
+    } catch {
+      /* 配置坏了就退回全部，避免静默一个都不跑 */
+      return allIds;
+    }
+    // 只保留仍然有效的（用户可能已被删除）
+    const valid = new Set(allIds);
+    return picked.filter((id) => valid.has(id));
+  }
+
+  /** 管理端：列出所有定时任务配置（附带可选用户） */
+  async listConfigs() {
+    await Promise.all([
+      this.ensureConfig('daily_incremental', '0 * * * *'),
+      this.ensureConfig('nickname_refresh', '0 3 * * *'),
+    ]);
+    const configs = await this.prisma.scheduledTaskConfig.findMany({ orderBy: { type: 'asc' } });
+    const users = await this.prisma.deathNoteGeneration.findMany({
+      where: { isGenerated: true },
+      select: { userId: true, isGenerated: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    // 昵称是用户看得懂的唯一标识，一次性取回来
+    const nicknameById = new Map<string, string>();
+    const dbUsers = await this.prisma.user.findMany({
+      where: { pubgId: { in: users.map((u) => u.userId) } },
+      select: { pubgId: true, nickname: true },
+    });
+    for (const u of dbUsers) nicknameById.set(u.pubgId, u.nickname);
+
+    return {
+      configs: configs.map((c) => ({
+        type: c.type,
+        cron: c.cron,
+        enabled: c.enabled,
+        scopeType: c.scopeType,
+        scopeUsers: c.scopeUsers ? (JSON.parse(c.scopeUsers) as string[]) : [],
+        lastRun: c.lastRun,
+        running: this.isRunning(c.type),
+      })),
+      users: users.map((u) => ({
+        userId: u.userId,
+        nickname: nicknameById.get(u.userId) || u.userId.slice(0, 16),
+      })),
+    };
+  }
+
+  private isRunning(type: string): boolean {
+    return type === 'daily_incremental' ? this.dailyIncrementalRunning : false;
+  }
+
+  /**
+   * 管理端：更新配置并重建定时器。
+   * cron 非法会抛错，避免存进去一个永远不触发的表达式。
+   */
+  async updateConfig(
+    type: string,
+    patch: { cron?: string; enabled?: boolean; scopeType?: string; scopeUsers?: string[] },
+  ) {
+    if (patch.cron) {
+      try {
+        // 构造一次来校验语法，CronJob 会抛 invalid cron
+        new CronJob(patch.cron, () => undefined, null, false, 'Asia/Shanghai');
+      } catch {
+        throw new Error(`cron 表达式无效：${patch.cron}`);
+      }
+    }
+    if (patch.scopeType && !['all', 'selected'].includes(patch.scopeType)) {
+      throw new Error('scopeType 只能是 all 或 selected');
+    }
+
+    const data: Record<string, any> = {};
+    if (patch.cron !== undefined) data.cron = patch.cron;
+    if (patch.enabled !== undefined) data.enabled = patch.enabled;
+    if (patch.scopeType !== undefined) data.scopeType = patch.scopeType;
+    if (patch.scopeUsers !== undefined) data.scopeUsers = JSON.stringify(patch.scopeUsers);
+
+    const cfg = await this.prisma.scheduledTaskConfig.update({ where: { type }, data });
+
+    // 重建定时器：先停旧的，再按新配置决定是否注册
+    this.cronJobs.get(type)?.stop();
+    this.cronJobs.delete(type);
+    if (cfg.enabled) {
+      if (type === 'daily_incremental') this.scheduleDailyIncremental(cfg.cron);
+      else if (type === 'nickname_refresh') this.scheduleNicknameRefresh(cfg.cron);
+    }
+
+    this.logger.log(
+      `Scheduled task ${type} updated: cron=${cfg.cron} enabled=${cfg.enabled} scope=${cfg.scopeType}`,
+    );
+    return cfg;
+  }
+
+  /** 管理端：立即执行一次（不等待完成） */
+  async runNow(type: string) {
+    if (type === 'daily_incremental') {
+      if (this.dailyIncrementalRunning) return { started: false, reason: 'already-running' };
+      void this.executeDailyIncremental();
+      return { started: true };
+    }
+    if (type === 'nickname_refresh') {
+      void this.executeNicknameRefresh();
+      return { started: true };
+    }
+    return { started: false, reason: 'unknown-type' };
+  }
+
   async executeDailyIncremental() {
     // ⚠️ 防重入是这里最重要的一行。
     //
@@ -176,10 +314,8 @@ export class ScheduledTaskService implements OnModuleInit {
     this.logger.log('Starting daily incremental task...');
 
     try {
-      const users = await this.prisma.deathNoteGeneration.findMany({
-        where: { isGenerated: true },
-        select: { userId: true },
-      });
+      const userIds = await this.resolveTargetUsers('daily_incremental');
+      const users = userIds.map((userId) => ({ userId }));
 
       this.logger.log(`Found ${users.length} users for daily incremental`);
       await this.resumeOrphanedTasks();

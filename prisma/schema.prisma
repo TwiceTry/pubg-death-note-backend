@@ -175,9 +175,13 @@ model DeathNoteProgress {
 // 定时任务配置表
 model ScheduledTaskConfig {
   id          String   @id
-  type        String   @unique // daily_incremental
+  type        String   @unique // daily_incremental | nickname_refresh
   cron        String   // cron 表达式
   enabled     Boolean  @default(true)
+  /// all = 全部已生成用户；selected = 只跑 scopeUsers 里的
+  scopeType   String   @default("all")
+  /// JSON 数组，元素是 PUBG userId（account.xxx）
+  scopeUsers  String?
   lastRun     DateTime?
   nextRun     DateTime?
   createdAt   DateTime @default(now())

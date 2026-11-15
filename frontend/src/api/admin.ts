@@ -116,6 +116,71 @@ export async function retryAllFailedJobs(): Promise<{ success: boolean; count: n
   return res.json()
 }
 
+// ==================== 定时任务 ====================
+
+export interface ScheduledTaskConfig {
+  type: string
+  cron: string
+  enabled: boolean
+  scopeType: 'all' | 'selected'
+  scopeUsers: string[]
+  lastRun: string | null
+  running: boolean
+}
+
+export interface ScheduledUser {
+  userId: string
+  nickname: string
+}
+
+const SCHEDULED_BASE = '/api/v1/admin/scheduled'
+
+async function scheduledFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const res = await fetch(`${SCHEDULED_BASE}${url}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-admin-token': adminToken,
+      ...options.headers,
+    },
+  })
+  if (res.status === 401) throw new Error('鉴权失败，请检查 Admin Token')
+  return res
+}
+
+export async function fetchScheduledTasks(): Promise<{
+  configs: ScheduledTaskConfig[]
+  users: ScheduledUser[]
+}> {
+  const res = await scheduledFetch('/tasks')
+  return res.json()
+}
+
+export async function updateScheduledTask(
+  type: string,
+  patch: {
+    cron?: string
+    enabled?: boolean
+    scopeType?: 'all' | 'selected'
+    scopeUsers?: string[]
+  },
+): Promise<{ success: boolean; message?: string }> {
+  const res = await scheduledFetch(`/tasks/${encodeURIComponent(type)}`, {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+  return res.json()
+}
+
+export async function runScheduledTask(
+  type: string,
+): Promise<{ success: boolean; message: string }> {
+  const res = await scheduledFetch(`/tasks/${encodeURIComponent(type)}/run`, {
+    method: 'POST',
+  })
+  return res.json()
+}
+
 // ==================== 任务管理 ====================
 
 /** 单场重解析（走分析管线：分析 → 击杀） */
