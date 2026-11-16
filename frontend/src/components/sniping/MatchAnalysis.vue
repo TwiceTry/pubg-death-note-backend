@@ -300,9 +300,13 @@ const candidates = computed<SnipingMatchSuspect[]>(() => detail.value?.suspects 
 
 const displayRows = computed<SnipingMatchSuspect[]>(() => {
   const on = activeLevels.value
-  // 目标场次是个例外：用户专门点进来，就该看到全场的人，不该被档位筛掉
-  const isPinned = !!pinnedId.value && expanded.value === pinnedId.value
-  let list = isPinned ? candidates.value : candidates.value.filter((s) => on.has(s.level || 'normal'))
+  // 档位筛选对**所有**场次生效，包括从死亡笔记点进来的那一场。
+  //
+  // 原来给 pinned 场次开了例外（"用户专门点进来就该看全场"），
+  // 结果从死亡笔记跳过来后默认筛选完全不生效，一屏全是普通档的人，
+  // 真正该看的高度可疑反而被淹没。
+  // 想看全部可以点「全选档位」——提示条里就有入口。
+  let list = candidates.value.filter((s) => on.has(s.level || 'normal'))
   if (onlyImportant.value) list = list.filter((s) => s.kill || s.top1)
   // 同一档内：击杀 > 跟随 > 跳点 > 伤害
   return list.sort((a, b) => {
