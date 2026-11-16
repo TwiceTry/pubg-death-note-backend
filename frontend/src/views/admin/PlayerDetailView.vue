@@ -105,7 +105,7 @@
 
     <div v-else-if="!rows.length" class="empty">
       <div class="empty-title">这个玩家还没有对局记录</div>
-      <div class="empty-sub">去「玩家」页执行一次增量更新或重新拉取</div>
+      <div class="empty-sub">去「玩家」页执行一次增量更新或同步本地数据</div>
     </div>
 
     <div v-else class="table-wrap">

@@ -4,7 +4,7 @@
       <div>
         <h2>玩家</h2>
         <p class="page-sub">
-          新建玩家，或对已有玩家执行增量 / 重新拉取 / 删除
+          新建玩家，或对已有玩家执行增量更新 / 同步本地数据 / 删除
         </p>
       </div>
     </div>
@@ -126,9 +126,6 @@
                 <button class="op-btn" :disabled="busy === record.nickname" @click="rowIncremental(record.nickname)">
                   增量
                 </button>
-                <button class="op-btn" :disabled="busy === record.nickname" @click="rowForce(record.nickname)">
-                  拉取
-                </button>
                 <button
                   class="op-btn"
                   :disabled="busy === record.nickname"
@@ -137,15 +134,6 @@
                 >
                   同步
                 </button>
-                <a
-                  class="op-btn"
-                  :href="`/admin/players/${encodeURIComponent(record.nickname)}`"
-                  target="_blank"
-                  rel="noopener"
-                  title="在新标签页打开管理端对局详情"
-                >
-                  管理
-                </a>
                 <a
                   class="op-btn"
                   :href="`/n/${encodeURIComponent(record.nickname)}`"
@@ -172,7 +160,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
-import { incrementalUpdate, forceGenerate, deleteDeathNote, initDeathNotePlayer, syncLocalMatchesForUsers } from '@/api/admin'
+import { incrementalUpdate, deleteDeathNote, initDeathNotePlayer, syncLocalMatchesForUsers } from '@/api/admin'
 import ProgressBar from '@/components/ProgressBar.vue'
 
 const store = useAdminStore()
@@ -309,18 +297,6 @@ async function runFor(name: string, action: () => Promise<any>, label: string) {
 
 function rowIncremental(name: string) {
   runFor(name, () => incrementalUpdate(name), '增量更新')
-}
-
-function rowForce(name: string) {
-  if (
-    !confirm(
-      `将从 PUBG API 重新下载「${name}」的全部比赛并重新解析。\n\n` +
-        '· 不会删除已有数据\n' +
-        '· 会消耗较多 API 额度（每场 2 次请求）\n\n确定继续？',
-    )
-  )
-    return
-  runFor(name, () => forceGenerate(name), '重新拉取')
 }
 
 async function rowDelete(name: string) {
