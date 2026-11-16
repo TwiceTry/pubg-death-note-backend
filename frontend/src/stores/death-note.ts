@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { DayData, SniperInfo } from '@/api/types'
 import { fetchMatches, fetchAvailableDates } from '@/api/death-note'
-import { fetchSnipingBoard, fetchSnipingStatus, fetchSnipingDailyRatio, fetchMatchBadges } from '@/api/sniping'
+import { fetchSnipingStatus, fetchSnipingDailyRatio, fetchMatchBadges, fetchFlaggedIds } from '@/api/sniping'
 
 export const useDeathNoteStore = defineStore('death-note', () => {
   // 状态
@@ -31,7 +31,15 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   // 后端会在响应中尽量提供 totalKills/totalDeaths/totalMatches（按全部/区间日期汇总）。
   // 优先使用后端值；若缺失（老后端）则回退到从已加载 days 推导，保证始终是数字，
   // 避免 undefined 触发 prop 告警且面板空白。
-  const lifetimeTotals = ref<{ kills?: number; deaths?: number; matches?: number }>({})
+  const lifetimeTotals = ref<{
+  kills?: number
+  deaths?: number
+  matches?: number
+  /** 以下三项由后端按全量算；-1 表示"未提供，前端从当前列表估算" */
+  wins?: number
+  aiKills?: number
+  sniperMatches?: number
+}>({})
   const totalMatches = computed(() =>
     lifetimeTotals.value.matches ?? days.value.reduce((sum, d) => sum + (d.matches?.length || 0), 0),
   )
@@ -55,6 +63,9 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   })
 
   const totalWins = computed(() => {
+    const v = lifetimeTotals.value.wins
+    if (v != null) return v
+    // 后端没给（例如老接口 / 按区间查询）才从当前列表数
     let wins = 0
     days.value.forEach((day) => {
       day.matches.forEach((match) => {
@@ -65,6 +76,8 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   })
 
   const totalAIKills = computed(() => {
+    const v = lifetimeTotals.value.aiKills
+    if (v != null && v >= 0) return v
     let count = 0
     days.value.forEach((day) => {
       day.matches.forEach((match) => {
@@ -77,6 +90,8 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   })
 
   const sniperMatchCount = computed(() => {
+    const v = lifetimeTotals.value.sniperMatches
+    if (v != null && v >= 0) return v
     let count = 0
     days.value.forEach((day) => {
       day.matches.forEach((match) => {
@@ -89,17 +104,18 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     return count
   })
 
-  /** 榜单缓存：同一昵称 60 秒内只拉一次（首屏两个请求都要它） */
-  const boardCache = new Map<string, { at: number; data: any }>()
-  function fetchBoardCached(name: string) {
-    const hit = boardCache.get(name)
+  /** 可疑 id 缓存：同一昵称 60 秒内只拉一次 */
+  const flaggedCache = new Map<string, { at: number; data: { ids: string[] } }>()
+  function fetchFlaggedCached(name: string): Promise<{ ids: string[] }> {
+    const hit = flaggedCache.get(name)
     if (hit && Date.now() - hit.at < 60_000) return Promise.resolve(hit.data)
-    return fetchSnipingBoard(name, { limit: 200 })
+    return fetchFlaggedIds(name)
       .then((d) => {
-        boardCache.set(name, { at: Date.now(), data: d })
-        return d
+        const v = { ids: d?.ids || [] }
+        flaggedCache.set(name, { at: Date.now(), data: v })
+        return v
       })
-      .catch(() => ({ rows: [] as any[] }))
+      .catch(() => ({ ids: [] as string[] }))
   }
 
   /**
@@ -132,7 +148,14 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   // 内部：拉取比赛 + 狙击数据，统一写入 days / sniperPlayerIds
   async function fetchMatchesAndSnipers(
     name: string,
-    params: { page?: number; pageSize?: number; date?: string; startDate?: string; endDate?: string },
+    params: {
+      page?: number
+      pageSize?: number
+      date?: string
+      startDate?: string
+      endDate?: string
+      lifetime?: boolean
+    },
   ) {
     loading.value = true
     error.value = ''
@@ -142,21 +165,14 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       // "落点预警(prelim)" 属于弱证据，不进标记，避免噪声。
       // 总览的计数不在这里更新：它由 loadSnipingSummary 按"当前所选时间段"统一管理，
       // 两处都写会导致日历切换后又被覆盖回累计值。
-      // 榜单（alarm/watch 名单）只在 60 秒内复用一次：
-      // 首屏 queryDeathNote 和随后的 queryByDate 都要它，原来各拉一次 200 条，
-      // 两个请求内容完全一样。
-      const [data, board] = await Promise.all([
+      // 只需要「哪些人被判为可疑」这一件事，用来给比赛卡片打标。
+      // 原来拉整个榜单（200 人的昵称/LLR/各项计数，148KB），
+      // 现在用 flagged-ids（约 2KB），且 60 秒内复用。
+      const [data, flagged] = await Promise.all([
         fetchMatches(name, params),
-        fetchBoardCached(name),
+        fetchFlaggedCached(name),
       ])
-
-      const rows = (board as any)?.rows || []
-      sniperPlayerIds.value = new Set(
-        rows
-          .filter((r: any) => r.level === 'alarm' || r.level === 'watch')
-          .map((r: any) => r.suspectUserId)
-          .filter((id: string) => !!id),
-      )
+      sniperPlayerIds.value = new Set((flagged?.ids || []).filter((id: string) => !!id))
       snipers.value = []
 
       if (!data.success) {
@@ -181,6 +197,9 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     endDate.value = data.endDate || ''
     lifetimeTotals.value = {
       kills: data.totalKills,
+      wins: (data as any).totalWins,
+      aiKills: (data as any).totalAIKills,
+      sniperMatches: (data as any).sniperMatchCount,
       deaths: data.totalDeaths,
       matches: data.totalMatches,
     }
@@ -204,11 +223,18 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     await loadBadges(name, data.days)
   }
 
-  async function queryByDate(name: string, date: string) {
-    const data = await fetchMatchesAndSnipers(name, { date })
+  async function queryByDate(name: string, date: string, lifetime = false) {
+    const data = await fetchMatchesAndSnipers(name, { date, lifetime })
     if (data) {
       days.value = data.days
-      lifetimeTotals.value = { kills: data.totalKills, deaths: data.totalDeaths, matches: data.totalMatches }
+      lifetimeTotals.value = {
+        kills: data.totalKills,
+        deaths: data.totalDeaths,
+        matches: data.totalMatches,
+        wins: (data as any).totalWins,
+        aiKills: (data as any).totalAIKills,
+        sniperMatches: (data as any).sniperMatchCount,
+      }
       await loadBadges(name, data.days)
     }
   }
@@ -217,7 +243,14 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     const data = await fetchMatchesAndSnipers(name, { startDate: start, endDate: end })
     if (data) {
       days.value = data.days
-      lifetimeTotals.value = { kills: data.totalKills, deaths: data.totalDeaths, matches: data.totalMatches }
+      lifetimeTotals.value = {
+        kills: data.totalKills,
+        deaths: data.totalDeaths,
+        matches: data.totalMatches,
+        wins: (data as any).totalWins,
+        aiKills: (data as any).totalAIKills,
+        sniperMatches: (data as any).sniperMatchCount,
+      }
     }
   }
 
@@ -237,7 +270,29 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     }
   }
 
+  /**
+   * 确保「有对局的日期」已加载。
+   *
+   * ClientLayout 在骨架层会拉一次，但页面组件的 onMounted 可能先执行——
+   * 首屏要「定位到最新有数据的一天」就必须等它，否则拿到空数组只能退化成"今天"。
+   */
+  async function ensureAvailableDates(name: string) {
+    if (availableDates.value.length) return
+    await loadAvailableDates(name)
+  }
+
+  /** 并发锁：骨架层和页面组件会同时触发，不加锁会重复请求两次 */
+  let availableLoading: Promise<void> | null = null
+
   async function loadAvailableDates(name: string) {
+    if (availableLoading) return availableLoading
+    availableLoading = doLoadAvailableDates(name).finally(() => {
+      availableLoading = null
+    })
+    return availableLoading
+  }
+
+  async function doLoadAvailableDates(name: string) {
     try {
       // 只拉日期列表 + 每日狙击占比。
       // 逐场摘要原来也在这里拉（100 场完整数据），但它只有「按场」视图用得到，
@@ -304,6 +359,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     queryByDate,
     queryByDateRange,
     loadAvailableDates,
+    ensureAvailableDates,
     showAllDays,
   }
 })

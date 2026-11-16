@@ -96,6 +96,14 @@ export class SnipingController {
     return { nickname: target.nickname, rows };
   }
 
+  /** 只取可疑 id 列表（死亡笔记列表打标用，比 board 轻得多） */
+  @Get('nickname/:nickname/flagged-ids')
+  async flaggedIds(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+    const target = await this.sniping.findTargetByNickname(nickname);
+    if (!target) return { ids: [] };
+    return { ids: await this.sniping.flaggedIds(target.id) };
+  }
+
   /** 批量取每场的信号计数（死亡笔记列表徽章用，只返回计数，不返回地图/排名等） */
   @Get('nickname/:nickname/match-badges')
   async matchBadges(

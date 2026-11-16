@@ -4,6 +4,7 @@ import { PubgUserService } from '../pubg/pubg-user.service';
 import { KillEventService } from '../pubg/kill-event.service';
 import { UserMatchService } from '../pubg/user-match.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { DEATH_NOTE } from '../constants';
 import { cache } from '../common/cache.utils';
 import {
@@ -20,6 +21,7 @@ export class DeathNoteService {
     private readonly pubgUserService: PubgUserService,
     private readonly killEventService: KillEventService,
     private readonly userMatchService: UserMatchService,
+    private readonly prisma: PrismaService,
     private readonly logger: DualOutputLoggerService,
   ) {}
 
@@ -277,8 +279,9 @@ export class DeathNoteService {
   async getDeathNoteByDate(
     nickname: string,
     date: string,
+    includeLifetime = false,
   ): Promise<DeathNotePaginatedResponse> {
-    const cacheKey = `deathnote:${nickname}:date:${date}`;
+    const cacheKey = `deathnote:${nickname}:date:${date}${includeLifetime ? ':life' : ''}`;
     const cached = await cache.get<DeathNotePaginatedResponse>(cacheKey);
     if (cached) {
       return cached;
@@ -326,9 +329,20 @@ export class DeathNoteService {
       pageSize: allDates.length,
       totalPages: 1,
       days: dayData ? [dayData] : [],
-      totalKills,
-      totalDeaths,
-      totalMatches: dayMatches.length,
+      // 默认给「当天」的合计；首屏需要 KPI 显示累计（与分页接口一致），
+      // 所以传 includeLifetime 时覆盖成全部历史
+      ...(includeLifetime
+        ? await this.computeLifetimeTotals(
+            userId,
+            await this.killEventService.getMatchDates(userId),
+            (
+              await this.prisma.sniperTarget.findUnique({
+                where: { userId },
+                select: { id: true },
+              })
+            )?.id ?? null,
+          )
+        : { totalKills, totalDeaths, totalMatches: dayMatches.length }),
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -502,19 +516,67 @@ export class DeathNoteService {
   private async computeLifetimeTotals(
     userId: string,
     allDates: string[],
-  ): Promise<{ totalKills: number; totalDeaths: number; totalMatches: number }> {
+    targetId?: number | null,
+  ): Promise<{
+    totalKills: number;
+    totalDeaths: number;
+    totalMatches: number;
+    totalWins: number;
+    totalAIKills: number;
+    sniperMatchCount: number;
+  }> {
     if (allDates.length === 0) {
-      return { totalKills: 0, totalDeaths: 0, totalMatches: 0 };
+      return {
+        totalKills: 0,
+        totalDeaths: 0,
+        totalMatches: 0,
+        totalWins: 0,
+        totalAIKills: 0,
+        sniperMatchCount: 0,
+      };
     }
     const startDateTime = new Date(allDates[allDates.length - 1] + 'T00:00:00.000Z');
     const endDateTime = new Date(allDates[0] + 'T23:59:59.999Z');
     const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
     const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
     const matches = Array.from(matchMap.values()).filter((m) => m.kills > 0 || m.deaths > 0);
+    // 吃鸡 / AI 击杀 / 被狙击局数也一并按全量算。
+    // KPI 面板是并排展示的，三项累计三项当天会让人以为数据错了
+    // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
+    const [winRow, aiRow, sniperRow] = await Promise.all([
+      this.prisma.rawQuery(`SELECT COUNT(*) AS n FROM user_matches WHERE user_id = ? AND won = 1`, userId),
+      this.prisma.rawQuery(
+        `SELECT COUNT(*) AS n FROM "KillEvent" WHERE killerId = ? AND lower(victimId) LIKE 'ai%'`,
+        userId,
+      ),
+      targetId
+        ? this.prisma.rawQuery(
+            // "被狙击局" = 场上有被判定为可疑(alarm/watch)的人，且与他**有过击杀关系**
+            // （他杀你 或 你杀他）。
+            // 不能用"同场过"（等于全部场次 3398/3398），也不能用 damage>0
+            // （互相打一枪就命中，实测虚高到 754）。
+            `SELECT COUNT(DISTINCT e.matchId) AS n
+               FROM sniper_match_evidence e
+               JOIN sniper_suspects s ON s.id = e.suspectId
+              WHERE e.targetId = ? AND s.level IN ('alarm', 'watch')
+                AND (e.kill = 1 OR EXISTS (
+                      SELECT 1 FROM "KillEvent" k
+                       WHERE k.matchId = e.matchId
+                         AND k.killerId = (SELECT userId FROM sniper_targets WHERE id = ?)
+                         AND k.victimId = s.suspectUserId))`,
+            targetId,
+            targetId,
+          )
+        : Promise.resolve([{ n: 0 }]),
+    ]);
+
     return {
       totalKills: matches.reduce((sum, m) => sum + m.kills, 0),
       totalDeaths: matches.reduce((sum, m) => sum + m.deaths, 0),
       totalMatches: matches.length,
+      totalWins: Number((winRow as any[])[0]?.n ?? 0),
+      totalAIKills: Number((aiRow as any[])[0]?.n ?? 0),
+      sniperMatchCount: Number((sniperRow as any[])[0]?.n ?? 0),
     };
   }
 

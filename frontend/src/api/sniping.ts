@@ -111,6 +111,11 @@ export function fetchSnipingBoard(
   )
 }
 
+/** 只取可疑 id 列表（打标用，比 board 轻 100 倍） */
+export function fetchFlaggedIds(nickname: string): Promise<{ ids: string[] }> {
+  return get(`/sniping/nickname/${encodeURIComponent(nickname)}/flagged-ids`)
+}
+
 /** 批量取每场的信号计数（列表徽章用，只返回计数） */
 export function fetchMatchBadges(
   nickname: string,

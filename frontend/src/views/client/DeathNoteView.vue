@@ -125,12 +125,19 @@ onMounted(async () => {
     return
   }
 
-  // 无参数：查最新一页，然后**只把日历定位到那天**，不再重复查询。
-  // 原来这里 queryDeathNote 之后又走 initCalendarToToday → queryByDate，
-  // 第二次的结果直接覆盖第一次，等于白查一遍（连带又拉了一次 200 条榜单）。
-  await store.queryDeathNote(props.nickname)
-  const firstDay = store.days?.[0]?.date
-  if (firstDay) calendarStore.setDate(firstDay)
+  // 无参数：首屏只看「最新有数据的那一天」，不是最近 30 天。
+  //
+  // 原来调 queryDeathNote(pageSize=30) 一次拉 30 天（约 600 场、580KB），
+  // 但页面一次只展示选中那一天的列表，其余 96% 的数据白传。
+  // 现在先确保日期列表已就绪，取最新一天，只查那一天。
+  // lifetime=true：KPI（总击杀/死亡/场次）仍按全部历史算，
+  // 否则会变成当天的数字，与用户预期不符。
+  await store.ensureAvailableDates(props.nickname)
+  const latest = store.availableDates[0]
+  if (latest) {
+    calendarStore.setDate(latest)
+    await store.queryByDate(props.nickname, latest, true)
+  }
 })
 
 watch(() => props.nickname, async (newNick) => {

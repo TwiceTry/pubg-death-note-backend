@@ -12,7 +12,15 @@ function getApiBase(): string {
 
 export async function fetchMatches(
   nickname: string,
-  params: { page?: number; pageSize?: number; date?: string; startDate?: string; endDate?: string } = {}
+  params: {
+    page?: number
+    pageSize?: number
+    date?: string
+    startDate?: string
+    endDate?: string
+    /** 按天查询时，KPI 是否按全部历史统计（首屏用，避免切换日期时数字乱跳） */
+    lifetime?: boolean
+  } = {}
 ): Promise<DeathNoteResponse> {
   const query = new URLSearchParams()
   if (params.page) query.set('page', String(params.page))
@@ -20,6 +28,7 @@ export async function fetchMatches(
   if (params.date) query.set('date', params.date)
   if (params.startDate) query.set('startDate', params.startDate)
   if (params.endDate) query.set('endDate', params.endDate)
+  if (params.lifetime) query.set('lifetime', '1')
 
   const qs = query.toString()
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/matches${qs ? '?' + qs : ''}`

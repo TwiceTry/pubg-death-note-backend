@@ -164,6 +164,7 @@ export class DeathNoteController {
     @Query('date') date?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('lifetime') lifetime?: string,
   ) {
     try {
       validateNickname(nickname);
@@ -173,7 +174,12 @@ export class DeathNoteController {
         if (!dateRegex.test(date)) {
           throw new HttpException('Invalid date format, use YYYY-MM-DD', HttpStatus.BAD_REQUEST);
         }
-        const result = await this.deathNoteService.getDeathNoteByDate(nickname, date);
+        // lifetime=1：KPI 按全部历史统计，与分页接口口径一致（列表仍只返回这一天）
+        const result = await this.deathNoteService.getDeathNoteByDate(
+          nickname,
+          date,
+          lifetime === '1',
+        );
         return this.successResponse(result);
       }
       

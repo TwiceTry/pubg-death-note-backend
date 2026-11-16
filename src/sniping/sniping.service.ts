@@ -273,6 +273,27 @@ export class SnipingService {
    * 而真正用到的只有 5 个计数。
    * 这里按 matchIds 精确取，只返回计数。
    */
+  /**
+   * 只返回「被判为可疑」的 id 列表。
+   *
+   * 死亡笔记列表只要这个用来给卡片打标（判断某场嫌疑人是否在榜单上），
+   * 而榜单接口会带回 200 人的昵称、LLR、各项计数（148KB）。
+   * 这里只查 alarm/watch 的 suspectUserId。
+   */
+  async flaggedIds(
+    targetId: number,
+    levels: string[] = ['alarm', 'watch'],
+  ): Promise<string[]> {
+    const ph = levels.map(() => '?').join(',');
+    const rows = (await this.prisma.rawQuery(
+      `SELECT suspectUserId AS id FROM sniper_suspects
+        WHERE targetId = ? AND level IN (${ph})`,
+      targetId,
+      ...levels,
+    )) as Array<{ id: string }>;
+    return rows.map((r) => r.id).filter(Boolean);
+  }
+
   async matchBadges(
     targetId: number,
     matchIds: string[],
