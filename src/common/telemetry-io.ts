@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from 'fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'fs';
 import { gzipSync, gunzipSync } from 'zlib';
 
 /**
@@ -60,7 +60,15 @@ export function writeTelemetryFile(
   const json = JSON.stringify(events ?? []);
   const raw = Buffer.byteLength(json, 'utf-8');
   const packed = gzipSync(Buffer.from(json, 'utf-8'), { level: 6 });
-  writeFileSync(target, packed);
+
+  // 原子写：先写 .tmp 再 rename。
+  // 直接 writeFileSync 的话，写 30MB 期间被 kill（Docker 重启、OOM）
+  // 会留下半截 gzip —— 下次读取 gunzipSync 抛错，这场就永久失败了。
+  // 更糟的是 Match / KillEvent 可能已经写库，跳过判据会认为它"完整"，
+  // 于是永远不会重试。rename 在 POSIX 上是原子的，不会有中间态。
+  const tmp = `${target}.tmp`;
+  writeFileSync(tmp, packed);
+  renameSync(tmp, target);
   return { raw, stored: packed.length, path: target };
 }
 

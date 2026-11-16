@@ -1075,7 +1075,10 @@ export class PubgMatchService {
    */
   private async saveMatchData(matchData: any, telemetryEvents: any[], paths: MatchPaths): Promise<void> {
     // 比赛元数据很小（约 150KB），保持可读的缩进格式便于排查
-    fs.writeFileSync(paths.matchFilePath, JSON.stringify(matchData, null, 2));
+    // 原子写（tmp + rename）：与遥测同理，避免中途被 kill 留下半截 JSON
+    const tmpMatch = `${paths.matchFilePath}.tmp`;
+    fs.writeFileSync(tmpMatch, JSON.stringify(matchData, null, 2));
+    fs.renameSync(tmpMatch, paths.matchFilePath);
 
     // 遥测是唯一的长期证据（官方只保留 14~30 天），必须永久保存。
     // 转为「紧凑 JSON + gzip」：实测体积约为原来的 1/8~1/10，文件名不变。
