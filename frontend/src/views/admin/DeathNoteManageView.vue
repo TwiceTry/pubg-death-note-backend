@@ -36,6 +36,17 @@
       <div class="card-header">
         <h3>已生成死亡笔记列表</h3>
         <div class="head-ops">
+          <input v-model="search" class="pl-search" placeholder="搜索昵称" />
+          <button
+            v-for="f in statusFilters"
+            :key="f.key"
+            class="chip-sm"
+            :class="{ on: status === f.key }"
+            @click="status = f.key"
+          >
+            {{ f.label }}
+            <em v-if="f.count !== undefined">{{ f.count }}</em>
+          </button>
           <span v-if="selected.length" class="sel-hint">已选 {{ selected.length }} 人</span>
           <button
             v-if="selected.length"
@@ -49,8 +60,9 @@
         </div>
       </div>
       <div class="card-body">
-        <div class="empty-state" v-if="store.deathNoteRecords.length === 0">暂无死亡笔记记录</div>
-        <table class="death-note-table" v-else>
+        <div class="empty-state" v-if="!store.deathNoteRecords.length">暂无死亡笔记记录</div>
+        <div class="empty-state" v-else-if="!filteredRecords.length">没有符合条件的玩家</div>
+        <table class="death-note-table" v-else-if="filteredRecords.length">
           <thead>
             <tr>
               <th class="cb-th">
@@ -71,7 +83,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="record in store.deathNoteRecords" :key="record.nickname">
+            <tr v-for="record in filteredRecords" :key="record.nickname">
               <td class="cb-td">
                 <input type="checkbox" :value="record.userId" v-model="selected" />
               </td>
@@ -182,6 +194,35 @@ function validateNickname(): boolean {
  * 之后由「数据」页的「同步本地数据」用 game-data 补齐——适合复制了
  * 数据目录到新环境、但不想立刻消耗 API 额度的场景。
  */
+const search = ref('')
+const status = ref<'all' | 'generated' | 'pending' | 'error'>('all')
+
+/** 状态筛选：把「有任务失败」也算一类，一眼看出哪些玩家需要处理 */
+const statusFilters = computed(() => {
+  const all = store.deathNoteRecords
+  const errCount = all.filter((r) => r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated).length
+  return [
+    { key: 'all', label: '全部', count: all.length },
+    { key: 'generated', label: '已生成', count: all.filter((r) => r.isGenerated).length },
+    { key: 'pending', label: '未生成', count: all.filter((r) => !r.isGenerated).length },
+    { key: 'error', label: '有异常', count: errCount },
+  ] as Array<{ key: any; label: string; count: number }>
+})
+
+const filteredRecords = computed(() => {
+  const kw = search.value.trim().toLowerCase()
+  return store.deathNoteRecords.filter((r) => {
+    if (kw && !r.nickname.toLowerCase().includes(kw)) return false
+    if (status.value === 'generated' && !r.isGenerated) return false
+    if (status.value === 'pending' && r.isGenerated) return false
+    if (status.value === 'error') {
+      const err = !!r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated
+      if (!err) return false
+    }
+    return true
+  })
+})
+
 const selected = ref<string[]>([])
 
 const allSelected = computed(
@@ -379,5 +420,37 @@ onMounted(() => {
   width: 14px;
   height: 14px;
   accent-color: #2563eb;
+}
+
+.pl-search {
+  width: 150px;
+  font-size: 12.5px;
+  padding: 3px 8px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  color: #111827;
+}
+.chip-sm {
+  background: transparent;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  color: #4b5563;
+  font-size: 12px;
+  padding: 2px 10px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.chip-sm:hover {
+  border-color: #9ca3af;
+}
+.chip-sm.on {
+  background: #111827;
+  border-color: #111827;
+  color: #fff;
+}
+.chip-sm em {
+  font-style: normal;
+  margin-left: 4px;
+  opacity: 0.65;
 }
 </style>
