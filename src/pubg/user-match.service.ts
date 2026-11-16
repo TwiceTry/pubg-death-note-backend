@@ -152,12 +152,69 @@ export class UserMatchService {
     page = 1,
     limit = 30,
     filter = 'all',
-  ): Promise<{ rows: any[]; total: number; counts?: Record<string, number> }> {
+    extra: {
+      from?: string;
+      to?: string;
+      team?: string;
+      view?: string;
+      type?: string;
+      onlyWins?: boolean;
+    } = {},
+  ): Promise<{
+    rows: any[];
+    total: number;
+    counts?: Record<string, number>;
+    facets?: {
+      team: Record<string, number>;
+      view: Record<string, number>;
+      type: Record<string, number>;
+      wins: number;
+    };
+  }> {
     const skip = (Math.max(page, 1) - 1) * limit;
 
     // 筛选条件走 SQL 而不是前端过滤——否则只筛当前页，翻页就断了
     const conds: string[] = ['um.user_id = ?'];
     const params: any[] = [userId];
+
+    // ---------- 维度筛选 ----------
+    // 单独存一份：facets（分面统计）要用"不含该维度"的条件去数，
+    // 否则选了「单排」之后，「双排 301」会变成 0，用户就看不出还能切回去。
+    const dimConds: string[] = [];
+    const dimParams: any[] = [];
+
+    // playedAt 在 SQLite 里是整数毫秒，日期要按北京时间切——直接 date(playedAt)
+    // 会整体差 8 小时，跨天场次全对不上
+    const dateConds: string[] = [];
+    const dateParams: any[] = [];
+    if (extra.from) {
+      dateConds.push(`date(m.playedAt / 1000, 'unixepoch', '+8 hours') >= ?`);
+      dateParams.push(extra.from);
+    }
+    if (extra.to) {
+      dateConds.push(`date(m.playedAt / 1000, 'unixepoch', '+8 hours') <= ?`);
+      dateParams.push(extra.to);
+    }
+    if (extra.team) {
+      // gameMode 形如 solo / squad-fpp，按前缀匹配队伍规模
+      dimConds.push(`m.gameMode LIKE ?`);
+      dimParams.push(`${extra.team}%`);
+    }
+    if (extra.view === 'fpp') {
+      dimConds.push(`m.gameMode LIKE '%-fpp'`);
+    } else if (extra.view === 'tpp') {
+      dimConds.push(`m.gameMode NOT LIKE '%-fpp'`);
+    }
+    if (extra.type) {
+      dimConds.push(`m.matchType = ?`);
+      dimParams.push(extra.type);
+    }
+    if (extra.onlyWins) {
+      dimConds.push('um.won = 1');
+    }
+    // 日期是"绝对范围"，属于基准条件；队伍/视角/类型/胜负是"可切换维度"
+    conds.push(...dateConds);
+    params.push(...dateParams);
     if (filter === 'no-analysis') {
       // 真正的"没解析过"——analyzedAt 为空
       conds.push('um.analyzedAt IS NULL');
@@ -177,7 +234,10 @@ export class UserMatchService {
         `EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.matchId = um.match_id AND j.status = 'failed')`,
       );
     }
-    const whereSql = conds.join(' AND ');
+    const baseSql = conds.join(' AND ');
+    const baseParams = [...params];
+    const whereSql = [...conds, ...dimConds].join(' AND ');
+    const allParams = [...params, ...dimParams];
 
     const raw = await this.prisma.rawQuery<Array<any>>(
       `SELECT um.match_id AS matchId, m.playedAt AS playedAt,
@@ -189,7 +249,7 @@ export class UserMatchService {
        WHERE ${whereSql}
        ORDER BY m.playedAt DESC
        LIMIT ? OFFSET ?`,
-      ...params, limit, skip,
+      ...allParams, limit, skip,
     );
     if (!raw.length) {
       const c = await this.prisma.rawQuery<Array<any>>(
@@ -287,13 +347,15 @@ export class UserMatchService {
     // 各筛选项的场次数（只在 filter=all 时算，避免翻页重复计算）
     let counts: Record<string, number> | undefined;
     if (!filter || filter === 'all') {
-      const c = async (cond: string, params: any[] = []) => {
+      // 用完整条件（含维度），这样「选了单排」后各缺失数也跟着变。
+      // 形参改名 condParams：原来叫 params，会遮蔽外层的同名变量。
+      const c = async (cond: string, condParams: any[] = []) => {
         const r = await this.prisma.rawQuery<Array<any>>(
           `SELECT COUNT(*) AS n FROM user_matches um
            LEFT JOIN "Match" m ON m.id = um.match_id
-           WHERE um.user_id = ? AND ${cond}`,
-          userId,
-          ...params,
+           WHERE ${whereSql} AND ${cond}`,
+          ...allParams,
+          ...condParams,
         );
         return Number(r[0]?.n || 0);
       };
@@ -323,11 +385,56 @@ export class UserMatchService {
       `SELECT COUNT(*) AS n FROM user_matches um
        LEFT JOIN "Match" m ON m.id = um.match_id
        WHERE ${whereSql}`,
-      ...params,
+      ...allParams,
     );
     const total = Number(countRows[0]?.n || 0);
 
-    return { rows, total, counts };
+    // ---------- 分面统计 ----------
+    // 用「不含维度条件」的基准去数，这样每档都显示该玩家总共多少场，
+    // 而不是被当前选择过滤成 0。日期属于绝对范围，保留在基准里。
+    const facet = async (expr: string): Promise<Record<string, number>> => {
+      const rows2 = await this.prisma.rawQuery<Array<any>>(
+        `SELECT ${expr} AS k, COUNT(*) AS n FROM user_matches um
+         LEFT JOIN "Match" m ON m.id = um.match_id
+         WHERE ${baseSql}
+         GROUP BY k`,
+        ...baseParams,
+      );
+      const out: Record<string, number> = {};
+      for (const r of rows2) {
+        if (r.k === null || r.k === undefined) continue;
+        out[String(r.k)] = Number(r.n || 0);
+      }
+      return out;
+    };
+
+    const [teamFacet, viewFacet, typeFacet, winRows] = await Promise.all([
+      facet(
+        `CASE WHEN m.gameMode LIKE 'solo%' THEN 'solo'
+              WHEN m.gameMode LIKE 'duo%' THEN 'duo'
+              WHEN m.gameMode LIKE 'squad%' THEN 'squad'
+              ELSE 'other' END`,
+      ),
+      facet(`CASE WHEN m.gameMode LIKE '%-fpp' THEN 'fpp' ELSE 'tpp' END`),
+      facet('m.matchType'),
+      this.prisma.rawQuery<Array<any>>(
+        `SELECT SUM(CASE WHEN um.won = 1 THEN 1 ELSE 0 END) AS n,
+                COUNT(*) AS t
+           FROM user_matches um
+           LEFT JOIN "Match" m ON m.id = um.match_id
+          WHERE ${baseSql}`,
+        ...baseParams,
+      ),
+    ]);
+
+    const facets = {
+      team: teamFacet,
+      view: viewFacet,
+      type: typeFacet,
+      wins: Number(winRows[0]?.n || 0),
+    };
+
+    return { rows, total, counts, facets };
   }
 
   async countByUserId(userId: string): Promise<number> {

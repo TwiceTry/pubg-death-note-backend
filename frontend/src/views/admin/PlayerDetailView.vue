@@ -32,6 +32,59 @@
       <span class="hint">「无证据」可能是这局真没人靠近，也可能没解析 — 点重解析可确认</span>
     </div>
 
+    <!-- 维度筛选：日期 / 队伍 / 视角 / 类型，每项显示该玩家总共多少场 -->
+    <div class="dimbar">
+      <label class="dim">
+        <span>日期</span>
+        <input type="date" v-model="from" @change="applyDim" />
+        <em>→</em>
+        <input type="date" v-model="to" @change="applyDim" />
+      </label>
+
+      <label class="dim">
+        <span>队伍</span>
+        <select v-model="team" @change="applyDim">
+          <option value="">全部 {{ sumOf(facets.team) }}</option>
+          <option value="solo">单排 {{ facets.team.solo || 0 }}</option>
+          <option value="duo">双排 {{ facets.team.duo || 0 }}</option>
+          <option value="squad">四排 {{ facets.team.squad || 0 }}</option>
+          <option v-if="facets.team.other" value="other">其他 {{ facets.team.other }}</option>
+        </select>
+      </label>
+
+      <label class="dim">
+        <span>视角</span>
+        <select v-model="view" @change="applyDim">
+          <option value="">全部 {{ sumOf(facets.view) }}</option>
+          <option value="tpp">TPP {{ facets.view.tpp || 0 }}</option>
+          <option value="fpp">FPP {{ facets.view.fpp || 0 }}</option>
+        </select>
+      </label>
+
+      <label class="dim">
+        <span>类型</span>
+        <select v-model="type" @change="applyDim">
+          <option value="">全部 {{ sumOf(facets.type) }}</option>
+          <option value="official">普通 {{ facets.type.official || 0 }}</option>
+          <option v-if="facets.type.competitive" value="competitive">竞技 {{ facets.type.competitive }}</option>
+          <option v-if="facets.type.event" value="event">活动 {{ facets.type.event }}</option>
+          <option v-if="facets.type.arcade" value="arcade">街机 {{ facets.type.arcade }}</option>
+          <option v-if="facets.type.airoyale" value="airoyale">人机 {{ facets.type.airoyale }}</option>
+          <option v-if="facets.type.tutorialatoz" value="tutorialatoz">训练 {{ facets.type.tutorialatoz }}</option>
+          <option v-if="facets.type.custom" value="custom">自定义 {{ facets.type.custom }}</option>
+        </select>
+      </label>
+
+      <label class="dim switch">
+        <input type="checkbox" v-model="onlyWins" @change="applyDim" />
+        <span>只看吃鸡</span>
+        <em>{{ facets.wins }}</em>
+      </label>
+
+      <button v-if="hasDim" class="btn-link" @click="resetDim">清空筛选</button>
+      <span class="dim-note" v-if="hasDim">{{ meta?.total ?? 0 }} 场符合</span>
+    </div>
+
     <div v-if="loading && !rows.length" class="sk-wrap">
       <div v-for="i in 5" :key="i" class="sk-row">
         <div class="sk sk-bar" style="width: 38%"></div>
@@ -162,6 +215,43 @@ const page = ref(1)
 const totalPages = ref(1)
 const filter = ref('all')
 const counts = ref<Record<string, number>>({})
+
+// 维度筛选
+const from = ref('')
+const to = ref('')
+const team = ref('')
+const view = ref('')
+const type = ref('')
+const onlyWins = ref(false)
+const facets = ref<{
+  team: Record<string, number>
+  view: Record<string, number>
+  type: Record<string, number>
+  wins: number
+}>({ team: {}, view: {}, type: {}, wins: 0 })
+
+const hasDim = computed(
+  () => !!(from.value || to.value || team.value || view.value || type.value || onlyWins.value),
+)
+
+function sumOf(m: Record<string, number>): number {
+  return Object.values(m).reduce((a, b) => a + b, 0)
+}
+
+function applyDim() {
+  page.value = 1
+  reload()
+}
+
+function resetDim() {
+  from.value = ''
+  to.value = ''
+  team.value = ''
+  view.value = ''
+  type.value = ''
+  onlyWins.value = false
+  applyDim()
+}
 const reparsing = ref('')
 
 const filters = [
@@ -242,10 +332,18 @@ async function reload() {
   if (!nickname.value) return
   loading.value = true
   try {
-    const d = await fetchPlayerMatches(nickname.value, page.value, 30, filter.value)
+    const d = await fetchPlayerMatches(nickname.value, page.value, 30, filter.value, {
+      from: from.value || undefined,
+      to: to.value || undefined,
+      team: team.value || undefined,
+      view: view.value || undefined,
+      type: type.value || undefined,
+      wins: onlyWins.value || undefined,
+    })
     if (d.success) {
       rows.value = d.rows
       if (d.counts) counts.value = d.counts
+      if ((d as any).facets) facets.value = (d as any).facets
       totalPages.value = d.totalPages
       meta.value = {
         total: d.total,
@@ -620,5 +718,71 @@ td.mod {
 .type-tag.muted {
   color: #6b7280;
   border-style: dashed;
+}
+
+/* 维度筛选条 */
+.dimbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: #fafbfc;
+  border: 1px solid #eceff3;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.dimbar .dim {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #6b7280;
+}
+.dimbar .dim > span {
+  white-space: nowrap;
+}
+.dimbar input[type='date'],
+.dimbar select {
+  font-size: 12.5px;
+  padding: 3px 7px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  background: #fff;
+  color: #111827;
+}
+.dimbar input[type='date'] {
+  width: 132px;
+}
+.dimbar select {
+  min-width: 96px;
+  cursor: pointer;
+}
+.dimbar .dim em {
+  font-style: normal;
+  color: #9ca3af;
+}
+.dimbar .switch {
+  gap: 5px;
+  cursor: pointer;
+}
+.dimbar .switch input {
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+.dimbar .btn-link {
+  background: none;
+  border: none;
+  color: #2563eb;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 0;
+}
+.dimbar .btn-link:hover {
+  text-decoration: underline;
+}
+.dim-note {
+  color: #2563eb;
+  margin-left: auto;
 }
 </style>

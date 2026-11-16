@@ -522,6 +522,12 @@ export class PubgTaskController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('filter') filter?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('team') team?: string,
+    @Query('view') view?: string,
+    @Query('type') type?: string,
+    @Query('wins') wins?: string,
   ) {
     const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
@@ -535,12 +541,20 @@ export class PubgTaskController {
 
     const p = Math.max(Number(page) || 1, 1);
     const l = Math.min(Number(limit) || 30, 100);
-    const { rows, total, counts } = await this.userMatchService.listMatchesWithModules(
+    const { rows, total, counts, facets } = await this.userMatchService.listMatchesWithModules(
       user.id,
       target?.id ?? null,
       p,
       l,
       filter || 'all',
+      {
+        from: from || undefined,
+        to: to || undefined,
+        team: team || undefined,
+        view: view || undefined,
+        type: type || undefined,
+        onlyWins: wins === '1',
+      },
     );
 
     return this.successResponse({
@@ -549,6 +563,7 @@ export class PubgTaskController {
       total,
       page: p,
       totalPages: Math.ceil(total / l) || 1,
+      facets,
       hasSnipingTarget: !!target,
       isGenerated: !!gen?.isGenerated,
       counts: counts || {},

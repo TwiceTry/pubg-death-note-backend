@@ -322,8 +322,22 @@ export async function fetchPlayerMatches(
   page = 1,
   limit = 30,
   filter = 'all',
+  dims: {
+    from?: string
+    to?: string
+    team?: string
+    view?: string
+    type?: string
+    wins?: boolean
+  } = {},
 ) {
   const qs = new URLSearchParams({ page: String(page), limit: String(limit), filter })
+  if (dims.from) qs.set('from', dims.from)
+  if (dims.to) qs.set('to', dims.to)
+  if (dims.team) qs.set('team', dims.team)
+  if (dims.view) qs.set('view', dims.view)
+  if (dims.type) qs.set('type', dims.type)
+  if (dims.wins) qs.set('wins', '1')
   const res = await apiFetch(
     `/tasks/player/${encodeURIComponent(nickname)}/matches?${qs.toString()}`,
   )
