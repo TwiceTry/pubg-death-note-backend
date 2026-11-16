@@ -133,3 +133,9 @@ prisma/dev.db.bak*
 /shot-tmp.js
 /*-tmp.js
 /tools/tmp-*.js
+
+# SQLite 数据库及全部变体（dev.db / -wal / -shm / .bak.* / .fullsafe.* / .db-wal.bak.*）
+# 一条规则覆盖所有：之前的规则只写了 prisma/dev.db.bak*，
+# 演练时产生的 dev.db.fullsafe.* 和 dev.db-wal.bak.* 各漏了 328MB / 600MB
+prisma/dev.db*
+prisma/*.db*
