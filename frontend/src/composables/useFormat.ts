@@ -83,6 +83,9 @@ export function useFormat() {
       reparse_user: '玩家重解析',
       reparse_match: '单场重解析',
       sync_local_matches: '同步本地数据',
+      sniping_rebuild: '重建狙击分析',
+      nickname_refresh: '昵称巡检',
+      daily_incremental: '每日增量',
     }
     return typeMap[type] || type || '-'
   }

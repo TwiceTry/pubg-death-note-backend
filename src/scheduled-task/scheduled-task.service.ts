@@ -5,6 +5,7 @@ import { TaskService, TaskResult } from '../task/task.service';
 import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../pubg/pubg-api.service';
+import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 
 /**
  * 单个用户的增量上限。超过就取消该任务继续下一个。
@@ -102,7 +103,7 @@ export class ScheduledTaskService implements OnModuleInit {
     const job = new CronJob(
       cron,
       async () => {
-        await this.executeNicknameRefresh();
+        await this.refreshNicknamesTask();
       },
       null,
       false,
@@ -130,6 +131,29 @@ export class ScheduledTaskService implements OnModuleInit {
    * 命中率低且不是用户实际会看的档位，为它多花 36 个请求不值。
    * 10 个一批约 2 分钟，一次跑完。
    */
+  /**
+   * 昵称巡检的「任务化」入口。
+   *
+   * 原来 cron 直接调 executeNicknameRefresh，全程不创建 Task 记录，
+   * 于是任务页永远看不到巡检 —— 跑没跑、跑了几个人、什么时候跑的，全无痕迹。
+   * 包一层装饰器后它和其他任务一样进任务列表（含进度、耗时、结果）。
+   */
+  @ExecutableTask({
+    type: 'nickname_refresh',
+    async: true,
+    buildResult: (result) => {
+      const r = result as { changed?: number; checked?: number } | undefined;
+      return {
+        success: true,
+        message: `昵称巡检完成：检查 ${r?.checked ?? 0} 人，改名 ${r?.changed ?? 0} 人`,
+        ...(result as Record<string, unknown>),
+      };
+    },
+  })
+  async refreshNicknamesTask(batchSize = 800): Promise<{ changed: number; checked: number }> {
+    return this.executeNicknameRefresh(batchSize);
+  }
+
   async executeNicknameRefresh(batchSize = 800): Promise<{ changed: number; checked: number }> {
     // 和增量更新共用同一个 Bottleneck（每个 token 一个）。
     // 巡检不是实时需求，增量在跑就让路——否则两边排队，
@@ -193,7 +217,16 @@ export class ScheduledTaskService implements OnModuleInit {
     const BATCH = 10;
     const checkedIds: string[] = [];
 
+    const ctx = getCurrentTaskContext();
+    const totalBatches = Math.ceil(rows.length / BATCH);
+    let batchIndex = 0;
+
     for (let i = 0; i < rows.length; i += BATCH) {
+      ctx?.checkCancelled();
+      batchIndex++;
+      if (ctx && batchIndex % 5 === 0) {
+        await ctx.updateProgress(Math.round((batchIndex / totalBatches) * 100));
+      }
       const batch = rows.slice(i, i + BATCH);
       let players: Array<{ id: string; name: string }> = [];
       try {
@@ -213,29 +246,39 @@ export class ScheduledTaskService implements OnModuleInit {
 
         changed++;
         this.logger.log(`Nickname changed: ${r.nickname} -> ${cur}`);
-        await this.prisma.$transaction([
-          // 旧名入历史（可能已经在了，只更新时间），并清掉它的 current 标记
-          this.prisma.nicknameHistory.updateMany({
-            where: { pubgId: r.pubgId, isCurrent: true },
-            data: { isCurrent: false },
-          }),
-          this.prisma.nicknameHistory.upsert({
+        // 交互式事务：每一步单独执行，出错能准确定位到是哪个操作
+        // （数组式 $transaction 里混用 raw 和 upsert 时，报错会归到第一个元素上，
+        //  之前那个 "Argument nickname is missing" 就是这么误导的）
+        await this.prisma.client.$transaction(async (tx) => {
+          // 1) 先把该 id 现有的 current 标记清掉
+          await tx.$executeRawUnsafe(
+            `UPDATE nickname_history SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1`,
+            r.pubgId,
+          );
+
+          // 2) 旧名归档（可能已存在，只更新时间）
+          await tx.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname } },
             create: { pubgId: r.pubgId, nickname: r.nickname },
             update: { lastSeenAt: new Date() },
-          }),
-          this.prisma.nicknameHistory.upsert({
+          });
+
+          // 3) 新名设为 current
+          await tx.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
             create: { pubgId: r.pubgId, nickname: cur, isCurrent: true },
             update: { lastSeenAt: new Date(), isCurrent: true },
-          }),
-          // 榜单/证据里到处在用 suspects.nickname，必须同步，
-          // 否则列表还是旧名字
-          this.prisma.sniperSuspect.updateMany({
-            where: { suspectUserId: r.pubgId },
-            data: { nickname: cur },
-          }),
-          this.prisma.nicknameCheckState.upsert({
+          });
+
+          // 4) 榜单/证据里到处在用 suspects.nickname，必须同步
+          await tx.$executeRawUnsafe(
+            `UPDATE sniper_suspects SET nickname = ? WHERE suspectUserId = ?`,
+            cur,
+            r.pubgId,
+          );
+
+          // 5) 巡检状态
+          await tx.nicknameCheckState.upsert({
             where: { pubgId: r.pubgId },
             create: {
               pubgId: r.pubgId,
@@ -244,8 +287,8 @@ export class ScheduledTaskService implements OnModuleInit {
               changeCount: 1,
             },
             update: { nickname: cur, changedAt: new Date(), changeCount: { increment: 1 } },
-          }),
-        ]);
+          });
+        });
       }
     }
 
@@ -507,7 +550,8 @@ export class ScheduledTaskService implements OnModuleInit {
       return { started: true };
     }
     if (type === 'nickname_refresh') {
-      void this.executeNicknameRefresh();
+      // 走任务化入口，手动触发也会在任务页留下记录
+      void this.refreshNicknamesTask();
       return { started: true };
     }
     return { started: false, reason: 'unknown-type' };

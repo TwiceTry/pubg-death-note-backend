@@ -43,6 +43,16 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$executeRawUnsafe(sql, ...params);
   }
 
+  /**
+   * 内部 PrismaClient。
+   *
+   * 只在需要「可放进 $transaction([...]) 数组的 PrismaPromise」时才用——
+   * rawExecute 返回的是普通 Promise，放进去会直接执行而不参与事务。
+   */
+  get client(): PrismaClient {
+    return this.prisma;
+  }
+
   get user() {
     return this.prisma.user;
   }
