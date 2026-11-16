@@ -243,7 +243,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 .back {
   display: inline-block;
   margin: 2px 0 14px;
-  font-size: 13px;
+  font-size: 14.5px;
   color: var(--c-text-2);
   cursor: pointer;
 }
@@ -277,7 +277,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   font-weight: 600;
 }
 .level-tag {
-  font-size: 12px;
+  font-size: 13.5px;
   border: 1px solid currentColor;
   border-radius: 4px;
   padding: 1px 6px;
@@ -285,7 +285,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 }
 .meta {
   margin-top: 7px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--c-text-2);
 }
 .meta .sep {
@@ -304,7 +304,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 }
 .score-label {
   margin-top: 5px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--c-text-3);
 }
 
@@ -314,7 +314,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   background: #171717;
   border-left: 3px solid #333;
   border-radius: 0 6px 6px 0;
-  font-size: 13.5px;
+  font-size: 15px;
   color: #cfcfcf;
   line-height: 1.6;
 }
@@ -336,7 +336,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   opacity: 0.42;
 }
 .sig-title {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--c-text-2);
 }
 .sig-num {
@@ -347,14 +347,14 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   line-height: 1.1;
 }
 .sig-num .unit {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 400;
   color: var(--c-text-3);
   margin-left: 3px;
 }
 .sig-sub {
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: #757575;
   line-height: 1.5;
 }
@@ -368,7 +368,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   border-radius: var(--r-md);
 }
 .kb-title {
-  font-size: 12px;
+  font-size: 13.5px;
   color: #a08080;
   margin-bottom: 8px;
 }
@@ -376,7 +376,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-size: 13px;
+  font-size: 14.5px;
   margin-top: 5px;
 }
 .kb-k {
@@ -390,19 +390,19 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   font-variant-numeric: tabular-nums;
 }
 .kb-note {
-  font-size: 11.5px;
+  font-size: 13px;
   color: #777;
 }
 
 /* 逐场记录 */
 .section-title {
   margin: 24px 2px 10px;
-  font-size: 13px;
+  font-size: 14.5px;
   color: #b5b5b5;
 }
 .count {
   margin-left: 8px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--c-text-3);
 }
 .timeline {
@@ -420,7 +420,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   gap: 12px;
   padding: 9px 14px;
   background: var(--c-bg-2);
-  font-size: 12.5px;
+  font-size: 14px;
 }
 .tl-item:hover {
   background: var(--c-bg-3);
@@ -438,7 +438,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   min-width: 150px;
 }
 .mark {
-  font-size: 11px;
+  font-size: 12.5px;
   border-radius: 4px;
   padding: 1.5px 6px;
 }
@@ -461,7 +461,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 }
 .tl-detail {
   color: #7a7a7a;
-  font-size: 11.5px;
+  font-size: 13px;
 }
 .tl-detail .sep {
   margin: 0 5px;
@@ -471,7 +471,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 .legend {
   margin-top: 16px;
   padding: 11px 14px;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 1.8;
   color: var(--c-text-3);
   background: var(--c-bg-1);
@@ -481,12 +481,12 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   padding: 40px 12px;
   color: var(--c-text-2);
   text-align: center;
-  font-size: var(--fs-md);
+  font-size: 15px;
   line-height: 1.9;
 }
 .hint.small {
   padding: 18px 10px;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 /* ---------- 移动端 ---------- */
@@ -535,7 +535,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 
 /* 曾用名：低调的虚线标签，不抢主昵称的注意力 */
 .former {
-  font-size: var(--fs-xs);
+  font-size: 13px;
   color: var(--c-text-3);
   border: 1px dashed var(--c-line-2);
   border-radius: var(--r-sm);
@@ -556,7 +556,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 .sig-note {
   display: block;
   margin-top: 5px;
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--c-text-3);
   font-style: normal;
@@ -568,7 +568,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   opacity: 0.6;
 }
 .tl-none {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--c-text-3);
   margin-left: 6px;
 }
@@ -588,7 +588,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   margin-top: 6px;
 }
 .legend .lg-list span {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--c-text-3);
 }
 .legend .lg-list b {
@@ -604,6 +604,6 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 
 .meta .meta-sub {
   color: var(--c-text-3);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 </style>
