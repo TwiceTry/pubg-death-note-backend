@@ -68,6 +68,7 @@
             :key="m.matchId"
             class="match"
             :class="{ open: expanded === m.matchId, hot: (m.alarmCount || 0) > 0 }"
+            :data-mid="m.matchId"
           >
             <div class="match-row" @click="toggle(m.matchId)">
               <div class="mr-main">
@@ -246,7 +247,13 @@ const alarmMatchCount = computed(() => rows.value.filter((r) => (r.alarmCount ||
 const signalTotal = computed(() => rows.value.reduce((a, r) => a + (r.signals || 0), 0))
 
 /** 从死亡笔记点进来的场次：首次可见，用户一改筛选就解除 */
+const emit = defineEmits<{ (e: 'focus-date', day: string): void }>()
+
 const pinnedId = ref(props.focusMatchId || '')
+/** 已经为哪个场次缩过日期范围（防止 props 变化后再次触发，形成循环） */
+const narrowedFor = ref('')
+/** 已经滚动定位过的场次（避免每次 load 都重新滚动） */
+const scrolledFor = ref('')
 watch(levelFilters, () => { pinnedId.value = '' }, { deep: true })
 
 const activeLevels = computed(
@@ -426,18 +433,30 @@ async function load() {
     offset.value = rows.value.length
     hasMore.value = rows.value.length >= PAGE
 
-    // 指定的场次可能不在返回列表里，单独补进来并置顶
+    // 指定的场次可能不在当前日期范围内。
+    // 不再把它 unshift 到顶部（那会打破时间顺序，也让人误以为它是最近的），
+    // 而是请求父组件把日期范围缩到它所在的那一天。
     const fid = props.focusMatchId
     if (fid) {
-      const idx = rows.value.findIndex((r) => r.matchId === fid)
-      if (idx > 0) {
-        const [item] = rows.value.splice(idx, 1)
-        rows.value.unshift(item)
-      } else if (idx === -1) {
-        const d = await fetchSnipingMatchDetail(props.nickname, fid)
-        if (d.found) {
+      const inList = rows.value.some((r) => r.matchId === fid)
+      if (!inList && narrowedFor.value !== fid) {
+        const d = await fetchSnipingMatchDetail(props.nickname, fid).catch(() => null)
+        const day = (d?.playedAt || '').slice(0, 10)
+        const rangeIsDay = !!day && day === props.from && day === props.to
+
+        if (day && !rangeIsDay) {
+          // 目标场次在很久之前 / 不在当前窗口内 → 把窗口缩到那一天
+          narrowedFor.value = fid
+          emit('focus-date', day)
+          return
+        }
+
+        // 只在「范围已精确到那一天」时才补：否则用户手动切到别的日期，
+        // 会把一个范围外的老场次混进列表。
+        // 这种补入仅用于 limit 截断的情况，按时间排到正确位置，不置顶。
+        if (rangeIsDay && d?.found) {
           const list = d.suspects || []
-          rows.value.unshift({
+          rows.value.push({
             matchId: fid,
             playedAt: d.playedAt || '',
             mapName: null,
@@ -447,14 +466,17 @@ async function load() {
             myKills: 0,
             myDeaths: 0,
             total: d.total || 0,
-            signals: list.filter((s) => s.top1 || s.dropOverlap || s.kill).length,
-            top1Count: list.filter((s) => s.top1).length,
-            dropCount: list.filter((s) => s.dropOverlap).length,
-            killCount: list.filter((s) => s.kill).length,
-            damage: list.reduce((a, s) => a + (s.damage || 0), 0),
+            signals: list.filter((x) => x.top1 || x.dropOverlap || x.kill).length,
+            top1Count: list.filter((x) => x.top1).length,
+            dropCount: list.filter((x) => x.dropOverlap).length,
+            killCount: list.filter((x) => x.kill).length,
+            damage: list.reduce((a, x) => a + (x.damage || 0), 0),
             alarmCount: 0,
             watchCount: 0,
           })
+          rows.value.sort(
+            (a, b) => new Date(b.playedAt || 0).getTime() - new Date(a.playedAt || 0).getTime(),
+          )
           focusAlarm.value = false
         }
       }
@@ -465,9 +487,32 @@ async function load() {
     loading.value = false
   }
 
+  // 加载完后定位：展开 + 把视口滚到那一行（不改变列表顺序）
   if (props.focusMatchId && rows.value.some((r) => r.matchId === props.focusMatchId)) {
-    await toggle(props.focusMatchId)
+    await focusOnMatch(props.focusMatchId)
   }
+}
+
+/**
+ * 把视口滚到指定场次并展开它。
+ *
+ * 之前是把目标场次 unshift 到列表最前面 —— 顺序被打乱，
+ * 用户看不出它到底是最近的还是三个月前的。现在保持原顺序，
+ * 只做滚动定位。
+ */
+async function focusOnMatch(matchId: string) {
+  if (!matchId || scrolledFor.value === matchId) return
+  await nextTick()
+
+  const el = document.querySelector<HTMLElement>(`[data-mid="${matchId}"]`)
+  if (!el) return
+
+  scrolledFor.value = matchId
+  if (expanded.value !== matchId) {
+    await toggle(matchId)
+    await nextTick()
+  }
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
 watch(() => [props.nickname, props.from, props.to], load, { immediate: true })

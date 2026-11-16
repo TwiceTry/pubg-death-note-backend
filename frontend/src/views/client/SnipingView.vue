@@ -191,6 +191,7 @@
         :from="currentRange.from"
         :to="currentRange.to"
         :focus-match-id="focusMatch"
+        @focus-date="onFocusDate"
       />
     </template>
   </div>
@@ -296,6 +297,15 @@ const currentRange = computed<{ from?: string; to?: string }>(() => {
   if (calStore.selectedDate) return { from: calStore.selectedDate, to: calStore.selectedDate }
   return {}
 })
+
+/**
+ * 从别处跳进来时，目标场次可能远在当前窗口之外。
+ * 子组件会告诉我们它属于哪一天，这里把日历切到那一天（范围自然收窄）。
+ */
+function onFocusDate(day: string) {
+  if (!day) return
+  calStore.setDate(day)
+}
 
 const isAll = computed(() => !calStore.selectedDate && !calStore.selectedRange.start)
 
