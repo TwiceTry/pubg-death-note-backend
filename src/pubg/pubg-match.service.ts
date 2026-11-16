@@ -416,9 +416,22 @@ export class PubgMatchService {
    * 只返回文件数量 + 该日已入库场次，不算体积——
    * 3787 个文件逐个 stat 要几百毫秒，对"今天下载了几场"没有帮助。
    */
+  private localStatsCache: { at: number; rows: any[] } | null = null;
+
   async getLocalMatchStats(): Promise<
-    Array<{ date: string; matchFiles: number; telemetryFiles: number; inDb: number }>
+    Array<{
+      date: string;
+      matchFiles: number;
+      telemetryFiles: number;
+      inDb: number;
+      matchBytes: number;
+      telemetryBytes: number;
+    }>
   > {
+    // 加了体积统计后要 stat 每个文件（3800+ 次），给个 60 秒缓存
+    if (this.localStatsCache && Date.now() - this.localStatsCache.at < 60_000) {
+      return this.localStatsCache.rows;
+    }
     if (!fs.existsSync(this.matchBaseDir)) return [];
 
     const dates = fs
@@ -439,21 +452,42 @@ export class PubgMatchService {
       rows.map((r) => [String(r.d), Number(r.n || 0)]),
     );
 
-    return dates.map((date) => {
-      const countIn = (dir: string, ext: string) => {
+    const rows2 = dates.map((date) => {
+      // 一次 readdir + stat，同时拿到数量和体积（分两次扫目录会慢一倍）
+      const scan = (dir: string, exts: string[]) => {
+        let count = 0;
+        let bytes = 0;
         try {
-          return fs.readdirSync(path.join(dir, date)).filter((f) => f.endsWith(ext)).length;
+          const full = path.join(dir, date);
+          for (const f of fs.readdirSync(full)) {
+            if (!exts.some((e) => f.endsWith(e))) continue;
+            count++;
+            try {
+              bytes += fs.statSync(path.join(full, f)).size;
+            } catch {
+              /* 文件刚被删，忽略 */
+            }
+          }
         } catch {
-          return 0;
+          /* 目录不存在 */
         }
+        return { count, bytes };
       };
+
+      const m = scan(this.matchBaseDir, ['.json']);
+      const t = scan(this.telemetryBaseDir, ['.json.gz', '.json']);
       return {
         date,
-        matchFiles: countIn(this.matchBaseDir, '.json'),
-        telemetryFiles: countIn(this.telemetryBaseDir, '.json.gz') + countIn(this.telemetryBaseDir, '.json'),
+        matchFiles: m.count,
+        telemetryFiles: t.count,
         inDb: dbByDate.get(date) || 0,
+        matchBytes: m.bytes,
+        telemetryBytes: t.bytes,
       };
     });
+
+    this.localStatsCache = { at: Date.now(), rows: rows2 };
+    return rows2;
   }
 
   /**

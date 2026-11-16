@@ -261,6 +261,8 @@ export interface LocalMatchDay {
   matchFiles: number
   telemetryFiles: number
   inDb: number
+  matchBytes?: number
+  telemetryBytes?: number
 }
 
 export async function fetchLocalMatches(): Promise<{
@@ -269,6 +271,11 @@ export async function fetchLocalMatches(): Promise<{
   totalDates: number
   totalFiles: number
   totalInDb: number
+  totalTelemetry?: number
+  totalBytes?: number
+  missingDb?: number
+  missingTelemetry?: number
+  range?: { from: string; to: string } | null
 }> {
   const res = await apiFetch('/tasks/local-matches')
   return res.json()

@@ -50,18 +50,73 @@
         </span>
       </div>
       <div class="card-body">
+        <!-- 概览：先让人知道"有多少、多大、覆盖多久、有没有异常" -->
+        <div class="stat-row" v-if="local">
+          <div class="stat">
+            <b>{{ local.totalDates }}</b>
+            <span>天</span>
+          </div>
+          <div class="stat">
+            <b>{{ local.totalFiles.toLocaleString() }}</b>
+            <span>场比赛</span>
+          </div>
+          <div class="stat">
+            <b>{{ fmtSize(local.totalBytes || 0) }}</b>
+            <span>磁盘占用</span>
+          </div>
+          <div class="stat" v-if="local.range">
+            <b class="small">{{ local.range.from }}</b>
+            <span>至 {{ local.range.to }}</span>
+          </div>
+          <div class="stat">
+            <b :class="local.missingDb ? 'warn' : 'ok'">{{ local.missingDb }}</b>
+            <span>天缺入库</span>
+          </div>
+          <div class="stat">
+            <b :class="local.missingTelemetry ? 'warn' : 'ok'">{{ local.missingTelemetry }}</b>
+            <span>天缺遥测</span>
+          </div>
+        </div>
+
+        <!-- 筛选 -->
+        <div class="dimbar" v-if="local">
+          <label class="dim">
+            <span>日期</span>
+            <input type="date" v-model="dayFrom" />
+            <em>→</em>
+            <input type="date" v-model="dayTo" />
+          </label>
+          <label class="dim switch">
+            <input type="checkbox" v-model="onlyIssue" />
+            <span>只看有缺失的天</span>
+          </label>
+          <input
+            class="day-search"
+            v-model="dayKeyword"
+            type="text"
+            placeholder="搜索日期（如 2026-11）"
+          />
+          <button v-if="dayFrom || dayTo || onlyIssue || dayKeyword" class="btn-link" @click="resetDayFilter">
+            清空
+          </button>
+          <span class="dim-note">
+            显示 {{ filteredDays.length }} / {{ local.rows.length }} 天
+          </span>
+        </div>
+
         <div v-if="!local" class="day-list">
           <div v-for="i in 5" :key="i" class="sk-day">
             <div class="sk sk-bar" style="width: 45%"></div>
           </div>
         </div>
         <div v-else class="day-list">
-          <template v-for="d in local.rows" :key="d.date">
+          <template v-for="d in filteredDays" :key="d.date">
             <div class="day-row" :class="{ open: expanded === d.date }" @click="toggleDay(d.date)">
               <span class="chev">{{ expanded === d.date ? '▾' : '▸' }}</span>
               <span class="day">{{ d.date }}</span>
               <span class="cnt">{{ d.matchFiles }} 场</span>
               <span class="tel">遥测 {{ d.telemetryFiles }}</span>
+              <span class="size">{{ fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0)) }}</span>
               <span class="spacer"></span>
               <span class="db" :class="d.inDb >= d.matchFiles ? 'ok' : 'miss'">
                 {{ d.inDb >= d.matchFiles ? '已入库' : `缺 ${d.matchFiles - d.inDb}` }}
@@ -124,10 +179,58 @@ const {
   start: reparseStart,
 } = useTaskPolling()
 
+// ---------- 本地文件筛选 ----------
+const dayFrom = ref('')
+const dayTo = ref('')
+const onlyIssue = ref(false)
+const dayKeyword = ref('')
+
+const filteredDays = computed(() => {
+  const rows = local.value?.rows || []
+  const kw = dayKeyword.value.trim()
+  return rows.filter((d) => {
+    if (dayFrom.value && d.date < dayFrom.value) return false
+    if (dayTo.value && d.date > dayTo.value) return false
+    if (onlyIssue.value && d.inDb >= d.matchFiles && d.telemetryFiles >= d.matchFiles) return false
+    if (kw && !d.date.includes(kw)) return false
+    return true
+  })
+})
+
+function resetDayFilter() {
+  dayFrom.value = ''
+  dayTo.value = ''
+  onlyIssue.value = false
+  dayKeyword.value = ''
+}
+
+/** 字节 → 人类可读 */
+function fmtSize(bytes: number): string {
+  if (!bytes) return '0'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  let v = bytes
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+}
+
 const matchId = ref('')
 
 // ---- 本地比赛文件 ----
-const local = ref<{ rows: LocalMatchDay[]; totalDates: number; totalFiles: number; totalInDb: number } | null>(null)
+const local = ref<{
+  rows: LocalMatchDay[]
+  totalDates: number
+  totalFiles: number
+  totalInDb: number
+  totalTelemetry?: number
+  totalBytes?: number
+  missingDb?: number
+  missingTelemetry?: number
+  range?: { from: string; to: string } | null
+} | null>(null)
 /** 展开的日期 + 该天文件明细 */
 const expanded = ref('')
 const dayFiles = ref<LocalMatchFile[]>([])
@@ -429,5 +532,112 @@ async function doReparseAll() {
   color: #6b7280;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 概览统计 ---------- */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  padding: 4px 2px 14px;
+  border-bottom: 1px solid #f0f2f5;
+  margin-bottom: 12px;
+}
+.stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.stat b {
+  font-size: 17px;
+  font-weight: 600;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+.stat b.small {
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.stat b.ok {
+  color: #059669;
+}
+.stat b.warn {
+  color: #dc2626;
+}
+.stat span {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+/* ---------- 筛选条 ---------- */
+.dimbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: #fafbfc;
+  border: 1px solid #eceff3;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.dimbar .dim {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #6b7280;
+}
+.dimbar .dim > span {
+  white-space: nowrap;
+}
+.dimbar input[type='date'] {
+  width: 130px;
+  font-size: 12.5px;
+  padding: 3px 7px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  background: #fff;
+  color: #111827;
+}
+.dimbar .dim em {
+  font-style: normal;
+  color: #9ca3af;
+}
+.dimbar .switch {
+  cursor: pointer;
+}
+.dimbar .switch input {
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+.day-search {
+  width: 170px;
+  font-size: 12.5px;
+  padding: 3px 8px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  color: #111827;
+}
+.dimbar .btn-link {
+  background: none;
+  border: none;
+  color: #2563eb;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 0;
+}
+.dimbar .btn-link:hover {
+  text-decoration: underline;
+}
+.dim-note {
+  color: #2563eb;
+  margin-left: auto;
+}
+.day-row .size {
+  font-size: 11.5px;
+  color: #9ca3af;
+  font-variant-numeric: tabular-nums;
+  min-width: 56px;
 }
 </style>

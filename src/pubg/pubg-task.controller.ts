@@ -133,11 +133,20 @@ export class PubgTaskController {
   @Get('local-matches')
   async localMatches() {
     const rows = await this.pubgMatchService.getLocalMatchStats();
+    const sum = (k: string) => rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
     return this.successResponse({
       rows,
       totalDates: rows.length,
-      totalFiles: rows.reduce((a, r) => a + r.matchFiles, 0),
-      totalInDb: rows.reduce((a, r) => a + r.inDb, 0),
+      totalFiles: sum('matchFiles'),
+      totalInDb: sum('inDb'),
+      totalTelemetry: sum('telemetryFiles'),
+      totalBytes: sum('matchBytes') + sum('telemetryBytes'),
+      // 异常日：入库数少于文件数（缺入库），或遥测数少于比赛数（缺遥测）
+      missingDb: rows.filter((r: any) => r.inDb < r.matchFiles).length,
+      missingTelemetry: rows.filter((r: any) => r.telemetryFiles < r.matchFiles).length,
+      range: rows.length
+        ? { from: rows[rows.length - 1].date, to: rows[0].date }
+        : null,
     });
   }
 
