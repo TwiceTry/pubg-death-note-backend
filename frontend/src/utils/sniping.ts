@@ -69,11 +69,19 @@ export function scoreBand(score: number): string {
 }
 
 /** "29/121 次" 之外再补一个频率说法，方便直觉判断 */
+/**
+ * 「平均每几场出现一次」。
+ *
+ * 原来写的是「每 N 场 {count} 次」——把次数又拼了一遍，
+ * 出现「每 5 场 23 次」这种自相矛盾的句子（23 次怎么会在 5 场里）。
+ * 这里的分母已经是"多少场一次"，所以后面固定是 1 次。
+ */
 export function freqText(count: number, total: number): string {
   if (!total || !count) return ''
   const every = total / count
-  if (every >= 1.8) return `每 ${Math.round(every)} 场 ${count} 次`
-  return `${count} 次`
+  if (every < 1.5) return '几乎每场都有'
+  if (every < 2.5) return '大约每 2 场 1 次'
+  return `平均每 ${Math.round(every)} 场 1 次`
 }
 
 /**

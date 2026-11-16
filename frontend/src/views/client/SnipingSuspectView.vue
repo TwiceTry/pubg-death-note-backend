@@ -31,7 +31,12 @@
             <LevelTag :level="suspect.level" />
           </div>
           <div class="meta">
-            同场 {{ suspect.matches || suspect.specMatches }} 次
+            <span :title="'同一局出现 ' + (suspect.matches || 0) + ' 场，其中 ' + (suspect.specMatches || 0) + ' 场真正靠近过（100 米内）'">
+              同场 {{ suspect.matches || suspect.specMatches }} 场
+              <template v-if="suspect.specMatches && suspect.matches && suspect.specMatches < suspect.matches">
+                <span class="meta-sub">（{{ suspect.specMatches }} 场贴近过）</span>
+              </template>
+            </span>
             <span class="sep">·</span>
             首次 {{ shortDate(suspect.firstSeenAt) }}
             <span class="sep">·</span>
@@ -49,19 +54,28 @@
       <!-- 三个迹象 -->
       <div class="cards">
         <div class="sig" :class="{ off: !suspect.top1Count }">
-          <div class="sig-title">一路跟着你</div>
-          <div class="sig-num">{{ suspect.top1Count }}<span class="unit">次</span></div>
-          <div class="sig-sub">{{ freqText(suspect.top1Count, suspect.matches || suspect.specMatches) }}</div>
+          <div class="sig-title">100 米内最关注你</div>
+          <div class="sig-num">{{ suspect.top1Count }}<span class="unit">场</span></div>
+          <div class="sig-sub">
+            {{ freqText(suspect.top1Count, nearMatches) }}
+            <em class="sig-note">这 {{ nearMatches }} 场里，他和你共处的时间超过和场上任何其他人</em>
+          </div>
         </div>
         <div class="sig" :class="{ off: !suspect.jointCount }">
-          <div class="sig-title">贴身开火</div>
-          <div class="sig-num">{{ suspect.jointCount }}<span class="unit">次</span></div>
-          <div class="sig-sub">{{ suspect.jointCount ? '跟着你并打中过你' : '没有发生在贴身状态下的伤害' }}</div>
+          <div class="sig-title">贴身并打中你</div>
+          <div class="sig-num">{{ suspect.jointCount }}<span class="unit">场</span></div>
+          <div class="sig-sub">
+            {{ suspect.jointCount ? freqText(suspect.jointCount, nearMatches) : '从没有在 100 米内打中过你' }}
+            <em class="sig-note">既要"你最受关注"、又要在 100 米内对你造成伤害</em>
+          </div>
         </div>
         <div class="sig" :class="{ off: !suspect.dropHits }">
-          <div class="sig-title">跳同一个点</div>
-          <div class="sig-num">{{ suspect.dropHits }}<span class="unit">次</span></div>
-          <div class="sig-sub">{{ freqText(suspect.dropHits, suspect.matches || suspect.specMatches) }}</div>
+          <div class="sig-title">与你同落点</div>
+          <div class="sig-num">{{ suspect.dropHits }}<span class="unit">场</span></div>
+          <div class="sig-sub">
+            {{ freqText(suspect.dropHits, nearMatches) }}
+            <em class="sig-note">跳伞落点与你重合（同一片区域），不算精确落点</em>
+          </div>
         </div>
       </div>
 
@@ -101,8 +115,14 @@
       <div v-if="!evidence.length" class="hint small">没有逐场证据。</div>
 
       <div v-else class="timeline">
-        <div v-for="e in evidence" :key="e.id" class="tl-item">
+        <div
+          v-for="e in evidence"
+          :key="e.id"
+          class="tl-item"
+          :class="{ quiet: !e.top1 && !e.dropOverlap && !e.kill && !e.damage }"
+        >
           <div class="tl-date">{{ shortDateTime(e.playedAt) }}</div>
+
           <div class="tl-marks">
             <SignalBadges
               :follow="e.top1 ? 1 : 0"
@@ -111,18 +131,34 @@
               :damage="e.kill ? 0 : Math.round(e.damage)"
               size="sm"
             />
+            <span v-if="!e.top1 && !e.dropOverlap && !e.kill && !e.damage" class="tl-none">
+              只是同场
+            </span>
           </div>
+
           <div class="tl-detail">
-            <span v-if="e.targetSec > 0">贴身 {{ durText(e.targetSec) }}</span>
+            <span v-if="e.targetSec > 0" class="near">
+              100 米内共处 {{ durText(e.targetSec) }}
+            </span>
             <span v-if="e.targetSec > 0 && e.medianDist != null" class="sep">·</span>
-            <span v-if="e.medianDist != null && e.targetSec > 0">平均距离 {{ Math.round(e.medianDist) }}m</span>
+            <!-- "中位距离"不是共处时的距离，是全场所有采样距离的中位数，
+                 原来写成"平均距离"，配上"贴身 60 秒"读起来像矛盾 -->
+            <span v-if="e.medianDist != null && e.targetSec > 0" class="dist" title="这一场里你俩所有采样时刻距离的中位数（不限于共处时段）">
+              全场中位距离 {{ Math.round(e.medianDist) }}m
+            </span>
           </div>
         </div>
       </div>
 
       <div class="legend">
-        这些是模型从遥测里提取的原始事实，用来辅助人工判断，不是结论。
-        红色「跟随」表示那一场里他和你贴身的时间超过了他和场上任何其他人。
+        <div>这些是模型从遥测里提取的原始事实，用来辅助人工判断，不是结论。</div>
+        <div class="lg-list">
+          <span><b class="lg-follow">跟随</b> 这一场他和你 100 米内共处的时间，超过和场上任何其他人</span>
+          <span><b class="lg-drop">同落点</b> 跳伞落点与你重合（同一片区域）</span>
+          <span><b class="lg-kill">击杀</b> 他击杀了你</span>
+          <span><b class="lg-dmg">伤害</b> 他对你造成的伤害值</span>
+          <span><b class="lg-none">只是同场</b> 同一局，但没有上面任何一项</span>
+        </div>
       </div>
     </template>
   </div>
@@ -155,13 +191,29 @@ const router = useRouter()
 const props = defineProps<{ nickname: string }>()
 
 const suspect = ref<SnipingSuspect | null>(null)
+
+/**
+ * 卡片的分母：与他真正贴近过的场次（specMatches）。
+ *
+ * 不用 matches（总同场）：121 场同场里只有一部分真的靠近过，
+ * 用总数当分母会把频率稀释成看起来很低的数字。
+ */
+const nearMatches = computed(() => suspect.value?.specMatches || 0)
 const evidence = ref<SnipingEvidence[]>([])
 const loading = ref(false)
 
 const suspectKey = computed(() => (route.params.suspect as string) || '')
 
+/**
+ * 返回：优先走浏览历史（用户从哪来回哪去），没有历史才落到狙击分析首屏。
+ *
+ * 之前固定 push 到 /sniping，从死亡笔记某场跳过来再点返回，
+ * 会被丢回列表顶部，丢失刚才看到的位置。
+ */
 function goBack() {
-  router.push({ name: 'sniping', params: { nickname: props.nickname } })
+  const back = router.options.history.state.back
+  if (back) router.back()
+  else router.push({ name: 'sniping', params: { nickname: props.nickname } })
 }
 
 async function load() {
@@ -498,5 +550,60 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 /* 圈外击杀：证据里最强的一条，值得用警示色 */
 .kb-note.warn {
   color: #ff6b6b;
+}
+
+/* 卡片副标题的补充说明 */
+.sig-note {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--c-text-3);
+  font-style: normal;
+  opacity: 0.85;
+}
+
+/* 逐场记录：无信号的场次弱化 */
+.tl-item.quiet {
+  opacity: 0.6;
+}
+.tl-none {
+  font-size: 11px;
+  color: var(--c-text-3);
+  margin-left: 6px;
+}
+.tl-detail .near {
+  color: var(--c-text-2);
+}
+.tl-detail .dist {
+  color: var(--c-text-3);
+  cursor: help;
+}
+
+/* 图例 */
+.legend .lg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+}
+.legend .lg-list span {
+  font-size: 11.5px;
+  color: var(--c-text-3);
+}
+.legend .lg-list b {
+  display: inline-block;
+  min-width: 58px;
+  font-weight: 500;
+}
+.legend .lg-follow { color: var(--c-alarm); }
+.legend .lg-drop { color: #6fb2ff; }
+.legend .lg-kill { color: var(--c-alarm); }
+.legend .lg-dmg { color: #d9a443; }
+.legend .lg-none { color: var(--c-text-3); }
+
+.meta .meta-sub {
+  color: var(--c-text-3);
+  font-size: 11.5px;
 }
 </style>
