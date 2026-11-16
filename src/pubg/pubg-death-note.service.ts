@@ -646,40 +646,29 @@ export class PubgDeathNoteService {
     const matchExists = await this.matchService.existsInDatabase(matchId);
     let matchData: MatchDataResult;
 
-    // fetchMatchDataFromApi 内部已经做过狙击分析，标记一下避免下面重复分析
-    let snipingDone = false;
-
     if (!matchExists || forceReparse) {
       if (forceReparse) {
         this.logger.log(`Force reprocessing match ${matchId}, fetching fresh data from API...`);
-        matchData = await this.matchService.fetchMatchDataFromApi(matchId);
-        snipingDone = true;
       } else {
         this.logger.log(`Match ${matchId} not found, fetching from API...`);
-        matchData = await this.matchService.getMatchOriginalData(matchId);
-        // 本地没文件时 getMatchOriginalData 会调 API，那条路已经分析过了；
-        // 不标记的话下面 finalizeMatchProcessing 会再跑一次（实测每场多 7 秒）。
-        if (this.matchService.wasFetchedFromApi(matchId)) snipingDone = true;
       }
+      // 这两条路都只负责「拿到数据 + 落盘」，不再内部跑分析
+      matchData = forceReparse
+        ? await this.matchService.fetchMatchDataFromApi(matchId)
+        : await this.matchService.getMatchOriginalData(matchId);
       await this.matchService.saveMatch(matchId, matchData);
     } else {
       matchData = await this.matchService.getMatchOriginalData(matchId);
     }
 
+    // ⚠️ userMatch 必须在分析之前建好：
+    //    markAnalyzed 靠它定位行，建晚了标记会落空（前端永远显示"未解析"）
     const participants = this.matchService.extractParticipants(matchData);
     const participantInfo = participants.get(userId) || { ranking: 0, won: false };
     await this.userMatchService.upsert(userId, matchId, participantInfo.ranking, participantInfo.won);
 
-    // 统一走收尾入口：分析 → 击杀。forceReparse 时 fetchMatchDataFromApi 已分析过，跳过重复
-    if (snipingDone) {
-      if (matchData.telemetryEvents?.length > 0) {
-        await this.matchService.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
-      }
-      // fetchMatchDataFromApi 里分析时 userMatch 还未建立，这里补一次标记
-      await this.matchService.markAnalyzed(matchId, matchData);
-    } else {
-      await this.matchService.finalizeMatchProcessing(matchId, matchData);
-    }
+    // 统一收尾：击杀先落库，再跑分析（顺序由 finalizeMatchProcessing 保证）
+    await this.matchService.finalizeMatchProcessing(matchId, matchData);
   }
 
   /**

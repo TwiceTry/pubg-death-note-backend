@@ -106,13 +106,9 @@ export class PubgMatchService {
     this.ensureDirectoriesExist(datedPaths);
     await this.saveMatchData(matchData, telemetryEvents, datedPaths);
 
-    // 顺手跑分析管线（遥测已在内存，省去二次读盘）。
-    // 击杀事件不在这里写——由调用方的 finalizeMatchProcessing 统一收尾。
-    await this.analyzeMatch(matchId, {
-      attributes: matchData.data.attributes,
-      included: matchData.included,
-      telemetryEvents,
-    } as MatchDataResult);
+    // 只负责下载 + 落盘，不跑分析。
+    // 分析统一由 finalizeMatchProcessing 做——那里 userMatch 已经建好，
+    // 而且能保证「击杀先落库、分析后跑」的顺序。
 
     return {
       attributes: matchData.data.attributes,
@@ -202,11 +198,30 @@ export class PubgMatchService {
    * 之前 syncLocalMatches / processSingleMatch 就是因为各自拼顺序漏掉了分析，
    * 所以现在只暴露这一个入口，调用方不许自己组合。
    */
+  /**
+   * 收尾：先落击杀，再跑分析。
+   *
+   * 顺序为什么这样：
+   * - 击杀事件是**原始事实**，不依赖任何算法，应该最先保证落库
+   * - 狙击分析是派生结果，失败可以重跑；放在后面，它出错不会连累击杀数据
+   * - markAnalyzed 也才有意义：调用方此时已建好 userMatch（原来分析跑在
+   *   userMatch 之前，标记落空，前端一直显示"未解析"）
+   *
+   * 代价是遥测要在内存里多留一会儿（分析完才清），单场 30MB，可接受。
+   */
   async finalizeMatchProcessing(matchId: string, matchData: MatchDataResult): Promise<void> {
-    await this.analyzeMatch(matchId, matchData);
-    if (matchData.telemetryEvents?.length) {
-      await this.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
+    const events = matchData.telemetryEvents;
+
+    // ① 击杀入库（保留遥测给下一步分析用）
+    if (events?.length) {
+      await this.parseAndSaveKillEvents(matchId, events, { keepTelemetry: true });
     }
+
+    // ② 分析（此时 userMatch 已就绪，markAnalyzed 能生效）
+    await this.analyzeMatch(matchId, matchData);
+
+    // ③ 收尾：释放遥测内存
+    if (events) events.length = 0;
   }
 
   // ============================================================
@@ -309,15 +324,19 @@ export class PubgMatchService {
    * @param matchId - 比赛 ID
    * @param telemetryEvents - 遥测事件数组（会被清空）
    */
-  async parseAndSaveKillEvents(matchId: string, telemetryEvents: TelemetryEvent[]): Promise<void> {
+  async parseAndSaveKillEvents(
+    matchId: string,
+    telemetryEvents: TelemetryEvent[],
+    opts: { keepTelemetry?: boolean } = {},
+  ): Promise<void> {
     const killEvents = telemetryEvents.filter(event =>
       event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill'
     ) as TelemetryKillEventV2[];
 
-    // ⚠️ 就地清空调用方传入的数组（遥测可达几十 MB）。
-    // 因此本函数必须放在所有"还需要读遥测"的步骤之后——
-    // 尤其是 ingestSnipingForMatch，顺序反了会收到空数组且不报错（已踩过）。
-    telemetryEvents.length = 0;
+    // ⚠️ 默认就地清空调用方传入的数组（遥测可达几十 MB）。
+    // 但把击杀提到分析之前时，分析还要用遥测，所以 allowKeep 时由调用方
+    // 在分析之后再清。无论哪种，清空的责任方都是明确的。
+    if (!opts.keepTelemetry) telemetryEvents.length = 0;
 
     if (killEvents.length === 0) {
       this.logger.log(`No kill events found in telemetry for match ${matchId}`);
