@@ -111,6 +111,21 @@ export function fetchSnipingBoard(
   )
 }
 
+/** 批量取每场的信号计数（列表徽章用，只返回计数） */
+export function fetchMatchBadges(
+  nickname: string,
+  matchIds: string[],
+): Promise<{
+  badges: Record<
+    string,
+    { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }
+  >
+}> {
+  if (!matchIds.length) return Promise.resolve({ badges: {} })
+  const qs = new URLSearchParams({ ids: matchIds.slice(0, 200).join(',') })
+  return get(`/sniping/nickname/${encodeURIComponent(nickname)}/match-badges?${qs.toString()}`)
+}
+
 export interface SnipingMatchSummary {
   matchId: string
   playedAt: string

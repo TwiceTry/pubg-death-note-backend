@@ -96,6 +96,22 @@ export class SnipingController {
     return { nickname: target.nickname, rows };
   }
 
+  /** 批量取每场的信号计数（死亡笔记列表徽章用，只返回计数，不返回地图/排名等） */
+  @Get('nickname/:nickname/match-badges')
+  async matchBadges(
+    @Param('nickname') nickname: string,
+    @Query('ids') ids?: string,
+  ): Promise<Record<string, any>> {
+    const target = await this.sniping.findTargetByNickname(nickname);
+    if (!target) return { badges: {} };
+    const list = (ids || '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const badges = await this.sniping.matchBadges(target.id, list);
+    return { badges };
+  }
+
   /** 单场明细：这一场谁盯你、谁跳同点、谁击杀（含距离/武器） */
   @Get('nickname/:nickname/match/:matchId')
   async matchDetail(@Param('nickname') nickname: string, @Param('matchId') matchId: string) {

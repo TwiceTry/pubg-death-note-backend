@@ -78,7 +78,7 @@ const props = defineProps<{ nickname?: string }>()
 
 const store = useDeathNoteStore()
 const calendarStore = useCalendarStore()
-const { toDateStr } = useFormat()
+const {  } = useFormat()
 const route = useRoute()
 
 // 狙击手集合：deathnote 查询会整体替换该 Set，用 computed 保持注入响应式
@@ -92,30 +92,6 @@ const currentDateRange = computed(() => {
   if (start && end) return `${start} ~ ${end}`
   return calendarStore.selectedDate || ''
 })
-
-// 初始化日历到今天，并在今天有数据时查询当天
-async function initCalendarToToday(name: string) {
-  const today = new Date()
-  const todayStr = toDateStr(today)
-  calendarStore.viewDate = new Date(todayStr + 'T00:00:00')
-  calendarStore.currentDate = new Date(calendarStore.viewDate)
-
-  // 已经有选择（例如从"狙击分析"页选完日期返回）→ 保留它，不要重置成今天，
-  // 否则两页共享的 calendarStore 状态会被这里冲掉，用户会以为选择没生效。
-  if (calendarStore.selectedDate || calendarStore.selectedRange.start) {
-    const { start, end } = calendarStore.selectedRange
-    if (start && end) await store.queryByDateRange(name, start, end)
-    else if (calendarStore.selectedDate) await store.queryByDate(name, calendarStore.selectedDate)
-    return
-  }
-
-  // 优先今天；今天没记录就落到最新有记录的一天（availableDates 是倒序）
-  const pick = store.availableDates.includes(todayStr) ? todayStr : store.availableDates[0] || ''
-  if (pick) {
-    calendarStore.setDate(pick)
-    await store.queryByDate(name, pick)
-  }
-}
 
 async function onSelectDate(dateStr: string) {
   if (!store.pageNickname) return
@@ -131,24 +107,30 @@ async function onSelectRange(start: string, end: string) {
 
 // 如果路由带了昵称（分享链接），自动加载
 onMounted(async () => {
-  if (props.nickname) {
-    await store.queryDeathNote(props.nickname)
-    await initCalendarToToday(props.nickname)
+  if (!props.nickname) return
 
-    // URL 参数处理
-    const date = route.query.date as string
-    const startDate = route.query.startDate as string
-    const endDate = route.query.endDate as string
+  const date = route.query.date as string
+  const startDate = route.query.startDate as string
+  const endDate = route.query.endDate as string
 
-    if (startDate && endDate) {
-      calendarStore.setRange(startDate, endDate)
-      await store.queryByDateRange(props.nickname, startDate, endDate)
-    } else if (date) {
-      calendarStore.setDate(date)
-      await store.queryByDate(props.nickname, date)
-    }
-    // 总览按当前日历选择加载（未选则全部历史）
-    }
+  // 有明确的日期参数就只查那一段，不要先查一遍全量再覆盖
+  if (startDate && endDate) {
+    calendarStore.setRange(startDate, endDate)
+    await store.queryByDateRange(props.nickname, startDate, endDate)
+    return
+  }
+  if (date) {
+    calendarStore.setDate(date)
+    await store.queryByDate(props.nickname, date)
+    return
+  }
+
+  // 无参数：查最新一页，然后**只把日历定位到那天**，不再重复查询。
+  // 原来这里 queryDeathNote 之后又走 initCalendarToToday → queryByDate，
+  // 第二次的结果直接覆盖第一次，等于白查一遍（连带又拉了一次 200 条榜单）。
+  await store.queryDeathNote(props.nickname)
+  const firstDay = store.days?.[0]?.date
+  if (firstDay) calendarStore.setDate(firstDay)
 })
 
 watch(() => props.nickname, async (newNick) => {

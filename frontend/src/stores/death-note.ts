@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { DayData, SniperInfo } from '@/api/types'
 import { fetchMatches, fetchAvailableDates } from '@/api/death-note'
-import { fetchSnipingBoard, fetchSnipingStatus, fetchSnipingDailyRatio, fetchSnipingMatches } from '@/api/sniping'
+import { fetchSnipingBoard, fetchSnipingStatus, fetchSnipingDailyRatio, fetchMatchBadges } from '@/api/sniping'
 
 export const useDeathNoteStore = defineStore('death-note', () => {
   // 状态
@@ -89,6 +89,46 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     return count
   })
 
+  /** 榜单缓存：同一昵称 60 秒内只拉一次（首屏两个请求都要它） */
+  const boardCache = new Map<string, { at: number; data: any }>()
+  function fetchBoardCached(name: string) {
+    const hit = boardCache.get(name)
+    if (hit && Date.now() - hit.at < 60_000) return Promise.resolve(hit.data)
+    return fetchSnipingBoard(name, { limit: 200 })
+      .then((d) => {
+        boardCache.set(name, { at: Date.now(), data: d })
+        return d
+      })
+      .catch(() => ({ rows: [] as any[] }))
+  }
+
+  /**
+   * 按当前可见场次取徽章计数。
+   *
+   * 原来这一步是 ClientLayout 在骨架层拉 matchSummaries(100) ——
+   * 返回 100 场的完整摘要（地图/模式/排名/KD，约 20KB），
+   * 实际只用来取「信号数 / top1 / 落点 / 击杀 / 高危」5 个数字，
+   * 而且不管用户在看哪个 tab 都会拉。
+   * 现在只查真正渲染出来的那些场次，且只返回计数。
+   */
+  async function loadBadges(name: string, days: any[]) {
+    const ids: string[] = []
+    for (const d of days || []) {
+      for (const m of d.matches || []) {
+        if (m?.matchId) ids.push(m.matchId)
+      }
+    }
+    if (!ids.length) return
+    try {
+      const res = await fetchMatchBadges(name, ids)
+      if (res?.badges) {
+        snipingByMatch.value = { ...snipingByMatch.value, ...res.badges }
+      }
+    } catch {
+      /* 徽章失败不影响主列表 */
+    }
+  }
+
   // 内部：拉取比赛 + 狙击数据，统一写入 days / sniperPlayerIds
   async function fetchMatchesAndSnipers(
     name: string,
@@ -102,9 +142,12 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       // "落点预警(prelim)" 属于弱证据，不进标记，避免噪声。
       // 总览的计数不在这里更新：它由 loadSnipingSummary 按"当前所选时间段"统一管理，
       // 两处都写会导致日历切换后又被覆盖回累计值。
+      // 榜单（alarm/watch 名单）只在 60 秒内复用一次：
+      // 首屏 queryDeathNote 和随后的 queryByDate 都要它，原来各拉一次 200 条，
+      // 两个请求内容完全一样。
       const [data, board] = await Promise.all([
         fetchMatches(name, params),
-        fetchSnipingBoard(name, { limit: 200 }).catch(() => ({ rows: [] as any[] })),
+        fetchBoardCached(name),
       ])
 
       const rows = (board as any)?.rows || []
@@ -157,6 +200,8 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     const winSet = new Set<string>(winDates.value)
     for (const day of data.days) if (day.matches.some((m) => m.won)) winSet.add(day.date)
     winDates.value = [...winSet].sort().reverse()
+
+    await loadBadges(name, data.days)
   }
 
   async function queryByDate(name: string, date: string) {
@@ -164,6 +209,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     if (data) {
       days.value = data.days
       lifetimeTotals.value = { kills: data.totalKills, deaths: data.totalDeaths, matches: data.totalMatches }
+      await loadBadges(name, data.days)
     }
   }
 
@@ -193,11 +239,12 @@ export const useDeathNoteStore = defineStore('death-note', () => {
 
   async function loadAvailableDates(name: string) {
     try {
-      // 三个请求并行：日期列表 + 每日狙击占比 + 逐场摘要
-      const [data, ratio, perMatch] = await Promise.all([
+      // 只拉日期列表 + 每日狙击占比。
+      // 逐场摘要原来也在这里拉（100 场完整数据），但它只有「按场」视图用得到，
+      // 死亡笔记/对手查询页都白拉——徽章改为按当前可见场次单独取（loadBadges）。
+      const [data, ratio] = await Promise.all([
         fetchAvailableDates(name),
         fetchSnipingDailyRatio(name).catch(() => null),
-        fetchSnipingMatches(name, 100).catch(() => null),
       ])
       if (data.success) {
         availableDates.value = data.dates
@@ -214,20 +261,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
         dailyTotals.value = t
       }
 
-      // 逐场摘要：给比赛列表的徽章用
-      if (perMatch?.rows) {
-        const mm: Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }> = {}
-        for (const r of perMatch.rows) {
-          mm[r.matchId] = {
-            signals: r.signals,
-            top1Count: r.top1Count,
-            dropCount: r.dropCount,
-            killCount: r.killCount,
-            alarmCount: r.alarmCount,
-          }
-        }
-        snipingByMatch.value = mm
-      }
     } catch (e) {
       console.error('Failed to load available dates:', e)
     }

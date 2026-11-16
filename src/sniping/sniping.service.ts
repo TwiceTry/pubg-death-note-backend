@@ -265,6 +265,53 @@ export class SnipingService {
    * 累计榜单回答的是"谁长期盯着我"，这里回答"这一场谁在盯我"——
    * 两者粒度不同，排查时经常需要按场看（比如"昨晚第三把我到底被谁跟了"）。
    */
+  /**
+   * 批量取「每场有几个信号」的轻量徽章。
+   *
+   * 死亡笔记列表每张卡片右上角要显示「1 2」（跟随/击杀），原来靠
+   * matchSummaries 拉 100 场完整摘要（含地图/模式/排名/KD，约 20KB）再筛，
+   * 而真正用到的只有 5 个计数。
+   * 这里按 matchIds 精确取，只返回计数。
+   */
+  async matchBadges(
+    targetId: number,
+    matchIds: string[],
+  ): Promise<Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }>> {
+    const out: Record<string, any> = {};
+    const ids = (matchIds || []).filter(Boolean).slice(0, 200);
+    if (!ids.length) return out;
+
+    const CHUNK = 200;
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const batch = ids.slice(i, i + CHUNK);
+      const ph = batch.map(() => '?').join(',');
+      const rows = (await this.prisma.rawQuery(
+        `SELECT e.matchId AS matchId,
+                COUNT(*) AS signals,
+                SUM(CASE WHEN e.top1 = 1 THEN 1 ELSE 0 END) AS top1Count,
+                SUM(CASE WHEN e.dropOverlap = 1 THEN 1 ELSE 0 END) AS dropCount,
+                SUM(CASE WHEN e.kill = 1 THEN 1 ELSE 0 END) AS killCount,
+                SUM(CASE WHEN s.level = 'alarm' THEN 1 ELSE 0 END) AS alarmCount
+           FROM sniper_match_evidence e
+           JOIN sniper_suspects s ON s.id = e.suspectId
+          WHERE e.targetId = ? AND e.matchId IN (${ph})
+          GROUP BY e.matchId`,
+        targetId,
+        ...batch,
+      )) as Array<any>;
+      for (const r of rows) {
+        out[r.matchId] = {
+          signals: Number(r.signals || 0),
+          top1Count: Number(r.top1Count || 0),
+          dropCount: Number(r.dropCount || 0),
+          killCount: Number(r.killCount || 0),
+          alarmCount: Number(r.alarmCount || 0),
+        };
+      }
+    }
+    return out;
+  }
+
   async matchSummaries(
     targetId: number,
     limit = 30,
