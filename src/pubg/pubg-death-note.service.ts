@@ -390,24 +390,45 @@ export class PubgDeathNoteService {
    */
   async initDeathNotePlayer(
     nickname: string,
-  ): Promise<{ userId: string; nickname: string; source: 'local' }> {
-    const localId = await this.resolveUserIdLocally(nickname);
-    if (!localId) {
-      throw new Error(
-        `本地没有「${nickname}」的记录（users / nickname_history 均未命中）。请用「直接生成」走 API 反查。`,
-      );
+  ): Promise<{ userId: string; nickname: string; source: 'local' | 'api' }> {
+    const name = (nickname || '').trim();
+    if (!name) throw new Error('昵称不能为空');
+
+    // ① 本地优先：users → nickname_history，纯本地查询，零 API
+    let userId = await this.resolveUserIdLocally(name);
+    let source: 'local' | 'api' = 'local';
+
+    // ② 本地没有 → 走 PUBG API 反查，并把这名玩家记进 users 表
+    //
+    // 原来是直接抛错让用户「改用直接生成」，结果新环境（空库 + 有 game-data）
+    // 完全走不通：新建需要本地有昵称映射，而昵称映射只有分析比赛时才产生，
+    // 分析又要求先有 generation 记录——闭环死锁。
+    // 反查本身只要 1 次请求，比让用户改用「直接生成」（会拉上百场）划算得多。
+    if (!userId) {
+      let info: { id: string; name: string };
+      try {
+        info = await this.userService.getUserByNickname(name);
+      } catch {
+        throw new Error(
+          `「${name}」在本地的玩家记录里没有，PUBG API 也查不到。请确认昵称是否正确（改名或注销的账号查不到）。`,
+        );
+      }
+      userId = info.id;
+      source = 'api';
+      this.logger.log(`[新建] ${name} 本地无记录，API 反查得到 ${userId}，已写入 users 表`);
     }
 
-    const gen = await this.generationService.findByUserId(localId);
+    // ③ 建/复用 generation 记录（不碰任何比赛数据）
+    const gen = await this.generationService.findByUserId(userId);
     if (gen?.isGenerated) {
-      throw new Error(`「${nickname}」已生成死亡笔记，请直接做增量更新`);
+      throw new Error(`「${name}」已生成死亡笔记，请直接做增量更新`);
     }
     if (!gen) {
-      await this.generationService.create(localId, { isGenerated: false });
+      await this.generationService.create(userId, { isGenerated: false });
     }
 
-    this.logger.log(`[新建] ${nickname} → ${localId}（仅建记录，未拉数据）`);
-    return { userId: localId, nickname, source: 'local' };
+    this.logger.log(`[新建] ${name} → ${userId}（来源 ${source}，仅建记录，未拉数据）`);
+    return { userId, nickname: name, source };
   }
 
   /** 昵称 → accountId，只查本地库 */
