@@ -92,8 +92,6 @@ dev.db
 .jest/cache
 
 # Lockfiles from other package managers (prevent accidental commits)
-package-lock.json
-yarn.lock
 
 # Node REPL history
 .node_repl_history
