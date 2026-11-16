@@ -155,7 +155,7 @@
                       <span v-if="s.targetSec > 0 && s.medianDist != null" class="dot">·</span>
                       <span v-if="s.targetSec > 0 && s.medianDist != null" :title="'这一场里你俩所有采样时刻距离的中位数（不限于共处时段）'">全场中位距离 {{ s.medianDist }}m</span>
                       <span v-if="s.killInfo" class="killinfo">
-                        {{ s.killInfo.weapon }} {{ s.killInfo.distM }}m{{ s.killInfo.headshot ? ' 爆头' : '' }}
+                        {{ i18n.translateWeapon(s.killInfo.weapon) }} {{ s.killInfo.distM }}m{{ s.killInfo.headshot ? ' 爆头' : '' }}
                       </span>
                     </div>
 

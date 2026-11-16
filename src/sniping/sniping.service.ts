@@ -493,7 +493,10 @@ export class SnipingService {
     for (const k of kills) {
       if (!k.killerId) continue;
       killBy.set(k.killerId, {
-        weapon: (k.weaponId || '').replace(/^Weap/, '').replace(/_C$/, ''),
+        // 原样返回 weaponId，翻译交给前端（前端的 i18n store 有完整字典）。
+        // 这里不做任何裁剪：replace(/^Weap/).replace(/_C$/) 会把
+        // BP_ZU_WeapM249_C 切成 BP_ZU_WeapM249，反而更难对账。
+        weapon: k.weaponId || '',
         distM: Math.round((k.distance || 0) / 100),
         headshot: !!k.isHeadshot,
       });
