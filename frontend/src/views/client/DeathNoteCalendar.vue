@@ -80,6 +80,13 @@
         <div v-for="i in trailingDays" :key="'next-' + i" class="calendar-day other-month">{{ i }}</div>
       </template>
     </div>
+
+    <!-- 当前查询范围：标题只说月份，具体范围放这里 -->
+    <div class="calendar-range-line">
+      <span class="crl-label">当前范围</span>
+      <span class="crl-value">{{ rangeText }}</span>
+      <span v-if="rangeHint" class="crl-hint">{{ rangeHint }}</span>
+    </div>
   </div>
 </template>
 
@@ -159,23 +166,43 @@ function onDocMouseDown(e: MouseEvent) {
 onMounted(() => document.addEventListener('mousedown', onDocMouseDown))
 onUnmounted(() => document.removeEventListener('mousedown', onDocMouseDown))
 
+/**
+ * 只说到月份。
+ *
+ * 原来周视图写成「2026年11月 15日 - 21日」，读起来像是"这个月只有 15-21 号"，
+ * 而且和下面真正的查询范围（你选中的是哪一天/哪一段）混在一起。
+ * 标题只负责"现在是哪个月"，范围单独一行说明。
+ */
 const calendarTitle = computed(() => {
   const d = calStore.currentDate
-  if (!calStore.expanded) {
-    const dayOfWeek = d.getDay()
-    const weekStart = new Date(d)
-    weekStart.setDate(d.getDate() - dayOfWeek)
-    const weekEnd = new Date(weekStart)
-    weekEnd.setDate(weekStart.getDate() + 6)
-    const sM = weekStart.getMonth() + 1
-    const eM = weekEnd.getMonth() + 1
-    if (sM === eM) {
-      return `${weekStart.getFullYear()}年${sM}月 ${weekStart.getDate()}日 - ${weekEnd.getDate()}日`
-    }
-    return `${weekStart.getFullYear()}年${sM}月${weekStart.getDate()}日 - ${eM}月${weekEnd.getDate()}日`
-  }
   return `${d.getFullYear()}年${d.getMonth() + 1}月`
 })
+
+/** 当前查询范围：单选一天 / 区间 / 未选 */
+const rangeText = computed(() => {
+  const { start, end } = calStore.selectedRange
+  if (start && end) return start === end ? fmtDay(start) : `${fmtDay(start)} ~ ${fmtDay(end)}`
+  if (calStore.selectedDate) return fmtDay(calStore.selectedDate)
+  return '未选择日期'
+})
+
+const rangeHint = computed(() => {
+  const { start, end } = calStore.selectedRange
+  if (start && end) return `${dayCount(start, end)} 天`
+  return ''
+})
+
+function fmtDay(iso: string): string {
+  const d = new Date(iso + 'T00:00:00')
+  if (Number.isNaN(d.getTime())) return iso
+  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`
+}
+
+function dayCount(a: string, b: string): number {
+  const ms = new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime()
+  return Math.round(ms / 86400000) + 1
+}
 
 const weekDays = computed(() => {
   const d = calStore.currentDate

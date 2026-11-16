@@ -400,6 +400,28 @@ input[type="date"]:focus {
   display: block;
 }
 
+/* 当前查询范围：日历标题只说月份，具体范围在这里说清楚 */
+.calendar-range-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: var(--fs-sm);
+}
+.calendar-range-line .crl-label {
+  color: var(--c-text-3);
+}
+.calendar-range-line .crl-value {
+  color: var(--c-link);
+  font-weight: 500;
+}
+.calendar-range-line .crl-hint {
+  color: var(--c-text-3);
+  font-size: 12px;
+}
+
 .calendar-header {
   display: flex;
   justify-content: space-between;
