@@ -203,6 +203,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { fetchPlayerMatches, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
 import { useFormat } from '@/composables/useFormat'
+import { useI18nStore } from '@/stores/i18n'
 
 const route = useRoute()
 
@@ -210,6 +211,7 @@ const { isArcadeMode, parseMode } = useFormat()
 
 const nickname = computed(() => (route.params.nickname as string) || '')
 const rows = ref<PlayerMatchRow[]>([])
+const i18n = useI18nStore()
 const loading = ref(false)
 const page = ref(1)
 const totalPages = ref(1)
@@ -272,26 +274,6 @@ const meta = ref<{
   isGenerated: boolean
 } | null>(null)
 
-const MAP_NAMES: Record<string, string> = {
-  Baltic_Main: '艾伦格',
-  Desert_Main: '米拉玛',
-  Savage_Main: '萨诺',
-  DihorOtok_Main: '维寒迪',
-  Tiger_Main: '泰戈',
-  Kiki_Main: '卡拉金',
-  Erangel_Main: '艾伦格',
-  Neon_Main: '内昂',
-  Chimera_Main: '奇美拉',
-  Summerland_Main: '避风港',
-  Haven: '避难所',
-  // 非战术竞技地图（街机 / 活动 / 训练），库里都出现过
-  Zulu_Main: '僵尸地图',
-  Italy_TDM_Main: '意大利（团竞）',
-  Tutorial_Main: '训练场',
-  Range_Main: '靶场',
-  PillarCompound_Main: '训练场',
-  Boardwalk_Main: '海滨',
-}
 /** 对局类型标签：只在非 official 时显示 */
 const TYPE_TAGS: Record<string, { text: string; cls: string }> = {
   competitive: { text: '竞技', cls: 'competitive' },
@@ -313,7 +295,8 @@ function typeTagOf(r: PlayerMatchRow) {
 
 function mapName(v: string | null) {
   if (!v) return '未知地图'
-  return MAP_NAMES[v] || v
+  // 中文名统一来自后端下发的 game-data-i18n.json
+  return i18n.maps[v] || v
 }
 function shortTime(v: string | null) {
   if (!v) return '—'

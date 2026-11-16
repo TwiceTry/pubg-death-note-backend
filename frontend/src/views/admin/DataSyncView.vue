@@ -151,6 +151,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useTaskPolling } from '@/composables/useTaskPolling'
+import { useI18nStore } from '@/stores/i18n'
 import {
   syncLocalMatches,
   reparseMatch,
@@ -217,6 +218,7 @@ function fmtSize(bytes: number): string {
   return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
 }
 
+const i18n = useI18nStore()
 const matchId = ref('')
 
 // ---- 本地比赛文件 ----
@@ -236,30 +238,6 @@ const expanded = ref('')
 const dayFiles = ref<LocalMatchFile[]>([])
 const dayLoading = ref(false)
 
-const MAP_ZH: Record<string, string> = {
-  Baltic_Main: '艾伦格',
-  Desert_Main: '米拉玛',
-  Savage_Main: '萨诺',
-  DihorOtok_Main: '维寒迪',
-  Tiger_Main: '泰戈',
-  Kiki_Main: '卡拉金',
-  Neon_Main: '内昂',
-  Chimera_Main: '奇美拉',
-  Zulu_Main: '僵尸',
-  Tutorial_Main: '教学',
-  Summerland_Main: '避风港',
-}
-const MODE_ZH: Record<string, string> = {
-  solo: '单排',
-  duo: '双排',
-  squad: '四排',
-  'solo-fpp': '单排FPP',
-  'duo-fpp': '双排FPP',
-  'squad-fpp': '四排FPP',
-  tdm: '团队死斗',
-  'sdm-fpp': '死斗',
-  'zulu_hell-fpp': '僵尸',
-}
 /**
  * 比赛时间显示为 MM-DD HH:mm。
  *
@@ -276,12 +254,12 @@ function localTime(v: string | null) {
 }
 
 function mapZh(v: string | null) {
-  if (!v) return '未知'
-  return MAP_ZH[v] || v
+  if (!v) return ''
+  return i18n.maps[v] || v
 }
 function modeZh(v: string | null) {
-  if (!v) return '—'
-  return MODE_ZH[v] || v
+  if (!v) return ''
+  return i18n.gameModes[v] || v
 }
 
 async function toggleDay(date: string) {

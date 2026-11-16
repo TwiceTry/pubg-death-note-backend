@@ -64,6 +64,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18nStore } from '@/stores/i18n'
 import { setAdminToken, getAdminToken } from '@/api/admin'
 import '@/assets/admin.css'
 
@@ -94,7 +95,11 @@ function saveToken() {
   setTimeout(() => (saved.value = false), 1800)
 }
 
+const i18nStore = useI18nStore()
+
 onMounted(() => {
+  // 地图 / 模式 / 武器的中文名都在这份字典里，管理端也要加载
+  void i18nStore.load()
   const t = getAdminToken()
   if (t) token.value = t
   // 没配 token 时直接把面板打开，省得用户找不到

@@ -92,6 +92,12 @@ export interface GameDataI18nResponse {
   maps: Record<string, string>
   weapons: Record<string, string>
   gameModes: Record<string, string>
+  /** 队伍规模：solo / duo / squad → 中文 */
+  teams?: Record<string, string>
+  /** 对局类型：official / competitive / ... → 中文 */
+  matchTypes?: Record<string, string>
+  /** 模式归类：战术竞技 / 团队竞技 / 僵尸 / 竞技场 / 特殊玩法 */
+  modeKinds?: Record<string, string>
 }
 
 // ==================== 管理接口类型 ====================

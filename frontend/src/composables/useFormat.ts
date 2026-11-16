@@ -1,3 +1,4 @@
+import { useI18nStore } from '@/stores/i18n'
 export interface ModeInfo {
   /** 队伍规模：单排 / 双排 / 四排 / — */
   team: string
@@ -15,38 +16,10 @@ export interface ModeInfo {
   ranked: boolean
 }
 
-const TEAM_NAMES: Record<string, string> = {
-  solo: '单排',
-  duo: '双排',
-  squad: '四排',
-}
-
-/** 非战术竞技的特殊玩法（库里实测出现的都已收录） */
-const SPECIAL_MODES: Record<string, { label: string; kind: string }> = {
-  tdm: { label: '团队竞技 TDM', kind: '团队竞技' },
-  'tdm-fpp': { label: '团队竞技 TDM (FPP)', kind: '团队竞技' },
-  sdm: { label: '死斗模式 SDM', kind: '团队竞技' },
-  'sdm-fpp': { label: '死斗模式 SDM (FPP)', kind: '团队竞技' },
-  war: { label: '战争模式', kind: '团队竞技' },
-  'war-fpp': { label: '战争模式 (FPP)', kind: '团队竞技' },
-  arena: { label: '竞技场', kind: '竞技场' },
-  'arena-fpp': { label: '竞技场 (FPP)', kind: '竞技场' },
-  zulu_hell: { label: '僵尸围城', kind: '僵尸' },
-  'zulu_hell-fpp': { label: '僵尸围城 (FPP)', kind: '僵尸' },
-}
-
-/** 对局类型的中文名 */
-const TYPE_NAMES: Record<string, string> = {
-  official: '普通匹配',
-  competitive: '竞技',
-  event: '活动',
-  arcade: '街机',
-  airoyale: '人机局',
-  tutorialatoz: '训练场',
-  custom: '自定义',
-}
-
 export function useFormat() {
+  // 所有游戏数据中文名都来自这一份（后端下发的 JSON），前端不再写死
+  const i18n = useI18nStore()
+
   function formatDate(dateStr: string): string {
     if (!dateStr) return '未知'
     const date = new Date(dateStr)
@@ -123,70 +96,66 @@ export function useFormat() {
   }
 
   /**
+   * YYYY-MM-DD → 「11 月 16 日 周一」
+   *
+   * 日卡 header、日历范围行都用它。原来直接显示 2026-11-16，
+   * 和日历上的说法对不上，用户要在两处做一次心算。
+   */
+  function fmtDayCn(iso: string | null | undefined): string {
+    if (!iso || iso === 'unknown') return '未知日期'
+    const d = new Date(iso + 'T00:00:00')
+    if (Number.isNaN(d.getTime())) return iso
+    const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
+    return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`
+  }
+
+  /**
    * 把 gameMode / matchType 拆成可读的结构化信息。
    *
    * 原始值形如 `squad-fpp`、`sdm-fpp`、`zulu_hell-fpp`——直接显示给用户
    * 既看不懂，也丢掉了「队伍规模 / 视角 / 玩法」三个独立维度。
    * 这里统一解析，前端各处（管理端对局列表、用户端比赛卡片）共用一套口径。
    */
+  /**
+   * 把 gameMode / matchType 拆成可读的结构化信息。
+   *
+   * 所有中文名都来自后端下发的 game-data-i18n.json（maps / gameModes /
+   * teams / matchTypes / modeKinds），前端不再维护任何字典副本——
+   * 之前 useFormat / PlayerDetailView / DataSyncView 各写一份，
+   * 库里出现新模式时就各缺各的。
+   *
+   * 前端只负责「拆维度」这件事：队伍从 solo/duo/squad 前缀取，
+   * 视角从 -fpp 后缀取，其余（中文名、玩法归类）全部查字典。
+   */
   function parseMode(gameMode?: string | null, matchType?: string | null): ModeInfo {
     const raw = (gameMode || '').toLowerCase()
-    const type = (matchType || '').toLowerCase()
-    const typeName = TYPE_NAMES[type] || type
+    const typeZh = i18n.translateMatchType((matchType || '').toLowerCase())
 
-    const special = SPECIAL_MODES[raw]
-    if (special) {
-      return {
-        team: '—',
-        view: raw.endsWith('-fpp') ? 'FPP' : 'TPP',
-        kind: special.kind,
-        label: special.label,
-        detail: `${raw} · ${special.kind} · ${typeName}`,
-        raw,
-        ranked: false,
-      }
-    }
+    const zh = i18n.gameModes[raw] || ''
+    const kind = i18n.modeKind(raw)
+    const view = raw.endsWith('-fpp') ? 'FPP' : raw ? 'TPP' : '—'
+    const m = raw.match(/^(solo|duo|squad)(-fpp)?$/) || raw.match(/^(solo|duo|squad)-/)
+    const team = m ? i18n.teamName(m[1]) || m[1] : ''
 
-    const m = raw.match(/^(solo|duo|squad)(-fpp)?$/)
-    if (m) {
-      const team = TEAM_NAMES[m[1]] || '—'
-      const view = m[2] ? 'FPP' : 'TPP'
-      return {
-        team,
-        view,
-        kind: '战术竞技',
-        label: `${team} ${view}`,
-        detail: `${raw} · ${team} · ${view} · ${typeName}`,
-        raw,
-        ranked: true,
-      }
-    }
+    // 战术竞技：显示「四排 TPP」（队伍 + 视角），其余模式直接用字典里的全称
+    const label = raw ? (kind === '战术竞技' && team ? `${team} ${view}` : zh || raw) : '未知模式'
 
-    // 未知模式：原样显示，但标明不参与分析
+    const parts = [raw || '(空)']
+    if (team) parts.push(team)
+    if (view && view !== '—') parts.push(view)
+    parts.push(kind || '未收录的模式')
+    if (typeZh) parts.push(typeZh)
+
     return {
-      team: '—',
-      view: '—',
-      kind: '未收录',
-      label: raw || '未知模式',
-      detail: `${raw || '(空)'} · 未收录的模式 · ${typeName}`,
+      team: team || '—',
+      view,
+      kind: kind || '未收录',
+      label,
+      detail: parts.join(' · '),
       raw,
-      ranked: false,
+      ranked: i18n.isRankedMode(raw) && !!raw,
     }
   }
-
-/**
- * YYYY-MM-DD → 「11 月 16 日 周一」
- *
- * 日卡 header 用它。原来直接显示 2026-11-16，和日历上的说法对不上，
- * 用户要在两处做一次心算才知道是不是同一天。
- */
-function fmtDayCn(iso: string | null | undefined): string {
-  if (!iso || iso === 'unknown') return '未知日期'
-  const d = new Date(iso + 'T00:00:00')
-  if (Number.isNaN(d.getTime())) return iso
-  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`
-}
 
   return {
     formatDate,
