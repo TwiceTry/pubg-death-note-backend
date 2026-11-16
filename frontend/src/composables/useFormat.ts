@@ -174,6 +174,20 @@ export function useFormat() {
     }
   }
 
+/**
+ * YYYY-MM-DD → 「11 月 16 日 周一」
+ *
+ * 日卡 header 用它。原来直接显示 2026-11-16，和日历上的说法对不上，
+ * 用户要在两处做一次心算才知道是不是同一天。
+ */
+function fmtDayCn(iso: string | null | undefined): string {
+  if (!iso || iso === 'unknown') return '未知日期'
+  const d = new Date(iso + 'T00:00:00')
+  if (Number.isNaN(d.getTime())) return iso
+  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`
+}
+
   return {
     formatDate,
     formatDistance,
@@ -181,6 +195,7 @@ export function useFormat() {
     formatTaskType,
     formatDateTime,
     toDateStr,
+    fmtDayCn,
     isArcadeMode,
     parseMode,
   }

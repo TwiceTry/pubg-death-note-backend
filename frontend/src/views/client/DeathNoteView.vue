@@ -47,10 +47,13 @@
           :date-range="currentDateRange"
         />
         <div style="margin-top: 15px;">
+          <!-- 多天时只展开第一张：6 天 78 场全展开会把页面拉得很长，
+               反而看不出"哪天打了多少" -->
           <DayCard
             v-for="(day, idx) in store.days"
             :key="idx"
             :day="day"
+            :default-collapsed="store.days.length > 1 && idx > 0"
           />
         </div>
       </template>

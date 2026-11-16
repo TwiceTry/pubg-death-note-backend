@@ -95,7 +95,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCalendarStore, useSnipingCalendarStore } from '@/stores/calendar'
 import { useFormat } from '@/composables/useFormat'
 
-const { toDateStr } = useFormat()
+const { toDateStr, fmtDayCn } = useFormat()
 
 const props = defineProps<{
   availableDates: string[]
@@ -192,12 +192,7 @@ const rangeHint = computed(() => {
   return ''
 })
 
-function fmtDay(iso: string): string {
-  const d = new Date(iso + 'T00:00:00')
-  if (Number.isNaN(d.getTime())) return iso
-  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`
-}
+const fmtDay = fmtDayCn
 
 function dayCount(a: string, b: string): number {
   const ms = new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime()

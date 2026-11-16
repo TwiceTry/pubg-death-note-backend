@@ -391,9 +391,10 @@ export class DeathNoteService {
     const totalKills = dayMatches.reduce((sum, m) => sum + m.kills, 0);
     const totalDeaths = dayMatches.reduce((sum, m) => sum + m.deaths, 0);
 
-    const dayData = dayMatches.length > 0
-      ? { date: startDate + ' ~ ' + endDate, matches: dayMatches, kills: totalKills, deaths: totalDeaths }
-      : null;
+    // 按天分组返回，不要合并成一张卡片。
+    // 合并时 header 写「11-10 ~ 11-15」，区间一长就没法一眼看出
+    // 哪天打了几场、哪天的 K/D 如何——而这正是按天看的意义。
+    const dayGroups = this.killEventService.groupMatchesByDay(dayMatches);
 
     const allDates = await this.killEventService.getMatchDates(userId);
     const { startDate: globalStartDate, endDate: globalEndDate } = this.killEventService.calculateDateRange(
@@ -409,7 +410,7 @@ export class DeathNoteService {
       page: 1,
       pageSize: allDates.length,
       totalPages: 1,
-      days: dayData ? [dayData] : [],
+      days: dayGroups,
       totalKills,
       totalDeaths,
       totalMatches: dayMatches.length,
