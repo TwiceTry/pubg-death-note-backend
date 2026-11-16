@@ -120,6 +120,11 @@
           :key="e.id"
           class="tl-item"
           :class="{ quiet: !e.top1 && !e.dropOverlap && !e.kill && !e.damage }"
+          role="button"
+          tabindex="0"
+          title="点开这一场的完整分析（谁盯你、谁跳同点、谁击杀）"
+          @click="goMatch(e.matchId)"
+          @keyup.enter="goMatch(e.matchId)"
         >
           <div class="tl-date">{{ shortDateTime(e.playedAt) }}</div>
 
@@ -147,6 +152,10 @@
               全场中位距离 {{ Math.round(e.medianDist) }}m
             </span>
           </div>
+
+          <span class="tl-go" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
         </div>
       </div>
 
@@ -210,6 +219,21 @@ const suspectKey = computed(() => (route.params.suspect as string) || '')
  * 之前固定 push 到 /sniping，从死亡笔记某场跳过来再点返回，
  * 会被丢回列表顶部，丢失刚才看到的位置。
  */
+/**
+ * 跳到「狙击分析 · 按场查看」并自动展开这一场。
+ *
+ * 从详情页看某一场的异常，最自然的下一步就是"这一局到底发生了什么"，
+ * 让用户自己回列表再翻日期找那场，等于让他重走一遍。
+ */
+function goMatch(matchId: string) {
+  if (!matchId) return
+  router.push({
+    name: 'sniping',
+    params: { nickname: props.nickname },
+    query: { view: 'match', match: matchId },
+  })
+}
+
 function goBack() {
   const back = router.options.history.state.back
   if (back) router.back()
@@ -605,5 +629,59 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 .meta .meta-sub {
   color: var(--c-text-3);
   font-size: 13px;
+}
+
+/* 逐场记录：整行可点，hover 给出明确反馈 */
+.tl-item {
+  position: relative;
+  cursor: pointer;
+  transition: background 0.14s, transform 0.14s;
+}
+.tl-item:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+.tl-item:active {
+  transform: scale(0.998);
+}
+.tl-item:focus-visible {
+  outline: 1px solid var(--c-link);
+  outline-offset: -1px;
+}
+.tl-go {
+  margin-left: 10px;
+  color: var(--c-text-3);
+  opacity: 0;
+  transition: opacity 0.14s, transform 0.14s;
+  display: inline-flex;
+  align-items: center;
+}
+.tl-item:hover .tl-go {
+  opacity: 0.85;
+  transform: translateX(2px);
+}
+
+/* 滚动条：默认那条系统滚动条在深色底上很扎眼 */
+.timeline {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.timeline::-webkit-scrollbar {
+  width: 8px;
+}
+.timeline::-webkit-scrollbar-track {
+  background: transparent;
+}
+.timeline::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.timeline::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+  background-clip: content-box;
+}
+.timeline::-webkit-scrollbar-corner {
+  background: transparent;
 }
 </style>
