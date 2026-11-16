@@ -137,6 +137,24 @@
                 >
                   同步
                 </button>
+                <a
+                  class="op-btn"
+                  :href="`/admin/players/${encodeURIComponent(record.nickname)}`"
+                  target="_blank"
+                  rel="noopener"
+                  title="在新标签页打开管理端对局详情"
+                >
+                  管理
+                </a>
+                <a
+                  class="op-btn"
+                  :href="`/n/${encodeURIComponent(record.nickname)}`"
+                  target="_blank"
+                  rel="noopener"
+                  title="在新标签页打开用户端死亡笔记"
+                >
+                  预览
+                </a>
                 <button class="op-btn danger" :disabled="busy === record.nickname" @click="rowDelete(record.nickname)">
                   删除
                 </button>
@@ -452,5 +470,12 @@ onMounted(() => {
   font-style: normal;
   margin-left: 4px;
   opacity: 0.65;
+}
+
+/* 行内跳转按钮（用 <a> 保持新标签页打开） */
+a.op-btn {
+  display: inline-block;
+  text-decoration: none;
+  line-height: 1.6;
 }
 </style>

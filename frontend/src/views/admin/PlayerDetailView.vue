@@ -11,9 +11,20 @@
           <b :class="meta.isGenerated ? 'ok' : 'off'">{{ meta.isGenerated ? '已生成' : '未生成' }}</b>
         </p>
       </div>
-      <button class="btn btn-secondary" :disabled="loading" @click="reload">
-        {{ loading ? '刷新中…' : '刷新' }}
-      </button>
+      <div class="head-actions">
+        <a
+          class="btn btn-secondary"
+          :href="`/n/${encodeURIComponent(nickname)}`"
+          target="_blank"
+          rel="noopener"
+          title="在新标签页打开用户端死亡笔记"
+        >
+          用户端预览 ↗
+        </a>
+        <button class="btn btn-secondary" :disabled="loading" @click="reload">
+          {{ loading ? '刷新中…' : '刷新' }}
+        </button>
+      </div>
     </div>
 
     <!-- 筛选：直接回答"哪几场漏了解析" -->
@@ -767,5 +778,15 @@ td.mod {
 .dim-note {
   color: #2563eb;
   margin-left: auto;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.head-actions a.btn {
+  text-decoration: none;
+  display: inline-block;
 }
 </style>
