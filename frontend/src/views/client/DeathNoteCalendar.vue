@@ -80,13 +80,6 @@
         <div v-for="i in trailingDays" :key="'next-' + i" class="calendar-day other-month">{{ i }}</div>
       </template>
     </div>
-
-    <!-- 当前查询范围：标题只说月份，具体范围放这里 -->
-    <div class="calendar-range-line">
-      <span class="crl-label">当前范围</span>
-      <span class="crl-value">{{ rangeText }}</span>
-      <span v-if="rangeHint" class="crl-hint">{{ rangeHint }}</span>
-    </div>
   </div>
 </template>
 
@@ -95,7 +88,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCalendarStore, useSnipingCalendarStore } from '@/stores/calendar'
 import { useFormat } from '@/composables/useFormat'
 
-const { toDateStr, fmtDayCn } = useFormat()
+const { toDateStr } = useFormat()
 
 const props = defineProps<{
   availableDates: string[]
@@ -177,27 +170,6 @@ const calendarTitle = computed(() => {
   const d = calStore.currentDate
   return `${d.getFullYear()}年${d.getMonth() + 1}月`
 })
-
-/** 当前查询范围：单选一天 / 区间 / 未选 */
-const rangeText = computed(() => {
-  const { start, end } = calStore.selectedRange
-  if (start && end) return start === end ? fmtDay(start) : `${fmtDay(start)} ~ ${fmtDay(end)}`
-  if (calStore.selectedDate) return fmtDay(calStore.selectedDate)
-  return '未选择日期'
-})
-
-const rangeHint = computed(() => {
-  const { start, end } = calStore.selectedRange
-  if (start && end) return `${dayCount(start, end)} 天`
-  return ''
-})
-
-const fmtDay = fmtDayCn
-
-function dayCount(a: string, b: string): number {
-  const ms = new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime()
-  return Math.round(ms / 86400000) + 1
-}
 
 const weekDays = computed(() => {
   const d = calStore.currentDate

@@ -47,14 +47,7 @@
           :date-range="currentDateRange"
         />
         <div style="margin-top: 15px;">
-          <!-- 多天时只展开第一张：6 天 78 场全展开会把页面拉得很长，
-               反而看不出"哪天打了多少" -->
-          <DayCard
-            v-for="(day, idx) in store.days"
-            :key="idx"
-            :day="day"
-            :default-collapsed="store.days.length > 1 && idx > 0"
-          />
+          <DayCard v-for="(day, idx) in store.days" :key="idx" :day="day" />
         </div>
       </template>
       <template v-else-if="store.pageNickname && !store.loading">
@@ -81,7 +74,7 @@ const props = defineProps<{ nickname?: string }>()
 
 const store = useDeathNoteStore()
 const calendarStore = useCalendarStore()
-const {  } = useFormat()
+const { fmtDayCn } = useFormat()
 const route = useRoute()
 
 // 狙击手集合：deathnote 查询会整体替换该 Set，用 computed 保持注入响应式
@@ -92,8 +85,12 @@ provide(snipingMatchKey, computed(() => store.snipingByMatch))
 
 const currentDateRange = computed(() => {
   const { start, end } = calendarStore.selectedRange
-  if (start && end) return `${start} ~ ${end}`
-  return calendarStore.selectedDate || ''
+  if (start && end) {
+    const days =
+      Math.round((new Date(end + 'T00:00:00').getTime() - new Date(start + 'T00:00:00').getTime()) / 86400000) + 1
+    return `${fmtDayCn(start)} ~ ${fmtDayCn(end)} · ${days} 天`
+  }
+  return calendarStore.selectedDate ? fmtDayCn(calendarStore.selectedDate) : ''
 })
 
 async function onSelectDate(dateStr: string) {

@@ -1,8 +1,12 @@
 <template>
-  <div class="kpi-row">
-    <div v-for="k in kpis" :key="k.label" class="kpi" :class="k.tone">
-      <b>{{ k.value }}</b>
-      <span>{{ k.label }}</span>
+  <div class="kpi-block">
+    <!-- 当前范围当标题用：比 KPI 数字低一级，但比标签醒目 -->
+    <div class="kpi-range" v-if="dateRange">{{ dateRange }}</div>
+    <div class="kpi-row">
+      <div v-for="k in kpis" :key="k.label" class="kpi" :class="k.tone">
+        <b>{{ k.value }}</b>
+        <span>{{ k.label }}</span>
+      </div>
     </div>
   </div>
 </template>
@@ -94,5 +98,17 @@ const kpis = computed(() => [
   .kpi b {
     font-size: 17px;
   }
+}
+
+.kpi-block {
+  margin-bottom: 4px;
+}
+.kpi-range {
+  text-align: center;
+  font-size: var(--fs-md, 15px);
+  font-weight: 600;
+  color: var(--c-text-1, #e8e8e8);
+  letter-spacing: 0.02em;
+  margin-bottom: 10px;
 }
 </style>

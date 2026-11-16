@@ -1,7 +1,6 @@
 <template>
   <div class="day-card">
     <div class="day-header" @click="collapsed = !collapsed">
-      <span class="chev" :class="{ open: !collapsed }"></span>
       <span class="day-date">{{ fmtDayCn(day.date) }}</span>
       <div class="day-stats">
         <span class="day-stat">{{ day.matches.length }} 场</span>
@@ -28,16 +27,9 @@ const { fmtDayCn } = useFormat()
 import type { DayData } from '@/api/types'
 import MatchCard from './MatchCard.vue'
 
-const props = defineProps<{
+defineProps<{
   day: DayData
-  /**
-   * 默认收起。
-   *
-   * 区间查询会返回多天，每张卡默认全展开的话，6 天 78 场要把页面拉得很长，
-   * 反而看不出"哪天打了多少"。多天时只展开第一张，其余收起。
-   */
-  defaultCollapsed?: boolean
 }>()
 
-const collapsed = ref(!!props.defaultCollapsed)
+const collapsed = ref(false)
 </script>
