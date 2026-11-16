@@ -129,14 +129,15 @@ onMounted(async () => {
   //
   // 原来调 queryDeathNote(pageSize=30) 一次拉 30 天（约 600 场、580KB），
   // 但页面一次只展示选中那一天的列表，其余 96% 的数据白传。
-  // 现在先确保日期列表已就绪，取最新一天，只查那一天。
-  // lifetime=true：KPI（总击杀/死亡/场次）仍按全部历史算，
-  // 否则会变成当天的数字，与用户预期不符。
+  //
+  // KPI 跟着查询范围走（这里=那一天），与下方列表同口径。
+  // 之前试过固定用全量累计，结果「3398 场次」配「10 场列表」，
+  // 用户切日期时上方数字纹丝不动，反而更困惑。
   await store.ensureAvailableDates(props.nickname)
   const latest = store.availableDates[0]
   if (latest) {
     calendarStore.setDate(latest)
-    await store.queryByDate(props.nickname, latest, true)
+    await store.queryByDate(props.nickname, latest)
   }
 })
 
