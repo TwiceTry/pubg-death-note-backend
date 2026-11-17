@@ -417,7 +417,7 @@ watch(() => route.params.nickname, () => {
   gap: 14px;
   flex-wrap: wrap;
   padding: 10px 14px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
@@ -603,8 +603,8 @@ td.mod {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  padding: 9px 12px;
-  margin-bottom: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 10px;

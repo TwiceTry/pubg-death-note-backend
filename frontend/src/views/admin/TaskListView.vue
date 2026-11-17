@@ -280,7 +280,8 @@ onUnmounted(() => {
 .task-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  /* 8px 太紧，卡片像一条条横条；页面里其他卡片间距是 14px */
+  gap: 12px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

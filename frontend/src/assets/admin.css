@@ -46,34 +46,43 @@
    边框能让各页面的卡片边界统一且清晰。
    之前这个类被重复定义了三次（8px 阴影 / 10px 无阴影 / 12px 微阴影），
    页面 scoped 样式又各覆盖一次，导致圆角有的 8 有的 10 有的 12。 */
+/* 卡片：与 components/admin/ui/AdCard.vue 保持同一套数值。
+   之前 header 有两处定义（16px 20px 被后面的 14px 18px 覆盖），
+   而 AdCard 是 12px 16px / 标题 14px / body 16px —— 两套并存，
+   切换页面时卡片头高度会跳。这里以 AdCard 为准。 */
 .admin-layout .card {
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .admin-layout .card-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid #f1f2f4;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f1f2f4;
 }
 
 .admin-layout .card-header h3 {
-  font-size: 16px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 600;
+  color: #111827;
+  white-space: nowrap;
 }
 
 .admin-layout .card-body {
-  padding: 20px;
+  padding: 16px;
 }
 
 .admin-layout .card-body .desc {
   color: #4b5563;
   font-size: 14px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 /* ==================== 表单 ==================== */
@@ -466,23 +475,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* 卡片：更轻的边框 + 稍大圆角 */
-.admin-layout .card + .card {
-  margin-top: 16px;
-}
-.admin-layout .card-header {
-  padding: 14px 18px;
-  border-bottom: 1px solid #f1f2f4;
-  background: #fcfcfd;
-}
-.admin-layout .card-header h3 {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: #111827;
-}
-.admin-layout .card-body {
-  padding: 18px;
-}
+
 
 /* 按钮：统一高度与圆角 */
 .admin-layout .btn {
@@ -668,21 +661,9 @@
   max-width: 320px;
 }
 
-/* 卡片标题不再被按钮挤成两行 */
-.admin-layout .card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.admin-layout .card-header h3 {
-  white-space: nowrap;
-}
 
-/* 卡片在白底上要能看出边界：极轻阴影 + 稍深的边框 */
-.admin-layout .card + .card {
-  margin-top: 14px;
-}
+
+
 /* 表单标签不要被继承成大写 */
 .admin-layout .form-group label {
   text-transform: none;
