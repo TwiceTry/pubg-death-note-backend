@@ -11,46 +11,6 @@
 
 /* ==================== 侧边栏 ==================== */
 
-.admin-layout .sidebar {
-  width: 220px;
-  background: #111827;
-  color: #fff;
-  display: flex;
-  flex-direction: column;
-  position: fixed;
-  height: 100vh;
-  left: 0;
-  top: 0;
-}
-
-.admin-layout .sidebar-header {
-  padding: 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.admin-layout .sidebar-header h2 {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.admin-layout .sidebar-nav {
-  padding: 10px 0;
-}
-
-.admin-layout .nav-item {
-  display: block;
-  padding: 12px 20px;
-  color: rgba(255, 255, 255, 0.7);
-  text-decoration: none;
-  font-size: 14px;
-  transition: all 0.2s;
-}
-
-.admin-layout .nav-item:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-}
-
 .admin-layout .nav-item.active,
 .admin-layout .nav-item.router-link-active {
   background: #1f2937;
@@ -59,29 +19,6 @@
 }
 
 /* ==================== 主内容区 ==================== */
-
-.admin-layout .main-content {
-  margin-left: 220px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.admin-layout .topbar {
-  background: #fff;
-  padding: 16px 24px;
-  border-bottom: 1px solid #e5e7eb;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.admin-layout .topbar h1 {
-  font-size: 20px;
-  font-weight: 600;
-  color: #111827;
-}
 
 .admin-layout .token-input-group {
   display: flex;
@@ -101,11 +38,6 @@
 
 .admin-layout .token-input:focus {
   border-color: #3b82f6;
-}
-
-.admin-layout .content-area {
-  padding: 24px;
-  flex: 1;
 }
 
 /* ==================== 卡片 ==================== */
@@ -602,21 +534,6 @@
 }
 
 /* 侧边栏：中性深灰 + 左侧色条 */
-.admin-layout .sidebar {
-  background: #111827;
-  border-right: 1px solid #1f2937;
-}
-.admin-layout .sidebar-header {
-  border-bottom: 1px solid #1f2937;
-}
-.admin-layout .sidebar-header h2 {
-  font-size: 15px;
-  letter-spacing: 0.5px;
-}
-.admin-layout .nav-item {
-  border-left: 3px solid transparent;
-  font-size: 13.5px;
-}
 .admin-layout .nav-item.active,
 .admin-layout .nav-item.router-link-active {
   background: #1f2937;
@@ -625,16 +542,6 @@
 }
 
 /* topbar */
-.admin-layout .topbar {
-  border-bottom: 1px solid #e5e7eb;
-  box-shadow: none;
-  background: #fff;
-}
-.admin-layout .topbar h1 {
-  font-size: 17px;
-  font-weight: 600;
-}
-
 /* 页面标题（AdminLayout 去掉了 topbar，每个页面自己带标题） */
 .admin-layout .page-head {
   display: flex;
@@ -730,10 +637,6 @@
 }
 
 /* 旧布局残留：sticky 侧边栏已占位，不能再加 margin-left（否则内容被推到中间） */
-.admin-layout .main-content {
-  margin-left: 0;
-}
-
 /* 表单控件：明确的白底 + 清晰边界 */
 .admin-layout input[type='text'],
 .admin-layout input[type='password'],
