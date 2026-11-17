@@ -200,7 +200,10 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
   gap: 16px;
-  align-items: start;
+  /* 原来的 align-items: start 让两栏各按内容高度，
+     左栏 337px、右栏 237px，右栏下方空出 100px 灰色断层。
+     改成等高后两张卡片底部齐平，视觉上是一个整块。 */
+  align-items: stretch;
 }
 /* 与 admin.css 的 .admin-layout .card 保持一致（10px / #e5e7eb 描边） */
 .card {

@@ -13,8 +13,12 @@
         <h3>同步本地比赛数据</h3>
       </div>
       <div class="card-body">
-        <p class="desc">从 game-data 目录读取本地比赛数据，同步到数据库（Match、UserMatch、KillEvent）</p>
-        <button class="btn btn-primary" :disabled="syncRunning" @click="doSync">开始同步</button>
+        <!-- 一行式：说明在左、按钮在右。原来是竖排三段
+             （标题 / 说明 / 按钮各占一行），一张只放一个按钮的卡片撑到 120px 高。 -->
+        <div class="sync-row">
+          <p class="desc">从 game-data 目录读取本地比赛数据，同步到数据库（Match、UserMatch、KillEvent）</p>
+          <button class="btn btn-primary" :disabled="syncRunning" @click="doSync">开始同步</button>
+        </div>
         <ProgressBar :percent="syncProgress" :visible="syncRunning" />
         <div class="result-box" :class="syncResultClass" v-if="syncMessage">{{ syncMessage }}</div>
       </div>
@@ -617,5 +621,16 @@ async function doReparseAll() {
   color: #9ca3af;
   font-variant-numeric: tabular-nums;
   min-width: 56px;
+}
+
+/* 同步卡片：说明与按钮同行，卡片不再被撑成三行高 */
+.sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sync-row .desc {
+  margin-bottom: 0;
 }
 </style>
