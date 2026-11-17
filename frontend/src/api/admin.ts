@@ -144,6 +144,72 @@ export async function initDeathNotePlayer(
   return res.json()
 }
 
+// ==================== PUBG API 监控 ====================
+
+export interface ApiKeySnapshot {
+  index: number
+  masked: string
+  disabled: boolean
+  disabledReason: string | null
+  cooldownMs: number
+  usedInWindow: number
+  quotaPerMinute: number
+  remaining: number
+  stats: {
+    total: number
+    ok: number
+    fail: number
+    limited: number
+    authFail: number
+    lastUsedAt: number | null
+    lastError: string | null
+  }
+}
+
+export async function fetchApiKeys(): Promise<{
+  total: number
+  available: number
+  keys: ApiKeySnapshot[]
+}> {
+  const res = await apiFetch('/api/keys')
+  const d = await res.json()
+  return d.data || d
+}
+
+export interface ApiRequestRow {
+  id: number
+  requestTime: string
+  url: string
+  method: string
+  tokenUsed: string
+  responseTime: number
+  success: boolean
+  error?: string
+  responseData?: string
+  endpoint: string
+}
+
+export async function fetchApiRequests(params: {
+  limit?: number
+  endpoint?: string
+  failed?: boolean
+} = {}): Promise<{ capacity: number; size: number; memoryBytes: number; rows: ApiRequestRow[] }> {
+  const q = new URLSearchParams()
+  if (params.limit) q.set('limit', String(params.limit))
+  if (params.endpoint) q.set('endpoint', params.endpoint)
+  if (params.failed) q.set('failed', '1')
+  const res = await apiFetch(`/api/requests?${q.toString()}`)
+  const d = await res.json()
+  return d.data || d
+}
+
+export async function fetchApiStats(): Promise<any[]> {
+  const res = await apiFetch('/api/stats')
+  const d = await res.json()
+  const body = d.data || d
+  return body.data ?? body
+}
+
 // ==================== 玩家名册 ====================
 
 export interface RosterRow {

@@ -13,12 +13,13 @@ import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import { PubgMatchController } from './pubg-match.controller';
 import { PubgTaskController } from './pubg-task.controller';
+import { ApiMonitorController } from './api-monitor.controller';
 import { TaskModule } from '../task/task.module';
 import { AnalysisModule } from '../analysis/analysis.module';
 
 @Module({
   imports: [TaskModule, SnipingModule, AnalysisModule],
-  controllers: [PubgMatchController, PubgTaskController],
+  controllers: [PubgMatchController, PubgTaskController, ApiMonitorController],
   providers: [
     PubgApiService,
     PubgUserService,

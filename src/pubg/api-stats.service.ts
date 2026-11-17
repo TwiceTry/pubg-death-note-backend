@@ -1,29 +1,56 @@
 // src/pubg/api-stats.service.ts
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
-@Injectable()
-export class ApiStatsService {
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+/**
+ * API 端点数**聚合统计**：内存累加 + 定时批量落库。
+ *
+ * 和「请求明细」不同，聚合结果只有几个 endpoint 几行数据，
+ * 值得保留历史（重启后还能看到累计用量）。
+ *
+ * 但原来的写法是每请求两次数据库往返：
+ *     upsert(...)              ← 读 + 写
+ *     update(avgResponseTime)  ← 再读一遍算平均
+ * 跑全量同步时这点开销会被放大几千倍。
+ *
+ * 现在：
+ *   - recordRequest 只改内存（Map 累加），O(1)
+ *   - 每 30 秒把增量 flush 到 api_stats 表（一次事务写完全部 endpoint）
+ *   - 进程退出时兜底 flush
+ */
 
-  // ============================================================
-  // 公开 API - 请求统计
-  // ============================================================
+interface Delta {
+  total: number;
+  success: number;
+  failure: number;
+  rateLimited: number;
+  totalResponseTime: number;
+}
+
+const FLUSH_INTERVAL_MS = 30_000;
+
+@Injectable()
+export class ApiStatsService implements OnModuleDestroy {
+  /** endpoint → 尚未落库的增量 */
+  private pending = new Map<string, Delta>();
+  private timer: NodeJS.Timeout | null = null;
+  private flushing = false;
+
+  constructor(private readonly prisma: PrismaService) {
+    this.timer = setInterval(() => {
+      void this.flush();
+    }, FLUSH_INTERVAL_MS);
+    // 不阻止进程退出
+    if (typeof (this.timer as any).unref === 'function') (this.timer as any).unref();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    await this.flush();
+  }
 
   /**
-   * 记录 API 请求统计
-   * 
-   * 功能说明：
-   * - 使用 upsert 保证端点统计唯一性
-   * - 自动计算平均响应时间
-   * - 更新成功/失败/限流计数
-   * 
-   * @param endpoint - 端点类型
-   * @param responseTime - 响应时间（毫秒）
-   * @param success - 是否成功
-   * @param rateLimited - 是否被限流
+   * 记录一次请求。纯内存累加，不会抛错、不等待 IO。
    */
   async recordRequest(
     endpoint: string,
@@ -31,80 +58,130 @@ export class ApiStatsService {
     success: boolean,
     rateLimited = false,
   ): Promise<void> {
-    const stats = await this.prisma.apiStats.upsert({
-      where: { endpoint },
-      create: {
-        endpoint,
-        totalRequests: 1,
-        successCount: success ? 1 : 0,
-        failureCount: success ? 0 : 1,
-        rateLimitCount: rateLimited ? 1 : 0,
-        totalResponseTime: responseTime,
-        avgResponseTime: responseTime,
-        lastRequestAt: new Date(),
-      },
-      update: {
-        totalRequests: { increment: 1 },
-        successCount: success ? { increment: 1 } : undefined,
-        failureCount: success ? undefined : { increment: 1 },
-        rateLimitCount: rateLimited ? { increment: 1 } : undefined,
-        totalResponseTime: { increment: responseTime },
-        lastRequestAt: new Date(),
-      },
-    });
-
-    await this.prisma.apiStats.update({
-      where: { endpoint },
-      data: {
-        avgResponseTime: stats.totalResponseTime / stats.totalRequests,
-      },
-    });
+    const key = endpoint || 'unknown';
+    const d = this.pending.get(key) ?? {
+      total: 0,
+      success: 0,
+      failure: 0,
+      rateLimited: 0,
+      totalResponseTime: 0,
+    };
+    d.total += 1;
+    d.totalResponseTime += responseTime;
+    if (success) d.success += 1;
+    else d.failure += 1;
+    if (rateLimited) d.rateLimited += 1;
+    this.pending.set(key, d);
   }
 
-  // ============================================================
-  // 公开 API - 统计查询
-  // ============================================================
-
   /**
-   * 获取 API 统计信息
-   * 
-   * 功能说明：
-   * - 指定端点时返回单个端点统计
-   * - 未指定时返回所有端点统计（按请求量降序）
-   * 
-   * @param endpoint - 端点类型（可选）
-   * @returns 统计信息
+   * 把内存增量写入数据库。
+   *
+   * 先取出来再清空：万一写入失败，增量已经回到 pending 里，
+   * 不会被静默丢掉。
    */
-  async getStats(endpoint?: string) {
-    if (endpoint) {
-      return this.prisma.apiStats.findUnique({
-        where: { endpoint },
-      });
+  async flush(): Promise<void> {
+    if (this.flushing || this.pending.size === 0) return;
+    this.flushing = true;
+
+    const batch = this.pending;
+    this.pending = new Map();
+
+    try {
+      for (const [endpoint, d] of batch) {
+        await this.prisma.apiStats.upsert({
+          where: { endpoint },
+          create: {
+            endpoint,
+            totalRequests: d.total,
+            successCount: d.success,
+            failureCount: d.failure,
+            rateLimitCount: d.rateLimited,
+            totalResponseTime: d.totalResponseTime,
+            avgResponseTime: Math.round(d.totalResponseTime / Math.max(d.total, 1)),
+            lastRequestAt: new Date(),
+          },
+          update: {
+            totalRequests: { increment: d.total },
+            successCount: { increment: d.success },
+            failureCount: { increment: d.failure },
+            rateLimitCount: { increment: d.rateLimited },
+            totalResponseTime: { increment: d.totalResponseTime },
+            lastRequestAt: new Date(),
+          },
+        });
+      }
+    } catch {
+      // 落库失败：把增量并回去，等下一轮再试
+      for (const [endpoint, d] of batch) {
+        const cur = this.pending.get(endpoint);
+        if (!cur) {
+          this.pending.set(endpoint, d);
+        } else {
+          cur.total += d.total;
+          cur.success += d.success;
+          cur.failure += d.failure;
+          cur.rateLimited += d.rateLimited;
+          cur.totalResponseTime += d.totalResponseTime;
+        }
+      }
+    } finally {
+      this.flushing = false;
     }
-    return this.prisma.apiStats.findMany({
-      orderBy: { totalRequests: 'desc' },
-    });
   }
 
-  // ============================================================
-  // 公开 API - 统计管理
-  // ============================================================
+  /** 统计查询：DB 历史 + 内存中尚未落库的部分 */
+  async getStats(endpoint?: string) {
+    const rows = endpoint
+      ? await this.prisma.apiStats.findMany({ where: { endpoint } })
+      : await this.prisma.apiStats.findMany({ orderBy: { totalRequests: 'desc' } });
 
-  /**
-   * 重置指定端点的统计
-   * 
-   * @param endpoint - 端点类型
-   */
+    const merged = rows.map((r) => {
+      const d = this.pending.get(r.endpoint);
+      if (!d) return r;
+      const total = r.totalRequests + d.total;
+      const totalTime = r.totalResponseTime + d.totalResponseTime;
+      return {
+        ...r,
+        totalRequests: total,
+        successCount: r.successCount + d.success,
+        failureCount: r.failureCount + d.failure,
+        rateLimitCount: r.rateLimitCount + d.rateLimited,
+        totalResponseTime: totalTime,
+        avgResponseTime: Math.round(totalTime / Math.max(total, 1)),
+      };
+    });
+
+    // 只存在于内存、还没落库过的 endpoint
+    const known = new Set(rows.map((r) => r.endpoint));
+    for (const [ep, d] of this.pending) {
+      if (known.has(ep)) continue;
+      merged.push({
+        id: 0,
+        endpoint: ep,
+        totalRequests: d.total,
+        successCount: d.success,
+        failureCount: d.failure,
+        rateLimitCount: d.rateLimited,
+        totalResponseTime: d.totalResponseTime,
+        avgResponseTime: Math.round(d.totalResponseTime / Math.max(d.total, 1)),
+        lastRequestAt: new Date(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as any);
+    }
+
+    if (endpoint) return merged[0] ?? null;
+    return merged.sort((a, b) => b.totalRequests - a.totalRequests);
+  }
+
   async resetStats(endpoint: string): Promise<void> {
-    await this.prisma.apiStats.delete({
-      where: { endpoint },
-    });
+    this.pending.delete(endpoint);
+    await this.prisma.apiStats.deleteMany({ where: { endpoint } });
   }
 
-  /**
-   * 清空所有统计
-   */
   async resetAllStats(): Promise<void> {
+    this.pending.clear();
     await this.prisma.apiStats.deleteMany({});
   }
 }

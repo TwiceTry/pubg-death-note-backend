@@ -6,6 +6,7 @@ import Bottleneck from 'bottleneck';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { ApiStatsService } from './api-stats.service';
+import { ApiKeyPool } from './api-key-pool';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import {
   PubgMatchResponse,
@@ -15,11 +16,7 @@ import {
 } from './pubg.interfaces';
 import { PUBG_API_MAX_BATCH_SIZE, PUBG_API_MIN_REQUEST_INTERVAL } from './pubg.constants';
 
-interface ApiTokenConfig {
-  token: string;
-  limiter: Bottleneck;
-  lastUsed: number;
-}
+// 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代
 
 export interface AxiosInstanceOptions {
   timeout?: number;
@@ -30,10 +27,14 @@ export interface AxiosInstanceOptions {
   };
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 @Injectable()
 export class PubgApiService implements OnModuleInit {
-  private apiTokens: ApiTokenConfig[] = [];
-  private currentTokenIndex = 0;
+  /** key 池：按「剩余配额 + 冷却」调度，不再是纯轮询 */
+  private keyPool: ApiKeyPool | null = null;
+  /** 每个 key 一个限流器，只负责「同 key 的请求间隔」，配额由 keyPool 控制 */
+  private keyLimiters = new Map<number, Bottleneck>();
 
   private readonly MAX_BATCH_SIZE = PUBG_API_MAX_BATCH_SIZE;
   private cachedAxiosInstance: AxiosInstance | null = null;
@@ -50,7 +51,8 @@ export class PubgApiService implements OnModuleInit {
   }
 
   async onModuleInit() {
-    await this.initializeLastRequestTime();
+    // 不再从数据库恢复 lastRequest：多 key 时那是全局单值，
+    // 语义本来就是错的；现在每个 key 的冷却/配额都在内存里。
   }
 
   /**
@@ -121,12 +123,11 @@ export class PubgApiService implements OnModuleInit {
    */
   private initializeApiTokens() {
     const tokens: string[] = [];
-    
-    // 方式 1：读取 PUBG_API_KEY_1, PUBG_API_KEY_2, ...
+
+    // 方式 1：PUBG_API_KEY_1, PUBG_API_KEY_2, ...
     let index = 1;
     while (true) {
-      const key = `PUBG_API_KEY_${index}`;
-      const token = this.configService.get<string>(key);
+      const token = this.configService.get<string>(`PUBG_API_KEY_${index}`);
       if (token && token.trim().length > 0) {
         tokens.push(token.trim());
         index++;
@@ -134,201 +135,185 @@ export class PubgApiService implements OnModuleInit {
         break;
       }
     }
-    
-    // 方式 2：读取 PUBG_API_KEYS（逗号分隔）
+
+    // 方式 2：PUBG_API_KEYS（逗号分隔）
     if (tokens.length === 0) {
       const apiKeys = this.configService.get<string>('PUBG_API_KEYS');
       if (apiKeys) {
-        const parsedTokens = apiKeys.split(',').map(token => token.trim()).filter(token => token.length > 0);
-        tokens.push(...parsedTokens);
+        tokens.push(
+          ...apiKeys
+            .split(',')
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0),
+        );
       }
     }
-    
-    // 方式 3：读取单个 PUBG_API_KEY
+
+    // 方式 3：单个 PUBG_API_KEY
     if (tokens.length === 0) {
-      const singleKey = this.configService.get<string>('PUBG_API_KEY');
-      if (singleKey && singleKey.trim().length > 0) {
-        tokens.push(singleKey.trim());
-      }
+      const single = this.configService.get<string>('PUBG_API_KEY');
+      if (single && single.trim().length > 0) tokens.push(single.trim());
     }
-    
+
     if (tokens.length === 0) {
       this.logger.error('No PUBG API keys configured');
       throw new Error('No PUBG API keys configured');
     }
-    
-    this.logger.log(`Initializing ${tokens.length} API tokens`);
-    
-    this.apiTokens = tokens.map(token => ({
-      token,
-      limiter: new Bottleneck({
-        maxConcurrent: 1,
-        minTime: PUBG_API_MIN_REQUEST_INTERVAL,
-      }),
-      lastUsed: 0,
-    }));
+
+    const quota = Number(this.configService.get<string>('PUBG_API_QUOTA_PER_MINUTE') ?? 10) || 10;
+    this.keyPool = new ApiKeyPool(tokens, quota);
+
+    // 每个 key 一个 limiter：只保证「同一个 key 的请求不会太密集」，
+    // 真正的总量控制交给 keyPool 的滑窗配额。
+    const minInterval = Number(this.configService.get<string>('PUBG_API_MIN_INTERVAL_MS') ?? 1000) || 1000;
+    tokens.forEach((_, i) => {
+      this.keyLimiters.set(
+        i,
+        new Bottleneck({ maxConcurrent: 1, minTime: minInterval }),
+      );
+    });
+
+    this.logger.log(
+      `Initializing ${tokens.length} API tokens (quota ${quota}/min each, minInterval ${minInterval}ms)`,
+    );
   }
 
-  /**
-   * 获取下一个 API Token（轮询方式）
-   * 
-   * @returns Token 配置对象
-   */
-  private getNextApiToken(): ApiTokenConfig {
-    const token = this.apiTokens[this.currentTokenIndex];
-    this.currentTokenIndex = (this.currentTokenIndex + 1) % this.apiTokens.length;
-    token.lastUsed = Date.now();
-    return token;
+  /** 管理端用：当前 key 池快照 */
+  getKeySnapshot() {
+    return this.keyPool?.snapshot() ?? [];
   }
 
   // ============================================================
   // 私有方法 - 请求时间管理
   // ============================================================
 
-  /**
-   * 初始化最后请求时间
-   * 
-   * 功能说明：
-   * - 从数据库读取上次请求时间
-   * - 计算需要等待的时间以满足限流要求
-   * - 等待必要的时间后再进行首次请求
-   */
-  private async initializeLastRequestTime() {
-    try {
-      this.logger.log('Initializing last request time...');
-      const apiRequestLog = await this.prisma.apiRequestLog.findFirst({
-        where: { requestType: 'rate_limited' },
-      });
-      
-      if (apiRequestLog) {
-        this.logger.log(`Found existing API request log: ${apiRequestLog.lastRequest}`);
-        const lastRequestTime = apiRequestLog.lastRequest.getTime();
-        const now = Date.now();
-        const timeSinceLastRequest = now - lastRequestTime;
-        const requiredWaitTime = 6000 - timeSinceLastRequest;
-        
-        if (requiredWaitTime > 0) {
-          this.logger.log(`Waiting ${requiredWaitTime}ms before first API request`);
-          await new Promise(resolve => setTimeout(resolve, requiredWaitTime));
-        } else {
-          this.logger.log(`No wait needed, time since last request: ${timeSinceLastRequest}ms`);
-        }
-      }
-    } catch (error) {
-      this.logger.error(`Error initializing last request time:`, error);
-    }
-  }
-
-  /**
-   * 更新最后请求时间到数据库
-   */
-  private async updateLastRequestTime() {
-    try {
-      await this.prisma.apiRequestLog.upsert({
-        where: { requestType: 'rate_limited' },
-        update: { lastRequest: new Date() },
-        create: { requestType: 'rate_limited', lastRequest: new Date() },
-      });
-    } catch (error) {
-      this.logger.error(`Error updating last request time:`, error);
-    }
-  }
-
   // ============================================================
   // 私有方法 - HTTP 请求
   // ============================================================
 
   /**
-   * 执行带限流的 API 请求
-   * 
-   * 功能说明：
-   * - 使用 Bottleneck 限流器控制请求频率
-   * - 支持自动重试
-   * - 记录请求详情和统计信息
-   * 
-   * @param url - 请求 URL
-   * @param config - Axios 配置
-   * @param retryCount - 重试次数
-   * @param endpoint - 端点类型
-   * @returns Axios 响应
+   * 执行带限流的 API 请求。
+   *
+   * 和旧实现的三个关键区别：
+   *   ① key 不再是闭包里的固定值 —— 429 / 401 时可以换下一个
+   *   ② 等待发生在 limiter 之外 —— 不占住该 key 的并发槽
+   *   ③ 不再每请求写一次 lastRequest（那是全局单值，多 key 语义本就错误）
    */
-  private async makeApiRequest<T>(url: string, config: any, retryCount: number, endpoint: string): Promise<any> {
-    const tokenConfig = this.getNextApiToken();
-    const maskedToken = tokenConfig.token.substring(0, 8) + '...';
-    
-    return tokenConfig.limiter.schedule(async () => {
-      let attempts = 0;
-      const startTime = Date.now();
-      let rateLimited = false;
-      
-      while (attempts < retryCount) {
-        try {
-          if (!config.headers) {
-            config.headers = {};
-          }
-          config.headers.Authorization = `Bearer ${tokenConfig.token}`;
-          
-          const response = await axios.get<T>(url, config);
-          const responseTime = Date.now() - startTime;
-          
-          let responseData: string | undefined;
-          if (endpoint === 'match') {
-            responseData = JSON.stringify({ matchId: (response.data as any)?.data?.id });
-          } else if (endpoint === 'telemetry') {
-            responseData = JSON.stringify({ telemetrySize: (response.data as any)?.length || 0 });
-          } else {
-            responseData = JSON.stringify(response.data).substring(0, 1000);
-          }
-          
-          await Promise.all([
-            this.apiStatsService.recordRequest(endpoint, responseTime, true, rateLimited),
-            this.apiRequestDetailService.recordRequest(
-              url, 'GET', maskedToken, responseTime, true, endpoint, undefined, responseData
-            ),
-          ]);
-          
-          return response;
-        } catch (error) {
-          attempts++;
-          if (attempts >= retryCount) {
-            const responseTime = Date.now() - startTime;
-            const errorMessage = error.response ? `${error.response.status} ${error.response.statusText}` : error.message;
-            
-            await Promise.all([
-              this.apiStatsService.recordRequest(endpoint, responseTime, false, rateLimited),
-              this.apiRequestDetailService.recordRequest(
-                url, 'GET', maskedToken, responseTime, false, endpoint, errorMessage
-              ),
-            ]);
-            
-            throw error;
-          }
-          // 429 的限流窗口是整分钟，等 1/2/3 秒再试必然还是 429。
-          // 优先用 Retry-After，其次保守等 60 秒——否则重试纯属浪费额度，
-          // 而且会把失败一路放大成"任务永远跑不完"。
-          const status = (error as any)?.response?.status;
-          const retryAfterRaw = (error as any)?.response?.headers?.['retry-after'];
-          const retryAfterSec = Number(retryAfterRaw);
-          let waitMs: number;
-          if (status === 429) {
-            waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-              ? retryAfterSec * 1000
-              : 60_000;
-            rateLimited = true;
-            this.logger.warn(
-              `API rate limited (429), waiting ${Math.round(waitMs / 1000)}s before retry (${attempts}/${retryCount})...`,
-            );
-          } else {
-            waitMs = 1000 * attempts;
-            this.logger.warn(`API request failed, retrying (${attempts}/${retryCount})...`);
-          }
-          await new Promise(resolve => setTimeout(resolve, waitMs));
-        } finally {
-          await this.updateLastRequestTime();
-        }
+  private async makeApiRequest<T>(
+    url: string,
+    config: any,
+    retryCount: number,
+    endpoint: string,
+  ): Promise<any> {
+    const pool = this.keyPool;
+    if (!pool) throw new Error('API key pool not initialized');
+
+    let lastError: any = null;
+    let rateLimited = false;
+
+    for (let attempt = 1; attempt <= retryCount; attempt++) {
+      const lease = pool.acquire();
+
+      // 全部 key 都在冷却或配额用尽：等最早可用的那个
+      if (!lease) {
+        const wait = pool.waitMs();
+        this.logger.warn(
+          `No API key available, waiting ${Math.round(wait / 1000)}s (${attempt}/${retryCount})`,
+        );
+        await sleep(wait);
+        continue;
       }
-      throw new Error('Max retries exceeded');
-    });
+
+      const limiter = this.keyLimiters.get(lease.index);
+      const startTime = Date.now();
+      const reqConfig = {
+        ...config,
+        headers: { ...(config.headers || {}), Authorization: `Bearer ${lease.token}` },
+      };
+
+      try {
+        const response = limiter
+          ? await limiter.schedule(() => axios.get<T>(url, reqConfig))
+          : await axios.get<T>(url, reqConfig);
+
+        const responseTime = Date.now() - startTime;
+        pool.reportOk(lease.index);
+        this.record(endpoint, url, lease.masked, responseTime, true, undefined, response, rateLimited);
+        return response;
+      } catch (error) {
+        const responseTime = Date.now() - startTime;
+        const status = (error as any)?.response?.status;
+        const errorMessage = (error as any)?.response
+          ? `${status} ${(error as any).response.statusText ?? ''}`.trim()
+          : (error as Error)?.message ?? String(error);
+        lastError = error;
+
+        // 429：给这个 key 打冷却，立刻换下一个，不在这里睡
+        if (status === 429) {
+          rateLimited = true;
+          const retryAfter = Number((error as any)?.response?.headers?.['retry-after']);
+          pool.reportRateLimited(lease.index, retryAfter);
+          this.logger.warn(
+            `API rate limited on key #${lease.index} ${lease.masked}, switching key (${attempt}/${retryCount})`,
+          );
+          this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, true);
+          continue;
+        }
+
+        // 401/403：key 本身无效，永久踢出轮询
+        if (status === 401 || status === 403) {
+          pool.reportAuthFail(lease.index, `${status} ${errorMessage}`);
+          this.logger.error(`API key #${lease.index} ${lease.masked} rejected (${status}), disabled`);
+          this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, rateLimited);
+          continue;
+        }
+
+        pool.reportFail(lease.index, errorMessage);
+        this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, rateLimited);
+
+        if (attempt >= retryCount) break;
+        this.logger.warn(`API request failed, retrying (${attempt}/${retryCount})...`);
+        await sleep(1000 * attempt);
+      }
+    }
+
+    throw lastError ?? new Error('Max retries exceeded');
+  }
+
+  /**
+   * 统一记录：统计与明细都是内存操作，不阻塞请求。
+   */
+  private record(
+    endpoint: string,
+    url: string,
+    maskedToken: string,
+    responseTime: number,
+    success: boolean,
+    error?: string,
+    response?: any,
+    rateLimited = false,
+  ): void {
+    let responseData: string | undefined;
+    if (success && response) {
+      if (endpoint === 'match') {
+        responseData = JSON.stringify({ matchId: response?.data?.id });
+      } else if (endpoint === 'telemetry') {
+        responseData = JSON.stringify({ telemetrySize: response?.data?.length || 0 });
+      } else {
+        responseData = JSON.stringify(response.data).substring(0, 1000);
+      }
+    }
+    void this.apiStatsService.recordRequest(endpoint, responseTime, success, rateLimited);
+    void this.apiRequestDetailService.recordRequest(
+      url,
+      'GET',
+      maskedToken,
+      responseTime,
+      success,
+      endpoint,
+      error,
+      responseData,
+    );
   }
 
   /**

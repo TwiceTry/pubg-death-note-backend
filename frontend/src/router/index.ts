@@ -84,6 +84,11 @@ const router = createRouter({
           name: 'admin-tasks',
           component: () => import('@/views/admin/TaskListView.vue'),
         },
+        {
+          path: 'api',
+          name: 'admin-api',
+          component: () => import('@/views/admin/ApiMonitorView.vue'),
+        },
         // 「队列」已并入「任务」页，旧链接重定向
         { path: 'jobs', redirect: '/admin/tasks' },
         // 旧链接保持可用
