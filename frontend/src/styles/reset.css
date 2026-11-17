@@ -1,0 +1,124 @@
+/* ============================================================
+   全局样式基线（浏览器默认样式修正）
+   ------------------------------------------------------------
+   参考 Josh Comeau 的 Modern CSS Reset + normalize 思路：
+   不暴力清空所有默认值（`* { margin: 0; padding: 0 }` 会抹掉语义标签
+   和表单控件的有用默认），只修正真正需要统一的部分。
+
+   必须在 client.css / admin.css 之前引入，让业务样式可以覆盖它。
+   ============================================================ */
+
+/* ---------- 1. 盒子模型 ---------- */
+/* 让 width 包含 padding 和 border。项目此前没有全局设置，
+   元素尺寸依赖内容盒计算，跨页面 padding 一变就撑破布局。 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* ---------- 2. 表单控件继承字体 ---------- */
+/* 这是本项目一直在补的坑：button / input / select / textarea
+   默认不继承父级字体，浏览器给的是系统默认值（约 13.33px），
+   所以每个页面都得手写 font-size 才能和旁边文字对齐。 */
+button,
+input,
+optgroup,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+/* 按钮去掉 UA 默认外观，交给业务样式控制 */
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* 保留 textarea 可调整大小的能力，但只允许垂直 */
+textarea {
+  resize: vertical;
+}
+
+/* 让 disabled 状态在视觉上可辨（UA 默认在部分浏览器不明显） */
+input:disabled,
+button:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+/* ---------- 3. 媒体元素 ---------- */
+/* 默认 inline 会在底部留几像素空白间隙 */
+img,
+picture,
+video,
+canvas,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+/* ---------- 4. 表格 ---------- */
+/* border-collapse 默认是 separate，导致单元格之间存在双边距 */
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+/* ---------- 5. 文本换行 ---------- */
+/* 长 URL、长数字串在窄容器里会溢出，允许在任意位置断行 */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+li,
+dd,
+dt {
+  overflow-wrap: break-word;
+}
+
+/* ---------- 6. 文档基线 ---------- */
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  line-height: 1.5;
+  /* 让 macOS / iOS 上的文字渲染与设计稿一致 */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 标题默认 margin 由业务决定，这里只清掉最外层的 */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin: 0;
+}
+
+/* ---------- 7. 无障碍 ---------- */
+/* 尊重系统「减少动态效果」设置 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
