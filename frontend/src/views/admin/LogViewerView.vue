@@ -204,7 +204,7 @@ onMounted(async () => {
 
 <style scoped>
 .log-viewer {
-  color: var(--c-text-1);
+  color: #111827;
   display: flex;
   flex-direction: column;
   height: calc(100vh - 96px);
@@ -224,7 +224,7 @@ onMounted(async () => {
 .sub {
   margin: 0;
   font-size: 12.5px;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .dot {
   margin: 0 6px;
@@ -242,26 +242,26 @@ onMounted(async () => {
   gap: 7px;
   padding: 7px 14px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.025);
-  color: #b8bec8;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+  color: #4b5563;
   cursor: pointer;
   font-size: 12.5px;
   transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 .ch:hover {
-  background: rgba(255, 255, 255, 0.055);
-  color: #dfe4ea;
+  background: #f3f4f6;
+  color: #111827;
 }
 .ch.on {
-  color: #f0f3f7;
+  color: #111827;
   font-weight: 600;
-  border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.08);
+  border-color: #9ca3af;
+  background: #f3f4f6;
 }
 .ch-size {
   font-size: 10.5px;
-  color: #8a919c;
+  color: #6b7280;
   font-weight: 400;
 }
 
@@ -276,17 +276,17 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #a8aeb8;
+  color: #4b5563;
 }
 .field.grow {
   flex: 1;
 }
 .field select,
 .field input {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
   border-radius: 6px;
-  color: var(--c-text-1);
+  color: #111827;
   font-size: 12px;
   padding: 5px 8px;
   outline: none;
@@ -299,7 +299,7 @@ onMounted(async () => {
   flex: 1;
   overflow: auto;
   background: #0d0f12;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
   padding: 8px 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -312,7 +312,7 @@ onMounted(async () => {
   padding: 0 12px;
 }
 .line:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: #f9fafb;
 }
 .ln {
   flex: 0 0 52px;
@@ -324,29 +324,29 @@ onMounted(async () => {
   flex: 1;
   white-space: pre-wrap;
   word-break: break-all;
-  color: #b8bec8;
+  color: #4b5563;
 }
 .line.lv-error .tx {
-  color: #ef6b6b;
+  color: #dc2626;
 }
 .line.lv-warn .tx {
-  color: #d9a443;
+  color: #b45309;
 }
 .line.lv-task .tx {
-  color: #6fb2ff;
+  color: #2563eb;
 }
 .line.lv-debug .tx {
-  color: #7b8494;
+  color: #9ca3af;
 }
 
 .empty {
   padding: 40px 0;
   text-align: center;
-  color: var(--c-text-3);
+  color: #6b7280;
   font-size: 12.5px;
 }
 .empty.bad {
-  color: #ef6b6b;
+  color: #dc2626;
 }
 
 .foot {
@@ -355,7 +355,7 @@ onMounted(async () => {
   justify-content: space-between;
   margin-top: 8px;
   font-size: 11.5px;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .muted {
   opacity: 0.7;
@@ -368,9 +368,9 @@ onMounted(async () => {
 .btn {
   padding: 6px 14px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--c-text-1);
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #111827;
   font-size: 12.5px;
   cursor: pointer;
 }
@@ -380,7 +380,7 @@ onMounted(async () => {
 }
 .btn.ghost {
   background: transparent;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .btn:disabled {
   opacity: 0.5;

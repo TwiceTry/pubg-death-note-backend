@@ -257,7 +257,7 @@ onUnmounted(() => {
 
 <style scoped>
 .api-monitor {
-  color: var(--c-text-1);
+  color: #111827;
 }
 
 .head {
@@ -274,13 +274,13 @@ onUnmounted(() => {
 .sub {
   margin: 0;
   font-size: 12.5px;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .sub b.ok {
-  color: #5ec97a;
+  color: #16a34a;
 }
 .sub b.bad {
-  color: var(--c-alarm, #e05555);
+  color: #dc2626;
 }
 .dot {
   margin: 0 6px;
@@ -294,17 +294,17 @@ onUnmounted(() => {
   margin-bottom: 20px;
 }
 .keycard {
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid #e5e7eb;
   border-radius: 10px;
   padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.025);
+  background: #f9fafb;
 }
 .keycard.off {
   opacity: 0.55;
-  border-color: rgba(224, 85, 85, 0.35);
+  border-color: #fecaca;
 }
 .keycard.cool {
-  border-color: rgba(217, 164, 67, 0.4);
+  border-color: #fde68a;
 }
 .kc-top {
   display: flex;
@@ -331,16 +331,16 @@ onUnmounted(() => {
   flex: 1;
   height: 5px;
   border-radius: 2px;
-  background: #5ec97a;
+  background: #16a34a;
   opacity: 0.75;
 }
 .quota-bar i.used {
-  background: rgba(255, 255, 255, 0.12);
+  background: #d1d5db;
   opacity: 1;
 }
 .quota-text {
   font-size: 11.5px;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 
 .kc-stats {
@@ -348,26 +348,26 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 10px;
   font-size: 12px;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .kc-stats b {
-  color: var(--c-text-1);
+  color: #111827;
   font-weight: 600;
 }
 .kc-stats .alarm b {
-  color: var(--c-alarm, #e05555);
+  color: #dc2626;
 }
 
 .kc-foot {
   margin-top: 8px;
   font-size: 11px;
-  color: var(--c-text-3);
+  color: #6b7280;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 .kc-foot .err {
-  color: var(--c-alarm, #e05555);
+  color: #dc2626;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -389,7 +389,7 @@ onUnmounted(() => {
 }
 .hint {
   font-size: 11.5px;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 
 .filters {
@@ -400,15 +400,15 @@ onUnmounted(() => {
   font-size: 11.5px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid #e5e7eb;
   background: transparent;
-  color: var(--c-text-3);
+  color: #6b7280;
   cursor: pointer;
 }
 .chip.on {
-  color: var(--c-text-1);
-  border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.06);
+  color: #111827;
+  border-color: #9ca3af;
+  background: #f3f4f6;
 }
 
 .tbl-wrap {
@@ -425,18 +425,18 @@ onUnmounted(() => {
   top: 0;
   text-align: left;
   font-weight: 500;
-  color: var(--c-text-3);
+  color: #6b7280;
   padding: 7px 8px;
-  background: var(--c-bg-1, #14161a);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #f9fafb;
+  border-bottom: 1px solid #e5e7eb;
 }
 .tbl td {
   padding: 6px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid #f9fafb;
   color: var(--c-text-2);
 }
 .tbl tr.failed td {
-  background: rgba(224, 85, 85, 0.05);
+  background: #fef2f2;
 }
 .num {
   text-align: right;
@@ -448,24 +448,24 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .muted {
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .url {
   max-width: 420px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--c-text-3);
+  color: #6b7280;
 }
 .ok {
-  color: #5ec97a;
+  color: #16a34a;
 }
 .alarm {
-  color: var(--c-alarm, #e05555);
+  color: #dc2626;
 }
 .empty {
   text-align: center;
-  color: var(--c-text-3);
+  color: #6b7280;
   padding: 18px 0;
 }
 .tag {
@@ -476,29 +476,29 @@ onUnmounted(() => {
   line-height: 1.6;
 }
 .tag.ok {
-  background: rgba(94, 201, 122, 0.15);
-  color: #5ec97a;
+  background: #dcfce7;
+  color: #16a34a;
 }
 .tag.bad {
-  background: rgba(224, 85, 85, 0.15);
-  color: #e05555;
+  background: #fee2e2;
+  color: #dc2626;
 }
 .tag.warn {
-  background: rgba(217, 164, 67, 0.15);
-  color: #d9a443;
+  background: #fef3c7;
+  color: #b45309;
 }
 .buf-foot {
   margin-top: 6px;
   font-size: 11px;
-  color: var(--c-text-3);
+  color: #6b7280;
   text-align: right;
 }
 .btn {
   padding: 6px 14px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--c-text-1);
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #111827;
   font-size: 12.5px;
   cursor: pointer;
 }

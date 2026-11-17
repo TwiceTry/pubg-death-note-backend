@@ -110,10 +110,14 @@
 
 /* ==================== 卡片 ==================== */
 
+/* 卡片：灰底上用描边而不是阴影 —— 阴影在 #f7f8fa 上几乎看不见，
+   边框能让各页面的卡片边界统一且清晰。
+   之前这个类被重复定义了三次（8px 阴影 / 10px 无阴影 / 12px 微阴影），
+   页面 scoped 样式又各覆盖一次，导致圆角有的 8 有的 10 有的 12。 */
 .admin-layout .card {
   background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
   margin-bottom: 20px;
 }
 
@@ -531,12 +535,6 @@
 }
 
 /* 卡片：更轻的边框 + 稍大圆角 */
-.admin-layout .card {
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  box-shadow: none;
-  overflow: hidden;
-}
 .admin-layout .card + .card {
   margin-top: 16px;
 }
@@ -779,12 +777,6 @@
 }
 
 /* 卡片在白底上要能看出边界：极轻阴影 + 稍深的边框 */
-.admin-layout .card {
-  background: #fff;
-  border: 1px solid #e3e5e9;
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
-}
 .admin-layout .card + .card {
   margin-top: 14px;
 }

@@ -202,6 +202,7 @@ onUnmounted(() => {
   gap: 16px;
   align-items: start;
 }
+/* 与 admin.css 的 .admin-layout .card 保持一致（10px / #e5e7eb 描边） */
 .card {
   background: #fff;
   border: 1px solid #e5e7eb;
