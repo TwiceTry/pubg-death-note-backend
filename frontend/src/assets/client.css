@@ -96,7 +96,9 @@
   box-sizing: border-box;
 }
 
-body {
+/* 只在客户端生效：管理端有自己的浅色 / 无内边距的 body（见 admin.css）。
+   这两条规则原来写在裸 body 上，管理端也被套用了 15px padding 和深色背景。 */
+body[data-area='client'] {
   font-family: 'Roboto Condensed', -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--c-bg-page);
   background-image:

@@ -111,4 +111,19 @@ const router = createRouter({
   ],
 })
 
+/**
+ * 给 body 打上「当前属于哪个端」的标记。
+ *
+ * client.css 里的 body 是客户端专用的（padding:15px + 深色渐变背景 +
+ * Roboto Condensed），但 body 是全局的 —— 管理端也吃到了，
+ * 结果每个管理端页面都被多撑出 30px（上下各 15px padding），
+ * 内容很少的页面也出现滚动条，页面边缘还露出一圈深色。
+ *
+ * 用 area-client / area-admin 把两套 body 样式分开。
+ */
+router.afterEach((to) => {
+  const isAdmin = to.path.startsWith('/admin')
+  document.body.dataset.area = isAdmin ? 'admin' : 'client'
+})
+
 export default router
