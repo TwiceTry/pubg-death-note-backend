@@ -393,7 +393,7 @@ watch(() => route.params.nickname, () => {
 
 <style scoped>
 .back {
-  font-size: 12.5px;
+  font-size: 13px;
   color: #6b7280;
   text-decoration: none;
 }
@@ -419,9 +419,9 @@ watch(() => route.params.nickname, () => {
   padding: 10px 14px;
   margin-bottom: 12px;
   background: #fff;
-  border: 1px solid #e3e5e9;
+  border: 1px solid #e5e7eb;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: #6b7280;
 }
 .lg-title {
@@ -450,9 +450,8 @@ watch(() => route.params.nickname, () => {
 /* ---------- 表格 ---------- */
 .table-wrap {
   background: #fff;
-  border: 1px solid #e3e5e9;
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
   overflow: hidden;
 }
 table {
@@ -461,18 +460,18 @@ table {
 }
 thead th {
   background: #fafbfc;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: #6b7280;
   text-align: left;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid #e5e7eb;
   white-space: nowrap;
 }
 tbody td {
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid #f3f4f6;
-  font-size: 12.5px;
+  font-size: 14px;
   color: #374151;
   vertical-align: middle;
 }
@@ -503,7 +502,7 @@ td.mod {
 }
 .mode {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: #9ca3af;
 }
 .win {
@@ -524,7 +523,7 @@ td.mod {
   min-width: 26px;
   padding: 1px 7px;
   border-radius: 20px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .badge.has {
@@ -542,7 +541,7 @@ td.mod {
 .alarm-tip {
   display: block;
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12px;
   color: #b91c1c;
 }
 
@@ -555,7 +554,7 @@ td.mod {
 .sk-row {
   padding: 14px;
   background: #fff;
-  border: 1px solid #e3e5e9;
+  border: 1px solid #e5e7eb;
   border-radius: 10px;
 }
 .sk-bar {
@@ -573,8 +572,8 @@ td.mod {
   padding: 54px 20px;
   text-align: center;
   background: #fff;
-  border: 1px solid #e3e5e9;
-  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
 }
 .empty-title {
   font-size: 14px;
@@ -582,7 +581,7 @@ td.mod {
 }
 .empty-sub {
   margin-top: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: #9ca3af;
 }
 .pagination {
@@ -594,7 +593,7 @@ td.mod {
   border-top: 1px solid #f3f4f6;
 }
 .page-info {
-  font-size: 12.5px;
+  font-size: 13px;
   color: #6b7280;
 }
 
@@ -607,14 +606,14 @@ td.mod {
   padding: 9px 12px;
   margin-bottom: 12px;
   background: #fff;
-  border: 1px solid #e3e5e9;
+  border: 1px solid #e5e7eb;
   border-radius: 10px;
 }
 .filters .spacer {
   flex: 1;
 }
 .filters .hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: #9ca3af;
 }
 .chip {
@@ -622,7 +621,7 @@ td.mod {
   border: 1px solid #e5e7eb;
   border-radius: 20px;
   color: #4b5563;
-  font-size: 12px;
+  font-size: 13px;
   padding: 3px 11px;
   cursor: pointer;
   transition: all 0.15s;
@@ -657,7 +656,7 @@ td.mod {
   border: 1px solid #d1d5db;
   border-radius: 6px;
   color: #374151;
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 2px 8px;
   cursor: pointer;
   transition: all 0.15s;
@@ -674,7 +673,7 @@ td.mod {
 
 .arcade-tag {
   margin-left: 5px;
-  font-size: 10px;
+  font-size: 12px;
   color: #6b7280;
   background: #f3f4f6;
   border-radius: 3px;
@@ -689,7 +688,7 @@ td.mod {
 /* 对局类型标签 */
 .type-tag {
   display: inline-block;
-  font-size: 10.5px;
+  font-size: 12px;
   padding: 0 5px;
   margin-left: 5px;
   border-radius: 3px;
@@ -725,7 +724,7 @@ td.mod {
   background: #fafbfc;
   border: 1px solid #eceff3;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .dimbar .dim {
   display: flex;
@@ -738,7 +737,7 @@ td.mod {
 }
 .dimbar input[type='date'],
 .dimbar select {
-  font-size: 12.5px;
+  font-size: 13px;
   padding: 3px 7px;
   border: 1px solid #dfe3e8;
   border-radius: 6px;
@@ -768,7 +767,7 @@ td.mod {
   background: none;
   border: none;
   color: #2563eb;
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   padding: 0;
 }
