@@ -244,18 +244,25 @@ onMounted(async () => {
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(255, 255, 255, 0.025);
-  color: var(--c-text-3);
+  color: #b8bec8;
   cursor: pointer;
   font-size: 12.5px;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.ch:hover {
+  background: rgba(255, 255, 255, 0.055);
+  color: #dfe4ea;
 }
 .ch.on {
-  color: var(--c-text-1);
-  border-color: rgba(255, 255, 255, 0.26);
-  background: rgba(255, 255, 255, 0.07);
+  color: #f0f3f7;
+  font-weight: 600;
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
 }
 .ch-size {
   font-size: 10.5px;
-  opacity: 0.6;
+  color: #8a919c;
+  font-weight: 400;
 }
 
 .bar {
@@ -269,7 +276,7 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--c-text-3);
+  color: #a8aeb8;
 }
 .field.grow {
   flex: 1;
