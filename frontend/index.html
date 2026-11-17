@@ -5,6 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>PUBG Death Note</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+
+  <!-- 站头与正文用的两个字体（Black Ops One / Roboto Condensed）。
+       原来写在 client.css 第一行的 @import 里，被一次按 :root 位置切割的
+       脚本连头部一起截掉了，导致全站字体回退到系统默认。
+       改放这里：@import 会阻塞 CSS 解析，<link> 不阻塞且能提前建连。 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto+Condensed:wght@400;700&display=swap"
+  />
 </head>
 <body>
   <div id="app"></div>
