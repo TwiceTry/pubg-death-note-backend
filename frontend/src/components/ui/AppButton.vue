@@ -20,6 +20,8 @@ withDefaults(
     href?: string
     target?: string
     block?: boolean
+    /** 选中态：chip 用来表示当前选项，icon 用来表示面板开关 */
+    active?: boolean
   }>(),
   { variant: 'secondary', size: 'md' },
 )
@@ -29,7 +31,12 @@ withDefaults(
   <component
     :is="href ? 'a' : 'button'"
     class="app-btn"
-    :class="[`app-btn--${variant}`, `app-btn--${size}`, { 'app-btn--block': block }]"
+    :class="[
+      `app-btn--${variant}`,
+      `app-btn--${size}`,
+      { 'app-btn--block': block, 'app-btn--active': active },
+    ]"
+    :aria-pressed="active === undefined ? undefined : active"
     :disabled="href ? undefined : disabled || loading"
     :href="href"
     :target="href ? target : undefined"
@@ -108,6 +115,23 @@ withDefaults(
   background: var(--c-bg-3);
   border-color: transparent;
   color: var(--c-text-1);
+}
+
+/* 选中态：chip / icon 共用 */
+.app-btn--active {
+  background: var(--c-bg-3);
+  border-color: var(--c-brand);
+  color: var(--c-brand);
+}
+.app-btn--chip.app-btn--active {
+  background: var(--c-brand-bg, rgba(255, 165, 0, 0.14));
+  border-color: transparent;
+  color: var(--c-brand);
+  font-weight: 600;
+}
+.app-btn--icon.app-btn--active {
+  color: var(--c-brand);
+  border-color: var(--c-brand);
 }
 
 /* 方形图标按钮：日历翻页那种，只有图标没有文字 */

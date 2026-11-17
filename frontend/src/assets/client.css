@@ -20,6 +20,7 @@
   --c-brand: #ffa500;
   --c-brand-strong: #ff8c00;
   --c-brand-weak: #ffd479;
+  --c-brand-bg: rgba(255, 165, 0, 0.14);
 
   /* 负向（死亡 / 错误）：与 --c-alarm（可疑）语义不同，原来都写 #ff4757 */
   --c-negative: #ff4757;
@@ -232,50 +233,6 @@ input[type="date"]:focus {
   outline: none;
   border-color: var(--c-brand);
   box-shadow: 0 0 5px rgba(255, 165, 0, 0.3);
-}
-
-.btn {
-  width: 100%;
-  padding: 12px;
-  background: linear-gradient(135deg, var(--c-brand) 0%, var(--c-brand-strong) 100%);
-  border: none;
-  border-radius: 2px;
-  color: #000;
-  font-size: var(--fs-body);
-  font-weight: 700;
-  font-family: 'Roboto Condensed', sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  cursor: pointer;
-  transition: all 0.2s;
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-}
-
-.btn:hover {
-  background: linear-gradient(135deg, var(--c-brand-strong) 0%, var(--c-brand) 100%);
-  box-shadow: 0 0 15px rgba(255, 165, 0, 0.4);
-}
-
-.btn:active {
-  transform: scale(0.98);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-sniper {
-  background: var(--c-brand);
-  border-color: var(--c-brand);
-  color: var(--c-bg-page);
-  font-weight: 700;
-}
-
-.btn-sniper:hover {
-  background: var(--c-brand);
-  border-color: var(--c-brand);
-  color: var(--c-bg-page);
 }
 
 .victim-buttons {

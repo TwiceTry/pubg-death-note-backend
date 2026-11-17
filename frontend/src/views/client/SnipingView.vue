@@ -80,15 +80,20 @@
       <div class="date-panel">
         <div class="dp-row">
           <span class="dp-title">日期</span>
-          <button class="dp-chip" :class="{ active: isAll }" @click="pickAll">全部</button>
-          <button class="dp-chip" @click="pickQuick(7)">近 7 天</button>
-          <button class="dp-chip" @click="pickQuick(30)">近 30 天</button>
-          <button class="dp-chip" @click="pickQuick(90)">近 90 天</button>
+          <AppButton
+            v-for="q in quickRanges"
+            :key="q.label"
+            variant="chip"
+            :active="q.active()"
+            @click="q.pick()"
+          >
+            {{ q.label }}
+          </AppButton>
           <span class="dp-cur">{{ showCalendar ? '在日历中选择' : currentLabel }}</span>
           <span class="spacer"></span>
-          <button class="dp-toggle" @click="showCalendar = !showCalendar">
+          <AppButton size="sm" variant="ghost" @click="showCalendar = !showCalendar">
             {{ showCalendar ? '收起日历' : '选择日期' }}
-          </button>
+          </AppButton>
         </div>
 
         <div v-if="showCalendar" class="dp-cal">
@@ -217,6 +222,7 @@ import {
   type SnipingSuspect,
 } from '@/api/sniping'
 import LevelTag from '@/components/sniping/LevelTag.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 import AppPageHead from '@/components/ui/AppPageHead.vue'
 import AppSegmented from '@/components/ui/AppSegmented.vue'
 import AppStat from '@/components/ui/AppStat.vue'
@@ -247,6 +253,28 @@ function tabCount(key: string) {
  * 顺带把「全部」留空 tone，其余按档位色 —— 原来 .tab 是用 CSS 类名
  * （.alarm / .watch / .prelim）表达色彩，样式和数据耦合在一起。
  */
+/**
+ * 日期快捷选项。
+ *
+ * 原来四个 <button class="dp-chip"> 各写一个 @click，选中态靠
+ * :class="{ active: isAll }" 硬绑 —— 「近 7/30/90 天」都没有选中态，
+ * 点完之后看不出当前是哪一档。
+ */
+const quickRanges = computed(() => [
+  { label: '全部', active: () => isAll.value, pick: () => pickAll() },
+  { label: '近 7 天', active: () => isQuick(7), pick: () => pickQuick(7) },
+  { label: '近 30 天', active: () => isQuick(30), pick: () => pickQuick(30) },
+  { label: '近 90 天', active: () => isQuick(90), pick: () => pickQuick(90) },
+])
+
+/** 当前范围是否正好是「近 N 天」 */
+function isQuick(days: number): boolean {
+  const { from, to } = currentRange.value
+  if (!from || !to) return false
+  const d = Math.round((new Date(to + 'T00:00:00').getTime() - new Date(from + 'T00:00:00').getTime()) / 86400000) + 1
+  return d === days
+}
+
 const levelOptions = computed(() =>
   levels.map((t) => ({
     value: t.key,
@@ -552,25 +580,6 @@ watch(() => props.nickname, init, { immediate: true })
   color: var(--c-text-2);
   margin-right: 2px;
 }
-.dp-chip {
-  background: transparent;
-  border: 1px solid var(--c-line-2);
-  color: var(--c-text-2);
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: var(--fs-caption);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.dp-chip:hover {
-  border-color: #3f3f3f;
-  color: var(--c-text-1);
-}
-.dp-chip.active {
-  background: #2c2c2c;
-  color: var(--c-text-1);
-  border-color: #444;
-}
 .dp-cur {
   font-size: var(--fs-caption);
   color: var(--c-link);
@@ -578,19 +587,6 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .dp-row .spacer {
   flex: 1;
-}
-.dp-toggle {
-  background: transparent;
-  border: 1px solid var(--c-line-2);
-  color: var(--c-text-2);
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: var(--fs-caption);
-  cursor: pointer;
-}
-.dp-toggle:hover {
-  border-color: #3f3f3f;
-  color: var(--c-text-1);
 }
 .dp-cal {
   margin-top: 8px;
