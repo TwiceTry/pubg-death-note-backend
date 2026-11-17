@@ -210,6 +210,56 @@ export async function fetchApiStats(): Promise<any[]> {
   return body.data ?? body
 }
 
+// ==================== 日志查看 ====================
+
+export interface LogChannel {
+  channel: string
+  label: string
+  desc: string
+  format: 'text' | 'jsonl'
+  dates: string[]
+  totalBytes: number
+  latest: string | null
+}
+
+export async function fetchLogChannels(): Promise<LogChannel[]> {
+  const res = await apiFetch('/admin/logs/channels')
+  const d = await res.json()
+  const body = d.data || d
+  return body.channels ?? []
+}
+
+export interface LogReadResult {
+  channel: string
+  date: string | null
+  size?: number
+  format: 'text' | 'jsonl'
+  total: number
+  totalBeforeFilter: number
+  start: number
+  end: number
+  hasMore: boolean
+  lines: string[]
+}
+
+export async function readLog(params: {
+  channel: string
+  date?: string
+  limit?: number
+  offset?: number
+  q?: string
+}): Promise<LogReadResult> {
+  const q = new URLSearchParams()
+  q.set('channel', params.channel)
+  if (params.date) q.set('date', params.date)
+  if (params.limit) q.set('limit', String(params.limit))
+  if (params.offset) q.set('offset', String(params.offset))
+  if (params.q) q.set('q', params.q)
+  const res = await apiFetch(`/admin/logs/read?${q.toString()}`)
+  const d = await res.json()
+  return d.data || d
+}
+
 // ==================== 玩家名册 ====================
 
 export interface RosterRow {

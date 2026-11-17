@@ -82,6 +82,7 @@ const navItems = [
   { to: '/admin/scheduled', label: '定时', icon: '◷', match: ['admin-scheduled'] },
   { to: '/admin/tasks', label: '任务', icon: '≡', match: ['admin-tasks'] },
   { to: '/admin/api', label: 'API', icon: '⇄', match: ['admin-api'] },
+  { to: '/admin/logs', label: '日志', icon: '▦', match: ['admin-logs'] },
 ]
 
 function isActive(item: { to: string; match: string[] }) {
