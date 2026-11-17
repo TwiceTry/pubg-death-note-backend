@@ -1,61 +1,63 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>日志</h2>
-        <p class="page-sub">
-          按频道分文件，只读白名单频道
-          <span class="dot">·</span>
-          默认显示最后 {{ pageSize }} 行
-        </p>
-      </div>
-      <button class="btn" :disabled="loading" @click="reload">
-        {{ loading ? '读取中…' : '刷新' }}
-      </button>
-    </div>
+  <AdPage>
+    <AdPageHead>
+      <template #title>日志</template>
+      <template #sub>
+        按频道分文件，只读白名单频道
+        <span class="dot">·</span>
+        默认显示最后 {{ pageSize }} 行
+      </template>
+      <template #actions>
+        <AdButton :loading="loading" @click="reload">
+          {{ loading ? '读取中' : '刷新' }}
+        </AdButton>
+      </template>
+    </AdPageHead>
 
-    <section class="card">
-      <!-- 频道 + 筛选：合到一张卡片的头部，避免出现三条独立横条 -->
-      <div class="card-head toolbar">
-        <div class="channels">
-          <button
-            v-for="c in channels"
-            :key="c.channel"
-            class="btn btn-sm"
-            :class="{ 'btn-primary': channel === c.channel }"
-            @click="pickChannel(c.channel)"
-          >
-            {{ c.label }}
-            <span class="ch-size">{{ fmtBytes(c.totalBytes) }}</span>
-          </button>
+    <AdCard :body-padding="false">
+      <!-- 频道与筛选合在卡片头部，避免三条独立横条 -->
+      <template #head>
+        <div class="toolbar">
+          <div class="channels">
+            <AdButton
+              v-for="c in channels"
+              :key="c.channel"
+              size="sm"
+              :variant="channel === c.channel ? 'primary' : 'default'"
+              @click="pickChannel(c.channel)"
+            >
+              {{ c.label }}
+              <span class="ch-size">{{ fmtBytes(c.totalBytes) }}</span>
+            </AdButton>
+          </div>
+
+          <div class="bar">
+            <label class="field">
+              <span>日期</span>
+              <select v-model="date" @change="reload">
+                <option v-for="d in currentDates" :key="d" :value="d">{{ d }}</option>
+              </select>
+            </label>
+
+            <label class="field grow">
+              <span>搜索</span>
+              <input
+                v-model="keyword"
+                type="text"
+                placeholder="关键字过滤（大小写不敏感）"
+                @keyup.enter="reload"
+              />
+            </label>
+
+            <AdButton size="sm" @click="reload">查询</AdButton>
+            <AdButton v-if="keyword" size="sm" variant="ghost" @click="clearKeyword">清除</AdButton>
+          </div>
         </div>
-
-        <div class="bar">
-          <label class="field">
-            <span>日期</span>
-            <select v-model="date" @change="reload">
-              <option v-for="d in currentDates" :key="d" :value="d">{{ d }}</option>
-            </select>
-          </label>
-
-          <label class="field grow">
-            <span>搜索</span>
-            <input
-              v-model="keyword"
-              type="text"
-              placeholder="关键字过滤（大小写不敏感）"
-              @keyup.enter="reload"
-            />
-          </label>
-
-          <button class="btn btn-sm" @click="reload">查询</button>
-          <button v-if="keyword" class="btn btn-sm" @click="clearKeyword">清除</button>
-        </div>
-      </div>
+      </template>
 
       <div class="pane" ref="paneEl">
-        <div v-if="error" class="empty-hint bad">{{ error }}</div>
-        <div v-else-if="!lines.length" class="empty-hint">这一天没有 {{ currentLabel }} 日志</div>
+        <div v-if="error" class="pane-empty bad">{{ error }}</div>
+        <div v-else-if="!lines.length" class="pane-empty">这一天没有 {{ currentLabel }} 日志</div>
         <template v-else>
           <div v-for="(l, i) in lines" :key="i" class="line" :class="lineClass(l)">
             <span class="ln">{{ startLine + i + 1 }}</span>
@@ -64,24 +66,28 @@
         </template>
       </div>
 
-      <div class="card-pad foot">
+      <template #foot>
         <span>
           共 {{ total }} 行
           <span v-if="filteredTotal !== total" class="muted">· 原始 {{ filteredTotal }} 行</span>
           <span class="muted">· 当前 {{ startLine + 1 }}–{{ startLine + lines.length }}</span>
         </span>
         <span class="foot-actions">
-          <button v-if="hasMore" class="btn btn-sm" :disabled="loading" @click="loadMore">加载更早</button>
-          <button v-if="loadedPages > 0" class="btn btn-sm" :disabled="loading" @click="reload">回到最新</button>
+          <AdButton v-if="hasMore" size="sm" :disabled="loading" @click="loadMore">加载更早</AdButton>
+          <AdButton v-if="loadedPages > 0" size="sm" :disabled="loading" @click="reload">回到最新</AdButton>
         </span>
-      </div>
-    </section>
-  </div>
+      </template>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { fetchLogChannels, readLog, type LogChannel } from '@/api/admin'
+import AdPage from '@/components/admin/ui/AdPage.vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
 
 const channels = ref<LogChannel[]>([])
 const channel = ref('app')
@@ -108,7 +114,6 @@ const currentLabel = computed(() => currentChannel.value?.label ?? channel.value
 async function loadChannels() {
   try {
     channels.value = await fetchLogChannels()
-    // 默认选「应用」，没有就选第一个有文件的
     const app = channels.value.find((c) => c.channel === 'app' && c.dates.length)
     const any = channels.value.find((c) => c.dates.length)
     if (app) channel.value = 'app'
@@ -136,11 +141,9 @@ async function read(offset: number, append = false) {
     hasMore.value = r.hasMore
     startLine.value = r.start
     lines.value = append ? [...r.lines, ...lines.value] : r.lines
-    if (append) loadedPages.value += 1
-    else loadedPages.value = 0
+    loadedPages.value = append ? loadedPages.value + 1 : 0
 
     if (!append) {
-      // 最新日志滚到底部（日志习惯从最新往下看）
       requestAnimationFrame(() => {
         if (paneEl.value) paneEl.value.scrollTop = paneEl.value.scrollHeight
       })
@@ -195,19 +198,19 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* 通用部分走 admin.css；这里只写日志特有的 */
+/* 本页特有：频道选择器、日志面板 */
 
 .dot {
   margin: 0 6px;
   opacity: 0.5;
 }
 
-/* 频道 + 筛选同处一行时可能换行，用 wrap 兜住 */
 .toolbar {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--adm-gap-3, 12px);
-  padding: var(--adm-gap-3, 12px) var(--adm-gap-4, 16px);
+  gap: var(--adm-space-3, 12px);
+  width: 100%;
 }
 
 .channels {
@@ -223,8 +226,36 @@ onMounted(async () => {
 .bar {
   display: flex;
   align-items: center;
-  gap: var(--adm-gap-2, 8px);
+  gap: var(--adm-space-2, 8px);
   margin-left: auto;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--adm-fs-sm, 13px);
+  color: var(--adm-text-2, #4b5563);
+}
+.field span {
+  white-space: nowrap;
+}
+.field select,
+.field input {
+  height: var(--adm-ctl-h-sm, 28px);
+  padding: 0 8px;
+  border: var(--adm-border, 1px solid #e5e7eb);
+  border-radius: var(--adm-radius-sm, 6px);
+  background: #fff;
+  color: var(--adm-text-1, #111827);
+  font-family: inherit;
+  font-size: var(--adm-fs-sm, 13px);
+  outline: none;
+}
+.field select:focus,
+.field input:focus {
+  border-color: var(--adm-primary, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
 }
 .field.grow {
   flex: 1;
@@ -240,12 +271,10 @@ onMounted(async () => {
   min-height: 320px;
   overflow: auto;
   background: #0f1115;
-  border-top: 1px solid #1f2329;
-  border-bottom: 1px solid #1f2329;
-  padding: 10px 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12.5px;
   line-height: 1.7;
+  padding: 10px 0;
 }
 .line {
   display: flex;
@@ -280,21 +309,21 @@ onMounted(async () => {
   color: #6b7280;
 }
 
-.foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--adm-fs-xs, 12px);
-  color: var(--adm-text-3, #6b7280);
+.pane-empty {
+  padding: 60px 0;
+  text-align: center;
+  font-size: 13px;
+  color: #6b7280;
 }
+.pane-empty.bad {
+  color: #f87171;
+}
+
 .muted {
   opacity: 0.8;
 }
 .foot-actions {
   display: flex;
   gap: 6px;
-}
-.empty-hint.bad {
-  color: var(--adm-danger, #dc2626);
 }
 </style>

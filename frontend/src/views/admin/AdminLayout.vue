@@ -66,6 +66,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18nStore } from '@/stores/i18n'
 import { setAdminToken, getAdminToken } from '@/api/admin'
+import '@/styles/admin-tokens.css'
 import '@/assets/admin.css'
 
 const route = useRoute()

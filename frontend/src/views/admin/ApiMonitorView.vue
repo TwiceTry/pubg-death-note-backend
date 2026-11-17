@@ -1,143 +1,115 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>PUBG API</h2>
-        <p class="page-sub">
-          <b :class="available > 0 ? 'ok' : 'bad'">{{ available }} / {{ total }}</b>
-          个 Key 可用 · 每个 {{ quotaPerMinute }} 次/分钟
-          <span class="dot">·</span>
-          请求明细只存内存（最近 {{ bufferCapacity }} 条），归档在 logs/api-*.log
-        </p>
-      </div>
-      <button class="btn" :disabled="loading" @click="loadAll">
-        {{ loading ? '刷新中…' : '刷新' }}
-      </button>
-    </div>
+  <AdPage>
+    <AdPageHead sub="">
+      <template #title>PUBG API</template>
+      <template #sub>
+        <b :class="available > 0 ? 'ok' : 'bad'">{{ available }} / {{ total }}</b>
+        个 Key 可用 · 每个 {{ quotaPerMinute }} 次/分钟
+        <span class="dot">·</span>
+        请求明细只存内存（最近 {{ bufferCapacity }} 条），归档在 logs/api-*.log
+      </template>
+      <template #actions>
+        <AdButton :loading="loading" @click="loadAll">
+          {{ loading ? '刷新中' : '刷新' }}
+        </AdButton>
+      </template>
+    </AdPageHead>
 
-    <section class="card">
-      <div class="card-head">
-        <h3>Key 状态</h3>
+    <AdCard title="Key 状态">
+      <template #actions>
         <span class="hint">配额按最近 60 秒滑窗计算，5 秒自动刷新</span>
-      </div>
-      <div class="card-body">
-        <div class="keys">
-          <div v-for="k in keys" :key="k.index" class="keycard" :class="{ off: k.disabled, cool: k.cooldownMs > 0 }">
-            <div class="kc-top">
-              <span class="kc-name">#{{ k.index }}</span>
-              <span class="kc-token">{{ k.masked }}</span>
-              <span v-if="k.disabled" class="tag tag-bad">已禁用</span>
-              <span v-else-if="k.cooldownMs > 0" class="tag tag-warn">冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s</span>
-              <span v-else class="tag tag-ok">可用</span>
-            </div>
-
-            <div class="quota">
-              <div class="quota-bar">
-                <i v-for="i in k.quotaPerMinute" :key="i" :class="{ used: i > k.remaining }"></i>
-              </div>
-              <span class="quota-text">{{ k.remaining }} / {{ k.quotaPerMinute }} 剩余</span>
-            </div>
-
-            <div class="kc-stats">
-              <span>成功 <b>{{ k.stats.ok }}</b></span>
-              <span>失败 <b>{{ k.stats.fail }}</b></span>
-              <span :class="{ alarm: k.stats.limited > 0 }">429 <b>{{ k.stats.limited }}</b></span>
-              <span v-if="k.stats.authFail > 0" class="alarm">鉴权失败 <b>{{ k.stats.authFail }}</b></span>
-            </div>
-
-            <div class="kc-foot">
-              <span v-if="k.stats.lastUsedAt">上次使用 {{ timeOf(k.stats.lastUsedAt) }}</span>
-              <span v-else>尚未使用</span>
-              <span v-if="k.stats.lastError" class="err" :title="k.stats.lastError">{{ k.stats.lastError }}</span>
-            </div>
+      </template>
+      <div class="keys">
+        <div
+          v-for="k in keys"
+          :key="k.index"
+          class="keycard"
+          :class="{ 'keycard--off': k.disabled, 'keycard--cool': k.cooldownMs > 0 }"
+        >
+          <div class="kc-top">
+            <span class="kc-name">#{{ k.index }}</span>
+            <span class="kc-token">{{ k.masked }}</span>
+            <AdTag v-if="k.disabled" tone="bad">已禁用</AdTag>
+            <AdTag v-else-if="k.cooldownMs > 0" tone="warn">
+              冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s
+            </AdTag>
+            <AdTag v-else tone="ok">可用</AdTag>
           </div>
-          <div v-if="!keys.length" class="empty-hint">没有配置 API Key</div>
-        </div>
-      </div>
-    </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h3>端点累计</h3>
+          <div class="quota">
+            <div class="quota-bar">
+              <i v-for="i in k.quotaPerMinute" :key="i" :class="{ used: i > k.remaining }"></i>
+            </div>
+            <span class="quota-text">{{ k.remaining }} / {{ k.quotaPerMinute }} 剩余</span>
+          </div>
+
+          <div class="kc-stats">
+            <span>成功 <b>{{ k.stats.ok }}</b></span>
+            <span>失败 <b>{{ k.stats.fail }}</b></span>
+            <span :class="{ alarm: k.stats.limited > 0 }">429 <b>{{ k.stats.limited }}</b></span>
+            <span v-if="k.stats.authFail > 0" class="alarm">鉴权失败 <b>{{ k.stats.authFail }}</b></span>
+          </div>
+
+          <div class="kc-foot">
+            <span v-if="k.stats.lastUsedAt">上次使用 {{ timeOf(k.stats.lastUsedAt) }}</span>
+            <span v-else>尚未使用</span>
+            <span v-if="k.stats.lastError" class="err" :title="k.stats.lastError">
+              {{ k.stats.lastError }}
+            </span>
+          </div>
+        </div>
+        <div v-if="!keys.length" class="empty">没有配置 API Key</div>
+      </div>
+    </AdCard>
+
+    <AdCard title="端点累计" :body-padding="false">
+      <template #actions>
         <span class="hint">每 30 秒批量落库，重启后保留</span>
-      </div>
-      <table class="table">
-        <thead>
-          <tr>
-            <th>端点</th>
-            <th class="num">请求</th>
-            <th class="num">成功</th>
-            <th class="num">失败</th>
-            <th class="num">429</th>
-            <th class="num">平均耗时</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="s in stats" :key="s.endpoint">
-            <td class="mono">{{ s.endpoint }}</td>
-            <td class="num">{{ s.totalRequests }}</td>
-            <td class="num ok">{{ s.successCount }}</td>
-            <td class="num" :class="{ alarm: s.failureCount > 0 }">{{ s.failureCount }}</td>
-            <td class="num" :class="{ alarm: s.rateLimitCount > 0 }">{{ s.rateLimitCount }}</td>
-            <td class="num">{{ Math.round(s.avgResponseTime || 0) }}ms</td>
-          </tr>
-          <tr v-if="!stats.length">
-            <td colspan="6" class="empty-hint">还没有请求</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+      </template>
+      <AdTable :columns="statColumns" :empty="!stats.length" empty-text="还没有请求">
+        <tr v-for="s in stats" :key="s.endpoint">
+          <td class="mono">{{ s.endpoint }}</td>
+          <td class="num">{{ s.totalRequests }}</td>
+          <td class="num ok">{{ s.successCount }}</td>
+          <td class="num" :class="{ alarm: s.failureCount > 0 }">{{ s.failureCount }}</td>
+          <td class="num" :class="{ alarm: s.rateLimitCount > 0 }">{{ s.rateLimitCount }}</td>
+          <td class="num">{{ Math.round(s.avgResponseTime || 0) }}ms</td>
+        </tr>
+      </AdTable>
+    </AdCard>
 
-    <section class="card">
-      <div class="card-head">
-        <h3>最近请求</h3>
-        <div class="filters">
-          <button
-            v-for="f in reqFilters"
-            :key="f.key"
-            class="btn btn-sm"
-            :class="{ 'btn-primary': reqFilter === f.key }"
-            @click="setReqFilter(f.key)"
-          >
-            {{ f.label }}
-          </button>
-        </div>
-      </div>
-      <div class="tbl-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>端点</th>
-              <th>Key</th>
-              <th class="num">耗时</th>
-              <th>结果</th>
-              <th>URL</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="r in requests" :key="r.id" :class="{ failed: !r.success }">
-              <td class="mono nowrap">{{ timeOf(new Date(r.requestTime).getTime()) }}</td>
-              <td class="mono">{{ r.endpoint }}</td>
-              <td class="mono muted">{{ r.tokenUsed }}</td>
-              <td class="num">{{ r.responseTime }}ms</td>
-              <td>
-                <span v-if="r.success" class="tag tag-ok">OK</span>
-                <span v-else class="tag tag-bad" :title="r.error">ERR</span>
-              </td>
-              <td class="url" :title="r.url">{{ shortUrl(r.url) }}</td>
-            </tr>
-            <tr v-if="!requests.length">
-              <td colspan="6" class="empty-hint">还没有请求</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="card-pad buf-foot">
-        缓冲 {{ bufferSize }} / {{ bufferCapacity }} 条 · 约 {{ fmtBytes(bufferMemory) }}
-      </div>
-    </section>
-  </div>
+    <AdCard title="最近请求" :body-padding="false">
+      <template #actions>
+        <AdButton
+          v-for="f in reqFilters"
+          :key="f.key"
+          size="sm"
+          :variant="reqFilter === f.key ? 'primary' : 'default'"
+          @click="setReqFilter(f.key)"
+        >
+          {{ f.label }}
+        </AdButton>
+      </template>
+
+      <AdTable :columns="reqColumns" :empty="!requests.length" empty-text="还没有请求" max-height="460px">
+        <tr v-for="r in requests" :key="r.id" :class="{ 'row-failed': !r.success }">
+          <td class="mono nowrap">{{ timeOf(new Date(r.requestTime).getTime()) }}</td>
+          <td class="mono">{{ r.endpoint }}</td>
+          <td class="mono muted">{{ r.tokenUsed }}</td>
+          <td class="num">{{ r.responseTime }}ms</td>
+          <td>
+            <AdTag v-if="r.success" tone="ok">OK</AdTag>
+            <AdTag v-else tone="bad">ERR</AdTag>
+          </td>
+          <td class="url" :title="r.url">{{ shortUrl(r.url) }}</td>
+        </tr>
+      </AdTable>
+
+      <template #foot>
+        <span>缓冲 {{ bufferSize }} / {{ bufferCapacity }} 条 · 约 {{ fmtBytes(bufferMemory) }}</span>
+      </template>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
@@ -149,6 +121,12 @@ import {
   type ApiKeySnapshot,
   type ApiRequestRow,
 } from '@/api/admin'
+import AdPage from '@/components/admin/ui/AdPage.vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
+import AdTable from '@/components/admin/ui/AdTable.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
 
 const keys = ref<ApiKeySnapshot[]>([])
 const stats = ref<any[]>([])
@@ -166,6 +144,24 @@ const reqFilters = [
   { key: 'player', label: '玩家' },
   { key: 'telemetry', label: '遥测' },
 ] as const
+
+const statColumns = [
+  { key: 'endpoint', label: '端点' },
+  { key: 'total', label: '请求', align: 'right' as const },
+  { key: 'ok', label: '成功', align: 'right' as const },
+  { key: 'fail', label: '失败', align: 'right' as const },
+  { key: 'limited', label: '429', align: 'right' as const },
+  { key: 'avg', label: '平均耗时', align: 'right' as const },
+]
+
+const reqColumns = [
+  { key: 'time', label: '时间' },
+  { key: 'endpoint', label: '端点' },
+  { key: 'key', label: 'Key' },
+  { key: 'cost', label: '耗时', align: 'right' as const },
+  { key: 'result', label: '结果' },
+  { key: 'url', label: 'URL' },
+]
 
 const total = computed(() => keys.value.length)
 const available = computed(
@@ -233,8 +229,8 @@ function shortUrl(u: string): string {
   if (!u) return ''
   try {
     const url = new URL(u)
-    const path = url.pathname.replace('/consume/api/v1/', '')
-    return path + (url.search ? url.search.slice(0, 60) : '')
+    const p = url.pathname.replace('/consume/api/v1/', '')
+    return p + (url.search ? url.search.slice(0, 60) : '')
   } catch {
     return u.slice(0, 80)
   }
@@ -251,7 +247,6 @@ let timer: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
   void loadAll()
-  // key 的配额是滚动窗口，5 秒刷一次能看出消耗节奏
   timer = setInterval(() => {
     void loadKeys()
   }, 5000)
@@ -263,14 +258,22 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 只写本页特有的，卡片/按钮/表格/标签全部走 admin.css 的通用类 */
+/* 只写本页特有的东西：key 卡片内部、配额条、等宽字体 */
 
+.hint {
+  font-size: var(--adm-fs-sm, 13px);
+  color: var(--adm-text-3, #6b7280);
+}
+.dot {
+  margin: 0 6px;
+  opacity: 0.5;
+}
 .ok {
   color: #15803d;
   font-weight: 600;
 }
 .bad {
-  color: #b91c1c;
+  color: var(--adm-danger, #dc2626);
   font-weight: 600;
 }
 .alarm {
@@ -286,31 +289,34 @@ onUnmounted(() => {
 .muted {
   color: var(--adm-text-3, #6b7280);
 }
-.dot {
-  margin: 0 6px;
-  opacity: 0.5;
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.hint {
+.empty {
+  padding: var(--adm-space-6, 24px) 0;
+  text-align: center;
   font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-4, #9ca3af);
 }
 
+/* Key 卡片 */
 .keys {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: var(--adm-gap-3, 12px);
+  gap: var(--adm-space-3, 12px);
 }
 .keycard {
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 12px 16px;
-  background: #fcfcfd;
+  padding: var(--adm-space-3, 12px) var(--adm-space-4, 16px);
+  border: var(--adm-border, 1px solid #e5e7eb);
+  border-radius: var(--adm-radius-sm, 6px);
+  background: var(--adm-bg-subtle, #fafbfc);
 }
-.keycard.off {
+.keycard--off {
   border-color: #fecaca;
   background: #fef7f7;
 }
-.keycard.cool {
+.keycard--cool {
   border-color: #fde68a;
   background: #fffdf7;
 }
@@ -318,11 +324,11 @@ onUnmounted(() => {
 .kc-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--adm-space-2, 8px);
   margin-bottom: 10px;
 }
 .kc-name {
-  font-size: 13px;
+  font-size: var(--adm-fs-sm, 13px);
   font-weight: 600;
   color: var(--adm-text-1, #111827);
 }
@@ -351,10 +357,10 @@ onUnmounted(() => {
   background: #34d399;
 }
 .quota-bar i.used {
-  background: #e5e7eb;
+  background: var(--adm-border-color, #e5e7eb);
 }
 .quota-text {
-  font-size: 12px;
+  font-size: var(--adm-fs-xs, 12px);
   color: var(--adm-text-3, #6b7280);
 }
 
@@ -362,7 +368,7 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--adm-fs-xs, 12px);
   color: var(--adm-text-3, #6b7280);
 }
 .kc-stats b {
@@ -372,11 +378,11 @@ onUnmounted(() => {
 
 .kc-foot {
   margin-top: 8px;
-  font-size: 11.5px;
-  color: var(--adm-text-3, #6b7280);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  font-size: 11.5px;
+  color: var(--adm-text-3, #6b7280);
 }
 .kc-foot .err {
   color: var(--adm-danger, #dc2626);
@@ -385,34 +391,16 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.filters {
-  display: flex;
-  gap: 6px;
-}
-.tbl-wrap {
-  max-height: 460px;
-  overflow: auto;
-}
-.tbl-wrap thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-.failed td {
-  background: #fef7f7;
-}
+/* 请求表的 URL 列 */
 .url {
   max-width: 380px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--adm-text-3, #6b7280);
   font-size: 13px;
-}
-.buf-foot {
-  text-align: right;
-  font-size: 12px;
   color: var(--adm-text-3, #6b7280);
-  border-top: 1px solid #f1f2f4;
+}
+.row-failed td {
+  background: #fef7f7;
 }
 </style>
