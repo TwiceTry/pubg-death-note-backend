@@ -76,7 +76,7 @@ export class TaskService {
       },
     });
 
-    this.logger.log(`Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`);
+    this.logger.task(`Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`);
     return task.id;
   }
 
@@ -481,26 +481,26 @@ export class TaskService {
   async executeTask(taskId: string, taskFn: (taskId: string) => Promise<TaskResult>): Promise<void> {
     try {
       await this.setTaskRunning(taskId, 0);
-      this.logger.log(`Task ${taskId} started`);
+      this.logger.task(`Task ${taskId} started`);
 
       const result = await taskFn(taskId);
 
       if (await this.isTaskCancelled(taskId)) {
-        this.logger.log(`Task ${taskId} was cancelled, skipping result update`);
+        this.logger.task(`Task ${taskId} was cancelled, skipping result update`);
         return;
       }
 
       await this.setTaskResult(taskId, result);
-      this.logger.log(`Task ${taskId} completed successfully`);
+      this.logger.task(`Task ${taskId} completed successfully`);
     } catch (error) {
       if (await this.isTaskCancelled(taskId)) {
-        this.logger.log(`Task ${taskId} was cancelled, skipping error update`);
+        this.logger.task(`Task ${taskId} was cancelled, skipping error update`);
         return;
       }
 
       const errorMessage = error instanceof Error ? error.message : String(error);
       await this.setTaskFailed(taskId, errorMessage);
-      this.logger.error(`Task ${taskId} failed: ${errorMessage}`);
+      this.logger.task(`Task ${taskId} failed: ${errorMessage}`); this.logger.error(`Task ${taskId} failed: ${errorMessage}`);
     }
   }
 }

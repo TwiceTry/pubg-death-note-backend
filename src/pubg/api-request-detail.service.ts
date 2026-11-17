@@ -1,5 +1,6 @@
 // src/pubg/api-request-detail.service.ts
 import { Injectable } from '@nestjs/common';
+import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 
 /**
  * API 请求明细：**只存在内存里，不落库**。
@@ -32,8 +33,10 @@ export interface ApiRequestRecord {
 
 @Injectable()
 export class ApiRequestDetailService {
-  /** 默认保留最近 500 条 */
+  /** 内存里保留最近 500 条，供管理端「最近请求」实时展示 */
   private readonly capacity = 500;
+
+  constructor(private readonly logger: DualOutputLoggerService) {}
 
   private readonly ring: ApiRequestRecord[] = [];
   private nextId = 1;
@@ -51,6 +54,17 @@ export class ApiRequestDetailService {
     error?: string,
     responseData?: string,
   ): Promise<void> {
+    // 归档到 logs/api-YYYY-MM-DD.log（JSONL），内存只留最近若干条供页面浏览
+    this.logger.apiRequest({
+      endpoint,
+      url,
+      method,
+      key: tokenUsed,
+      responseTime,
+      success,
+      error: error ? String(error) : undefined,
+      responseData: responseData ? String(responseData).slice(0, 200) : undefined,
+    });
     this.push({
       id: this.nextId++,
       requestTime: new Date(),
