@@ -9,7 +9,7 @@
  * 抽成组件后各页只传内容，不再各写 padding / 间距 / 字号。
  */
 defineProps<{
-  title: string
+  title?: string
   /** 一行说明，纯文本或插槽 */
   sub?: string
 }>()
@@ -18,7 +18,9 @@ defineProps<{
 <template>
   <header class="app-page-head">
     <div class="app-page-head__main">
-      <h2 class="app-page-head__title">{{ title }}</h2>
+      <h2 class="app-page-head__title">
+        <slot name="title">{{ title }}</slot>
+      </h2>
       <p v-if="sub || $slots.sub" class="app-page-head__sub">
         <slot name="sub">{{ sub }}</slot>
       </p>
@@ -46,6 +48,10 @@ defineProps<{
 }
 
 .app-page-head__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin: 0 0 5px;
   font-size: var(--fs-headline);
   font-weight: 700;

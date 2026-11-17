@@ -1,6 +1,6 @@
 <template>
   <div class="detail">
-    <div class="back" @click="goBack">← 返回</div>
+    <AppButton variant="ghost" size="sm" class="back" @click="goBack">← 返回</AppButton>
 
     <div v-if="loading" class="page-sk">
       <div class="sk sk-line" style="width: 45%; height: 20px; margin-bottom: 10px"></div>
@@ -18,65 +18,68 @@
 
     <template v-else>
       <!-- 头部 -->
-      <div class="head">
-        <div class="head-left">
-          <div class="name-row">
-            <span class="dot" :style="{ background: levelColor(suspect.level) }"></span>
-            <span class="nick">{{ suspect.nickname }}</span>
-            <span
-              v-if="suspect.formerNames?.length"
-              class="former"
-              :title="'曾用名：' + suspect.formerNames.join('、')"
-            >曾用名 {{ suspect.formerNames.join('、') }}</span>
-            <LevelTag :level="suspect.level" />
-          </div>
-          <div class="meta">
-            <span :title="'同一局出现 ' + (suspect.matches || 0) + ' 场，其中 ' + (suspect.specMatches || 0) + ' 场真正靠近过（100 米内）'">
-              同场 {{ suspect.matches || suspect.specMatches }} 场
-              <template v-if="suspect.specMatches && suspect.matches && suspect.specMatches < suspect.matches">
-                <span class="meta-sub">（{{ suspect.specMatches }} 场贴近过）</span>
-              </template>
-            </span>
-            <span class="sep">·</span>
-            首次 {{ shortDate(suspect.firstSeenAt) }}
-            <span class="sep">·</span>
-            最近 {{ shortDate(suspect.lastSeenAt) }}
-          </div>
-        </div>
-        <div class="head-right">
-          <div class="score">{{ suspectScore(suspect.llr) }}</div>
-          <div class="score-label">可疑度 {{ scoreBand(suspectScore(suspect.llr)) }}</div>
-        </div>
-      </div>
+      <AppPageHead>
+        <template #title>
+          <span class="dot" :style="{ background: levelColor(suspect.level) }"></span>
+          <span class="nick">{{ suspect.nickname }}</span>
+          <span
+            v-if="suspect.formerNames?.length"
+            class="former"
+            :title="'曾用名：' + suspect.formerNames.join('、')"
+          >曾用名 {{ suspect.formerNames.join('、') }}</span>
+          <LevelTag :level="suspect.level" />
+        </template>
+
+        <template #sub>
+          <span :title="'同一局出现 ' + (suspect.matches || 0) + ' 场，其中 ' + (suspect.specMatches || 0) + ' 场真正靠近过（100 米内）'">
+            同场 {{ suspect.matches || suspect.specMatches }} 场
+            <template v-if="suspect.specMatches && suspect.matches && suspect.specMatches < suspect.matches">
+              <span class="meta-sub">（{{ suspect.specMatches }} 场贴近过）</span>
+            </template>
+          </span>
+          <span class="sep">·</span>
+          首次 {{ shortDate(suspect.firstSeenAt) }}
+          <span class="sep">·</span>
+          最近 {{ shortDate(suspect.lastSeenAt) }}
+        </template>
+
+        <template #aside>
+          <AppStat
+            :value="suspectScore(suspect.llr)"
+            :label="'可疑度 ' + scoreBand(suspectScore(suspect.llr))"
+            size="lg"
+          />
+        </template>
+      </AppPageHead>
 
       <div class="conclusion">{{ mainReason(suspect) }}</div>
 
       <!-- 三个迹象 -->
       <div class="cards">
-        <div class="sig" :class="{ off: !suspect.top1Count }">
-          <div class="sig-title">100 米内最关注你</div>
-          <div class="sig-num">{{ suspect.top1Count }}<span class="unit">场</span></div>
-          <div class="sig-sub">
-            {{ freqText(suspect.top1Count, nearMatches) }}
-            <em class="sig-note">这 {{ nearMatches }} 场里，他和你共处的时间超过和场上任何其他人</em>
-          </div>
-        </div>
-        <div class="sig" :class="{ off: !suspect.jointCount }">
-          <div class="sig-title">贴身并打中你</div>
-          <div class="sig-num">{{ suspect.jointCount }}<span class="unit">场</span></div>
-          <div class="sig-sub">
-            {{ suspect.jointCount ? freqText(suspect.jointCount, nearMatches) : '从没有在 100 米内打中过你' }}
-            <em class="sig-note">既要"你最受关注"、又要在 100 米内对你造成伤害</em>
-          </div>
-        </div>
-        <div class="sig" :class="{ off: !suspect.dropHits }">
-          <div class="sig-title">与你同落点</div>
-          <div class="sig-num">{{ suspect.dropHits }}<span class="unit">场</span></div>
-          <div class="sig-sub">
-            {{ freqText(suspect.dropHits, nearMatches) }}
-            <em class="sig-note">跳伞落点与你重合（同一片区域），不算精确落点</em>
-          </div>
-        </div>
+        <AppSignalCard
+          title="100 米内最关注你"
+          :value="suspect.top1Count"
+          unit="场"
+          :freq="freqText(suspect.top1Count, nearMatches)"
+          :note="`这 ${nearMatches} 场里，他和你共处的时间超过和场上任何其他人`"
+          :muted="!suspect.top1Count"
+        />
+        <AppSignalCard
+          title="贴身并打中你"
+          :value="suspect.jointCount"
+          unit="场"
+          :freq="suspect.jointCount ? freqText(suspect.jointCount, nearMatches) : '从没有在 100 米内打中过你'"
+          note='既要"你最受关注"、又要在 100 米内对你造成伤害'
+          :muted="!suspect.jointCount"
+        />
+        <AppSignalCard
+          title="与你同落点"
+          :value="suspect.dropHits"
+          unit="场"
+          :freq="freqText(suspect.dropHits, nearMatches)"
+          note="跳伞落点与你重合（同一片区域），不算精确落点"
+          :muted="!suspect.dropHits"
+        />
       </div>
 
       <!-- 击杀往来 -->
@@ -194,6 +197,10 @@ import {
   shortDateTime,
   durText,
 } from '@/utils/sniping'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppPageHead from '@/components/ui/AppPageHead.vue'
+import AppStat from '@/components/ui/AppStat.vue'
+import AppSignalCard from '@/components/ui/AppSignalCard.vue'
 
 const route = useRoute()
 const router = useRouter()

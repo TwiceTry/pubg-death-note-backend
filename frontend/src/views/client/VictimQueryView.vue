@@ -47,8 +47,8 @@
       </div>
     </div>
     <div class="victim-buttons">
-      <button class="btn" :disabled="loading" @click="queryVictim">查询互动记录</button>
-      <button class="btn btn-sniper" @click="goSnipingBoard">TA 如何盯我 →</button>
+      <AppButton variant="primary" :loading="loading" @click="queryVictim">查询互动记录</AppButton>
+      <AppButton variant="secondary" @click="goSnipingBoard">TA 如何盯我 →</AppButton>
     </div>
 
     <div class="result show" v-if="loading">
@@ -107,6 +107,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDeathNoteStore } from '@/stores/death-note'
+import AppButton from '@/components/ui/AppButton.vue'
 import { useToast } from '@/composables/useToast'
 import { fetchVictimHistory, fetchKilledBy } from '@/api/death-note'
 import { fetchSnipingFind, type SnipingFindRow } from '@/api/sniping'

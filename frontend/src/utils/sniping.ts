@@ -128,10 +128,13 @@ export function mainReason(s: SnipingSuspect): string {
   }
   if (farKills >= 2) return `在 ${farKills} 场里远距离狙杀你`
   if (kills >= 2) return `反复击杀你 ${kills} 次`
-  if (s.top1Count >= 2 && s.dropHits >= 2) return '跟着你跑，还总跳同一个点'
-  if (s.top1Count >= 2) return `同场 ${s.matches ?? s.specMatches} 次里有 ${s.top1Count} 次一路跟着你`
-  if (s.dropHits >= 2) return `跳同一个点 ${s.dropHits} 次`
-  if (s.dropHits === 1) return '有一次跳点重合（证据较弱）'
+  // 文案与三张卡片保持一致：卡片叫「100 米内最关注你 / 与你同落点」，
+  // 这里就不能再写「一路跟着你」「跳同一个点」，否则同一页出现两套说法。
+  // 单位统一用「场」（不是「次」）—— top1Count / dropHits 都是场次口径。
+  if (s.top1Count >= 2 && s.dropHits >= 2) return '既总在你附近，又常与你同落点'
+  if (s.top1Count >= 2) return `在 ${s.top1Count} 场里他和你共处的时间超过场上任何人`
+  if (s.dropHits >= 2) return `与你在 ${s.dropHits} 场里落点重合`
+  if (s.dropHits === 1) return '有一场落点重合（证据较弱）'
   return '接触次数偏多'
 }
 
