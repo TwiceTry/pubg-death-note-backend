@@ -102,6 +102,19 @@ body {
   background-image:
     radial-gradient(ellipse at top, rgba(255, 165, 0, 0.08) 0%, transparent 60%),
     linear-gradient(180deg, var(--c-bg-page) 0%, #1a1a1a 100%);
+
+  /* 关键：不让渐变随内容长度重复。
+     html 没有背景时，body 的背景会「传播」到 canvas，此时
+     background-size:auto 的参照物变成视口而不是 body 本身，
+     配合默认的 repeat，3312px 的页面会把 700px 的渐变平铺 4~5 遍。
+     （这就是滚动时看到"渐变又从头开始"的原因）
+
+     fixed 让两层渐变都锚定在视口：橙光晕恒在顶部、底色渐变只走一屏，
+     往下滚时背景不动，不会出现第二条光晕。
+     移动端 Safari 会把 fixed 降级成 scroll，但那是浏览器限制，
+     此时至少不再重复（size:auto 相对视口仍只铺一屏）。 */
+  background-attachment: fixed, fixed;
+
   min-height: 100vh;
   color: var(--c-text-1);
   padding: 15px;
