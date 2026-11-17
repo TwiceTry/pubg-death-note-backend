@@ -4,8 +4,8 @@
       <span class="kill-weapon">{{ i18n.translateWeapon(item.weaponId) }}</span>
       <span class="kill-victim" v-if="!isDeath">{{ item.victimName }}</span>
       <span class="kill-victim" v-else>被 <strong>{{ item.killerName }}</strong> 击杀</span>
-      <span class="ai-badge" v-if="isAI">AI</span>
-      <span class="sniper-badge" v-if="isSniper">&#127919; 疑似狙击</span>
+      <AppTag v-if="isAI" tone="neutral">AI</AppTag>
+      <AppTag v-if="isSniper" tone="alarm" icon="🎯">疑似狙击</AppTag>
     </div>
     <div class="kill-right">
       <span class="kill-headshot" v-if="item.isHeadshot">爆头</span>
@@ -20,6 +20,7 @@ import type { KillDetail } from '@/api/types'
 import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
 import { sniperIdsKey } from '@/composables/sniperIds'
+import AppTag from '@/components/ui/AppTag.vue'
 
 const props = defineProps<{
   item: KillDetail

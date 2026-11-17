@@ -6,27 +6,29 @@
         <span class="match-mode" :title="modeInfo.detail">{{ modeInfo.label }}</span>
         <span class="match-time">{{ formatDate(match.matchTime) }}</span>
         <!-- 非普通匹配才标注（official 占 97%，满屏标签反而干扰） -->
-        <span v-if="typeTag" class="type-tag" :class="match.matchType">{{ typeTag }}</span>
-        <span class="chicken-dinner-badge" v-if="match.ranking === 1">
+        <AppTag v-if="typeTag" tone="neutral">{{ typeTag }}</AppTag>
+        <AppTag v-if="match.ranking === 1" tone="brand" strong>
           {{ isArcade ? '胜利' : '吃鸡' }}
-        </span>
+        </AppTag>
         <!-- 该场出现「高度可疑」档的数量（展开后看具体是谁） -->
         <span
           class="snipe-badges"
           v-if="badge && badge.alarmCount > 0"
           :title="`这一局有 ${badge.alarmCount} 个玩家的行为高度可疑（反复跟随/同点/击杀），点开看是谁`"
         >
-          <span class="snipe-badge alarm"><i class="warn-dot"></i>{{ badge.alarmCount }} 人可疑</span>
+          <AppTag tone="alarm" strong>{{ badge.alarmCount }} 人可疑</AppTag>
         </span>
       </div>
       <div style="display:flex;align-items:center;">
-        <button
+        <AppButton
+          size="sm"
+          variant="ghost"
           class="snipe-jump"
           title="查看这一场的狙击分析"
           @click.stop="goMatchAnalysis"
         >
           狙击分析
-        </button>
+        </AppButton>
         <div class="match-stats">
           <div class="match-stat">
             <div class="match-stat-value kills">{{ match.kills }}</div>
@@ -72,6 +74,8 @@ import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
 import { snipingMatchKey } from '@/composables/snipingMatch'
 import KillItem from './KillItem.vue'
+import AppTag from '@/components/ui/AppTag.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 
 const props = defineProps<{
   match: MatchDetail
@@ -119,23 +123,6 @@ const badge = computed(() => snipingByMatch?.value?.[props.match.matchId])
 
 
 <style scoped>
-.snipe-jump {
-  background: transparent;
-  border: 1px solid var(--c-line-2);
-  color: var(--c-text-2);
-  border-radius: var(--r-sm);
-  padding: 1px 7px;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-  margin-right: 10px;
-  transition: all 0.15s;
-  white-space: nowrap;
-  flex: none;
-}
-.snipe-jump:hover {
-  border-color: var(--c-alarm);
-  color: var(--c-alarm-weak);
-}
 
 .snipe-badges {
   display: inline-flex;
