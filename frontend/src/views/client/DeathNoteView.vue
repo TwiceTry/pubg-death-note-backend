@@ -185,14 +185,14 @@ watch(() => props.nickname, async (newNick) => {
   border-color: var(--c-line-3);
 }
 .so-title {
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: var(--c-text-1);
   font-weight: 600;
 }
 .so-counts {
   display: flex;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .so-item.alarm {
   color: var(--c-alarm);
@@ -208,12 +208,12 @@ watch(() => props.nickname, async (newNick) => {
   display: flex;
   gap: 12px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--c-text-2);
 }
 .so-range {
   color: var(--c-link);
-  font-size: 11.5px;
+  font-size: var(--fs-caption);
 }
 .so-go {
   color: var(--c-link);

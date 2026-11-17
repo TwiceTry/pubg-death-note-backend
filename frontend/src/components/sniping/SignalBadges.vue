@@ -49,7 +49,7 @@ withDefaults(
   padding: 1.5px 6px;
 }
 .signal-badges.sm .badge {
-  font-size: 10.5px;
+  font-size: var(--fs-label-xs);
   padding: 0 4px;
   line-height: 1.5;
 }

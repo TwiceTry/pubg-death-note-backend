@@ -582,7 +582,7 @@ watch(() => [props.nickname, props.from, props.to], load, { immediate: true })
   content: '✓';
   position: absolute;
   inset: -3px 0 0 1px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: #0a0a0a;
 }
 .switch.on {
@@ -622,7 +622,7 @@ watch(() => [props.nickname, props.from, props.to], load, { immediate: true })
   position: absolute;
   left: 1px;
   top: -3px;
-  font-size: 10px;
+  font-size: var(--fs-label-xs);
   color: #0a0a0a;
 }
 .chk.alarm.on {
@@ -899,7 +899,7 @@ watch(() => [props.nickname, props.from, props.to], load, { immediate: true })
   top: 50%;
   transform: translateY(-50%);
   color: var(--c-line-3);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .legend {

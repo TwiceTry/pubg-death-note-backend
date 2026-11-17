@@ -65,7 +65,7 @@ const kpis = computed(() => [
 }
 .kpi b {
   display: block;
-  font-size: 19px;
+  font-size: var(--fs-title-lg);
   font-weight: 700;
   color: var(--c-text-1);
   font-variant-numeric: tabular-nums;
@@ -74,7 +74,7 @@ const kpis = computed(() => [
 .kpi span {
   display: block;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--c-text-3);
   white-space: nowrap;
 }
@@ -96,7 +96,7 @@ const kpis = computed(() => [
     grid-template-columns: repeat(4, 1fr);
   }
   .kpi b {
-    font-size: 17px;
+    font-size: var(--fs-title-lg);
   }
 }
 

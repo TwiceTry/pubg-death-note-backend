@@ -144,7 +144,7 @@ const badge = computed(() => snipingByMatch?.value?.[props.match.matchId])
   vertical-align: 1px;
 }
 .snipe-badge {
-  font-size: 10.5px;
+  font-size: var(--fs-label-xs);
   border-radius: 3px;
   padding: 1px 5px;
   white-space: nowrap;
@@ -193,7 +193,7 @@ const badge = computed(() => snipingByMatch?.value?.[props.match.matchId])
 
 /* 对局类型标签：只用左侧细线和淡色，不抢主信息 */
 .type-tag {
-  font-size: 10.5px;
+  font-size: var(--fs-label-xs);
   padding: 0 5px;
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.16);

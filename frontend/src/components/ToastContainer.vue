@@ -38,7 +38,7 @@ const { toasts, dismiss } = useToast()
   padding: 10px 18px;
   border-radius: 6px;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--fs-body);
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   animation: toast-in 0.2s ease;

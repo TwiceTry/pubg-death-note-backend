@@ -443,12 +443,12 @@ watch(() => props.nickname, init, { immediate: true })
   text-align: center;
 }
 .empty-title {
-  font-size: 17px;
+  font-size: var(--fs-title-lg);
   margin-bottom: 8px;
 }
 .empty-sub {
   color: var(--c-text-2);
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
 }
 
 /* ---------- 头部 ---------- */
@@ -463,13 +463,13 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .hero-title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-headline);
   font-weight: 600;
   letter-spacing: 0.5px;
 }
 .hero-sub {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--c-text-3);
 }
 .hero-sub .sep {
@@ -501,7 +501,7 @@ watch(() => props.nickname, init, { immediate: true })
   font-weight: 600;
 }
 .view-entry {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--c-link);
   cursor: pointer;
   flex: none;
@@ -524,7 +524,7 @@ watch(() => props.nickname, init, { immediate: true })
   flex-wrap: wrap;
 }
 .dp-title {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--c-text-2);
   margin-right: 2px;
 }
@@ -534,7 +534,7 @@ watch(() => props.nickname, init, { immediate: true })
   color: var(--c-text-2);
   border-radius: 6px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -548,7 +548,7 @@ watch(() => props.nickname, init, { immediate: true })
   border-color: #444;
 }
 .dp-cur {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--c-link);
   margin-left: 4px;
 }
@@ -561,7 +561,7 @@ watch(() => props.nickname, init, { immediate: true })
   color: var(--c-text-2);
   border-radius: 6px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .dp-toggle:hover {
@@ -591,13 +591,13 @@ watch(() => props.nickname, init, { immediate: true })
   align-items: flex-end;
 }
 .hs b {
-  font-size: 22px;
+  font-size: var(--fs-stat-sm);
   font-weight: 600;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 .hs span {
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--c-text-3);
   margin-top: 2px;
 }
@@ -630,7 +630,7 @@ watch(() => props.nickname, init, { immediate: true })
   color: var(--c-text-2);
   border-radius: 7px;
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -668,7 +668,7 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .cnt {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: var(--fs-label);
   opacity: 0.75;
 }
 .sort select {
@@ -677,13 +677,13 @@ watch(() => props.nickname, init, { immediate: true })
   border: 1px solid var(--c-line-2);
   border-radius: 7px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   outline: none;
   cursor: pointer;
 }
 .tier-hint {
   margin: 10px 2px 14px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: #707070;
   line-height: 1.6;
 }
@@ -722,7 +722,7 @@ watch(() => props.nickname, init, { immediate: true })
   gap: 10px;
 }
 .nick {
-  font-size: 14.5px;
+  font-size: var(--fs-body-lg);
   font-weight: 600;
   color: var(--c-text-1);
 }
@@ -733,13 +733,13 @@ watch(() => props.nickname, init, { immediate: true })
   gap: 5px;
 }
 .score-num {
-  font-size: 17px;
+  font-size: var(--fs-title-lg);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--c-text-1);
 }
 .score-band {
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--c-text-3);
 }
 .former {
@@ -752,7 +752,7 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .card-reason {
   margin-top: 5px;
-  font-size: 13px;
+  font-size: var(--fs-body-sm);
   color: #c8c8c8;
   line-height: 1.5;
 }
@@ -781,7 +781,7 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .card-meta {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: #808080;
   line-height: 1.5;
 }
@@ -793,7 +793,7 @@ watch(() => props.nickname, init, { immediate: true })
   flex-wrap: wrap;
 }
 .tag {
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--c-text-2);
   background: var(--c-line-1);
   border-radius: 4px;
@@ -819,12 +819,12 @@ watch(() => props.nickname, init, { immediate: true })
   flex: 1;
 }
 .last {
-  font-size: 11px;
+  font-size: var(--fs-label);
   color: var(--c-text-3);
 }
 .go {
   color: #4a4a4a;
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 .card:hover .go {
   color: #b5b5b5;
@@ -834,7 +834,7 @@ watch(() => props.nickname, init, { immediate: true })
 .legend {
   margin-top: 20px;
   padding: 12px 14px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.8;
   color: var(--c-text-3);
   background: var(--c-bg-1);
@@ -854,7 +854,7 @@ watch(() => props.nickname, init, { immediate: true })
 .hint-link {
   color: var(--c-link);
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: var(--fs-body-sm);
 }
 .hint {
   padding: 40px 12px;
@@ -876,7 +876,7 @@ watch(() => props.nickname, init, { immediate: true })
     display: none;
   }
   .legend-detail {
-    font-size: 11px;
+    font-size: var(--fs-label);
   }
 }
 
