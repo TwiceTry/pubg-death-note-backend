@@ -1,13 +1,13 @@
 <template>
-  <div class="api-monitor">
-    <div class="head">
+  <div class="page">
+    <div class="page-head">
       <div>
-        <h2 class="title">PUBG API</h2>
-        <p class="sub">
+        <h2>PUBG API</h2>
+        <p class="page-sub">
           <b :class="available > 0 ? 'ok' : 'bad'">{{ available }} / {{ total }}</b>
           个 Key 可用 · 每个 {{ quotaPerMinute }} 次/分钟
           <span class="dot">·</span>
-          明细只存内存（最近 {{ bufferCapacity }} 条），不写库
+          请求明细只存内存（最近 {{ bufferCapacity }} 条），归档在 logs/api-*.log
         </p>
       </div>
       <button class="btn" :disabled="loading" @click="loadAll">
@@ -15,45 +15,53 @@
       </button>
     </div>
 
-    <!-- Key 卡片 -->
-    <div class="keys">
-      <div v-for="k in keys" :key="k.index" class="keycard" :class="{ off: k.disabled, cool: k.cooldownMs > 0 }">
-        <div class="kc-top">
-          <span class="kc-name">#{{ k.index }} {{ k.masked }}</span>
-          <span v-if="k.disabled" class="tag bad">已禁用</span>
-          <span v-else-if="k.cooldownMs > 0" class="tag warn">冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s</span>
-          <span v-else class="tag ok">可用</span>
-        </div>
+    <section class="card">
+      <div class="card-head">
+        <h3>Key 状态</h3>
+        <span class="hint">配额按最近 60 秒滑窗计算，5 秒自动刷新</span>
+      </div>
+      <div class="card-body">
+        <div class="keys">
+          <div v-for="k in keys" :key="k.index" class="keycard" :class="{ off: k.disabled, cool: k.cooldownMs > 0 }">
+            <div class="kc-top">
+              <span class="kc-name">#{{ k.index }}</span>
+              <span class="kc-token">{{ k.masked }}</span>
+              <span v-if="k.disabled" class="tag tag-bad">已禁用</span>
+              <span v-else-if="k.cooldownMs > 0" class="tag tag-warn">冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s</span>
+              <span v-else class="tag tag-ok">可用</span>
+            </div>
 
-        <div class="quota">
-          <div class="quota-bar">
-            <i v-for="i in k.quotaPerMinute" :key="i" :class="{ used: i > k.remaining }"></i>
+            <div class="quota">
+              <div class="quota-bar">
+                <i v-for="i in k.quotaPerMinute" :key="i" :class="{ used: i > k.remaining }"></i>
+              </div>
+              <span class="quota-text">{{ k.remaining }} / {{ k.quotaPerMinute }} 剩余</span>
+            </div>
+
+            <div class="kc-stats">
+              <span>成功 <b>{{ k.stats.ok }}</b></span>
+              <span>失败 <b>{{ k.stats.fail }}</b></span>
+              <span :class="{ alarm: k.stats.limited > 0 }">429 <b>{{ k.stats.limited }}</b></span>
+              <span v-if="k.stats.authFail > 0" class="alarm">鉴权失败 <b>{{ k.stats.authFail }}</b></span>
+            </div>
+
+            <div class="kc-foot">
+              <span v-if="k.stats.lastUsedAt">上次使用 {{ timeOf(k.stats.lastUsedAt) }}</span>
+              <span v-else>尚未使用</span>
+              <span v-if="k.stats.lastError" class="err" :title="k.stats.lastError">{{ k.stats.lastError }}</span>
+            </div>
           </div>
-          <span class="quota-text">{{ k.remaining }} / {{ k.quotaPerMinute }} 剩余</span>
-        </div>
-
-        <div class="kc-stats">
-          <span>成功 <b>{{ k.stats.ok }}</b></span>
-          <span>失败 <b>{{ k.stats.fail }}</b></span>
-          <span :class="{ alarm: k.stats.limited > 0 }">429 <b>{{ k.stats.limited }}</b></span>
-          <span v-if="k.stats.authFail > 0" class="alarm">鉴权失败 <b>{{ k.stats.authFail }}</b></span>
-        </div>
-
-        <div class="kc-foot">
-          <span v-if="k.stats.lastUsedAt">上次使用 {{ timeOf(k.stats.lastUsedAt) }}</span>
-          <span v-else>尚未使用</span>
-          <span v-if="k.stats.lastError" class="err" :title="k.stats.lastError">{{ k.stats.lastError }}</span>
+          <div v-if="!keys.length" class="empty-hint">没有配置 API Key</div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- 端点统计 -->
-    <div class="section">
-      <div class="sec-head">
-        <span class="sec-title">端点累计</span>
-        <span class="hint">每 30 秒批量落库一次，重启后仍保留</span>
+    <section class="card">
+      <div class="card-head">
+        <h3>端点累计</h3>
+        <span class="hint">每 30 秒批量落库，重启后保留</span>
       </div>
-      <table class="tbl">
+      <table class="table">
         <thead>
           <tr>
             <th>端点</th>
@@ -74,22 +82,21 @@
             <td class="num">{{ Math.round(s.avgResponseTime || 0) }}ms</td>
           </tr>
           <tr v-if="!stats.length">
-            <td colspan="6" class="empty">还没有请求</td>
+            <td colspan="6" class="empty-hint">还没有请求</td>
           </tr>
         </tbody>
       </table>
-    </div>
+    </section>
 
-    <!-- 最近请求 -->
-    <div class="section">
-      <div class="sec-head">
-        <span class="sec-title">最近请求</span>
+    <section class="card">
+      <div class="card-head">
+        <h3>最近请求</h3>
         <div class="filters">
           <button
             v-for="f in reqFilters"
             :key="f.key"
-            class="chip"
-            :class="{ on: reqFilter === f.key }"
+            class="btn btn-sm"
+            :class="{ 'btn-primary': reqFilter === f.key }"
             @click="setReqFilter(f.key)"
           >
             {{ f.label }}
@@ -97,7 +104,7 @@
         </div>
       </div>
       <div class="tbl-wrap">
-        <table class="tbl">
+        <table class="table">
           <thead>
             <tr>
               <th>时间</th>
@@ -115,21 +122,21 @@
               <td class="mono muted">{{ r.tokenUsed }}</td>
               <td class="num">{{ r.responseTime }}ms</td>
               <td>
-                <span v-if="r.success" class="tag ok">OK</span>
-                <span v-else class="tag bad" :title="r.error">{{ r.error || 'ERR' }}</span>
+                <span v-if="r.success" class="tag tag-ok">OK</span>
+                <span v-else class="tag tag-bad" :title="r.error">ERR</span>
               </td>
               <td class="url" :title="r.url">{{ shortUrl(r.url) }}</td>
             </tr>
             <tr v-if="!requests.length">
-              <td colspan="6" class="empty">还没有请求</td>
+              <td colspan="6" class="empty-hint">还没有请求</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div class="buf-foot">
+      <div class="card-pad buf-foot">
         缓冲 {{ bufferSize }} / {{ bufferCapacity }} 条 · 约 {{ fmtBytes(bufferMemory) }}
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
@@ -256,67 +263,77 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.api-monitor {
-  color: #111827;
-}
+/* 只写本页特有的，卡片/按钮/表格/标签全部走 admin.css 的通用类 */
 
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+.ok {
+  color: #15803d;
+  font-weight: 600;
 }
-.title {
-  margin: 0 0 4px;
-  font-size: 17px;
+.bad {
+  color: #b91c1c;
+  font-weight: 600;
 }
-.sub {
-  margin: 0;
-  font-size: 12.5px;
-  color: #6b7280;
+.alarm {
+  color: var(--adm-danger, #dc2626);
 }
-.sub b.ok {
-  color: #16a34a;
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
 }
-.sub b.bad {
-  color: #dc2626;
+.nowrap {
+  white-space: nowrap;
+}
+.muted {
+  color: var(--adm-text-3, #6b7280);
 }
 .dot {
   margin: 0 6px;
   opacity: 0.5;
 }
+.hint {
+  font-size: var(--adm-fs-sm, 13px);
+  color: var(--adm-text-3, #6b7280);
+}
 
 .keys {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--adm-gap-3, 12px);
 }
 .keycard {
   border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  padding: 12px 14px;
-  background: #f9fafb;
+  border-radius: 8px;
+  padding: 12px 16px;
+  background: #fcfcfd;
 }
 .keycard.off {
-  opacity: 0.55;
   border-color: #fecaca;
+  background: #fef7f7;
 }
 .keycard.cool {
   border-color: #fde68a;
+  background: #fffdf7;
 }
+
 .kc-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
 }
 .kc-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--adm-text-1, #111827);
+}
+.kc-token {
+  flex: 1;
   font-family: ui-monospace, monospace;
   font-size: 12px;
-  color: var(--c-text-2);
+  color: var(--adm-text-3, #6b7280);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quota {
@@ -325,185 +342,77 @@ onUnmounted(() => {
 .quota-bar {
   display: flex;
   gap: 2px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 .quota-bar i {
   flex: 1;
   height: 5px;
   border-radius: 2px;
-  background: #16a34a;
-  opacity: 0.75;
+  background: #34d399;
 }
 .quota-bar i.used {
-  background: #d1d5db;
-  opacity: 1;
+  background: #e5e7eb;
 }
 .quota-text {
-  font-size: 11.5px;
-  color: #6b7280;
+  font-size: 12px;
+  color: var(--adm-text-3, #6b7280);
 }
 
 .kc-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--adm-text-3, #6b7280);
 }
 .kc-stats b {
-  color: #111827;
+  color: var(--adm-text-1, #111827);
   font-weight: 600;
-}
-.kc-stats .alarm b {
-  color: #dc2626;
 }
 
 .kc-foot {
   margin-top: 8px;
-  font-size: 11px;
-  color: #6b7280;
+  font-size: 11.5px;
+  color: var(--adm-text-3, #6b7280);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 .kc-foot .err {
-  color: #dc2626;
+  color: var(--adm-danger, #dc2626);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.section {
-  margin-bottom: 22px;
-}
-.sec-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.sec-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--c-text-2);
-}
-.hint {
-  font-size: 11.5px;
-  color: #6b7280;
 }
 
 .filters {
   display: flex;
   gap: 6px;
 }
-.chip {
-  font-size: 11.5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid #e5e7eb;
-  background: transparent;
-  color: #6b7280;
-  cursor: pointer;
-}
-.chip.on {
-  color: #111827;
-  border-color: #9ca3af;
-  background: #f3f4f6;
-}
-
 .tbl-wrap {
-  max-height: 420px;
+  max-height: 460px;
   overflow: auto;
 }
-.tbl {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.tbl th {
+.tbl-wrap thead th {
   position: sticky;
   top: 0;
-  text-align: left;
-  font-weight: 500;
-  color: #6b7280;
-  padding: 7px 8px;
-  background: #f9fafb;
-  border-bottom: 1px solid #e5e7eb;
+  z-index: 1;
 }
-.tbl td {
-  padding: 6px 8px;
-  border-bottom: 1px solid #f9fafb;
-  color: var(--c-text-2);
-}
-.tbl tr.failed td {
-  background: #fef2f2;
-}
-.num {
-  text-align: right;
-}
-.mono {
-  font-family: ui-monospace, monospace;
-}
-.nowrap {
-  white-space: nowrap;
-}
-.muted {
-  color: #6b7280;
+.failed td {
+  background: #fef7f7;
 }
 .url {
-  max-width: 420px;
+  max-width: 380px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #6b7280;
-}
-.ok {
-  color: #16a34a;
-}
-.alarm {
-  color: #dc2626;
-}
-.empty {
-  text-align: center;
-  color: #6b7280;
-  padding: 18px 0;
-}
-.tag {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 10.5px;
-  line-height: 1.6;
-}
-.tag.ok {
-  background: #dcfce7;
-  color: #16a34a;
-}
-.tag.bad {
-  background: #fee2e2;
-  color: #dc2626;
-}
-.tag.warn {
-  background: #fef3c7;
-  color: #b45309;
+  color: var(--adm-text-3, #6b7280);
+  font-size: 13px;
 }
 .buf-foot {
-  margin-top: 6px;
-  font-size: 11px;
-  color: #6b7280;
   text-align: right;
-}
-.btn {
-  padding: 6px 14px;
-  border-radius: 7px;
-  border: 1px solid #d1d5db;
-  background: #f9fafb;
-  color: #111827;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.btn:disabled {
-  opacity: 0.5;
-  cursor: default;
+  font-size: 12px;
+  color: var(--adm-text-3, #6b7280);
+  border-top: 1px solid #f1f2f4;
 }
 </style>

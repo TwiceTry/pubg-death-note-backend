@@ -1,9 +1,9 @@
 <template>
-  <div class="log-viewer">
-    <div class="head">
+  <div class="page">
+    <div class="page-head">
       <div>
-        <h2 class="title">日志</h2>
-        <p class="sub">
+        <h2>日志</h2>
+        <p class="page-sub">
           按频道分文件，只读白名单频道
           <span class="dot">·</span>
           默认显示最后 {{ pageSize }} 行
@@ -14,76 +14,68 @@
       </button>
     </div>
 
-    <!-- 频道切换 -->
-    <div class="channels">
-      <button
-        v-for="c in channels"
-        :key="c.channel"
-        class="ch"
-        :class="{ on: channel === c.channel }"
-        @click="pickChannel(c.channel)"
-      >
-        <span class="ch-name">{{ c.label }}</span>
-        <span class="ch-size">{{ fmtBytes(c.totalBytes) }}</span>
-      </button>
-    </div>
-
-    <!-- 工具条 -->
-    <div class="bar">
-      <label class="field">
-        <span>日期</span>
-        <select v-model="date" @change="reload">
-          <option v-for="d in currentDates" :key="d" :value="d">{{ d }}</option>
-        </select>
-      </label>
-
-      <label class="field grow">
-        <span>搜索</span>
-        <input
-          v-model="keyword"
-          type="text"
-          placeholder="按关键字过滤（大小写不敏感）"
-          @keyup.enter="reload"
-        />
-      </label>
-
-      <button class="btn small" @click="reload">查询</button>
-      <button v-if="keyword" class="btn small ghost" @click="clearKeyword">清除</button>
-    </div>
-
-    <!-- 日志内容 -->
-    <div class="pane" ref="paneEl">
-      <div v-if="error" class="empty bad">{{ error }}</div>
-      <div v-else-if="!lines.length" class="empty">这一天没有 {{ currentLabel }} 日志</div>
-      <template v-else>
-        <div
-          v-for="(l, i) in lines"
-          :key="i"
-          class="line"
-          :class="lineClass(l)"
-        >
-          <span class="ln">{{ startLine + i + 1 }}</span>
-          <span class="tx">{{ l }}</span>
+    <section class="card">
+      <!-- 频道 + 筛选：合到一张卡片的头部，避免出现三条独立横条 -->
+      <div class="card-head toolbar">
+        <div class="channels">
+          <button
+            v-for="c in channels"
+            :key="c.channel"
+            class="btn btn-sm"
+            :class="{ 'btn-primary': channel === c.channel }"
+            @click="pickChannel(c.channel)"
+          >
+            {{ c.label }}
+            <span class="ch-size">{{ fmtBytes(c.totalBytes) }}</span>
+          </button>
         </div>
-      </template>
-    </div>
 
-    <div class="foot">
-      <span>
-        共 {{ total }} 行
-        <template v-if="keyword">（过滤后）</template>
-        <span v-if="filteredTotal !== total" class="muted">· 原始 {{ filteredTotal }} 行</span>
-        <span class="muted">· 当前显示 {{ startLine + 1 }}–{{ startLine + lines.length }}</span>
-      </span>
-      <span class="foot-actions">
-        <button v-if="hasMore" class="btn small" :disabled="loading" @click="loadMore">
-          加载更早
-        </button>
-        <button v-if="loadedPages > 0" class="btn small ghost" :disabled="loading" @click="reload">
-          回到最新
-        </button>
-      </span>
-    </div>
+        <div class="bar">
+          <label class="field">
+            <span>日期</span>
+            <select v-model="date" @change="reload">
+              <option v-for="d in currentDates" :key="d" :value="d">{{ d }}</option>
+            </select>
+          </label>
+
+          <label class="field grow">
+            <span>搜索</span>
+            <input
+              v-model="keyword"
+              type="text"
+              placeholder="关键字过滤（大小写不敏感）"
+              @keyup.enter="reload"
+            />
+          </label>
+
+          <button class="btn btn-sm" @click="reload">查询</button>
+          <button v-if="keyword" class="btn btn-sm" @click="clearKeyword">清除</button>
+        </div>
+      </div>
+
+      <div class="pane" ref="paneEl">
+        <div v-if="error" class="empty-hint bad">{{ error }}</div>
+        <div v-else-if="!lines.length" class="empty-hint">这一天没有 {{ currentLabel }} 日志</div>
+        <template v-else>
+          <div v-for="(l, i) in lines" :key="i" class="line" :class="lineClass(l)">
+            <span class="ln">{{ startLine + i + 1 }}</span>
+            <span class="tx">{{ l }}</span>
+          </div>
+        </template>
+      </div>
+
+      <div class="card-pad foot">
+        <span>
+          共 {{ total }} 行
+          <span v-if="filteredTotal !== total" class="muted">· 原始 {{ filteredTotal }} 行</span>
+          <span class="muted">· 当前 {{ startLine + 1 }}–{{ startLine + lines.length }}</span>
+        </span>
+        <span class="foot-actions">
+          <button v-if="hasMore" class="btn btn-sm" :disabled="loading" @click="loadMore">加载更早</button>
+          <button v-if="loadedPages > 0" class="btn btn-sm" :disabled="loading" @click="reload">回到最新</button>
+        </span>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -203,187 +195,106 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.log-viewer {
-  color: #111827;
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - 96px);
-}
+/* 通用部分走 admin.css；这里只写日志特有的 */
 
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
-}
-.title {
-  margin: 0 0 4px;
-  font-size: 17px;
-}
-.sub {
-  margin: 0;
-  font-size: 12.5px;
-  color: #6b7280;
-}
 .dot {
   margin: 0 6px;
   opacity: 0.5;
 }
 
+/* 频道 + 筛选同处一行时可能换行，用 wrap 兜住 */
+.toolbar {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adm-gap-3, 12px);
+  padding: var(--adm-gap-3, 12px) var(--adm-gap-4, 16px);
+}
+
 .channels {
   display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.ch {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  padding: 7px 14px;
-  border-radius: 8px;
-  border: 1px solid #e5e7eb;
-  background: #f9fafb;
-  color: #4b5563;
-  cursor: pointer;
-  font-size: 12.5px;
-  transition: background 0.14s, border-color 0.14s, color 0.14s;
-}
-.ch:hover {
-  background: #f3f4f6;
-  color: #111827;
-}
-.ch.on {
-  color: #111827;
-  font-weight: 600;
-  border-color: #9ca3af;
-  background: #f3f4f6;
+  gap: 6px;
 }
 .ch-size {
-  font-size: 10.5px;
-  color: #6b7280;
-  font-weight: 400;
+  font-size: 11px;
+  opacity: 0.75;
+  margin-left: 3px;
 }
 
 .bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #4b5563;
+  gap: var(--adm-gap-2, 8px);
+  margin-left: auto;
 }
 .field.grow {
   flex: 1;
-}
-.field select,
-.field input {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  color: #111827;
-  font-size: 12px;
-  padding: 5px 8px;
-  outline: none;
+  min-width: 200px;
 }
 .field.grow input {
-  flex: 1;
+  width: 100%;
 }
 
+/* 日志正文：深底等宽，与浅色外壳形成明确分区 */
 .pane {
-  flex: 1;
+  max-height: calc(100vh - 320px);
+  min-height: 320px;
   overflow: auto;
-  background: #0d0f12;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 8px 0;
+  background: #0f1115;
+  border-top: 1px solid #1f2329;
+  border-bottom: 1px solid #1f2329;
+  padding: 10px 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  line-height: 1.65;
+  font-size: 12.5px;
+  line-height: 1.7;
 }
 .line {
   display: flex;
   gap: 10px;
-  padding: 0 12px;
+  padding: 0 14px;
 }
 .line:hover {
-  background: #f9fafb;
+  background: rgba(255, 255, 255, 0.04);
 }
 .ln {
-  flex: 0 0 52px;
+  flex: 0 0 48px;
   text-align: right;
-  color: rgba(255, 255, 255, 0.2);
+  color: #4b5563;
   user-select: none;
 }
 .tx {
   flex: 1;
   white-space: pre-wrap;
   word-break: break-all;
-  color: #4b5563;
+  color: #c8ced8;
 }
 .line.lv-error .tx {
-  color: #dc2626;
+  color: #f87171;
 }
 .line.lv-warn .tx {
-  color: #b45309;
+  color: #fbbf24;
 }
 .line.lv-task .tx {
-  color: #2563eb;
+  color: #60a5fa;
 }
 .line.lv-debug .tx {
-  color: #9ca3af;
-}
-
-.empty {
-  padding: 40px 0;
-  text-align: center;
   color: #6b7280;
-  font-size: 12.5px;
-}
-.empty.bad {
-  color: #dc2626;
 }
 
 .foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 8px;
-  font-size: 11.5px;
-  color: #6b7280;
+  font-size: var(--adm-fs-xs, 12px);
+  color: var(--adm-text-3, #6b7280);
 }
 .muted {
-  opacity: 0.7;
+  opacity: 0.8;
 }
 .foot-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
-
-.btn {
-  padding: 6px 14px;
-  border-radius: 7px;
-  border: 1px solid #d1d5db;
-  background: #f9fafb;
-  color: #111827;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.btn.small {
-  padding: 4px 10px;
-  font-size: 11.5px;
-}
-.btn.ghost {
-  background: transparent;
-  color: #6b7280;
-}
-.btn:disabled {
-  opacity: 0.5;
-  cursor: default;
+.empty-hint.bad {
+  color: var(--adm-danger, #dc2626);
 }
 </style>
