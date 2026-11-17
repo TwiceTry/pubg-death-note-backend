@@ -573,7 +573,7 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 
 /* 圈外击杀：证据里最强的一条，值得用警示色 */
 .kb-note.warn {
-  color: #ff6b6b;
+  color: var(--c-alarm);
 }
 
 /* 卡片副标题的补充说明 */
@@ -621,9 +621,9 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
   font-weight: 500;
 }
 .legend .lg-follow { color: var(--c-alarm); }
-.legend .lg-drop { color: #6fb2ff; }
+.legend .lg-drop { color: var(--c-link); }
 .legend .lg-kill { color: var(--c-alarm); }
-.legend .lg-dmg { color: #d9a443; }
+.legend .lg-dmg { color: var(--c-watch); }
 .legend .lg-none { color: var(--c-text-3); }
 
 .meta .meta-sub {

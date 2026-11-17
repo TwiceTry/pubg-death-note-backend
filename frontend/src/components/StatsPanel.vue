@@ -82,7 +82,7 @@ const kpis = computed(() => [
   color: #3ddc84;
 }
 .kpi.bad b {
-  color: #ff6b6b;
+  color: var(--c-alarm);
 }
 .kpi.gold b {
   color: #f0c05a;
