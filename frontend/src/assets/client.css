@@ -300,27 +300,6 @@ input[type="date"]:focus {
 }
 
 /* 当前查询范围：日历标题只说月份，具体范围在这里说清楚 */
-.calendar-range-line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: var(--fs-sm);
-}
-.calendar-range-line .crl-label {
-  color: var(--c-text-3);
-}
-.calendar-range-line .crl-value {
-  color: var(--c-link);
-  font-weight: 500;
-}
-.calendar-range-line .crl-hint {
-  color: var(--c-text-3);
-  font-size: var(--fs-caption);
-}
-
 .calendar-header {
   display: flex;
   justify-content: space-between;
@@ -393,36 +372,7 @@ input[type="date"]:focus {
   margin-left: 8px;
 }
 
-.calendar-nav-btn {
-  width: 30px;
-  height: 30px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
-  color: var(--c-text-2);
-  cursor: pointer;
-  font-size: var(--fs-title);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s;
-}
-.calendar-nav-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: var(--c-text-1);
-}
 /* SVG 图标统一尺寸，避免各浏览器 button 内 svg 基线错位 */
-.calendar-nav-btn svg {
-  width: 14px;
-  height: 14px;
-  display: block;
-}
-
-.calendar-nav-btn:hover {
-  background: rgba(255, 165, 0, 0.4);
-}
-
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -897,11 +847,6 @@ input[type="date"]:focus {
   font-size: var(--fs-caption);
 }
 
-.kill-time {
-  color: var(--c-text-2);
-  font-size: var(--fs-caption);
-}
-
 .sniper-badge {
   background: #00cec9;
   color: var(--c-bg-page);
@@ -960,20 +905,6 @@ input[type="date"]:focus {
   font-family: 'Black Ops One', cursive;
 }
 
-.vs-header {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 20px;
-  padding: 15px 0 5px;
-}
-
-.vs-player {
-  font-size: var(--fs-title-lg);
-  font-weight: 700;
-  color: var(--c-text-1);
-}
-
 .vs-section {
   margin-top: 15px;
 }
@@ -1000,87 +931,12 @@ input[type="date"]:focus {
 
 /* ==================== 狙击榜单 ==================== */
 
-.sniper-count {
-  text-align: center;
-  color: var(--c-brand);
-  font-size: var(--fs-body);
-  margin-bottom: 15px;
-}
-
-.sniper-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sniper-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 15px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 165, 0, 0.2);
-  border-radius: 4px;
-  transition: all 0.2s;
-  cursor: pointer;
-}
-
-.sniper-item:hover {
-  background: rgba(255, 165, 0, 0.05);
-  border-color: rgba(255, 165, 0, 0.4);
-}
-
-.sniper-item.expanded {
-  background: rgba(255, 165, 0, 0.08);
-  border-color: rgba(255, 165, 0, 0.5);
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
-}
-
-.sniper-rank {
-  font-size: var(--fs-title-lg);
-  font-weight: 700;
-  color: var(--c-text-2);
-  min-width: 40px;
-  text-align: center;
-  font-family: 'Black Ops One', cursive;
-}
-
-.sniper-info {
-  flex: 1;
-}
-
-.sniper-name {
-  font-size: var(--fs-body-lg);
-  font-weight: 700;
-  color: var(--c-brand);
-  margin-bottom: 6px;
-}
-
-.sniper-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: var(--fs-body-sm);
-  color: var(--c-text-2);
-}
-
 .sniper-expand-icon {
   font-size: var(--fs-caption);
   color: var(--c-text-2);
   transition: transform 0.2s;
   min-width: 20px;
   text-align: center;
-}
-
-.sniper-details {
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 165, 0, 0.2);
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  padding: 15px;
-  margin-top: -10px;
-  margin-bottom: 10px;
 }
 
 .sniper-details-loading,
@@ -1097,41 +953,6 @@ input[type="date"]:focus {
 }
 
 /* ==================== 分享链接 ==================== */
-
-.share-link {
-  margin: 10px auto 15px auto;
-  max-width: 500px;
-  padding: 10px 15px;
-  background: rgba(255, 165, 0, 0.08);
-  border: 1px dashed rgba(255, 165, 0, 0.3);
-  border-radius: 8px;
-  text-align: center;
-}
-
-.share-link-text {
-  color: var(--c-brand);
-  font-size: var(--fs-body-sm);
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.share-link-url {
-  color: var(--c-ok);
-  font-size: var(--fs-body);
-  font-weight: 500;
-  word-break: break-all;
-  padding: 6px 10px;
-  background: rgba(0, 0, 0, 0.3);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-  letter-spacing: 0.5px;
-}
-
-.share-link-url:hover {
-  background: rgba(46, 213, 115, 0.1);
-  color: #7bed9f;
-}
 
 /* ==================== 通用 ==================== */
 
@@ -1176,38 +997,9 @@ input[type="date"]:focus {
   flex-wrap: wrap;
 }
 
-.page-btn {
-  padding: 8px 14px;
-  background: rgba(255, 165, 0, 0.1);
-  border: 1px solid rgba(255, 165, 0, 0.3);
-  border-radius: 2px;
-  color: var(--c-brand);
-  cursor: pointer;
-  font-size: var(--fs-body-sm);
-  font-weight: 700;
-  font-family: 'Roboto Condensed', sans-serif;
-  transition: all 0.2s;
-}
-
-.page-btn:hover:not(:disabled) {
-  background: rgba(255, 165, 0, 0.3);
-}
-
-.page-btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-}
-
 .page-info {
   color: var(--c-text-2);
   font-size: var(--fs-body-sm);
-}
-
-.range-mode-hint {
-  text-align: center;
-  padding: 20px;
-  color: var(--c-brand);
-  font-size: var(--fs-body);
 }
 
 /* ==================== 响应式 ==================== */
@@ -1269,11 +1061,6 @@ input[type="date"]:focus {
 
   .pagination {
     gap: 5px;
-  }
-
-  .page-btn {
-    padding: 6px 10px;
-    font-size: var(--fs-caption);
   }
 
   .calendar-day {
