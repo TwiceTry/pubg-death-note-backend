@@ -22,48 +22,59 @@
 
     <template v-else>
       <!-- 头部：结论先行 -->
-      <div class="hero">
-        <div class="hero-main">
-          <h2 class="hero-title">{{ viewMode === 'person' ? '谁在盯着你' : '按场查看' }}</h2>
-          <div class="hero-sub">
-            <template v-if="viewMode === 'person'">
-              <template v-if="status.range?.from">
-                {{ currentLabel }} 出现过的对象
-                <span class="sep">·</span>
-                档位与可疑度为<b>累计值</b>
-              </template>
-              <template v-else>
-                分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
-                <span class="sep">·</span>
-                数据更新于 {{ shortDate(status.lastIngestAt) }}
-              </template>
+      <AppPageHead :title="viewMode === 'person' ? '谁在盯着你' : '按场查看'">
+        <template #sub>
+          <template v-if="viewMode === 'person'">
+            <template v-if="status.range?.from">
+              {{ currentLabel }} 出现过的对象
+              <span class="sep">·</span>
+              档位与可疑度为<b>累计值</b>
             </template>
             <template v-else>
-              {{ status.range?.from ? currentLabel + ' ' : '' }}每一局里，谁在 100 米内跟着你、谁击杀你
+              分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
+              <span class="sep">·</span>
+              数据更新于 {{ shortDate(status.lastIngestAt) }}
             </template>
-          </div>
-        </div>
-        <div class="seg">
-          <button class="seg-btn" :class="{ on: viewMode === 'person' }" @click="setView('person')">
-            按对手
-          </button>
-          <button class="seg-btn" :class="{ on: viewMode === 'match' }" @click="setView('match')">
-            按场
-          </button>
-        </div>
+          </template>
+          <template v-else>
+            {{ status.range?.from ? currentLabel + ' ' : '' }}每一局里，谁在 100 米内跟着你、谁击杀你
+          </template>
+        </template>
 
-        <div class="hero-stats">
-          <div class="hs alarm">
-            <b>{{ counts.alarm || 0 }}</b><span>高度可疑</span>
+        <template #aside>
+          <AppSegmented
+            :model-value="viewMode"
+            :options="[
+              { value: 'person', label: '按对手' },
+              { value: 'match', label: '按场' },
+            ]"
+            @update:model-value="(v) => setView(v as 'person' | 'match')"
+          />
+          <div class="hero-stats">
+            <AppStat
+              :value="counts.alarm || 0"
+              label="高度可疑"
+              tone="alarm"
+              clickable
+              @click="changeLevel('alarm')"
+            />
+            <AppStat
+              :value="counts.watch || 0"
+              label="中度可疑"
+              tone="watch"
+              clickable
+              @click="changeLevel('watch')"
+            />
+            <AppStat
+              :value="counts.prelim || 0"
+              label="轻度可疑"
+              tone="prelim"
+              clickable
+              @click="changeLevel('prelim')"
+            />
           </div>
-          <div class="hs watch">
-            <b>{{ counts.watch || 0 }}</b><span>中度可疑</span>
-          </div>
-          <div class="hs prelim">
-            <b>{{ counts.prelim || 0 }}</b><span>轻度可疑</span>
-          </div>
-        </div>
-      </div>
+        </template>
+      </AppPageHead>
 
       <!-- 日期筛选：复用死亡笔记的日历（同一份 calendarStore，两个页面状态互通） -->
       <div class="date-panel">
@@ -96,17 +107,12 @@
       <template v-if="viewMode === 'person'">
       <!-- 筛选 -->
       <div class="bar">
-        <div class="tabs">
-          <button
-            v-for="t in levels"
-            :key="t.key"
-            class="tab"
-            :class="[t.key, { active: level === t.key }]"
-            @click="changeLevel(t.key)"
-          >
-            {{ t.label }}<span class="cnt">{{ tabCount(t.key) }}</span>
-          </button>
-        </div>
+        <AppSegmented
+          :model-value="level"
+          :options="levelOptions"
+          size="sm"
+          @update:model-value="(v) => changeLevel(v)"
+        />
         <div class="sort">
           <select v-model="sort" @change="loadLevel">
             <option v-for="o in sortOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
@@ -211,6 +217,9 @@ import {
   type SnipingSuspect,
 } from '@/api/sniping'
 import LevelTag from '@/components/sniping/LevelTag.vue'
+import AppPageHead from '@/components/ui/AppPageHead.vue'
+import AppSegmented from '@/components/ui/AppSegmented.vue'
+import AppStat from '@/components/ui/AppStat.vue'
 import {
   levelColor,
   levelHint,
@@ -231,6 +240,21 @@ function tabCount(key: string) {
   if (key === 'all') return (counts.value.alarm || 0) + (counts.value.watch || 0) + (counts.value.prelim || 0)
   return (counts.value as any)[key] || 0
 }
+
+/**
+ * 档位选项 → AppSegmented 需要的数据形状。
+ *
+ * 顺带把「全部」留空 tone，其余按档位色 —— 原来 .tab 是用 CSS 类名
+ * （.alarm / .watch / .prelim）表达色彩，样式和数据耦合在一起。
+ */
+const levelOptions = computed(() =>
+  levels.map((t) => ({
+    value: t.key,
+    label: t.label,
+    count: tabCount(t.key),
+    tone: t.key === 'all' ? undefined : (t.key as 'alarm' | 'watch' | 'prelim'),
+  })),
+)
 
 const levels = [
   { key: 'alarm', label: '高度可疑' },
