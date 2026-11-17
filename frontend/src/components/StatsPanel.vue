@@ -3,16 +3,22 @@
     <!-- 当前范围当标题用：比 KPI 数字低一级，但比标签醒目 -->
     <div class="kpi-range" v-if="dateRange">{{ dateRange }}</div>
     <div class="kpi-row">
-      <div v-for="k in kpis" :key="k.label" class="kpi" :class="k.tone">
-        <b>{{ k.value }}</b>
-        <span>{{ k.label }}</span>
-      </div>
+      <AppStat
+        v-for="k in kpis"
+        :key="k.label"
+        :value="k.value"
+        :label="k.label"
+        :tone="k.tone"
+        size="sm"
+        class="kpi"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import AppStat from '@/components/ui/AppStat.vue'
 
 const props = defineProps<{
   nickname: string
@@ -34,16 +40,16 @@ const props = defineProps<{
  * 「数据范围」「玩家」两行删掉了——日历和页面标题已经表达了。
  */
 const kpis = computed(() => [
-  { label: '击杀', value: props.totalKills, tone: 'ok' },
-  { label: '死亡', value: props.totalDeaths, tone: 'bad' },
-  { label: 'K/D', value: props.kdRatio, tone: '' },
-  { label: '场次', value: props.totalMatches, tone: '' },
-  { label: '吃鸡', value: props.totalWins, tone: 'gold' },
-  { label: 'AI 击杀', value: props.totalAIKills, tone: 'dim' },
+  { label: '击杀', value: props.totalKills, tone: 'ok' as const },
+  { label: '死亡', value: props.totalDeaths, tone: 'negative' as const },
+  { label: 'K/D', value: props.kdRatio, tone: 'default' as const },
+  { label: '场次', value: props.totalMatches, tone: 'default' as const },
+  { label: '吃鸡', value: props.totalWins, tone: 'brand' as const },
+  { label: 'AI 击杀', value: props.totalAIKills, tone: 'default' as const },
   {
     label: '被狙击局',
     value: props.sniperMatchCount,
-    tone: props.sniperMatchCount > 0 ? 'bad' : 'dim',
+    tone: (props.sniperMatchCount > 0 ? 'negative' : 'default') as 'negative' | 'default',
   },
 ])
 </script>

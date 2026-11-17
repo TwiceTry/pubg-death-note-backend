@@ -1,8 +1,8 @@
 <template>
   <div class="calendar-section show" ref="rootEl">
     <div class="calendar-header">
-      <button class="calendar-nav-btn" title="上一周期" @click="calStore.navigatePrevCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6l-6 6 6 6"/><path d="M18 6l-6 6 6 6"/></svg></button>
-      <button class="calendar-nav-btn" title="前一天" @click="calStore.navigatePrev()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <AppButton variant="icon" title="上一周期" @click="calStore.navigatePrevCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6l-6 6 6 6"/><path d="M18 6l-6 6 6 6"/></svg></AppButton>
+      <AppButton variant="icon" title="前一天" @click="calStore.navigatePrev()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></AppButton>
       <button
         class="calendar-range-btn"
         :class="{
@@ -22,8 +22,8 @@
         {{ calendarTitle }}
         <span class="calendar-expand-hint">{{ calStore.expanded ? '点击收起' : '点击展开整月' }}</span>
       </span>
-      <button class="calendar-nav-btn" title="下一天" @click="calStore.navigateNext()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button class="calendar-nav-btn" title="下一周期" @click="calStore.navigateNextCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6l6 6-6 6"/><path d="M6 6l6 6-6 6"/></svg></button>
+      <AppButton variant="icon" title="下一天" @click="calStore.navigateNext()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></AppButton>
+      <AppButton variant="icon" title="下一周期" @click="calStore.navigateNextCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6l6 6-6 6"/><path d="M6 6l6 6-6 6"/></svg></AppButton>
     </div>
     <div class="calendar-grid">
       <div class="calendar-weekday" v-for="d in weekdays" :key="d">{{ d }}</div>
@@ -87,6 +87,7 @@
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCalendarStore, useSnipingCalendarStore } from '@/stores/calendar'
 import { useFormat } from '@/composables/useFormat'
+import AppButton from '@/components/ui/AppButton.vue'
 
 const { toDateStr } = useFormat()
 

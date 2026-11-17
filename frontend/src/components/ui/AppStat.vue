@@ -17,8 +17,8 @@ withDefaults(
     label: string
     /** 数值色调 */
     tone?: 'default' | 'alarm' | 'watch' | 'prelim' | 'ok' | 'negative' | 'brand'
-    /** 尺寸：md 常规 / lg 突出 */
-    size?: 'md' | 'lg'
+    /** 尺寸：sm 紧凑（KPI 行）/ md 常规 / lg 突出 */
+    size?: 'sm' | 'md' | 'lg'
     /** 数字后面跟的小单位 */
     unit?: string
     /** 点击（可下钻时用） */
@@ -71,6 +71,14 @@ defineEmits<{ (e: 'click'): void }>()
 
 .app-stat--lg .app-stat__value {
   font-size: var(--fs-stat);
+}
+
+/* sm：KPI 行用，比默认小一档，七个数字排一行不挤 */
+.app-stat--sm .app-stat__value {
+  font-size: var(--fs-title-lg);
+}
+.app-stat--sm .app-stat__label {
+  font-size: var(--fs-label);
 }
 
 .app-stat__unit {

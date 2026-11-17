@@ -11,7 +11,7 @@
 withDefaults(
   defineProps<{
     /** 视觉层级：primary 主操作 / secondary 次操作 / ghost 无边框 / chip 药丸 */
-    variant?: 'primary' | 'secondary' | 'ghost' | 'chip'
+    variant?: 'primary' | 'secondary' | 'ghost' | 'chip' | 'icon'
     /** 尺寸 */
     size?: 'md' | 'sm'
     disabled?: boolean
@@ -107,6 +107,22 @@ withDefaults(
 .app-btn--ghost:hover:not(:disabled) {
   background: var(--c-bg-3);
   border-color: transparent;
+  color: var(--c-text-1);
+}
+
+/* 方形图标按钮：日历翻页那种，只有图标没有文字 */
+.app-btn--icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--c-text-2);
+  border-radius: var(--r-sm);
+}
+.app-btn--icon:hover:not(:disabled) {
+  background: var(--c-bg-3);
+  border-color: var(--c-line-2);
   color: var(--c-text-1);
 }
 

@@ -5,14 +5,15 @@
       <h1>PUBG DEATH NOTE</h1>
       <div class="head-sub" v-if="store.pageNickname">
         <span class="subtitle"><span>{{ store.pageNickname }}</span> 的死亡笔记</span>
-        <button
+        <AppButton
           v-if="store.shareLink"
-          class="hbtn"
+          variant="ghost"
+          size="sm"
           title="复制专属链接"
           @click="copyShareLink"
         >
           分享专属链接
-        </button>
+        </AppButton>
       </div>
     </header>
 
@@ -53,6 +54,7 @@ import { useDeathNoteStore } from '@/stores/death-note'
 import { useI18nStore } from '@/stores/i18n'
 import { useToast } from '@/composables/useToast'
 import ToastContainer from '@/components/ToastContainer.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 
 const route = useRoute()
 const router = useRouter()
