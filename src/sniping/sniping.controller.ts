@@ -44,6 +44,21 @@ export class SnipingController {
 
     const counts = await this.sniping.levelCounts(target.id);
     const matches = await this.sniping.analyzedMatchCount(target.id);
+
+    // target 记录存在 ≠ 分析跑过。
+    //
+    // 「新建玩家」只写 sniper_targets 一行，processedMatches 还是 0；
+    // 这时如果报 ready: true，前端会渲染出空页面：
+    // 高度可疑 0 / 中度可疑 0 / 轻度可疑 0，列表全空，
+    // 但没有任何提示告诉用户「分析还没跑」—— 实际表现就是「接口返回空数据」。
+    //
+    // 前端 emptyTitle/emptySub 已按 matchCount / hasDeathNote 分三种文案，
+    // 这里只要把 ready 判对，引导就出来了。
+    if (matches === 0) {
+      const ctx = await this.sniping.diagnoseMissingTarget(nickname);
+      return { ready: false, nickname: target.nickname, ...ctx };
+    }
+
     return {
       ready: true,
       nickname: target.nickname,
