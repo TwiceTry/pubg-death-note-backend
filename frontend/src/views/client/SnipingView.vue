@@ -438,7 +438,7 @@ async function loadLevel() {
       sort: sort.value,
       ...currentRange.value,
     })
-    rows.value = res.rows || []
+    rows.value = res.items || []
   } catch {
     rows.value = []
   } finally {

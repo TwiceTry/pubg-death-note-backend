@@ -194,7 +194,7 @@ async function loadRequests() {
       failed: f === 'failed',
       endpoint: f === 'all' || f === 'failed' ? undefined : f,
     })
-    requests.value = r.rows || []
+    requests.value = r.items || []
     bufferCapacity.value = r.capacity || 500
     bufferSize.value = r.size || 0
     bufferMemory.value = r.memoryBytes || 0

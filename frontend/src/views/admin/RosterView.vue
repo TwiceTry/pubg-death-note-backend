@@ -136,7 +136,7 @@ async function load() {
       search: search.value.trim(),
       changedOnly: changedOnly.value,
     })
-    rows.value = d.rows || []
+    rows.value = d.items || []
     total.value = d.total || 0
   } catch (e: any) {
     error.value = e?.message || '加载失败'

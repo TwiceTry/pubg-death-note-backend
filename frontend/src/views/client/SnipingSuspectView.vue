@@ -254,7 +254,7 @@ async function load() {
     suspect.value = await fetchSnipingSuspect(props.nickname, suspectKey.value)
     const ev = await fetchSnipingEvidence(props.nickname, suspectKey.value, 500)
     // 最近的在上面
-    evidence.value = (ev.rows || []).slice().sort((a, b) => (a.playedAt < b.playedAt ? 1 : -1))
+    evidence.value = (ev.items || []).slice().sort((a, b) => (a.playedAt < b.playedAt ? 1 : -1))
   } catch {
     suspect.value = null
     evidence.value = []

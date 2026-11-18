@@ -113,7 +113,13 @@ export async function fetchAnalysisStats(): Promise<AnalysisStats> {
 
 export async function fetchAnalysisJobs(
   params: { status?: string; page?: number; limit?: number } = {},
-): Promise<{ rows: AnalysisJob[]; total: number; page: number; totalPages: number }> {
+): Promise<{
+  items: AnalysisJob[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+}> {
   const qs = new URLSearchParams()
   if (params.status && params.status !== 'all') qs.set('status', params.status)
   if (params.page) qs.set('page', String(params.page))
@@ -209,7 +215,12 @@ export async function fetchApiRequests(params: {
   limit?: number
   endpoint?: string
   failed?: boolean
-} = {}): Promise<{ capacity: number; size: number; memoryBytes: number; rows: ApiRequestRow[] }> {
+} = {}): Promise<{
+  items: ApiRequestRow[]
+  capacity: number
+  size: number
+  memoryBytes: number
+}> {
   const q = new URLSearchParams()
   if (params.limit) q.set('limit', String(params.limit))
   if (params.endpoint) q.set('endpoint', params.endpoint)
@@ -219,11 +230,19 @@ export async function fetchApiRequests(params: {
   return pick(d)
 }
 
-export async function fetchApiStats(): Promise<any[]> {
+export interface ApiEndpointStat {
+  endpoint: string
+  totalRequests: number
+  successCount: number
+  failureCount: number
+  rateLimitCount: number
+  avgResponseTime: number
+}
+
+export async function fetchApiStats(): Promise<ApiEndpointStat[]> {
   const res = await apiFetch('/api/stats')
-  const d = await res.json()
-  const body = pick<any>(d)
-  return pick(body)
+  const body = pick<{ items?: ApiEndpointStat[] }>(await res.json())
+  return body.items ?? []
 }
 
 // ==================== 日志查看 ====================
@@ -292,7 +311,14 @@ export async function fetchRoster(params: {
   limit?: number
   search?: string
   changedOnly?: boolean
-}): Promise<{ rows: RosterRow[]; total: number; page: number; limit: number }> {
+}): Promise<{
+  items: RosterRow[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  ms?: number
+}> {
   const qs = new URLSearchParams()
   if (params.page) qs.set('page', String(params.page))
   if (params.limit) qs.set('limit', String(params.limit))

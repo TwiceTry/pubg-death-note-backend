@@ -70,9 +70,9 @@ export class SnipingController {
   @Get('nickname/:nickname/find')
   async find(@Param('nickname') nickname: string, @Query('q') q?: string) {
     const target = await this.sniping.findTargetByNickname(nickname);
-    if (!target || !q) return { rows: [] };
+    if (!target || !q) return { items: [] };
     const rows = await this.sniping.findSuspectsByName(target.id, q);
-    return { rows };
+    return { items: rows };
   }
 
   /** 逐场摘要（最近 N 场，每场信号数/击杀数） */
@@ -85,7 +85,7 @@ export class SnipingController {
     @Query('offset') offset?: string,
   ) {
     const target = await this.sniping.findTargetByNickname(nickname);
-    if (!target) return { nickname, rows: [] };
+    if (!target) return { nickname, items: [] };
     const rows = await this.sniping.matchSummaries(
       target.id,
       Math.min(Number(limit) || 50, 200),
@@ -93,7 +93,7 @@ export class SnipingController {
       to || undefined,
       Math.max(Number(offset) || 0, 0),
     );
-    return { nickname: target.nickname, rows };
+    return { nickname: target.nickname, items: rows };
   }
 
   /** 只取可疑 id 列表（死亡笔记列表打标用，比 board 轻得多） */
@@ -140,7 +140,7 @@ export class SnipingController {
     @Query('to') to?: string,
   ) {
     const target = await this.sniping.findTargetByNickname(nickname);
-    if (!target) return { nickname, rows: [] };
+    if (!target) return { nickname, items: [] };
     const rows = await this.sniping.board(target.id, {
       level: level || undefined,
       limit: Math.min(Number(limit) || 50, 200),
@@ -148,7 +148,7 @@ export class SnipingController {
       from: from || undefined,
       to: to || undefined,
     });
-    return { nickname: target.nickname, rows };
+    return { nickname: target.nickname, items: rows };
   }
 
   /** 单个嫌疑人详情 */
@@ -173,17 +173,17 @@ export class SnipingController {
     const row = await this.sniping.findSuspect(target.id, suspect);
     if (!row) throw new NotFoundException('未找到该嫌疑人');
     const rows = await this.sniping.evidence(target.id, row.suspectUserId, Math.min(Number(limit) || 200, 500));
-    return { suspect: row.nickname, rows };
+    return { suspect: row.nickname, items: rows };
   }
 
   /** 档位变更流 */
   @Get('nickname/:nickname/transitions')
   async transitions(@Param('nickname') nickname: string, @Query('days') days?: string) {
     const target = await this.sniping.findTargetByNickname(nickname);
-    if (!target) return { nickname, rows: [] };
+    if (!target) return { nickname, items: [] };
     const d = Number(days);
     if (days && (Number.isNaN(d) || d <= 0 || d > 90)) throw new BadRequestException('days 需为 1~90');
     const rows = await this.sniping.transitions(target.id, d || 7);
-    return { nickname: target.nickname, rows };
+    return { nickname: target.nickname, items: rows };
   }
 }

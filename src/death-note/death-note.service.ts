@@ -221,6 +221,9 @@ export class DeathNoteService {
       endDate: globalEndDate,
       page: validPage,
       pageSize,
+      // total 与 totalDays 同值：totalDays 是业务语义（总天数），
+      // total 是分页语义（分页基准），前端分页组件统一读 total
+      total: totalDays,
       totalPages,
       days: pageDays,
       ...lifetime,
@@ -327,6 +330,7 @@ export class DeathNoteService {
       endDate,
       page: 1,
       pageSize: allDates.length,
+      total: 0,
       totalPages: 1,
       days: dayData ? [dayData] : [],
       // 默认给「当天」的合计；首屏需要 KPI 显示累计（与分页接口一致），
@@ -409,6 +413,7 @@ export class DeathNoteService {
       endDate: globalEndDate,
       page: 1,
       pageSize: allDates.length,
+      total: 0,
       totalPages: 1,
       days: dayGroups,
       totalKills,
@@ -502,6 +507,7 @@ export class DeathNoteService {
       endDate: null,
       page,
       pageSize,
+      total: totalDays,
       totalPages,
       days: [],
       totalKills: 0,

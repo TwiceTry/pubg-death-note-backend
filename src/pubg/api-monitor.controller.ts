@@ -49,12 +49,12 @@ export class ApiMonitorController {
     else if (endpoint) rows = await this.detailService.getRequestsByEndpoint(endpoint, n);
     else rows = await this.detailService.getRecentRequests(n);
 
+    // 统一列表字段名 items（原 rows）；success 由全局中间件统一加
     return {
-      success: true,
+      items: rows,
       capacity: this.detailService.capacitySize,
       size: this.detailService.size,
       memoryBytes: this.detailService.memoryUsageBytes,
-      rows,
     };
   }
 
@@ -62,6 +62,7 @@ export class ApiMonitorController {
   @Get('stats')
   async stats(@Query('endpoint') endpoint?: string): Promise<Record<string, any>> {
     const data = await this.statsService.getStats(endpoint);
-    return { success: true, data };
+    // 原来是 { success, data: [...] }（data 是裸数组），改为 items
+    return { items: data };
   }
 }

@@ -114,10 +114,14 @@ export interface Task {
 
 export interface TaskListResponse {
   success: boolean
-  tasks: Task[]
+  /** 统一列表字段（原来是 tasks，各接口叫法不一：rows / data / channels…） */
+  items: Task[]
   total: number
   page: number
+  pageSize: number
   totalPages: number
+  /** 各状态条数，供页签显示数字 */
+  counts?: Record<string, number>
 }
 
 export interface TaskStatusResponse {
@@ -145,5 +149,7 @@ export interface DeathNoteRecord {
 
 export interface DeathNoteListResponse {
   success: boolean
-  data: DeathNoteRecord[]
+  /** 统一列表字段名（原 data） */
+  items: DeathNoteRecord[]
+  total: number
 }

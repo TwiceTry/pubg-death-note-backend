@@ -129,7 +129,7 @@ export function fetchSnipingBoard(
   if (params.from) qs.set('from', params.from)
   if (params.to) qs.set('to', params.to)
   const q = qs.toString()
-  return get<{ nickname: string; rows: SnipingSuspect[] }>(
+  return get<{ nickname: string; items: SnipingSuspect[] }>(
     `/sniping/nickname/${encodeURIComponent(nickname)}/board${q ? '?' + q : ''}`,
   )
 }
@@ -211,7 +211,7 @@ export function fetchSnipingMatches(
   const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) })
   if (from) qs.set('from', from)
   if (to) qs.set('to', to)
-  return get<{ nickname: string; rows: SnipingMatchSummary[] }>(
+  return get<{ nickname: string; items: SnipingMatchSummary[] }>(
     `/sniping/nickname/${encodeURIComponent(nickname)}/matches?${qs.toString()}`,
   )
 }
@@ -261,7 +261,7 @@ export interface SnipingFindRow {
 
 /** 按昵称查目标下的嫌疑人（对手查询页跳转用） */
 export function fetchSnipingFind(nickname: string, q: string) {
-  return get<{ rows: SnipingFindRow[] }>(
+  return get<{ items: SnipingFindRow[] }>(
     `/sniping/nickname/${encodeURIComponent(nickname)}/find?q=${encodeURIComponent(q)}`,
   )
 }
@@ -273,13 +273,13 @@ export function fetchSnipingSuspect(nickname: string, suspect: string) {
 }
 
 export function fetchSnipingEvidence(nickname: string, suspect: string, limit = 200) {
-  return get<{ suspect: string; rows: SnipingEvidence[] }>(
+  return get<{ suspect: string; items: SnipingEvidence[] }>(
     `/sniping/nickname/${encodeURIComponent(nickname)}/suspect/${encodeURIComponent(suspect)}/evidence?limit=${limit}`,
   )
 }
 
 export function fetchSnipingTransitions(nickname: string, days = 7) {
-  return get<{ nickname: string; rows: SnipingTransition[] }>(
+  return get<{ nickname: string; items: SnipingTransition[] }>(
     `/sniping/nickname/${encodeURIComponent(nickname)}/transitions?days=${days}`,
   )
 }

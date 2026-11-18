@@ -53,6 +53,26 @@ export class PubgTaskController {
   }
 
   /**
+   * 统一分页返回形状。
+   *
+   * 改前各接口各写各的：
+   *   tasks/list    { tasks, page, limit, total, totalPages }
+   *   nicknames     { rows,  page, limit, total }          ← 缺 totalPages
+   *   前端只能逐个记住字段名，分页组件也没法复用
+   *
+   * 现在统一为 { items, page, pageSize, total, totalPages }。
+   */
+  private paged<T>(items: T[], page: number, pageSize: number, total: number) {
+    return {
+      items,
+      page,
+      pageSize,
+      total,
+      totalPages: pageSize > 0 ? Math.ceil(total / pageSize) : 0,
+    };
+  }
+
+  /**
    * 构建任务创建成功响应
    * @param taskId 任务 ID
    * @param message 成功消息
@@ -256,8 +276,7 @@ export class PubgTaskController {
     const checkMap = new Map(checks.map((c: any) => [c.pubgId, c]));
     const ms = Date.now() - t0;
 
-    const payload = {
-      rows: rows.map((r) => {
+    const items = rows.map((r) => {
         const c: any = checkMap.get(r.pubgId);
         return {
           pubgId: r.pubgId,
@@ -267,10 +286,10 @@ export class PubgTaskController {
           lastCheckedAt: c?.lastCheckedAt ?? null,
           changeCount: c?.changeCount ?? 0,
         };
-      }),
-      total: Number(totalRow[0]?.n ?? 0),
-      page: p,
-      limit: l,
+    });
+    const payload = {
+      ...this.paged(items, p, l, Number(totalRow[0]?.n ?? 0)),
+      /** 查询耗时，供页面显示性能，不属于分页语义 */
       ms,
     };
     nicknamesCache.set(cacheKey, { at: Date.now(), value: payload });
@@ -344,13 +363,14 @@ export class PubgTaskController {
     @Query('limit') limit?: string,
     @Query('status') status?: string,
   ): Promise<Record<string, any>> {
-    const result = await this.taskService.getAllTasks(
-      Number(page) || 1,
-      Number(limit) || 20,
-      undefined,
-      status,
-    );
-    return this.successResponse(result);
+    const pageNum = Number(page) || 1;
+    const pageSize = Number(limit) || 20;
+    const result = await this.taskService.getAllTasks(pageNum, pageSize, undefined, status);
+    return this.successResponse({
+      ...this.paged(result.tasks ?? [], pageNum, pageSize, result.total ?? 0),
+      // 状态计数供页签显示，不属于分页语义
+      counts: result.counts,
+    });
   }
 
   /**
@@ -592,7 +612,8 @@ export class PubgTaskController {
   @Get('death-note/list')
   async getDeathNoteList(): Promise<Record<string, any>> {
     const deathNotes = await this.pubgDeathNoteService.getAllDeathNotes();
-    return this.successResponse({ data: deathNotes, total: deathNotes.length });
+    // 统一列表字段名 items（原 data）
+    return this.successResponse({ items: deathNotes, total: deathNotes.length });
   }
 
   // ============================================================

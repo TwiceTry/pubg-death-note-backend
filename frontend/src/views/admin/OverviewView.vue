@@ -117,7 +117,7 @@ async function reload() {
       fetchTaskList(1, 5).catch(() => null),
     ])
     if (ov?.success) stats.value = ov
-    if (tasks?.success) recentTasks.value = tasks.tasks
+    if (tasks?.success) recentTasks.value = tasks.items
   } finally {
     loading.value = false
   }

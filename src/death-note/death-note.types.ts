@@ -133,6 +133,8 @@ export interface DeathNotePaginatedResponse {
   endDate: string | null;
   page: number;
   pageSize: number;
+  /** 分页基准（= totalDays），与其它接口的分页字段保持一致 */
+  total: number;
   totalPages: number;
   days: DayMatchGroup[];
   // 终身/区间汇总统计（由后端按全部日期计算，前端优先使用，避免面板空白）

@@ -164,7 +164,7 @@ watch(targetNickname, (v) => {
     cursor.value = -1
     try {
       const res = await fetchSnipingFind(store.pageNickname, q)
-      suggestions.value = res.rows || []
+      suggestions.value = res.items || []
     } catch {
       suggestions.value = []
     } finally {
@@ -228,7 +228,7 @@ async function goSnipingBoard() {
   }
   try {
     const res = await fetchSnipingFind(store.pageNickname, q)
-    const rows = res.rows || []
+    const rows = res.items || []
     if (!rows.length) {
       toast.error(`没有找到「${q}」与你的同场记录`)
       return

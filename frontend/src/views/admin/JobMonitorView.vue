@@ -165,7 +165,7 @@ async function reload() {
       fetchAnalysisJobs({ status: filter.value, page: page.value, limit: 30 }),
     ])
     stats.value = s
-    jobs.value = list.rows
+    jobs.value = list.items
     total.value = list.total
     totalPages.value = list.totalPages
   } catch (e: any) {

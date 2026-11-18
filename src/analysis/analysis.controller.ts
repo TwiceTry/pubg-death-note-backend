@@ -66,11 +66,13 @@ export class AnalysisController {
       this.prisma.analysisJob.count({ where }),
     ]);
 
+    // 统一列表形状：items + page/pageSize/total/totalPages
     return {
-      rows,
-      total,
+      items: rows,
       page: p,
-      totalPages: Math.ceil(total / l) || 1,
+      pageSize: l,
+      total,
+      totalPages: Math.ceil(total / l) || 0,
     };
   }
 

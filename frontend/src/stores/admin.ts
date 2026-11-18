@@ -21,7 +21,7 @@ export const useAdminStore = defineStore('admin', () => {
     try {
       const data = await fetchTaskList(page, limit, status)
       if (data.success) {
-        tasks.value = data.tasks
+        tasks.value = data.items
         taskTotal.value = data.total
         taskPage.value = data.page
         taskTotalPages.value = data.totalPages
@@ -38,7 +38,7 @@ export const useAdminStore = defineStore('admin', () => {
     try {
       const data = await fetchDeathNoteList()
       if (data.success) {
-        deathNoteRecords.value = data.data
+        deathNoteRecords.value = data.items
       }
     } catch (e: any) {
       error.value = e.message

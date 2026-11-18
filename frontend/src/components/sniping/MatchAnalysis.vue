@@ -383,7 +383,7 @@ async function loadMore() {
   loadingMore.value = true
   try {
     const res = await fetchSnipingMatches(props.nickname, PAGE, props.from, props.to, offset.value)
-    const more = res.rows || []
+    const more = res.items || []
     const seen = new Set(rows.value.map((r) => r.matchId))
     const fresh = more.filter((r) => !seen.has(r.matchId))
     if (fresh.length) rows.value.push(...fresh)
@@ -429,7 +429,7 @@ async function load() {
   loading.value = true
   try {
     const res = await fetchSnipingMatches(props.nickname, PAGE, props.from, props.to, 0)
-    rows.value = res.rows || []
+    rows.value = res.items || []
     offset.value = rows.value.length
     hasMore.value = rows.value.length >= PAGE
 
