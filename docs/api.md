@@ -330,7 +330,7 @@ GET /sniping/nickname/:nickname/board
 | 参数 | 位置 | 类型 | 默认 | 说明 |
 |---|---|---|---|---|
 | `nickname` | path | string | — | 必填 |
-| `level` | query | string | `all` | `alarm` / `watch` / `prelim` / `normal` / `all` |
+| `level` | query | string | `all` | `alarm` / `watch` / `prelim` / `normal` / `all`（**`all` 含 `normal`**，即所有被分析到的人） |
 | `limit` | query | number | 50 | 返回条数 |
 | `sort` | query | string | `llr` | `llr`(可疑度) / `recent`(最近出现) / `matches`(同场次数) |
 | `from` | query | string | — | 范围起 |

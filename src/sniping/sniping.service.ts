@@ -1316,13 +1316,18 @@ export class SnipingService {
   }
 
   async board(targetId: number, opts: { level?: string; limit?: number; sort?: string; from?: string; to?: string } = {}) {
-    // level === 'all' 表示"三类档位混在一起看"，等价于不按档位过滤（仍排除 normal）
+    // level === 'all' 表示不按档位过滤 —— 包含 normal。
+    //
+    // 原来 all 定义为「三类可疑档混合」，仍然排除 normal。问题在于：
+    // 数据量小时（比如只有 200 场）很可能一个人都没到可疑阈值，
+    // 于是四个档位全是 0，页面上什么都看不到 —— 用户会以为数据丢了。
+    // 语义上「全部」就该是全部，包含普通玩家。
     const lv = opts.level && opts.level !== 'all' ? opts.level : undefined;
     // ---- 指定时间段：列出这段时间露过面的人，档位仍用累计值 ----
     // 不重算分数：短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
     if (opts.from || opts.to) {
       const all = await this.listInRange(targetId, opts.from, opts.to);
-      const inRange = lv ? all.filter((r) => r.level === lv) : all.filter((r) => r.level !== 'normal');
+      const inRange = lv ? all.filter((r) => r.level === lv) : all;
       let list = inRange;
       const key = opts.sort || 'llr';
       list = list.sort((a, b) => {
@@ -1343,7 +1348,7 @@ export class SnipingService {
       recent: [{ lastSeenAt: 'desc' }, { llr: 'desc' }],
     };
     const rows = (await this.prisma.sniperSuspect.findMany({
-      where: { targetId, ...(lv ? { level: lv } : { level: { not: 'normal' } }) },
+      where: { targetId, ...(lv ? { level: lv } : {}) },
       orderBy: sortMap[opts.sort || 'llr'] || sortMap.llr,
       take: opts.limit ?? 50,
     })) as Array<Record<string, any>>;

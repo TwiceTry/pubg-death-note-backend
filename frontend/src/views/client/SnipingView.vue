@@ -50,29 +50,10 @@
             ]"
             @update:model-value="(v) => setView(v as 'person' | 'match')"
           />
-          <div class="hero-stats">
-            <AppStat
-              :value="counts.alarm || 0"
-              label="高度可疑"
-              tone="alarm"
-              clickable
-              @click="changeLevel('alarm')"
-            />
-            <AppStat
-              :value="counts.watch || 0"
-              label="中度可疑"
-              tone="watch"
-              clickable
-              @click="changeLevel('watch')"
-            />
-            <AppStat
-              :value="counts.prelim || 0"
-              label="轻度可疑"
-              tone="prelim"
-              clickable
-              @click="changeLevel('prelim')"
-            />
-          </div>
+          <!-- 这里原来放三个 AppStat（高度/中度/轻度可疑人数），
+               但下方档位 tabs 已经带了同样的数字 + 档位色 + 可点击，
+               同一组数字在一屏里出现两次，反而显得乱。
+               删掉，右上角只留视图切换。 -->
         </template>
       </AppPageHead>
 
@@ -225,7 +206,6 @@ import LevelTag from '@/components/sniping/LevelTag.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppPageHead from '@/components/ui/AppPageHead.vue'
 import AppSegmented from '@/components/ui/AppSegmented.vue'
-import AppStat from '@/components/ui/AppStat.vue'
 import {
   levelColor,
   levelHint,
@@ -243,7 +223,16 @@ const route = useRoute()
 
 /** tab 上的数字：'all' 显示三类之和，其余取对应档位的计数 */
 function tabCount(key: string) {
-  if (key === 'all') return (counts.value.alarm || 0) + (counts.value.watch || 0) + (counts.value.prelim || 0)
+  // 「全部」= 所有被分析到的人，包含 normal。
+  // 原来只算三类可疑档，数据量小时（没人达到阈值）会显示「全部 0」，
+  // 而库里其实有几十个 normal —— 页面看起来像坏了。
+  if (key === 'all')
+    return (
+      (counts.value.alarm || 0) +
+      (counts.value.watch || 0) +
+      (counts.value.prelim || 0) +
+      (counts.value.normal || 0)
+    )
   return (counts.value as any)[key] || 0
 }
 
@@ -405,6 +394,10 @@ async function reloadAll() {
     if (c.alarm) level.value = 'alarm'
     else if (c.watch) level.value = 'watch'
     else if (c.prelim) level.value = 'prelim'
+    // 三个可疑档都是 0（数据量小、没人达到阈值）—— 落到「全部」，
+    // 至少能看到 normal 玩家。原来没有这个 else，level 停在 alarm，
+    // 四个 tab 全 0、列表永远空，用户只会以为数据丢了。
+    else level.value = 'all'
   }
   await loadLevel()
 }
