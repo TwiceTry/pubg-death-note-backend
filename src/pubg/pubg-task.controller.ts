@@ -155,7 +155,7 @@ export class PubgTaskController {
     const rows = await this.pubgMatchService.getLocalMatchStats();
     const sum = (k: string) => rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
     return this.successResponse({
-      rows,
+      items: rows,
       totalDates: rows.length,
       totalFiles: sum('matchFiles'),
       totalInDb: sum('inDb'),
@@ -174,7 +174,7 @@ export class PubgTaskController {
   @Get('local-matches/:date')
   async localMatchDetail(@Param('date') date: string) {
     const rows = await this.pubgMatchService.getLocalMatchDetail(date);
-    return this.successResponse({ date, rows });
+    return this.successResponse({ date, items: rows });
   }
 
   /**
@@ -308,7 +308,7 @@ export class PubgTaskController {
     );
     return this.successResponse({
       pubgId,
-      rows: rows.map((r) => ({
+      items: rows.map((r) => ({
         nickname: r.nickname,
         isCurrent: r.isCurrent === 1 || r.isCurrent === true,
         firstSeenAt: toIsoString(r.firstSeenAt),
@@ -589,14 +589,16 @@ export class PubgTaskController {
     return this.successResponse({
       nickname: user.name,
       userId: user.id,
-      total,
+      // 统一列表/分页字段
+      items: rows,
       page: p,
-      totalPages: Math.ceil(total / l) || 1,
+      pageSize: l,
+      total,
+      totalPages: Math.ceil(total / l) || 0,
       facets,
       hasSnipingTarget: !!target,
       isGenerated: !!gen?.isGenerated,
       counts: counts || {},
-      rows,
     });
   }
 

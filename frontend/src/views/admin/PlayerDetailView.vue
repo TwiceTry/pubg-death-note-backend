@@ -335,7 +335,7 @@ async function reload() {
       wins: onlyWins.value || undefined,
     })
     if (d.success) {
-      rows.value = d.rows
+      rows.value = d.items
       if (d.counts) counts.value = d.counts
       if ((d as any).facets) facets.value = (d as any).facets
       totalPages.value = d.totalPages

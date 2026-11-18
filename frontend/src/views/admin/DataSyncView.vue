@@ -104,7 +104,7 @@
             清空
           </button>
           <span class="dim-note">
-            显示 {{ filteredDays.length }} / {{ local.rows.length }} 天
+            显示 {{ filteredDays.length }} / {{ local.items.length }} 天
           </span>
         </div>
 
@@ -191,7 +191,7 @@ const onlyIssue = ref(false)
 const dayKeyword = ref('')
 
 const filteredDays = computed(() => {
-  const rows = local.value?.rows || []
+  const rows = local.value?.items || []
   const kw = dayKeyword.value.trim()
   return rows.filter((d) => {
     if (dayFrom.value && d.date < dayFrom.value) return false
@@ -227,7 +227,7 @@ const matchId = ref('')
 
 // ---- 本地比赛文件 ----
 const local = ref<{
-  rows: LocalMatchDay[]
+  items: LocalMatchDay[]
   totalDates: number
   totalFiles: number
   totalInDb: number
@@ -276,7 +276,7 @@ async function toggleDay(date: string) {
   dayFiles.value = []
   try {
     const d = await fetchLocalMatchDetail(date)
-    if (d.success) dayFiles.value = d.rows
+    if (d.success) dayFiles.value = d.items
   } catch {
     dayFiles.value = []
   } finally {

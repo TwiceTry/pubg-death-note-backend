@@ -168,7 +168,7 @@ async function toggleHistory(id: string) {
   historyLoading.value = true
   try {
     const d = await fetchNicknameHistory(id)
-    history.value = d.rows || []
+    history.value = d.items || []
   } catch {
     history.value = []
   } finally {

@@ -330,7 +330,7 @@ export async function fetchRoster(params: {
 
 export async function fetchNicknameHistory(
   pubgId: string,
-): Promise<{ pubgId: string; rows: Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }> }> {
+): Promise<{ pubgId: string; items: Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }> }> {
   const res = await apiFetch(`/tasks/nicknames/${encodeURIComponent(pubgId)}/history`)
   const d = await res.json()
   return pick(d)
@@ -425,7 +425,7 @@ export interface LocalMatchDay {
 
 export async function fetchLocalMatches(): Promise<{
   success: boolean
-  rows: LocalMatchDay[]
+  items: LocalMatchDay[]
   totalDates: number
   totalFiles: number
   totalInDb: number
@@ -453,7 +453,7 @@ export interface LocalMatchFile {
 export async function fetchLocalMatchDetail(date: string): Promise<{
   success: boolean
   date: string
-  rows: LocalMatchFile[]
+  items: LocalMatchFile[]
 }> {
   const res = await apiFetch(`/tasks/local-matches/${encodeURIComponent(date)}`)
   return pick(await res.json())
@@ -510,13 +510,14 @@ export async function fetchPlayerMatches(
     success: boolean
     nickname: string
     userId: string
-    total: number
+    items: PlayerMatchRow[]
     page: number
+    pageSize: number
+    total: number
     totalPages: number
     hasSnipingTarget: boolean
     isGenerated: boolean
     counts?: Record<string, number>
-    rows: PlayerMatchRow[]
   }>
 }
 

@@ -39,7 +39,52 @@ x-admin-token: <ADMIN_API_TOKEN>
 { "statusCode": 401, "message": "Invalid or missing admin token", "error": "Unauthorized" }
 ```
 
-### 0.4 错误码
+### 0.4 列表与分页
+
+**所有返回集合的接口都用 `items` 字段**，分页接口带四个固定字段：
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [ /* ... */ ],
+    "page": 1,
+    "pageSize": 20,
+    "total": 76,
+    "totalPages": 4
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `items` | 列表数据 |
+| `page` | 当前页（从 1 开始） |
+| `pageSize` | 每页条数 |
+| `total` | 总条数 |
+| `totalPages` | 总页数 |
+
+**请求参数**统一用 `page` / `limit`：
+
+| 参数 | 说明 |
+|---|---|
+| `page` | 页码，默认 1 |
+| `limit` | 每页条数（各接口有上限，见具体说明） |
+
+> 入参是 `limit`、出参是 `pageSize` —— 前者是"要多少条"，后者是"实际每页多少条"（服务端可能夹紧上限）。
+
+**非分页列表**只返回 `{ items: [...] }`。
+
+**刻意保留语义名的例外**（这些不是「同质可替换的列表」，改成 `items` 会丢信息）：
+
+| 字段 | 接口 | 原因 |
+|---|---|---|
+| `days` | `/death-note/nickname/:nickname/matches` | 按天分组，每项含当天全部对局 |
+| `channels` | `/pubg/admin/logs/channels` | 固定枚举（4 个频道），不增长 |
+| `badges` | `/sniping/nickname/:nickname/match-badges` | 以 matchId 为键的 map，不是数组 |
+| `ids` | `/sniping/nickname/:nickname/flagged-ids` | id 集合 |
+
+### 0.5 错误码
 
 | 状态码 | 含义 | 常见原因 |
 |---|---|---|
@@ -49,7 +94,7 @@ x-admin-token: <ADMIN_API_TOKEN>
 | 404 | 资源不存在 | 昵称/DOM 未收录、日志文件不存在 |
 | 500 | 服务端错误 | 数据库异常、外部 API 失败 |
 
-### 0.5 通用参数
+### 0.6 通用参数
 
 分页接口统一使用：
 
@@ -98,7 +143,8 @@ GET /death-note/nickname/:nickname/matches
   "endDate": "2026-11-17",
   "page": 1,
   "pageSize": 30,
-  "totalPages": 1,
+  "total": 152,
+  "totalPages": 6,
   "days": [
     {
       "date": "2026-11-17",
@@ -179,15 +225,20 @@ GET /death-note/nickname/:nickname/victim/:victimNickname
 
 **响应**（无记录时）
 
+> 有记录时 `killDetails` 是数组，每项含 `matchId` / `playedAt` / `weapon` / `distance` 等击杀详情；
+> 前端用它渲染「我杀 TA 的每一场」。
+
 ```json
 {
   "success": true,
-  "message": "andySOSOS has never killed SomeGuy",
-  "userId": "account.0593fc...",
-  "nickname": "andySOSOS",
-  "targetId": "unknown",
-  "targetNickname": "SomeGuy",
-  "kills": []
+  "data": {
+    "message": "andySOSOS has never killed SomeGuy",
+    "userId": "account.0593fc...",
+    "nickname": "andySOSOS",
+    "targetId": "unknown",
+    "targetNickname": "SomeGuy",
+    "killDetails": []
+  }
 }
 ```
 
@@ -290,7 +341,7 @@ GET /sniping/nickname/:nickname/board
 ```json
 {
   "nickname": "andySOSOS",
-  "rows": [
+  "items": [
     {
       "id": 7,
       "suspectUserId": "account.b1a0...",
@@ -351,7 +402,9 @@ GET /sniping/nickname/:nickname/suspect/:suspect/evidence
 **响应**
 
 ```json
-[
+{
+  "suspect": "SB_KuKaFei",
+  "items": [
   {
     "id": 1234,
     "matchId": "6d279cea-...",
@@ -363,7 +416,8 @@ GET /sniping/nickname/:nickname/suspect/:suspect/evidence
     "targetSec": 100,
     "medianDist": 68
   }
-]
+  ]
+}
 ```
 
 字段含义：
@@ -396,7 +450,7 @@ GET /sniping/nickname/:nickname/matches
 ```json
 {
   "nickname": "andySOSOS",
-  "rows": [
+  "items": [
     {
       "matchId": "...",
       "playedAt": "...",
@@ -538,7 +592,7 @@ GET /sniping/nickname/:nickname/transitions
 ```json
 {
   "nickname": "andySOSOS",
-  "rows": [
+  "items": [
     {
       "id": 7,
       "targetId": 1,
@@ -569,9 +623,11 @@ GET /sniping/nickname/:nickname/find
 **响应**
 
 ```json
-[
-  { "suspectUserId": "account.b1a0...", "nickname": "SB_KuKaFei", "level": "alarm" }
-]
+{
+  "items": [
+    { "suspectUserId": "account.b1a0...", "nickname": "SB_KuKaFei", "level": "alarm" }
+  ]
+}
 ```
 
 ---
@@ -613,7 +669,7 @@ GET /pubg/tasks/death-note/list
 {
   "success": true,
   "total": 2,
-  "data": [
+  "items": [
     {
       "nickname": "andySOSOS",
       "userId": "account.0593fc...",
@@ -770,7 +826,7 @@ GET /pubg/tasks/local-matches
 ```json
 {
   "success": true,
-  "rows": [ { "date": "2026-11-17", "count": 14, "files": 14, "inDb": 14, "telemetry": 14, "bytes": 26123456 } ],
+  "items": [ { "date": "2026-11-17", "count": 14, "files": 14, "inDb": 14, "telemetry": 14, "bytes": 26123456 } ],
   "totalDates": 153,
   "totalFiles": 3881,
   "totalInDb": 3881,
@@ -810,7 +866,7 @@ GET /pubg/tasks/nicknames
 ```json
 {
   "success": true,
-  "rows": [
+  "items": [
     {
       "pubgId": "account.003620e3...",
       "nickname": "Toujours-Cheng",
@@ -822,7 +878,8 @@ GET /pubg/tasks/nicknames
   ],
   "total": 2410,
   "page": 1,
-  "limit": 50,
+  "pageSize": 50,
+  "totalPages": 49,
   "ms": 3
 }
 ```
@@ -854,7 +911,7 @@ GET /pubg/tasks/list
 ```json
 {
   "success": true,
-  "tasks": [
+  "items": [
     {
       "id": "cmwk4ixj...",
       "type": "death_note_incremental_update",
@@ -866,10 +923,10 @@ GET /pubg/tasks/list
     }
   ],
   "total": 42,
-  "counts": { "pending": 0, "running": 0, "completed": 40, "failed": 2 },
   "page": 1,
-  "limit": 20,
-  "totalPages": 3
+  "pageSize": 20,
+  "totalPages": 3,
+  "counts": { "pending": 0, "running": 0, "completed": 40, "failed": 2 }
 }
 ```
 
@@ -1053,8 +1110,8 @@ GET /admin/analysis/jobs
 **响应**
 
 ```json
-{ "rows": [ { "id": 1, "matchId": "...", "analyzer": "sniper", "status": "done", "error": null, "createdAt": "..." } ],
-  "total": 1499, "page": 1, "totalPages": 30 }
+{ "items": [ { "id": 1, "matchId": "...", "analyzer": "sniper", "status": "done", "error": null, "createdAt": "..." } ],
+  "total": 1499, "page": 1, "pageSize": 50, "totalPages": 30 }
 ```
 
 ### 6.3 重试单个
@@ -1131,7 +1188,7 @@ GET /pubg/api/requests
   "capacity": 500,
   "size": 128,
   "memoryBytes": 61440,
-  "rows": [
+  "items": [
     {
       "id": 128,
       "requestTime": "2026-11-18T07:00:16.954Z",
@@ -1164,7 +1221,7 @@ GET /pubg/api/stats
 ```json
 {
   "success": true,
-  "data": [
+  "items": [
     { "endpoint": "player", "totalRequests": 16, "successCount": 16, "failureCount": 0,
       "rateLimitCount": 0, "avgResponseTime": 430 }
   ]
