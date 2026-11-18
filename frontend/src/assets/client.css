@@ -21,9 +21,22 @@
   --c-brand-strong: #ff8c00;
   --c-brand-weak: #ffd479;
   --c-brand-bg: rgba(255, 165, 0, 0.14);
+  /* 品牌色的半透明变体：描边 / hover 底 */
+  --c-brand-border: rgba(255, 165, 0, 0.3);
+  --c-brand-hover: rgba(255, 165, 0, 0.2);
 
   /* 负向（死亡 / 错误）：与 --c-alarm（可疑）语义不同，原来都写 #ff4757 */
   --c-negative: #ff4757;
+  --c-negative-bg: rgba(255, 71, 87, 0.14);
+
+  /* 成功 / 链接的浅底（与 --c-alarm-bg 同一套用法） */
+  --c-ok-bg: rgba(46, 213, 115, 0.14);
+  --c-link-bg: rgba(106, 176, 255, 0.14);
+
+  /* 半透明表面：深色底上做层次，比写死 rgba 更好调 */
+  --c-surface-1: rgba(255, 255, 255, 0.03);
+  --c-surface-2: rgba(255, 255, 255, 0.05);
+  --c-surface-3: rgba(255, 255, 255, 0.08);
 
   /* 文本（3 级） */
   --c-text-1: #e6e6e6;
@@ -162,9 +175,9 @@ h1 {
   flex: 1;
   min-width: 120px;
   padding: 10px 15px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 165, 0, 0.3);
-  color: #ccc;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-brand-border);
+  color: var(--c-text-1);
   cursor: pointer;
   font-family: 'Roboto Condensed', sans-serif;
   font-size: var(--fs-body-sm);
@@ -176,7 +189,7 @@ h1 {
 }
 
 .tab:hover {
-  background: rgba(255, 165, 0, 0.2);
+  background: var(--c-brand-hover);
 }
 
 .tab.active {
@@ -188,7 +201,7 @@ h1 {
 .panel {
   display: none;
   background: rgba(20, 20, 20, 0.9);
-  border: 1px solid rgba(255, 165, 0, 0.2);
+  border: 1px solid var(--c-brand-hover);
   border-radius: 4px;
   padding: 20px;
 }
@@ -202,7 +215,7 @@ h1 {
   padding: 15px;
   margin-bottom: 15px;
   background: rgba(255, 165, 0, 0.08);
-  border: 1px dashed rgba(255, 165, 0, 0.3);
+  border: 1px dashed var(--c-brand-border);
   border-radius: 4px;
 }
 
@@ -235,7 +248,7 @@ input[type="date"] {
   width: 100%;
   padding: 10px 12px;
   background: rgba(0, 0, 0, 0.5);
-  border: 1px solid rgba(255, 165, 0, 0.3);
+  border: 1px solid var(--c-brand-border);
   border-radius: 2px;
   color: #fff;
   font-size: var(--fs-body);
@@ -247,7 +260,7 @@ input[type="text"]:focus,
 input[type="date"]:focus {
   outline: none;
   border-color: var(--c-brand);
-  box-shadow: 0 0 5px rgba(255, 165, 0, 0.3);
+  box-shadow: 0 0 5px var(--c-brand-border);
 }
 
 .victim-buttons {
@@ -266,7 +279,7 @@ input[type="date"]:focus {
   margin-top: 15px;
   padding: 15px;
   background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 165, 0, 0.2);
+  border: 1px solid var(--c-brand-hover);
   border-radius: 4px;
   display: block;
 }
@@ -310,14 +323,14 @@ input[type="date"]:focus {
 .calendar-range-btn.awaiting {
   border-color: var(--c-link);
   color: var(--c-link);
-  background: rgba(106, 176, 255, 0.14);
+  background: var(--c-link-bg);
   animation: rangePulse 1.2s ease-in-out infinite;
 }
 /* ④ 区间已完成（点它可清除） */
 .calendar-range-btn.done {
   border-color: var(--c-ok);
   color: var(--c-ok);
-  background: rgba(46, 213, 115, 0.14);
+  background: var(--c-ok-bg);
 }
 @keyframes rangePulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(106, 176, 255, 0.5); }
@@ -378,7 +391,7 @@ input[type="date"]:focus {
 }
 
 .calendar-day:hover {
-  background: rgba(255, 165, 0, 0.2);
+  background: var(--c-brand-hover);
   border-color: var(--c-brand);
 }
 
@@ -517,7 +530,7 @@ input[type="date"]:focus {
   display: flex;
   justify-content: space-between;
   padding: 8px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--c-surface-2);
 }
 
 .stat-row:last-child {
@@ -540,7 +553,7 @@ input[type="date"]:focus {
 
 .day-card {
   background: rgba(255, 165, 0, 0.05);
-  border: 1px solid rgba(255, 165, 0, 0.2);
+  border: 1px solid var(--c-brand-hover);
   border-radius: 4px;
   margin-bottom: 12px;
   overflow: hidden;
@@ -680,7 +693,7 @@ input[type="date"]:focus {
 }
 
 .match-mode {
-  background: rgba(255, 165, 0, 0.3);
+  background: var(--c-brand-border);
   color: var(--c-brand);
   padding: 2px 6px;
   border-radius: 2px;
@@ -842,7 +855,7 @@ input[type="date"]:focus {
   padding: 15px;
   margin: 10px 0;
   background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 165, 0, 0.2);
+  border: 1px solid var(--c-brand-hover);
   border-radius: 4px;
 }
 
@@ -903,27 +916,8 @@ input[type="date"]:focus {
 
 /* ==================== 狙击榜单 ==================== */
 
-.sniper-expand-icon {
-  font-size: var(--fs-caption);
-  color: var(--c-text-2);
-  transition: transform 0.2s;
-  min-width: 20px;
-  text-align: center;
-}
-
 .sniper-details-loading,
 .sniper-details-error,
-.sniper-details-empty {
-  text-align: center;
-  padding: 20px;
-  color: var(--c-text-2);
-  font-size: var(--fs-body-sm);
-}
-
-.sniper-details-error {
-  color: var(--c-negative);
-}
-
 /* ==================== 分享链接 ==================== */
 
 /* ==================== 通用 ==================== */
@@ -965,7 +959,7 @@ input[type="date"]:focus {
   gap: 8px;
   margin-top: 15px;
   padding-top: 12px;
-  border-top: 1px solid rgba(255, 165, 0, 0.2);
+  border-top: 1px solid var(--c-brand-hover);
   flex-wrap: wrap;
 }
 
