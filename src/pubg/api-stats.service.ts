@@ -171,7 +171,12 @@ export class ApiStatsService implements OnModuleDestroy {
       } as any);
     }
 
-    if (endpoint) return merged[0] ?? null;
+    // 一律返回数组。
+    //
+    // 原来传 endpoint 时 return merged[0]（单个对象），于是 /pubg/api/stats
+    // 的 items 有时是数组、有时是对象 —— 同一个字段两种类型，前端只能靠
+    // Array.isArray 分支兜着。where 已经按 endpoint 过滤过了，
+    // merged 本身就只会是 [那一条] 或 []，不需要再取 [0]。
     return merged.sort((a, b) => b.totalRequests - a.totalRequests);
   }
 

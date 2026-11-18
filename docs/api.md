@@ -126,10 +126,10 @@ GET /death-note/nickname/:nickname/matches
 | `startDate` | query | string | 否 | 区间起（与 `endDate` 配对） |
 | `endDate` | query | string | 否 | 区间止 |
 | `page` | query | number | 否 | 分页页码（与 `pageSize` 配合，用于「最近 N 天」模式） |
-| `pageSize` | query | number | 否 | 每页天数，默认 30 |
+| `limit` | query | number | 否 | 每页天数，默认 30（旧参数名 `pageSize` 仍兼容） |
 | `lifetime` | query | `1` | 否 | 传 `1` 时 KPI 按全部历史统计 |
 
-**优先级**：`date` > `startDate/endDate` > `page/pageSize`
+**优先级**：`date` > `startDate/endDate` > `page/limit`
 
 **响应**
 

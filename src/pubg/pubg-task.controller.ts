@@ -363,8 +363,11 @@ export class PubgTaskController {
     @Query('limit') limit?: string,
     @Query('status') status?: string,
   ): Promise<Record<string, any>> {
-    const pageNum = Number(page) || 1;
-    const pageSize = Number(limit) || 20;
+    const pageNum = Math.max(Number(page) || 1, 1);
+    // 夹紧上限：原来 limit 直接透传，?limit=99999 会把整张表拉出来。
+    // nicknames 有 Math.min(...,200)、analysis/jobs 有 Math.min(...,100)，
+    // 只有这里漏了。
+    const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const result = await this.taskService.getAllTasks(pageNum, pageSize, undefined, status);
     return this.successResponse({
       ...this.paged(result.tasks ?? [], pageNum, pageSize, result.total ?? 0),

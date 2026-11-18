@@ -44,7 +44,7 @@ export async function fetchMatches(
 ): Promise<DeathNoteResponse> {
   const query = new URLSearchParams()
   if (params.page) query.set('page', String(params.page))
-  if (params.pageSize) query.set('pageSize', String(params.pageSize))
+  if (params.pageSize) query.set('limit', String(params.pageSize))
   if (params.date) query.set('date', params.date)
   if (params.startDate) query.set('startDate', params.startDate)
   if (params.endDate) query.set('endDate', params.endDate)

@@ -160,7 +160,9 @@ export class DeathNoteController {
   async getDeathNoteMatches(
     @Param('nickname') nickname: string,
     @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
+    @Query('limit') limit?: string,
+    /** 旧参数名，保留兼容（前端传了两年了，一次性改名会静默变成默认值） */
+    @Query('pageSize') pageSizeLegacy?: string,
     @Query('date') date?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
@@ -192,7 +194,7 @@ export class DeathNoteController {
         return this.successResponse(result);
       }
       
-      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(page, pageSize);
+      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(page, limit ?? pageSizeLegacy);
       
       const result = await this.deathNoteService.getDeathNotePaginated(nickname, pageNum, pageSizeNum);
       return this.successResponse(result);
