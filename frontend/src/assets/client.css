@@ -102,7 +102,6 @@
   --r-lg: 12px;
 }
 
-
 * {
   margin: 0;
   padding: 0;
@@ -395,7 +394,6 @@ input[type="date"]:focus {
   border-color: var(--c-brand);
 }
 
-
 /* 背景深浅 = 当天局数（1~4 档）。
    :not(.selected):not(.in-range) 是必须的——选中和区间是操作态，
    优先级更高，不能被局数底色盖掉。 */
@@ -484,7 +482,6 @@ input[type="date"]:focus {
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55) !important;
 }
 
-
 .calendar-day.other-month {
   opacity: 0.3;
   cursor: default;
@@ -537,17 +534,7 @@ input[type="date"]:focus {
   border-bottom: none;
 }
 
-.stat-label {
-  color: var(--c-text-2);
-  font-size: var(--fs-body-sm);
-  text-transform: uppercase;
-}
 
-.stat-value {
-  color: #fff;
-  font-weight: 700;
-  font-size: var(--fs-body);
-}
 
 /* ==================== 日期卡片 ==================== */
 
