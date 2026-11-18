@@ -81,10 +81,33 @@ export interface SnipingTransition {
   matches: number
 }
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(getApiBase() + path)
+/**
+ * 统一解包 { success, data }。
+ *
+ * 后端用 Express 中间件把所有响应包成 { success: true, data: <业务数据> }，
+ * 这里解出 data，各视图拿到的对象形状与改造前完全一致。
+ * 失败时抛错，由调用方的 catch 处理。
+ */
+async function unwrap<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-  return res.json() as Promise<T>
+  const body = await res.json()
+  if (body && typeof body === 'object' && typeof body.success === 'boolean') {
+    if (!body.success) {
+      throw new Error(body.error?.message || body.message || '请求失败')
+    }
+    // 保留 success 字段：store / 视图里还有 `if (data.success)` 这类判断，
+    // 去掉会让它们永远为 false（解包后 data 里就没有 success 了）。
+    const inner = ('data' in body ? body.data : body) ?? body
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+      return { ...inner, success: true } as T
+    }
+    return inner as T
+  }
+  return body as T
+}
+
+async function get<T>(path: string): Promise<T> {
+  return unwrap<T>(await fetch(getApiBase() + path))
 }
 
 export function fetchSnipingStatus(nickname: string, params: { from?: string; to?: string } = {}) {

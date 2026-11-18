@@ -18,6 +18,22 @@ export function getAdminToken(): string {
   return adminToken
 }
 
+/**
+ * 取出 { success, data } 里的业务数据，并保留 success 字段。
+ *
+ * 后端中间件统一包成 { success: true, data: <业务数据> }，
+ * 这里解出 data；同时补回 success —— store 里还有
+ * `if (data.success)` 这类判断，丢了会让它们永远为 false。
+ */
+function pick<T = any>(body: any): T {
+  if (!body || typeof body !== 'object') return body as T
+  const inner = 'data' in body ? body.data : body
+  if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+    return { ...inner, success: body.success !== false } as T
+  }
+  return inner as T
+}
+
 async function apiFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const res = await fetch(`${API_BASE}${url}`, {
     ...options,
@@ -47,7 +63,7 @@ export interface OverviewStats {
 
 export async function fetchOverview(): Promise<{ success: boolean } & OverviewStats> {
   const res = await apiFetch('/tasks/overview')
-  return res.json()
+  return pick(await res.json())
 }
 
 // ==================== 分析队列 ====================
@@ -92,7 +108,7 @@ export interface AnalysisStats {
 
 export async function fetchAnalysisStats(): Promise<AnalysisStats> {
   const res = await analysisFetch('/stats')
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function fetchAnalysisJobs(
@@ -103,23 +119,23 @@ export async function fetchAnalysisJobs(
   if (params.page) qs.set('page', String(params.page))
   if (params.limit) qs.set('limit', String(params.limit))
   const res = await analysisFetch(`/jobs?${qs.toString()}`)
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function retryAnalysisJob(id: string): Promise<{ success: boolean; message: string }> {
   const res = await analysisFetch(`/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function retryAllFailedJobs(): Promise<{ success: boolean; count: number; message: string }> {
   const res = await analysisFetch('/retry-failed', { method: 'POST' })
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function rebuildSnipingAnalysis(): Promise<{ taskId: string; message?: string }> {
   const res = await apiFetch('/tasks/rebuild-sniping', { method: 'POST' })
   const d = await res.json()
-  return d.data || d
+  return pick(d)
 }
 
 /** 同步本地数据：可指定玩家（不传则全局） */
@@ -131,7 +147,7 @@ export async function syncLocalMatchesForUsers(
     body: JSON.stringify({ userIds: userIds?.length ? userIds : undefined }),
   })
   const d = await res.json()
-  return d.data || d
+  return pick(d)
 }
 
 /** 新建玩家：只建记录，不调 API（昵称解析只查本地库） */
@@ -141,7 +157,7 @@ export async function initDeathNotePlayer(
   const res = await apiFetch(`/tasks/death-note/${encodeURIComponent(nickname)}/init`, {
     method: 'POST',
   })
-  return res.json()
+  return pick(await res.json())
 }
 
 // ==================== PUBG API 监控 ====================
@@ -173,7 +189,7 @@ export async function fetchApiKeys(): Promise<{
 }> {
   const res = await apiFetch('/api/keys')
   const d = await res.json()
-  return d.data || d
+  return pick(d)
 }
 
 export interface ApiRequestRow {
@@ -200,14 +216,14 @@ export async function fetchApiRequests(params: {
   if (params.failed) q.set('failed', '1')
   const res = await apiFetch(`/api/requests?${q.toString()}`)
   const d = await res.json()
-  return d.data || d
+  return pick(d)
 }
 
 export async function fetchApiStats(): Promise<any[]> {
   const res = await apiFetch('/api/stats')
   const d = await res.json()
-  const body = d.data || d
-  return body.data ?? body
+  const body = pick<any>(d)
+  return pick(body)
 }
 
 // ==================== 日志查看 ====================
@@ -225,7 +241,7 @@ export interface LogChannel {
 export async function fetchLogChannels(): Promise<LogChannel[]> {
   const res = await apiFetch('/admin/logs/channels')
   const d = await res.json()
-  const body = d.data || d
+  const body = pick<any>(d)
   return body.channels ?? []
 }
 
@@ -257,7 +273,7 @@ export async function readLog(params: {
   if (params.q) q.set('q', params.q)
   const res = await apiFetch(`/admin/logs/read?${q.toString()}`)
   const d = await res.json()
-  return d.data || d
+  return pick(d)
 }
 
 // ==================== 玩家名册 ====================
@@ -283,7 +299,7 @@ export async function fetchRoster(params: {
   if (params.search) qs.set('search', params.search)
   if (params.changedOnly) qs.set('changedOnly', 'true')
   const res = await apiFetch(`/tasks/nicknames?${qs.toString()}`)
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function fetchNicknameHistory(
@@ -291,7 +307,7 @@ export async function fetchNicknameHistory(
 ): Promise<{ pubgId: string; rows: Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }> }> {
   const res = await apiFetch(`/tasks/nicknames/${encodeURIComponent(pubgId)}/history`)
   const d = await res.json()
-  return d.data || d
+  return pick(d)
 }
 
 // ==================== 定时任务 ====================
@@ -333,7 +349,7 @@ export async function fetchScheduledTasks(): Promise<{
   users: ScheduledUser[]
 }> {
   const res = await scheduledFetch('/tasks')
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function updateScheduledTask(
@@ -350,7 +366,7 @@ export async function updateScheduledTask(
     method: 'PUT',
     body: JSON.stringify(patch),
   })
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function runScheduledTask(
@@ -359,7 +375,7 @@ export async function runScheduledTask(
   const res = await scheduledFetch(`/tasks/${encodeURIComponent(type)}/run`, {
     method: 'POST',
   })
-  return res.json()
+  return pick(await res.json())
 }
 
 // ==================== 任务管理 ====================
@@ -369,7 +385,7 @@ export async function reparseSingleMatch(matchId: string): Promise<{ success: bo
   const res = await apiFetch(`/tasks/telemetry/reparse/match/${encodeURIComponent(matchId)}`, {
     method: 'POST',
   })
-  return res.json()
+  return pick(await res.json())
 }
 
 export interface LocalMatchDay {
@@ -394,7 +410,7 @@ export async function fetchLocalMatches(): Promise<{
   range?: { from: string; to: string } | null
 }> {
   const res = await apiFetch('/tasks/local-matches')
-  return res.json()
+  return pick(await res.json())
 }
 
 export interface LocalMatchFile {
@@ -414,7 +430,7 @@ export async function fetchLocalMatchDetail(date: string): Promise<{
   rows: LocalMatchFile[]
 }> {
   const res = await apiFetch(`/tasks/local-matches/${encodeURIComponent(date)}`)
-  return res.json()
+  return pick(await res.json())
 }
 
 export interface PlayerMatchRow {
@@ -464,7 +480,7 @@ export async function fetchPlayerMatches(
   const res = await apiFetch(
     `/tasks/player/${encodeURIComponent(nickname)}/matches?${qs.toString()}`,
   )
-  return res.json() as Promise<{
+  return pick(await res.json()) as Promise<{
     success: boolean
     nickname: string
     userId: string
@@ -480,7 +496,7 @@ export async function fetchPlayerMatches(
 
 export async function deleteDeathNote(nickname: string): Promise<{ success: boolean; generations: number }> {
   const res = await apiFetch(`/tasks/death-note/${encodeURIComponent(nickname)}`, { method: 'DELETE' })
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function fetchTaskList(
@@ -491,29 +507,29 @@ export async function fetchTaskList(
   const qs = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (status && status !== 'all') qs.set('status', status)
   const res = await apiFetch(`/tasks/list?${qs.toString()}`)
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function fetchTaskStatus(taskId: string): Promise<TaskStatusResponse> {
   const res = await apiFetch(`/tasks/${taskId}`)
-  return res.json()
+  return pick(await res.json())
 }
 
 // ==================== 数据同步 ====================
 
 export async function syncLocalMatches(): Promise<CreateTaskResponse> {
   const res = await apiFetch('/tasks/sync-local-matches', { method: 'POST' })
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function reparseMatch(matchId: string): Promise<CreateTaskResponse> {
   const res = await apiFetch(`/tasks/telemetry/reparse/match/${matchId}`, { method: 'POST' })
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function reparseAll(): Promise<CreateTaskResponse> {
   const res = await apiFetch('/tasks/reparse/all', { method: 'POST' })
-  return res.json()
+  return pick(await res.json())
 }
 
 // ==================== 死亡笔记管理 ====================
@@ -524,7 +540,7 @@ export async function generateDeathNote(nickname: string): Promise<CreateTaskRes
     const data = await res.json()
     throw new Error(data.message || data.error || '操作失败')
   }
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function incrementalUpdate(nickname: string): Promise<CreateTaskResponse> {
@@ -533,7 +549,7 @@ export async function incrementalUpdate(nickname: string): Promise<CreateTaskRes
     const data = await res.json()
     throw new Error(data.message || data.error || '操作失败')
   }
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function forceGenerate(nickname: string): Promise<CreateTaskResponse> {
@@ -542,10 +558,10 @@ export async function forceGenerate(nickname: string): Promise<CreateTaskRespons
     const data = await res.json()
     throw new Error(data.message || data.error || '操作失败')
   }
-  return res.json()
+  return pick(await res.json())
 }
 
 export async function fetchDeathNoteList(): Promise<DeathNoteListResponse> {
   const res = await apiFetch('/tasks/death-note/list')
-  return res.json()
+  return pick(await res.json())
 }

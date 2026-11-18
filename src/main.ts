@@ -77,6 +77,42 @@ async function bootstrap() {
   app.useStaticAssets(publicPath);
   app.setGlobalPrefix('api/v1');
 
+  // 统一响应格式：{ success, data }
+  //
+  // 各 controller 原来各写各的：sniping / admin-scheduled / admin-analysis
+  // 连 success 都没有，前端只能靠 `d.data || d` 兜着。
+  //
+  // 这里劫持 res.json 统一包装。为什么不用 NestInterceptor：
+  // 本项目 node_modules 里的 rxjs 只有 dist/cjs，缺 types，
+  // 直接 import rxjs 会编译失败（运行没问题，是包不完整）。
+  // Express 中间件不依赖 rxjs，效果等价。
+  app.use((req: any, res: any, next: any) => {
+    const original = res.json.bind(res);
+    res.json = (body: any) => {
+      // 非对象 / Buffer 原样返回
+      if (!body || typeof body !== 'object' || Buffer.isBuffer(body)) {
+        return original(body);
+      }
+      // 已有统一格式，不再套
+      if (typeof body.success === 'boolean' && ('data' in body || 'error' in body)) {
+        return original(body);
+      }
+      // NestJS 的异常响应（带 statusCode）原样返回，避免被包成 success
+      if ('statusCode' in body) {
+        return original(body);
+      }
+      // 老接口手写了 success：剥出来当外层，其余作为 data
+      if (typeof body.success === 'boolean') {
+        const { success, ...rest } = body;
+        return original({ success, data: rest });
+      }
+      // 普通对象：整体作为 data
+      return original({ success: true, data: body });
+    };
+    next();
+  });
+
+
   const httpAdapter = app.getHttpAdapter();
   // SPA 回退：客户端的子路由（如 /n/:nickname/victim、/n/:nickname/sniping）也必须能直接打开，
   // 否则刷新或分享深链会 404。这里统一用通配匹配。

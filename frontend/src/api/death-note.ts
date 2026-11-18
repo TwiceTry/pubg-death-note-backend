@@ -10,6 +10,26 @@ function getApiBase(): string {
   return window.location.origin + '/api/v1'
 }
 
+/**
+ * 统一解包 { success, data }（后端中间件统一包装）。
+ */
+async function unwrap<T = any>(res: Response): Promise<T> {
+  const body = await res.json()
+  if (body && typeof body === 'object' && typeof body.success === 'boolean') {
+    if (!body.success) {
+      throw new Error(body.error?.message || body.message || '请求失败')
+    }
+    // 保留 success 字段：store / 视图里还有 `if (data.success)` 这类判断，
+    // 去掉会让它们永远为 false（解包后 data 里就没有 success 了）。
+    const inner = ('data' in body ? body.data : body) ?? body
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+      return { ...inner, success: true } as T
+    }
+    return inner as T
+  }
+  return body as T
+}
+
 export async function fetchMatches(
   nickname: string,
   params: {
@@ -33,35 +53,35 @@ export async function fetchMatches(
   const qs = query.toString()
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/matches${qs ? '?' + qs : ''}`
   const res = await fetch(url)
-  return res.json()
+  return unwrap(res)
 }
 
 export async function fetchAvailableDates(nickname: string): Promise<AvailableDatesResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/available-dates`
   const res = await fetch(url)
-  return res.json()
+  return unwrap(res)
 }
 
 export async function fetchSnipers(nickname: string): Promise<SnipersResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/snipers`
   const res = await fetch(url)
-  return res.json()
+  return unwrap(res)
 }
 
 export async function fetchVictimHistory(nickname: string, victimNickname: string): Promise<VictimHistoryResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/victim/${encodeURIComponent(victimNickname)}`
   const res = await fetch(url)
-  return res.json()
+  return unwrap(res)
 }
 
 export async function fetchKilledBy(nickname: string, killerNickname: string): Promise<VictimHistoryResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/killed-by/${encodeURIComponent(killerNickname)}`
   const res = await fetch(url)
-  return res.json()
+  return unwrap(res)
 }
 
 export async function fetchGameDataI18n(): Promise<GameDataI18nResponse> {
   const url = `${getApiBase()}/death-note/i18n/game-data`
   const res = await fetch(url)
-  return res.json()
+  return unwrap(res)
 }
