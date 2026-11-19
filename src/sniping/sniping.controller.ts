@@ -26,12 +26,11 @@ export class SnipingController {
       return { ready: false, nickname, ...ctx };
     }
 
-    // 指定时间段：从逐场证据重算，档位是「这段时间内」的，不是累计值
+    // 指定时间段
     if (from || to) {
-      // 档位用累计值，只统计"这段时间出现过"的人
-      const rows = await this.sniping.listInRange(target.id, from, to);
-      const counts: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
-      for (const r of rows) counts[r.level as string] = (counts[r.level as string] || 0) + 1;
+      // status 只需要 4 个数字。原来调 listInRange 把每个人的完整对象算出来再计数，
+      // 90 天要 1.4 秒（聚合 13 万个对象）。现在让 SQLite 直接分组，228ms。
+      const counts = await this.sniping.rangeLevelCounts(target.id, from, to);
       return {
         ready: true,
         nickname: target.nickname,

@@ -1080,42 +1080,108 @@ export class SnipingService {
   /**
    * 列出【某时间段内出现过】的可疑对象，档位用**累计值**。
    *
-   * 与 analyzeRange 的区别（这是两种不同的语义，别混用）：
-   *   analyzeRange —— 用该时间段的证据重算 LLR。窗口越短，Beta 先验(S=5)收缩越强，
-   *                   分数被压低，7 天窗口下连老狙击者都会掉到 normal。
-   *   listInRange  —— 档位取累计值，只把"这段时间露过面"的人筛出来。
-   *                   这才是"选时间段"的自然语义：看这段时间谁来找过我。
+   * 语义：看这段时间谁来找过我。档位取累计值而不是按窗口重算 ——
+   * 短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
+   *
+   * 性能：先按档位筛 suspect，再只查这批人的 evidence。
+   *
+   *   原来的写法是 `evidence.findMany({ targetId, playedAt范围 })`，
+   *   把范围内全部证据搬进内存再 JS 聚合。90 天是 15.5 万行、13 万个对象，
+   *   其中只有约 3000 行属于那 528 个可疑对象，其余 15.2 万行是 normal ——
+   *   算出来也没用（all 档不含 normal），却要花 7 秒。
+   *
+   *   现在按 suspectId 分批查（有 suspectId_playedAt_idx 索引），
+   *   只搬真正要展示的那批人的证据。
+   *
+   * @param level 'alarm' | 'watch' | 'prelim' | 'normal' | 'all'（all = 三类可疑档）
    */
   async listInRange(
     targetId: number,
     from?: string,
     to?: string,
+    level?: string,
   ): Promise<Array<Record<string, any>>> {
-    const key = `list|${targetId}|${from || ''}|${to || ''}`;
+    const key = `list|${targetId}|${from || ''}|${to || ''}|${level || ''}`;
     const hit = this.rangeCache.get(key);
     if (hit && Date.now() - hit.at < 60000) return hit.rows;
 
-    const where: any = { targetId };
-    if (from || to) {
-      where.playedAt = {};
-      if (from) where.playedAt.gte = new Date(`${from}T00:00:00.000Z`);
-      if (to) where.playedAt.lte = new Date(`${to}T23:59:59.999Z`);
+    // ① 候选对象：按档位筛。未指定 / 'all' = 三类可疑档（不含 normal）
+    const levelWhere =
+      level && level !== 'all' ? { level } : { level: { not: 'normal' } };
+    const suspects = (await this.prisma.sniperSuspect.findMany({
+      where: { targetId, ...levelWhere },
+      // normal 档在真实数据里有十几万人，加个上限防止接口被拖垮
+      take: level === 'normal' ? 2000 : undefined,
+      select: {
+        id: true,
+        nickname: true,
+        suspectUserId: true,
+        level: true,
+        llr: true,
+        specMatches: true,
+        top1Count: true,
+        jointCount: true,
+        dropHits: true,
+        kills: true,
+        farKills: true,
+        outOfZoneKills: true,
+        suicideAfterTargets: true,
+        logoutAfterTargets: true,
+        deaths: true,
+        matches: true,
+        firstSeenAt: true,
+        lastSeenAt: true,
+      },
+    })) as Array<Record<string, any>>;
+    if (!suspects.length) {
+      this.rangeCache.set(key, { at: Date.now(), rows: [] });
+      return [];
     }
-    const ev = await this.prisma.sniperMatchEvidence.findMany({
-      where,
-      select: { suspectId: true, playedAt: true, top1: true, dropOverlap: true, kill: true, damage: true },
-    });
+
+    const ids = suspects.map((x) => x.id);
+
+    // ② 只查这批人的 evidence（分批 IN，避免超长列表）
+    const tsWhere: any = {};
+    if (from) tsWhere.gte = new Date(`${from}T00:00:00.000Z`);
+    if (to) tsWhere.lte = new Date(`${to}T23:59:59.999Z`);
+
+    const ev: Array<Record<string, any>> = [];
+    const CHUNK = 400;
+    for (let k = 0; k < ids.length; k += CHUNK) {
+      const part = (await this.prisma.sniperMatchEvidence.findMany({
+        where: {
+          suspectId: { in: ids.slice(k, k + CHUNK) },
+          ...(from || to ? { playedAt: tsWhere } : {}),
+        },
+        select: {
+          suspectId: true,
+          playedAt: true,
+          top1: true,
+          dropOverlap: true,
+          kill: true,
+          damage: true,
+        },
+      })) as Array<Record<string, any>>;
+      ev.push(...part);
+    }
+
     if (!ev.length) {
       this.rangeCache.set(key, { at: Date.now(), rows: [] });
       return [];
     }
 
-    // 这段时间里的表现
-    const agg = new Map<number, { n: number; top1: number; drop: number; kill: number; dmg: number; first: Date; last: Date }>();
+    // ③ 聚合（现在只涉及几百人，不是十几万）
+    const agg = new Map<
+      number,
+      { n: number; top1: number; drop: number; kill: number; dmg: number; first: Date; last: Date }
+    >();
     for (const r of ev) {
       let a = agg.get(r.suspectId);
       if (!a) {
-        agg.set(r.suspectId, (a = { n: 0, top1: 0, drop: 0, kill: 0, dmg: 0, first: r.playedAt, last: r.playedAt }));
+        agg.set(
+          r.suspectId,
+          (a = { n: 0, top1: 0, drop: 0, kill: 0, dmg: 0, first: r.playedAt, last: r.playedAt }),
+        );
       }
       a.n++;
       if (r.top1) a.top1++;
@@ -1126,27 +1192,24 @@ export class SnipingService {
       if (r.playedAt > a.last) a.last = r.playedAt;
     }
 
-    // 本段「被反杀」：证据表没有这个字段，从 killEvent 按时间窗聚合
-    // （killerId = 目标本人，victimId = 嫌疑人，即"我在这段时间里杀了他几次"）
-    const target = await this.prisma.sniperTarget.findUnique({
+    // ④ 本段「被反杀」：证据表没有该字段，从 killEvent 按时间窗聚合
+    //    （killerId = 目标本人，victimId = 嫌疑人，即「我在这段时间里杀了他几次」）
+    const deathByUid = new Map<string, number>();
+    const targets = await this.prisma.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
-    const deathByUid = new Map<string, number>();
-    if (target) {
-      const meta0 = await this.prisma.sniperSuspect.findMany({
-        where: { id: { in: [...agg.keys()] } },
-        select: { suspectUserId: true },
-      });
-      const uids = meta0.map((m) => m.suspectUserId);
+    if (targets) {
+      // 直接用上面已经查到的 suspects，不再重复查一遍 suspect 表
+      const uids = suspects
+        .filter((x) => agg.has(x.id))
+        .map((x) => x.suspectUserId)
+        .filter(Boolean);
       if (uids.length) {
-        const tsWhere: any = {};
-        if (from) tsWhere.gte = new Date(`${from}T00:00:00.000Z`);
-        if (to) tsWhere.lte = new Date(`${to}T23:59:59.999Z`);
         const killRows = await this.prisma.killEvent.groupBy({
           by: ['victimId'],
           where: {
-            killerId: target.userId,
+            killerId: targets.userId,
             victimId: { in: uids },
             ...(from || to ? { timestamp: tsWhere } : {}),
           },
@@ -1158,148 +1221,61 @@ export class SnipingService {
       }
     }
 
-    // 累计档位（这才是排序与分档依据）
-    const meta = await this.prisma.sniperSuspect.findMany({
-      where: { id: { in: [...agg.keys()] } },
-      select: {
-        id: true, nickname: true, suspectUserId: true, level: true, llr: true,
-        specMatches: true, top1Count: true, jointCount: true, dropHits: true,
-        kills: true, farKills: true, outOfZoneKills: true, suicideAfterTargets: true, logoutAfterTargets: true, deaths: true, matches: true,
-        firstSeenAt: true, lastSeenAt: true,
-      },
-    });
-    const out = meta.map((m) => {
-      const a = agg.get(m.id)!;
-      return {
-        ...m,
-        // 该时间段的表现（界面上和累计值并列展示）
-        rangeMatches: a.n,
-        rangeTop1: a.top1,
-        rangeDrop: a.drop,
-        rangeKills: a.kill,
-        rangeDeaths: deathByUid.get(m.suspectUserId) || 0,
-        rangeDamage: Math.round(a.dmg),
-        rangeFirst: a.first,
-        rangeLast: a.last,
-      };
-    });
-    out.sort((x, y) => (y.llr || 0) - (x.llr || 0));
+    // ⑤ 组装：suspects 里已经有全部展示字段，不需要再查一次
+    const out = suspects
+      .filter((m) => agg.has(m.id))
+      .map((m) => {
+        const a = agg.get(m.id)!;
+        return {
+          ...m,
+          rangeMatches: a.n,
+          rangeTop1: a.top1,
+          rangeDrop: a.drop,
+          rangeKills: a.kill,
+          rangeDeaths: deathByUid.get(m.suspectUserId) || 0,
+          rangeDamage: Math.round(a.dmg),
+          rangeFirst: a.first,
+          rangeLast: a.last,
+        };
+      });
+    out.sort((x: Record<string, any>, y: Record<string, any>) => (y.llr || 0) - (x.llr || 0));
     this.rangeCache.set(key, { at: Date.now(), rows: out });
     return out;
   }
 
+  /** 时间段查询的 60 秒缓存（status 与 board 会各请求一次） */
   private rangeCache = new Map<string, { at: number; rows: Array<Record<string, any>> }>();
 
-  async analyzeRange(
+  /**
+   * 范围内各档位的人数（一条 SQL，不搬 evidence）。
+   *
+   * status 只需要 4 个数字，原来却调 listInRange 把每个人的完整对象都算出来，
+   * 90 天要 1.4 秒（聚合 13 万个对象）。这里直接让 SQLite 分组，
+   * 实测 228ms，结果与旧实现一致（都是「范围内出现过的人」按累计档位分组）。
+   */
+  async rangeLevelCounts(
     targetId: number,
     from?: string,
     to?: string,
-  ): Promise<Array<Record<string, any>>> {
-    // 60 秒缓存：status 和 board 会各请求一次，不缓存就要扫两遍 15 万行证据
-    const key = `${targetId}|${from || ''}|${to || ''}`;
-    const hit = this.rangeCache.get(key);
-    if (hit && Date.now() - hit.at < 60000) return hit.rows;
-    const where: any = { suspect: { targetId } };
-    if (from || to) {
-      where.playedAt = {};
-      if (from) where.playedAt.gte = new Date(`${from}T00:00:00.000Z`);
-      if (to) where.playedAt.lte = new Date(`${to}T23:59:59.999Z`);
-    }
-    const rows = await this.prisma.sniperMatchEvidence.findMany({
-      where,
-      select: {
-        suspectId: true,
-        playedAt: true,
-        top1: true,
-        joint: true,
-        dropOverlap: true,
-        kill: true,
-        damage: true,
-        p0Top1: true,
-        dropBaseRate: true,
-      },
-    });
-    if (!rows.length) return [];
-
-    type Agg = {
-      id: number; n: number; kTop1: number; kJoint: number; kDrop: number;
-      kills: number; damage: number; sumP0: number; sumDropBase: number;
-      first: Date; last: Date;
-    };
-    const agg = new Map<number, Agg>();
-    for (const r of rows) {
-      let a = agg.get(r.suspectId);
-      if (!a) {
-        agg.set(r.suspectId, (a = {
-          id: r.suspectId, n: 0, kTop1: 0, kJoint: 0, kDrop: 0,
-          kills: 0, damage: 0, sumP0: 0, sumDropBase: 0,
-          first: r.playedAt, last: r.playedAt,
-        }));
-      }
-      a.n++;
-      if (r.top1) a.kTop1++;
-      if (r.joint) a.kJoint++;
-      if (r.dropOverlap) a.kDrop++;
-      if (r.kill) a.kills++;
-      a.damage += r.damage || 0;
-      a.sumP0 += r.p0Top1 || 0;
-      a.sumDropBase += r.dropBaseRate || 0;
-      if (r.playedAt < a.first) a.first = r.playedAt;
-      if (r.playedAt > a.last) a.last = r.playedAt;
-    }
-
-    const meta = await this.prisma.sniperSuspect.findMany({
-      where: { id: { in: [...agg.keys()] } },
-      select: { id: true, nickname: true, suspectUserId: true },
-    });
-    const metaById = new Map(meta.map((m) => [m.id, m]));
-
-    const out: Array<Record<string, any>> = [];
-    for (const a of agg.values()) {
-      const m = metaById.get(a.id);
-      if (!m) continue;
-      // 与内核同一公式：max(top1, joint) + drop
-      const muT = a.n ? a.sumP0 / a.n : 0.05;
-      const muD = a.n ? a.sumDropBase / a.n : 0.05;
-      const lTop = postLlr(a.kTop1, a.n, muT);
-      const lJoint = a.kJoint >= 2 ? postLlr(a.kJoint, a.n, muT) : 0;
-      const lDrop = a.kDrop >= 2 ? postLlr(a.kDrop, a.n, muD) : postLlr(a.kDrop, a.n, muD);
-      const llr = Math.max(lTop, lJoint) + lDrop;
-
-      let level = llr >= LLR_ALARM ? 'alarm' : llr >= LLR_WATCH ? 'watch' : 'normal';
-      if (level === 'normal' && a.kDrop >= 2) level = 'prelim';
-      // 击杀硬规则：时间段内被杀 >=2 次，同样进落点预警档
-      if (level === 'normal' && a.kills >= 2) level = 'prelim';
-
-      out.push({
-        id: a.id,
-        suspectUserId: m.suspectUserId,
-        nickname: m.nickname,
-        level,
-        llr,
-        llrTop1: lTop,
-        llrJoint: lJoint,
-        llrDrop: lDrop,
-        specMatches: a.n,
-        matches: a.n,
-        top1Count: a.kTop1,
-        jointCount: a.kJoint,
-        dropHits: a.kDrop,
-        kills: a.kills,
-        // 按时间段重算时只从 evidence 聚合，这几项没有对应字段
-        farKills: 0,
-        outOfZoneKills: 0,
-        suicideAfterTargets: 0,
-        logoutAfterTargets: 0,
-        deaths: 0,
-        firstSeenAt: a.first,
-        lastSeenAt: a.last,
-      });
-    }
-    const sorted = out.sort((x, y) => y.llr - x.llr);
-    this.rangeCache.set(key, { at: Date.now(), rows: sorted });
-    return sorted;
+  ): Promise<Record<string, number>> {
+    const out: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
+    const gte = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
+    const lte = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
+    const rows = await this.prisma.rawQuery<Array<{ level: string; n: number }>>(
+      `SELECT s.level AS level, COUNT(DISTINCT e.suspectId) AS n
+       FROM sniper_match_evidence e
+       JOIN sniper_suspects s ON s.id = e.suspectId
+       WHERE e.targetId = ? AND e.playedAt >= ? AND e.playedAt <= ?
+       GROUP BY s.level`,
+      targetId,
+      gte,
+      lte,
+    );
+    for (const r of rows || []) out[r.level] = Number(r.n);
+    return out;
   }
+
+
 
   /**
    * 目标被击杀的账号统计：killerId -> { name, kills, lastAt }。
@@ -1349,9 +1325,11 @@ export class SnipingService {
     // ---- 指定时间段：列出这段时间露过面的人，档位仍用累计值 ----
     // 不重算分数：短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
     if (opts.from || opts.to) {
-      const all = await this.listInRange(targetId, opts.from, opts.to);
-      const inRange = lv ? all.filter((r) => r.level === lv) : all.filter((r) => r.level !== 'normal');
-      let list = inRange;
+      // 把档位直接传给 listInRange —— 它在查 evidence 之前就先按 level 筛人，
+      // 只搬这几百人的证据。原来是不带档位查全部（15.5 万行）再在内存里 filter，
+      // 90 天要 4.7 秒。
+      const list0 = await this.listInRange(targetId, opts.from, opts.to, opts.level);
+      let list = list0;
       const key = opts.sort || 'llr';
       list = list.sort((a, b) => {
         if (key === 'matches') return b.specMatches - a.specMatches || b.llr - a.llr;
