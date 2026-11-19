@@ -401,24 +401,28 @@ input[type="date"]:focus {
    优先级更高，不能被局数底色盖掉。 */
 /* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
    否则会出现「打了 1 局的日子比没打的日子还暗」。 */
-.calendar-day.load-1:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
+.calendar-day.load-1:not(.selected) {
   background: rgba(88, 148, 255, 0.16);
-  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
-  border-color: rgba(88, 148, 255, 0.45);
 }
-.calendar-day.load-2:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
+.calendar-day.load-2:not(.selected) {
   background: rgba(88, 148, 255, 0.27);
-  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
-  border-color: rgba(88, 148, 255, 0.45);
 }
-.calendar-day.load-3:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
+.calendar-day.load-3:not(.selected) {
   background: rgba(88, 148, 255, 0.38);
-  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
-  border-color: rgba(88, 148, 255, 0.45);
 }
-.calendar-day.load-4:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
+.calendar-day.load-4:not(.selected) {
   background: rgba(88, 148, 255, 0.52);
-  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
+}
+
+/* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚。
+   只改边框，不动背景 —— 区间选择时局数深浅必须保留，
+   否则「这几天里哪天打得多」就看不出来了。
+   排除区间三态是为了不盖掉它们各自的白描边
+   （两者特异性相同，靠 :not 让位）。 */
+.calendar-day.load-1:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-2:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
   border-color: rgba(88, 148, 255, 0.45);
 }
 
