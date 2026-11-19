@@ -3,6 +3,7 @@ import { gunzipSync, gzipSync } from 'zlib';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
+import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot, OnlineState } from './core/online';
 import type { SprtConfig } from './core/sprt';
@@ -815,33 +816,30 @@ export class SnipingService {
     for (const s of touched) {
       const before = prevNickname.get(s.userId);
       if (before === s.nickname) continue;
-      // 先把该 id 的旧「当前」标记清掉，再写新行。
-      // isCurrent 保证每个 pubgId 只有一行，名册页就不用再对 13 万行做子查询了。
-      if (before !== undefined) {
-        nicknameOps.push(
-          this.prisma.nicknameHistory.updateMany({
-            where: { pubgId: s.userId, isCurrent: true },
-            data: { isCurrent: false },
-          }),
-        );
-      }
       // 用比赛时间而不是"解析时间"：后者会让所有昵称的 lastSeenAt
       // 都变成同一次解析的时刻，重名时无法判断谁先改的名。
       // 同时用 MAX/MIN 保证单调——重放老比赛不会把时间戳改回去。
+      //
+      // 注意这里**不再**自己置 isCurrent=1：
+      // 新行先按 0 写入，紧接着由 refreshCurrentNicknameOps 按「lastSeenAt 最大」
+      // 统一裁决谁是当前昵称。原来的写法有两个问题（见 nickname-history.util.ts）：
+      //   · 清零条件是「本 target 是否见过他」，多 target 场景下会漏清 → 两行都 1
+      //   · rawExecute 返回普通 Promise，脱离事务，与清零没有先后保证
       nicknameOps.push(
-        this.prisma.rawExecute(
+        this.prisma.client.$executeRawUnsafe(
           `INSERT INTO nickname_history (pubgId, nickname, isCurrent, firstSeenAt, lastSeenAt)
-           VALUES (?, ?, 1, ?, ?)
+           VALUES (?, ?, 0, ?, ?)
            ON CONFLICT(pubgId, nickname) DO UPDATE SET
              firstSeenAt = MIN(nickname_history.firstSeenAt, excluded.firstSeenAt),
-             lastSeenAt  = MAX(nickname_history.lastSeenAt, excluded.lastSeenAt),
-             isCurrent   = 1`,
+             lastSeenAt  = MAX(nickname_history.lastSeenAt, excluded.lastSeenAt)`,
           s.userId,
           s.nickname,
           seen.getTime(),
           seen.getTime(),
         ),
       );
+      // 按时间重算该 id 的当前昵称（两条 SQL，进同一个事务）
+      nicknameOps.push(...refreshCurrentNicknameOps(this.prisma.client, s.userId));
     }
 
     // 档位变更（只为真正变化的少数人生成写入操作）

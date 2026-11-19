@@ -174,6 +174,39 @@ WHERE isCurrent = 1
 但证据仍挂在同一个 `suspectUserId` 上。没有历史表就永远不知道「这人以前叫什么」。
 实测 167 个重点对象里有 11 个改过名。
 
+**`isCurrent` 的判定规则（重要）**
+
+不再用「先清零、再把刚写的这行置 1」的命令式写法，而是**按时间裁决**：
+
+```sql
+-- 1) 清掉该 id 所有当前标记
+UPDATE nickname_history SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1;
+-- 2) 按 lastSeenAt 挑最新的那行（tie 用 id：后插入的胜出）
+UPDATE nickname_history SET isCurrent = 1
+WHERE pubgId = ? AND id = (
+  SELECT id FROM nickname_history WHERE pubgId = ?
+  ORDER BY lastSeenAt DESC, id DESC LIMIT 1
+);
+```
+
+这段逻辑封装在 `src/common/nickname-history.util.ts` 的
+`refreshCurrentNicknameOps()`，分析管线和改名巡检共用。
+
+**改造前踩的两个坑**：
+
+| 坑 | 后果 |
+|---|---|
+| 清零条件是「**本 target** 是否见过他」（`prevNickname` 来自 `sniper_suspects`），而这张表是**全局**的 | 同一人被两个 target 分析时，双方都认为「首次接触」，都不清零 → 两行 `isCurrent=1`。实测 31 个 pubgId 中招，且**全部**同时出现在两个 target 里 |
+| 写入用 `prisma.rawExecute()`，返回普通 Promise，塞进 `$transaction([...])` 会**立即执行而不参与事务** | 与同批次的清零操作没有先后保证 |
+
+**同一类问题还有 32 行**：`isCurrent=1` 那行的 `lastSeenAt` 并不是同 id 里最新的——
+重放老比赛时，命令式写法会把 current **倒退回旧昵称**。按时间裁决后天然不会发生
+（老昵称的 `lastSeenAt` 更早，`MAX` 保证不会被改新）。
+
+**巡检路径的一处配套修正**：原来巡检时把**旧名**的 `lastSeenAt` 也刷成 `new Date()`，
+语义错了（那是「最后一场用这个昵称的比赛时间」，不是「被发现的时刻」），
+而且会让新旧名时间戳相同、裁决只能靠 id 兜底。现在旧名只确保记录存在、不动时间戳。
+
 ### 3.4 `NicknameCheckState` — 巡检轮转进度
 
 ```
@@ -394,9 +427,14 @@ cp prisma/dev.db prisma/dev.db.bak-$(date +%Y%m%d-%H%M%S)
 ### 9.2 数据完整性检查
 
 ```sql
--- ① 每个 pubgId 应恰好一行 isCurrent=1（当前有 31 个不符 —— 历史遗留）
+-- ① 每个 pubgId 应恰好一行 isCurrent=1（当前 0 个不符）
 SELECT pubgId, SUM(isCurrent) c FROM nickname_history
 GROUP BY pubgId HAVING c <> 1;
+
+-- ①b current 指向的应是 lastSeenAt 最新的那个昵称（当前 0 个不符）
+SELECT COUNT(*) FROM nickname_history h
+WHERE h.isCurrent = 1
+  AND h.lastSeenAt < (SELECT MAX(h2.lastSeenAt) FROM nickname_history h2 WHERE h2.pubgId = h.pubgId);
 
 -- ② 有 Match 但没有 user_match（只解析未关联玩家，正常但要知道）
 SELECT COUNT(*) FROM "Match" m
@@ -469,7 +507,7 @@ npx prisma migrate deploy               # 生产
 
 | 问题 | 影响 | 现状 |
 |---|---|---|
-| **31 个 pubgId 的 `isCurrent` 不是恰好一行** | 名册页可能显示旧昵称 | 未修，可用 §9.2 的 SQL 定位 |
+| ~~31 个 pubgId 的 `isCurrent` 不是恰好一行~~ | ~~名册页可能显示旧昵称~~ | **已修**（见 §3.3）：改为按 `lastSeenAt` 裁决，存量已全量重算 |
 | `NicknameCheckState` 只覆盖 178 / 138,850 个 id | 巡检只能逐步覆盖 | 设计如此（轮转） |
 | `DeathNoteProgress.processedMatches` 是 JSON 字符串 | 无法用 SQL 查「某场是否处理过」 | 只用于进程内断点续传，不外查 |
 | `Match.dataPath` 指向的文件可能已被清理 | 重解析会失败 | 依赖 `game-data` 目录不删 |

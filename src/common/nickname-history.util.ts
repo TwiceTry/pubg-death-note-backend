@@ -1,0 +1,92 @@
+/**
+ * 昵称历史表（nickname_history）的「当前昵称」一致性工具。
+ *
+ * ## 背景
+ *
+ * 这张表是**全局**的：一个 pubgId 有多行历史昵称，但**有且只有一行**
+ * `isCurrent = 1`。名册页靠 `WHERE isCurrent = 1` 直接取当前名，
+ * 不再对 13 万行做「按时间排序取第一行」的子查询。
+ *
+ * ## 踩过的两个坑
+ *
+ * ① 清零的条件用了**局部作用域**
+ *
+ *    原来在分析管线里写：
+ *      if (before !== undefined) { 清零所有 isCurrent }   // before 来自本 target 的 suspects
+ *      INSERT ... isCurrent = 1
+ *
+ *    `before === undefined` 表达的是「**这个 target** 之前没见过他」，
+ *    而不是「数据库里没有他的记录」。于是同一个人被两个 target 分析到时，
+ *    两边都认为「首次接触」，都不清零 —— 结果两行 isCurrent 同时为 1。
+ *    实测 31 个 pubgId 中招，且它们**全部**同时出现在两个 target 里。
+ *
+ * ② 写入不在事务内
+ *
+ *    `prisma.rawExecute()` 返回普通 Promise，塞进 `$transaction([...])`
+ *    会**立即执行**而不参与事务，与同批次里的 updateMany 没有先后保证。
+ *
+ * ## 现在的规则
+ *
+ * 不再「置我刚写的那行为 1」，而是**按时间重算**：
+ *    `lastSeenAt` 最大的那行是当前昵称，相同则 `id` 大的（后插入的）胜出。
+ *
+ * 这样是**幂等 + 声明式**的：
+ *   · 多 target 先后写入 → 最后一个重算，结果正确
+ *   · 重放老比赛 → 老昵称的 lastSeenAt 更早，current 不会倒退
+ *   · 重复执行 → 结果不变
+ *
+ *   （实测原有 32 行的 `isCurrent=1` 指向了同 id 里更早的昵称 ——
+ *     就是重放老比赛把 current 顶回去导致的。）
+ */
+
+/**
+ * 返回「按时间重算某个 pubgId 当前昵称」所需的两条 SQL 操作。
+ *
+ * 返回数组可以直接展开进 `$transaction([...])`：
+ * 用的是 `client.$executeRawUnsafe`（返回 PrismaPromise），
+ * 而不是 `prisma.rawExecute`（普通 Promise，会脱离事务）。
+ *
+ * @param client PrismaService 实例或事务内的 tx
+ * @param pubgId 要重算的账号 id
+ */
+export function refreshCurrentNicknameOps(client: any, pubgId: string): any[] {
+  return [
+    // 1) 先清掉该 id 所有的当前标记
+    //    不排除任何行：哪怕上一次写错了留下两行 1，这一步也会全部归零
+    client.$executeRawUnsafe(
+      `UPDATE nickname_history SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1`,
+      pubgId,
+    ),
+    // 2) 按 lastSeenAt 挑最新的那行置 1
+    //    tie-breaker 用 id：同一毫秒写入两行时，后插入的（id 更大）算当前
+    client.$executeRawUnsafe(
+      `UPDATE nickname_history SET isCurrent = 1
+       WHERE pubgId = ?
+         AND id = (
+           SELECT id FROM nickname_history
+           WHERE pubgId = ?
+           ORDER BY lastSeenAt DESC, id DESC
+           LIMIT 1
+         )`,
+      pubgId,
+      pubgId,
+    ),
+  ];
+}
+
+/**
+ * 全量重算（运维用）：把所有 pubgId 的 isCurrent 按时间规则重新标记一遍。
+ *
+ * 13.9 万行的窗口函数大约 1~2 秒，只在数据修复时手动跑。
+ */
+export const REFRESH_ALL_CURRENT_SQL = `
+  UPDATE nickname_history
+  SET isCurrent = CASE
+    WHEN id = (
+      SELECT id FROM nickname_history h2
+      WHERE h2.pubgId = nickname_history.pubgId
+      ORDER BY h2.lastSeenAt DESC, h2.id DESC
+      LIMIT 1
+    ) THEN 1 ELSE 0
+  END
+`;

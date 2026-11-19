@@ -6,6 +6,7 @@ import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../pubg/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
+import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 
 /**
  * 单个用户的增量上限。超过就取消该任务继续下一个。
@@ -250,25 +251,37 @@ export class ScheduledTaskService implements OnModuleInit {
         // （数组式 $transaction 里混用 raw 和 upsert 时，报错会归到第一个元素上，
         //  之前那个 "Argument nickname is missing" 就是这么误导的）
         await this.prisma.client.$transaction(async (tx) => {
-          // 1) 先把该 id 现有的 current 标记清掉
-          await tx.$executeRawUnsafe(
-            `UPDATE nickname_history SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1`,
-            r.pubgId,
-          );
+          const now = new Date();
 
-          // 2) 旧名归档（可能已存在，只更新时间）
+          // 1) 旧名归档：只确保记录存在，**不动 lastSeenAt**。
+          //
+          //    原来这里写 `update: { lastSeenAt: new Date() }`，把旧名的
+          //    最后使用时间刷成了「巡检时刻」——但语义上它是「最后一次用这个
+          //    昵称打比赛的时间」。刷成 now 的后果是：旧名和新名的时间戳完全相同，
+          //    按时间裁决谁是当前昵称时就分不出高低，只能靠 id 兜底。
           await tx.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname } },
-            create: { pubgId: r.pubgId, nickname: r.nickname },
-            update: { lastSeenAt: new Date() },
+            create: {
+              pubgId: r.pubgId,
+              nickname: r.nickname,
+              firstSeenAt: now,
+              lastSeenAt: now,
+            },
+            update: {},
           });
 
-          // 3) 新名设为 current
+          // 2) 新名：lastSeenAt = now（首次观察到的时刻）
+          //    天然晚于旧名的最后一场比赛时间，所以下面的按时间裁决一定选它。
           await tx.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
-            create: { pubgId: r.pubgId, nickname: cur, isCurrent: true },
-            update: { lastSeenAt: new Date(), isCurrent: true },
+            create: { pubgId: r.pubgId, nickname: cur, firstSeenAt: now, lastSeenAt: now },
+            update: { lastSeenAt: now },
           });
+
+          // 3) 按时间裁决当前昵称（与分析管线共用同一套规则）
+          for (const op of refreshCurrentNicknameOps(tx, r.pubgId)) {
+            await op;
+          }
 
           // 4) 榜单/证据里到处在用 suspects.nickname，必须同步
           await tx.$executeRawUnsafe(
