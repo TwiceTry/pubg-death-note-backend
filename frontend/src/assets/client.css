@@ -447,8 +447,11 @@ input[type="date"]:focus {
    之前用蓝色边框，和「有对局」的蓝色底色同色相——
    底色想加深就和框糊在一起，想分开就得淡到看不见。
    白色不占用任何数据语义色，两者可以各走各的。 */
+/* 区间内：明显但不抢过起止。
+   0.42 在蓝色底上几乎和底色融在一起，提到 0.72 才能一眼看出「这段被选中了」；
+   起止是 0.9 + 内描边，仍然比中间重。 */
 .calendar-day.in-range {
-  border-color: rgba(255, 255, 255, 0.42);
+  border-color: rgba(255, 255, 255, 0.72);
 }
 .calendar-day.range-start {
   border-color: rgba(255, 255, 255, 0.9);
@@ -705,6 +708,14 @@ input[type="date"]:focus {
 .match-time {
   color: var(--c-text-2);
   font-size: var(--fs-caption);
+}
+
+.match-actions {
+  display: flex;
+  align-items: center;
+  /* 「狙击分析」和后面的击杀/死亡统计要有间隔，
+     原来是内联 style 的裸 flex，两者紧贴着。 */
+  gap: 12px;
 }
 
 .match-stats {

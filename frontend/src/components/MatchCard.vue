@@ -19,7 +19,7 @@
           <AppTag tone="alarm" strong>{{ badge.alarmCount }} 人可疑</AppTag>
         </span>
       </div>
-      <div style="display:flex;align-items:center;">
+      <div class="match-actions">
         <AppButton
           size="sm"
           variant="outline"
