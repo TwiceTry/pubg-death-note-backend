@@ -1,6 +1,6 @@
 <template>
   <div class="match-card">
-    <div class="match-header" @click="expanded = !expanded">
+    <div class="match-header" @click="toggle">
       <div class="match-info">
         <span class="match-map">{{ i18n.translateMap(match.mapName) }}</span>
         <span class="match-mode" :title="modeInfo.detail">{{ modeInfo.label }}</span>
@@ -44,18 +44,19 @@
     </div>
     <div class="match-details" :class="{ expanded }">
       <div class="match-details-inner">
-        <template v-if="match.killDetails.length > 0">
+        <div v-if="detailLoading" class="details-loading">加载明细…</div>
+        <template v-if="shownKills.length > 0">
           <div class="kill-section-title">击杀</div>
           <KillItem
-            v-for="(kill, idx) in match.killDetails"
+            v-for="(kill, idx) in shownKills"
             :key="'kill-' + idx"
             :item="kill"
           />
         </template>
-        <template v-if="match.deathDetails.length > 0">
+        <template v-if="shownDeaths.length > 0">
           <div class="death-section-title">被击杀</div>
           <KillItem
-            v-for="(death, idx) in match.deathDetails"
+            v-for="(death, idx) in shownDeaths"
             :key="'death-' + idx"
             :item="death"
             :is-death="true"
@@ -74,6 +75,7 @@ import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
 import { snipingMatchKey } from '@/composables/snipingMatch'
 import KillItem from './KillItem.vue'
+import { fetchMatchKillDetails } from '@/api/death-note'
 import AppTag from '@/components/ui/AppTag.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 
@@ -86,6 +88,36 @@ const router = useRouter()
 const i18n = useI18nStore()
 const { formatDate, isArcadeMode, parseMode } = useFormat()
 const expanded = ref(false)
+
+/**
+ * 击杀明细改为按需加载。
+ *
+ * 区间查询（比如 90 天）只返回每场摘要 —— 一次几千场、上万条明细
+ * 全带上会让响应体到几 MB，而用户只会展开其中一两张卡片。
+ */
+const detailLoading = ref(false)
+const localDetails = ref<{ kills: any[]; deaths: any[] } | null>(null)
+
+/** 优先用懒加载拿到的那份，取不到就回退到 props 里带的（单日查询仍带明细） */
+const shownKills = computed(() => localDetails.value?.kills ?? props.match.killDetails)
+const shownDeaths = computed(() => localDetails.value?.deaths ?? props.match.deathDetails)
+
+async function toggle() {
+  expanded.value = !expanded.value
+  if (!expanded.value) return
+  // 已有数据（单日查询自带明细，或已加载过）就不用再请求
+  if (localDetails.value || props.match.killDetails.length || props.match.deathDetails.length) return
+  const nick = String(route.params.nickname || '')
+  if (!nick) return
+  detailLoading.value = true
+  try {
+    localDetails.value = await fetchMatchKillDetails(nick, props.match.matchId)
+  } catch {
+    // 明细加载失败不影响摘要展示
+  } finally {
+    detailLoading.value = false
+  }
+}
 
 /** 只有非 official 才显示类型标签 */
 const TYPE_TAG: Record<string, string> = {

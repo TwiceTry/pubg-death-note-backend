@@ -80,6 +80,21 @@ export async function fetchKilledBy(nickname: string, killerNickname: string): P
   return unwrap(res)
 }
 
+/**
+ * 单场击杀/死亡明细（按需加载）。
+ *
+ * 区间查询只返回每场摘要，明细在这里取 —— 一次区间可能几千场，
+ * 全带上会让响应体到几 MB，而用户只会展开其中一两张卡片。
+ */
+export async function fetchMatchKillDetails(
+  nickname: string,
+  matchId: string,
+): Promise<{ kills: any[]; deaths: any[] }> {
+  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/match/${encodeURIComponent(matchId)}/kill-details`
+  const res = await fetch(url)
+  return unwrap(res)
+}
+
 export async function fetchGameDataI18n(): Promise<GameDataI18nResponse> {
   const url = `${getApiBase()}/death-note/i18n/game-data`
   const res = await fetch(url)

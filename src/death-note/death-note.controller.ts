@@ -156,6 +156,24 @@ export class DeathNoteController {
    * GET /api/v1/death-note/nickname/:nickname/matches?date=2024-01-01
    * GET /api/v1/death-note/nickname/:nickname/matches?startDate=2024-01-01&endDate=2024-01-07
    */
+  /**
+   * 单场击杀/死亡明细（按需加载）。
+   *
+   * 死亡笔记的区间查询只返回每场摘要（击杀数/死亡数），
+   * 明细在这里按场取 —— 一次区间可能几千场，全塞进去响应体会到几 MB。
+   *
+   * GET /api/v1/death-note/nickname/:nickname/match/:matchId/kill-details
+   */
+  @Get('nickname/:nickname/match/:matchId/kill-details')
+  async matchKillDetails(
+    @Param('nickname') nickname: string,
+    @Param('matchId') matchId: string,
+  ) {
+    validateNickname(nickname);
+    const data = await this.deathNoteService.getMatchKillDetails(nickname, matchId);
+    return this.successResponse(data);
+  }
+
   @Get('nickname/:nickname/matches')
   async getDeathNoteMatches(
     @Param('nickname') nickname: string,

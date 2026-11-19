@@ -253,7 +253,47 @@ GET /death-note/nickname/:nickname/killed-by/:killerNickname
 
 参数与响应结构同 1.4，方向相反（`killerNickname` 击杀 `nickname`）。
 
-### 1.6 游戏数据字典
+### 1.6 单场击杀明细（按需加载）
+
+```
+GET /death-note/nickname/:nickname/match/:matchId/kill-details
+```
+
+**1.1 的区间查询只返回每场摘要**（`kills` / `deaths` 数字），`killDetails` 和
+`deathDetails` 是**空数组**。展开某一张比赛卡片时再调这个接口取明细。
+
+> 为什么这么设计：90 天区间有几千场、上万条击杀明细，全塞进列表响应会让
+> body 到几 MB，而用户只会展开其中一两张卡片。单日查询（`?date=`）数据量小，
+> 仍然直接带明细。
+
+| 参数 | 位置 | 类型 | 必填 |
+|---|---|---|---|
+| `nickname` | path | string | 是 |
+| `matchId` | path | string | 是 |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "kills": [
+      { "matchId": "...", "weaponId": "WeapSLR_C", "victimName": "...", "victimId": "account...",
+        "killerName": "andySOSOS", "killerId": "account...", "distance": 7480, "isHeadshot": false,
+        "timestamp": "2026-11-19T02:29:00.000Z" }
+    ],
+    "deaths": [
+      { "matchId": "...", "weaponId": "WeapSLR_C", "victimName": "andySOSOS", "victimId": "account...",
+        "killerName": "kukafeidezuzong", "killerId": "account...", "distance": 7480, "isHeadshot": false,
+        "timestamp": "2026-11-19T02:29:00.000Z" }
+    ]
+  }
+}
+```
+
+> `distance` 单位是**厘米**（原始值），前端格式化时除以 100。
+
+### 1.7 游戏数据字典
 
 ```
 GET /death-note/i18n/game-data
@@ -446,7 +486,8 @@ GET /sniping/nickname/:nickname/matches
 | `limit` | query | number | 100 | 条数 |
 | `from` | query | string | — | 范围起 |
 | `to` | query | string | — | 范围止 |
-| `offset` | query | number | 0 | 偏移 |
+| `page` | query | number | — | 页码（**优先于 offset**） |
+| `offset` | query | number | 0 | 偏移（无限滚动用，与 page 二选一） |
 
 `total` 是**范围内总场次**，与 `items.length` 无关（每页上限 100）。
 前端需要它来显示「共 N 场」—— 只用 items 长度的话，切时间范围时

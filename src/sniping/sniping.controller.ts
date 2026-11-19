@@ -93,6 +93,7 @@ export class SnipingController {
   @Get('nickname/:nickname/matches')
   async matchList(
     @Param('nickname') nickname: string,
+    @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
@@ -101,13 +102,23 @@ export class SnipingController {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) return { nickname, items: [], total: 0 };
     const pageSize = Math.min(Number(limit) || 50, 200);
+    // 分页参数：page（页码）与 offset（偏移）二选一。
+    //
+    // 前端「按场查看」是无限滚动，一直在累加 offset，所以 offset 必须保留；
+    // 但其它管理端接口都是 page，这个只支持 offset 显得突兀，也不方便跳页。
+    // page 优先，没传 page 时退回 offset。
+    const pageNum = Number(page);
+    const offsetNum =
+      pageNum > 0
+        ? (pageNum - 1) * pageSize
+        : Math.max(Number(offset) || 0, 0);
     const [rows, total] = await Promise.all([
       this.sniping.matchSummaries(
         target.id,
         pageSize,
         from || undefined,
         to || undefined,
-        Math.max(Number(offset) || 0, 0),
+        offsetNum,
       ),
       // 范围内总场次：前端要靠它显示「共 N 场」，
       // 只用 rows.length 的话每页固定 100 条，切范围看不出变化。
