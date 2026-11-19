@@ -1,0 +1,475 @@
+# 数据库设计文档
+
+> SQLite + Prisma。20 张表，按业务域分 5 组。
+> 字段级注释在 `prisma/schema.prisma` 里（本文件不重复抄写），
+> 这里说明**结构关系、设计取舍、查询路径**，以及踩过的坑。
+
+---
+
+## 0. 概览
+
+```
+引擎      SQLite 3（单文件 prisma/dev.db）
+ORM       Prisma 5.22
+时间戳    统一存整数毫秒（Prisma DateTime → SQLite INTEGER），全部 UTC
+ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement 或 cuid
+```
+
+**当前数据量**（2026-11-19，从 `game-data` 全量同步后）
+
+| 表 | 行数 | 索引 | 说明 |
+|---|---:|---:|---|
+| `KillEvent` | 394,694 | 5 | 最大表，每条击杀一行 |
+| `sniper_match_evidence` | 165,466 | 4 | 逐场证据，第二大 |
+| `sniper_suspects` | 142,063 | 3 | 每个「目标×嫌疑人」一行 |
+| `nickname_history` | 139,368 | 3 | id × 昵称 |
+| `Match` | 4,007 | 1 | 对局元数据 |
+| `user_matches` | 3,646 | 3 | 玩家 × 对局 |
+| `sniper_transitions` | 697 | 1 | 档位变更流水 |
+| `nickname_check_state` | 178 | 2 | 巡检进度 |
+| `tasks` | 138 | 4 | 异步任务 |
+| `death_note_generations` | 3 | 1 | 玩家清单 |
+| 其余 10 张 | 0–41 | — | 配置 / 日志 / 空表 |
+
+---
+
+## 1. 域划分
+
+```
+┌─ 对局数据域 ────────────────────────────────┐
+│  Match ──┬── KillEvent                      │
+│          └── UserMatch ── User              │
+└─────────────────────────────────────────────┘
+        ↓ 死亡笔记生成
+┌─ 死亡笔记域 ────────────────────────────────┐
+│  DeathNoteGeneration · DeathNoteProgress    │
+│  NicknameHistory · NicknameCheckState       │
+└─────────────────────────────────────────────┘
+        ↓ 分析
+┌─ 狙击分析域 ────────────────────────────────┐
+│  SniperTarget ──┬── SniperSuspect           │
+│                 │      └── SniperMatchEvidence
+│                 ├── SniperTransition        │
+│                 └── SniperIngestRun         │
+└─────────────────────────────────────────────┘
+┌─ 任务调度域 ────────────────────────────────┐
+│  Task · AnalysisJob · ScheduledTaskConfig   │
+└─────────────────────────────────────────────┘
+┌─ 监控域 ────────────────────────────────────┐
+│  ApiRequestLog · ApiRequestDetail · ApiStats│
+│  Season                                     │
+└─────────────────────────────────────────────┘
+```
+
+---
+
+## 2. 对局数据域
+
+### 2.1 `Match` — 对局元数据
+
+```
+id          PUBG 对局 uuid（主键，天然去重）
+mapName     地图 id，如 Tiger_Main  ← 不翻译，前端查 i18n 字典
+gameMode    solo / squad-fpp / sdm-fpp …
+matchType   official / competitive / event / arcade / airoyale / tutorialatoz
+playedAt    开始时间（UTC 毫秒）
+dataPath    本地原始 JSON 路径（game-data/match-data/…）
+```
+
+**关键**：`matchType` 是后来才加进库的。之前只能读原始 JSON（150 KB/场），
+查一次要解文件；入库后前端可以直接按类型标记「街机/人形/竞技」。
+
+**`dataPath` 的作用**：指向磁盘上的原始遥测，重解析时用。**不是**数据源，
+真正的分析数据在 `KillEvent` 和 `sniper_match_evidence`。
+
+### 2.2 `KillEvent` — 击杀事件（核心表）
+
+```
+matchId     → Match.id
+killerId    PUBG account id（可能为空：环境击杀 / 自杀）
+victimId    必然有值
+weaponId    武器 id，如 WeapSLR_C
+distance    单位：厘米（原始值，前端 ÷100 显示米）
+isHeadshot  boolean
+timestamp   事件时间（UTC）
+```
+
+**索引设计与对应查询**
+
+| 索引 | 支撑的查询 |
+|---|---|
+| `(killerId, timestamp)` | 「我杀了谁」按时间排序 |
+| `(victimId, timestamp)` | 「谁杀了我」按时间排序 |
+| `(killerId, matchId)` | 某场里我杀了几个 |
+| `(victimId, matchId)` | 某场里我被谁杀（单场明细） |
+| `unique(matchId, victimId, timestamp)` | 重复 ingest 时幂等 |
+
+> 最后这个唯一约束是**防重复导入的兜底**——同一场比赛重复同步时，
+> 同一条击杀不会被写两遍。代价是写入变慢（每次都要查唯一索引），
+> 但换来的是「同步可以随便重跑」。
+
+### 2.3 `User` / `UserMatch`
+
+```
+User        pubgId（unique）→ nickname（当前昵称）
+UserMatch   userId + matchId（联合唯一）+ ranking + won + analyzedAt
+```
+
+**`analyzedAt` 的三态语义**（容易踩）：
+
+| 值 | 含义 |
+|---|---|
+| `NULL` | **从未解析过**这场 |
+| 有值 + 证据表 0 行 | 解析过，但这局没有触发任何信号 |
+| 有值 + 证据表 N 行 | 解析过且有证据 |
+
+**为什么区分**：增量同步靠它判断「哪些场还没解析」。
+如果把「解析过但没证据」也当成 NULL，会反复重解析同一批场次。
+
+---
+
+## 3. 死亡笔记域
+
+### 3.1 `DeathNoteGeneration` — 玩家清单
+
+只有 3 列有用：`userId`（unique）、`isGenerated`、`dailyIncrementalEnabled`。
+
+**这是「哪些玩家有死亡笔记」的唯一真相源**。定时增量任务、
+名册分类统计（`death_note` 类别）都读它。
+
+### 3.2 `DeathNoteProgress` — 断点续传
+
+```
+userId, taskId, totalMatches, processedCount
+processedMatches  JSON 数组 ["match1", ...]
+failedMatches     JSON 数组 [{matchId, error, retryCount}]
+```
+
+一场全量生成要拉几千场，中途断掉（API 限流、进程重启）不从头来。
+
+**用 JSON 数组而不是子表**：这里只关心「哪些已完成」，
+不需要按 matchId 查，做成子表反而多一次 JOIN。
+
+### 3.3 `NicknameHistory` — 昵称历史
+
+```
+pubgId     身份锚点（改名不变）
+nickname   某个时期用的名字
+isCurrent  是否当前昵称（每个 pubgId 有且只有一行 true）
+firstSeenAt / lastSeenAt
+unique(pubgId, nickname)
+```
+
+**`isCurrent` 是为了干掉一个子查询**：
+
+```sql
+-- 改造前：名册页要「按 lastSeenAt 排序取第一行」，13 万行上跑 1.1 秒
+SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY pubgId ORDER BY lastSeenAt DESC) rn ...) WHERE rn=1
+
+-- 改造后：直接等值过滤，走 (isCurrent, pubgId) 索引
+WHERE isCurrent = 1
+```
+
+**为什么必须有这张表**：改名后 `SniperSuspect.nickname` 会被覆盖，
+但证据仍挂在同一个 `suspectUserId` 上。没有历史表就永远不知道「这人以前叫什么」。
+实测 167 个重点对象里有 11 个改过名。
+
+### 3.4 `NicknameCheckState` — 巡检轮转进度
+
+```
+pubgId（主键）, nickname, lastCheckedAt, changedAt, changeCount
+```
+
+**为什么不给 `NicknameHistory` 加列**：后者是「id × 昵称」的多行表，
+加巡检时间会重复 13 万行里的每一行。单独建表后每个 id 只一行。
+
+⚠️ 这张表只覆盖「被巡检过的 id」（当前 178 个），
+不是 `nickname_history` 的 138,850 个独立 id 全量。
+
+---
+
+## 4. 狙击分析域
+
+这是最复杂的域，四张表配合。
+
+### 4.1 `SniperTarget` — 分析目标
+
+```
+userId           unique，一个玩家一行
+stateBlob        算法内部状态（JSON + gzip），用于跨进程续算
+stateVersion      格式版本，算法改动时递增
+processedMatches 已分析场次数
+lastIngestAt     最后 ingest 时间
+```
+
+**`processedMatches` 为什么单独存**：从 `stateBlob` 里算需要 gunzip 20 MB+，
+实测 2.8 秒/次。单存一个数字，接口直接读。
+
+**`stateBlob` 存什么**：在线学习器的中间状态（每个嫌疑人的 Beta 先验、
+衰减系数等）。不存的话每次增量都要从头重算全部历史。
+
+### 4.2 `SniperSuspect` — 榜单主体
+
+```
+targetId + suspectUserId  联合唯一
+level         alarm | watch | prelim | normal
+llr           证据强度（nats），榜单排序键
+
+llrTop1 / llrJoint / llrDrop   三个维度的分解（界面解释「凭什么是他」）
+specMatches / top1Count / jointCount / dropHits   各维度的计数
+kills / farKills / outOfZoneKills / suicideAfterTargets / logoutAfterTargets / deaths
+firstSeenAt / lastSeenAt
+```
+
+**索引的坑**（踩过两次）：
+
+```sql
+-- (targetId, level, llr) 存在，但下面这个查询用不上它
+WHERE targetId = 1 AND level <> 'normal' ORDER BY llr DESC
+--                                  ↑ 范围条件，挡住第三列 llr 的排序能力
+-- SQLite 改走 targetId 唯一索引 → 扫 14 万行临时排序 → 342ms
+
+-- 拆成三个等值查询后各走满索引 → 8ms
+WHERE targetId = 1 AND level = 'alarm' ORDER BY llr DESC  × 3 次
+```
+
+**凡是 `level <> 'normal'` 配 `ORDER BY llr` 的地方，都要拆档位查**。
+
+### 4.3 `SniperMatchEvidence` — 逐场证据
+
+```
+suspectId    → SniperSuspect.id
+targetId     冗余字段（见下）
+matchId, playedAt
+targetSec    100 米内共处秒数
+medianDist   全场采样距离中位数（不是共处时段的距离）
+damage, kill, dropOverlap, top1, joint
+p0Top1       零假设下的先验概率
+dropBaseRate 落点重合的基础概率
+unique(suspectId, matchId)
+```
+
+**`targetId` 为什么冗余**：按场聚合时 `WHERE targetId + 时间范围`，
+如果只存 `suspectId` 就要 JOIN `sniper_suspects`（14 万行）才能过滤目标，
+实测多花 400ms+。冗余一列换来直接走 `(targetId, playedAt)` 索引。
+
+**`p0Top1` / `dropBaseRate` 为什么必须存**：LLR 的零假设基线。
+存下来才能**复算**——算法改进时可以重新跑出新的 llr，而不必重新采集证据。
+
+**`medianDist` 的语义陷阱**：它是**全场采样**的距离中位数，不是「和目标的共处距离」。
+前端文案曾写成「共处距离」被纠正过。
+
+### 4.4 `SniperTransition` / `SniperIngestRun`
+
+```
+SniperTransition   targetId, at, from, to, llr, matches   档位升降流水
+SniperIngestRun    targetId, startedAt, finishedAt, status, matchesProcessed/Skipped
+```
+
+前者用于「这人什么时候从正常变成可疑的」审计，
+后者用于「上次增量跑了多久、处理了多少场」。
+
+---
+
+## 5. 任务调度域
+
+### 5.1 `Task` — 用户可见的异步任务
+
+```
+id（cuid）· type · userId（可选）· status · progress（0-100）
+heartbeat   最后心跳，用于检测卡死
+result / error   JSON 字符串
+```
+
+`type` 决定前端怎么渲染：`death_note_generate` / `sync_local_matches` / `rebuild_sniping` …
+
+### 5.2 `AnalysisJob` — 分析管线队列
+
+```
+matchId + analyzer   联合唯一
+status   pending | running | done | failed
+payload  轻量上下文（JSON）
+attempts / lastError
+```
+
+**唯一约束的意义**：同一场 + 同一分析模块只排一次队，
+重复触发不会产生重复任务（幂等）。
+
+**和 `Task` 的区别**：`Task` 是用户触发的大任务（一个任务含几千场），
+`AnalysisJob` 是内部细粒度工作项（一场 × 一个模块）。
+
+### 5.3 `ScheduledTaskConfig`
+
+```
+type           daily_incremental | nickname_refresh（unique）
+cron           标准 5 段
+scopeType      all | category | selected
+scopeCategory  death_note | sniper_leveled | roster_all
+scopeUsers     JSON 数组（userId）
+```
+
+`scopeType` 的三层设计是为了「一次跑全部」和「只跑重点玩家」之间切换，
+`roster_all`（3310 个账号）全量巡检一轮要几小时，日常只用 `sniper_leveled`（7 个）。
+
+---
+
+## 6. 监控域
+
+### 6.1 `ApiRequestLog` — 限流计时
+
+只有 3 列：`requestType`（unique）、`lastRequest`。用来做「同一接口多久内不重复请求」。
+
+### 6.2 `ApiRequestDetail` — 请求明细
+
+```
+requestTime · url · method · tokenUsed（脱敏）· responseTime · success
+error · responseData · endpoint（player|match|telemetry|season）
+```
+
+**只保留最近 500 条**（环形缓冲，内存优先，定期批量落库）。
+长期归档在 `logs/api-YYYY-MM-DD.log`（JSONL）。
+
+### 6.3 `ApiStats` — 累计统计
+
+```
+endpoint（unique）· totalRequests / successCount / failureCount / rateLimitCount
+totalResponseTime / avgResponseTime · lastRequestAt
+```
+
+内存累加 + 每 30 秒批量 upsert。**重启后不丢**（区别于 `ApiRequestDetail`）。
+
+### 6.4 `Season`
+
+几乎不用。PUBG 赛季信息，一个月刷一次，防止赛季切换后 API 请求带错 season id。
+
+---
+
+## 7. 关键设计决策汇总
+
+| # | 决策 | 代价 | 收益 |
+|---|---|---|---|
+| 1 | **时间戳全存 UTC 整数** | 前端要自己转时区 | 跨端一致；SQL 里 `date(x/1000,'unixepoch')` 直接分天 |
+| 2 | **`evidence.targetId` 冗余** | 多一列存 16 万次 | 按场聚合省 400ms（免 JOIN 14 万行） |
+| 3 | **`processedMatches` 单独存** | 与 stateBlob 可能不同步 | 接口省 2.8 秒（免 gunzip 20 MB） |
+| 4 | **`isCurrent` 标志位** | 改昵称要维护两行一致性 | 名册页从 1.1 秒 → 13 ms |
+| 5 | **`NicknameCheckState` 独立表** | 多一张表 | 避免给 13 万行历史表加冗余列 |
+| 6 | **`KillEvent` 唯一约束** | 写入变慢 | 同步可任意重跑（幂等） |
+| 7 | **`AnalysisJob` 唯一约束** | 无法为同一场排两个同类任务 | 重复触发不产生重复工作 |
+| 8 | **明细不单独存快照** | 查询要 JOIN | `KillEvent` 已经是最细粒度，再存一份纯冗余 |
+
+---
+
+## 8. 索引速查
+
+按「查询路径 → 用的索引」组织，排查慢查询时先看这里。
+
+| 查询 | 表 | 索引 |
+|---|---|---|
+| 某玩家在某时段的所有击杀 | `KillEvent` | `(killerId, timestamp)` / `(victimId, timestamp)` |
+| 某场的全部击杀 | `KillEvent` | `(killerId, matchId)` / `(victimId, matchId)` |
+| 某玩家的所有对局 | `user_matches` | `(userId)` |
+| 榜单（指定档位） | `sniper_suspects` | `(targetId, level, llr)` |
+| 榜单（全部可疑档） | `sniper_suspects` | **必须拆三档查**，见 §4.2 |
+| 某目标某时段证据 | `sniper_match_evidence` | `(targetId, playedAt)` |
+| 某嫌疑人的逐场证据 | `sniper_match_evidence` | `(suspectId, playedAt)` |
+| 某场的证据（单场详情） | `sniper_match_evidence` | `(targetId, matchId)` |
+| 名册当前昵称 | `nickname_history` | `(isCurrent, pubgId)` |
+| 巡检轮转（最久没查的） | `nickname_check_state` | `(lastCheckedAt)` |
+
+---
+
+## 9. 运维
+
+### 9.1 备份
+
+```bash
+# 停服务后直接复制（SQLite 单文件）
+kill $(ss -ltnp | grep :3000 | grep -oP 'pid=\K[0-9]+')
+cp prisma/dev.db prisma/dev.db.bak-$(date +%Y%m%d-%H%M%S)
+```
+
+**必须在停服务后复制**。运行中复制可能拿到 WAL 未 checkpoint 的状态，
+恢复后数据可能不一致。
+
+### 9.2 数据完整性检查
+
+```sql
+-- ① 每个 pubgId 应恰好一行 isCurrent=1（当前有 31 个不符 —— 历史遗留）
+SELECT pubgId, SUM(isCurrent) c FROM nickname_history
+GROUP BY pubgId HAVING c <> 1;
+
+-- ② 有 Match 但没有 user_match（只解析未关联玩家，正常但要知道）
+SELECT COUNT(*) FROM "Match" m
+WHERE NOT EXISTS (SELECT 1 FROM user_matches um WHERE um.match_id = m.id);
+-- 当前 456 / 4007
+
+-- ③ evidence 的冗余 targetId 是否都回填了
+SELECT COUNT(*) FROM sniper_match_evidence WHERE targetId = 0;
+-- 当前 0（已全部回填）
+
+-- ④ 未解析的对局（增量任务的工作量）
+SELECT COUNT(*) FROM user_matches WHERE analyzedAt IS NULL;
+-- 当前 0
+```
+
+### 9.3 全量重建流程
+
+数据异常或算法大改时：
+
+```bash
+# 1. 停服务、备份、删库
+kill $(ss -ltnp | grep :3000 | grep -oP 'pid=\K[0-9]+')
+cp prisma/dev.db prisma/dev.db.bak-$(date +%s)
+rm -f prisma/dev.db prisma/dev.db-wal prisma/dev.db-shm
+npx prisma migrate deploy
+
+# 2. 起服务
+nohup node dist/main.js > logs/serve.log 2>&1 &
+
+# 3. 全量同步本地文件（只写 Match/KillEvent，不建玩家关联）
+curl -X POST localhost:3000/api/v1/pubg/tasks/sync-local-matches \
+  -H "x-admin-token: $ADMIN_API_TOKEN" -d '{}'
+# 4000 场约 45 分钟（100 场/分钟）
+
+# 4. 对每个玩家同步（建 userMatch + 跑分析）
+curl -X POST localhost:3000/api/v1/pubg/tasks/sync-local-matches \
+  -H "x-admin-token: $ADMIN_API_TOKEN" \
+  -d '{"userIds":["account.xxx"]}'
+
+# 5. 重建狙击分析兜底（约 1 分钟 / 200 场）
+curl -X POST localhost:3000/api/v1/pubg/tasks/rebuild-sniping \
+  -H "x-admin-token: $ADMIN_API_TOKEN"
+```
+
+### 9.4 迁移注意事项
+
+`prisma/migrations/` 里是增量 SQL。**不要手动改库结构**——
+Prisma migrate 会检测 drift 并拒绝执行。
+
+加字段时：
+
+```prisma
+// schema.prisma
+model X {
+  newField String?   // 新字段一律可空，或带 @default
+}
+```
+
+```bash
+npx prisma migrate dev --name add_xxx   # 本地开发
+npx prisma migrate deploy               # 生产
+```
+
+**新字段一律 nullable 或带默认值**——SQLite 的 `ADD COLUMN` 对 NOT NULL
+无默认值的列会失败，且已有行无法回填。
+
+---
+
+## 10. 已知问题
+
+| 问题 | 影响 | 现状 |
+|---|---|---|
+| **31 个 pubgId 的 `isCurrent` 不是恰好一行** | 名册页可能显示旧昵称 | 未修，可用 §9.2 的 SQL 定位 |
+| `NicknameCheckState` 只覆盖 178 / 138,850 个 id | 巡检只能逐步覆盖 | 设计如此（轮转） |
+| `DeathNoteProgress.processedMatches` 是 JSON 字符串 | 无法用 SQL 查「某场是否处理过」 | 只用于进程内断点续传，不外查 |
+| `Match.dataPath` 指向的文件可能已被清理 | 重解析会失败 | 依赖 `game-data` 目录不删 |
