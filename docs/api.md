@@ -445,11 +445,16 @@ GET /sniping/nickname/:nickname/matches
 | `to` | query | string | — | 范围止 |
 | `offset` | query | number | 0 | 偏移 |
 
+`total` 是**范围内总场次**，与 `items.length` 无关（每页上限 100）。
+前端需要它来显示「共 N 场」—— 只用 items 长度的话，切时间范围时
+数字永远是 100，看起来像范围没生效。
+
 **响应**
 
 ```json
 {
   "nickname": "andySOSOS",
+  "total": 98,
   "items": [
     {
       "matchId": "...",

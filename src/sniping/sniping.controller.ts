@@ -100,15 +100,21 @@ export class SnipingController {
     @Query('offset') offset?: string,
   ) {
     const target = await this.sniping.findTargetByNickname(nickname);
-    if (!target) return { nickname, items: [] };
-    const rows = await this.sniping.matchSummaries(
-      target.id,
-      Math.min(Number(limit) || 50, 200),
-      from || undefined,
-      to || undefined,
-      Math.max(Number(offset) || 0, 0),
-    );
-    return { nickname: target.nickname, items: rows };
+    if (!target) return { nickname, items: [], total: 0 };
+    const pageSize = Math.min(Number(limit) || 50, 200);
+    const [rows, total] = await Promise.all([
+      this.sniping.matchSummaries(
+        target.id,
+        pageSize,
+        from || undefined,
+        to || undefined,
+        Math.max(Number(offset) || 0, 0),
+      ),
+      // 范围内总场次：前端要靠它显示「共 N 场」，
+      // 只用 rows.length 的话每页固定 100 条，切范围看不出变化。
+      this.sniping.matchSummaryCount(target.id, from || undefined, to || undefined),
+    ]);
+    return { nickname: target.nickname, items: rows, total };
   }
 
   /** 只取可疑 id 列表（死亡笔记列表打标用，比 board 轻得多） */

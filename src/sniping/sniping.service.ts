@@ -333,6 +333,28 @@ export class SnipingService {
     return out;
   }
 
+  /**
+   * 范围内「有接触」的场次数。
+   *
+   * 逐场列表是分页的（每页 100），前端只拿得到当前页的条数，
+   * 切时间范围时那个数字永远是 100，看起来「没变化」。
+   * 这里单独算总数给页面显示。
+   *
+   * 走 (targetId, playedAt) 索引，15 万行下约 20~50ms。
+   */
+  async matchSummaryCount(targetId: number, from?: string, to?: string): Promise<number> {
+    const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
+    const toDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
+    const r = await this.prisma.rawQuery<Array<{ n: number }>>(
+      `SELECT COUNT(DISTINCT matchId) AS n FROM sniper_match_evidence
+       WHERE targetId = ? AND playedAt >= ? AND playedAt <= ?`,
+      targetId,
+      fromDate,
+      toDate,
+    );
+    return Number(r?.[0]?.n ?? 0);
+  }
+
   async matchSummaries(
     targetId: number,
     limit = 30,

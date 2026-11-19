@@ -4,9 +4,14 @@
     <!-- 概览 -->
     <div class="overview" v-if="rows.length || loading">
       <div class="ov-item">
-        <b>{{ loading ? '—' : filtered.length }}</b>
-        <span v-if="filtered.length !== rows.length">/ {{ rows.length }} 场</span>
-        <span v-else>场有接触</span>
+        <!-- 显示「范围内总场次」，不是已加载条数。
+             逐场列表每页 100，用 rows.length 的话切时间范围数字永远是 100，
+             看起来像范围没生效。 -->
+        <b>{{ loading ? '—' : rangeTotal }}</b>
+        <span>场有接触</span>
+        <span v-if="filtered.length !== rows.length" class="ov-sub">
+          （已筛出 {{ filtered.length }} / 已加载 {{ rows.length }}）
+        </span>
       </div>
       <div class="ov-sep"></div>
       <div class="ov-item warn">
@@ -371,9 +376,14 @@ watch(
   () => nextTick(setupObserver),
 )
 
+/** 范围内总场次：优先用后端给的 total，缺失时退回已加载条数 */
+const rangeTotal = computed(() => (total.value > 0 ? total.value : rows.value.length))
+
 /** 每页场次数 */
 const PAGE = 100
 const offset = ref(0)
+/** 范围内总场次（后端返回，与已加载条数无关） */
+const total = ref(0)
 const hasMore = ref(true)
 const loadingMore = ref(false)
 
@@ -430,6 +440,7 @@ async function load() {
   try {
     const res = await fetchSnipingMatches(props.nickname, PAGE, props.from, props.to, 0)
     rows.value = res.items || []
+    total.value = res.total ?? rows.value.length
     offset.value = rows.value.length
     hasMore.value = rows.value.length >= PAGE
 

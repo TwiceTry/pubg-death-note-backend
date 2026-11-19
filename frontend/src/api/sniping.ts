@@ -211,7 +211,7 @@ export function fetchSnipingMatches(
   const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) })
   if (from) qs.set('from', from)
   if (to) qs.set('to', to)
-  return get<{ nickname: string; items: SnipingMatchSummary[] }>(
+  return get<{ nickname: string; items: SnipingMatchSummary[]; total: number }>(
     `/sniping/nickname/${encodeURIComponent(nickname)}/matches?${qs.toString()}`,
   )
 }
