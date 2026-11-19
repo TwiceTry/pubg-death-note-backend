@@ -77,6 +77,9 @@ x-admin-token: <ADMIN_API_TOKEN>
 
 **刻意保留语义名的例外**（这些不是「同质可替换的列表」，改成 `items` 会丢信息）：
 
+> `normal` 档是「没被判定为可疑」的人，正常玩家每场都在里面（全量数据下 13 万+）。
+> 它只在显式传 `level=normal` 时返回，不参与 `all`，否则会把真正要看的几百个可疑对象淹掉。
+
 | 字段 | 接口 | 原因 |
 |---|---|---|
 | `days` | `/death-note/nickname/:nickname/matches` | 按天分组，每项含当天全部对局 |
@@ -330,7 +333,7 @@ GET /sniping/nickname/:nickname/board
 | 参数 | 位置 | 类型 | 默认 | 说明 |
 |---|---|---|---|---|
 | `nickname` | path | string | — | 必填 |
-| `level` | query | string | `all` | `alarm` / `watch` / `prelim` / `normal` / `all`（**`all` 含 `normal`**，即所有被分析到的人） |
+| `level` | query | string | `all` | `alarm` / `watch` / `prelim` / `normal` / `all`（`all` = 三类可疑档合计，**不含 normal**） |
 | `limit` | query | number | 50 | 返回条数 |
 | `sort` | query | string | `llr` | `llr`(可疑度) / `recent`(最近出现) / `matches`(同场次数) |
 | `from` | query | string | — | 范围起 |

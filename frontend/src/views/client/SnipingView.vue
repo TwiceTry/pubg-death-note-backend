@@ -124,7 +124,10 @@
           {{ currentLabel }} 这一档没有人。<br />
           <span class="hint-link" @click="pickAll">查看全部历史</span>
         </template>
-        <template v-else>这一档暂时没有人。</template>
+        <template v-else>
+          这一档暂时没有人。
+          <template v-if="noSuspiciousHint"><br />{{ noSuspiciousHint }}</template>
+        </template>
       </div>
 
       <!-- 卡片列表：每人一行"结论 + 证据" -->
@@ -223,16 +226,13 @@ const route = useRoute()
 
 /** tab 上的数字：'all' 显示三类之和，其余取对应档位的计数 */
 function tabCount(key: string) {
-  // 「全部」= 所有被分析到的人，包含 normal。
-  // 原来只算三类可疑档，数据量小时（没人达到阈值）会显示「全部 0」，
-  // 而库里其实有几十个 normal —— 页面看起来像坏了。
+  // 「全部」= 三类可疑档合计，**不含 normal**。
+  //
+  // normal 是「没被判定为可疑」的人，正常玩家每场都在里面（全量数据下有
+  // 13 万个），列出来既没意义又会把真正要看的几百个可疑对象淹掉。
+  // 「一个可疑的都没有」这种情况由 noSuspiciousHint 说明，不是塞数据。
   if (key === 'all')
-    return (
-      (counts.value.alarm || 0) +
-      (counts.value.watch || 0) +
-      (counts.value.prelim || 0) +
-      (counts.value.normal || 0)
-    )
+    return (counts.value.alarm || 0) + (counts.value.watch || 0) + (counts.value.prelim || 0)
   return (counts.value as any)[key] || 0
 }
 
@@ -315,6 +315,19 @@ const emptySub = computed(() => {
   }
   return '先在死亡笔记首页生成该玩家的数据，分析会在下载比赛时自动进行。'
 })
+/**
+ * 三档可疑全为 0 时的说明。
+ *
+ * 「分析跑完了，但这批对局里没人达到可疑阈值」——不是没数据，
+ * 也不该把 normal 塞进列表充数。交代清楚「多少人没到阈值」就够了。
+ */
+const noSuspiciousHint = computed(() => {
+  if (tabCount('all') > 0) return ''
+  const normal = counts.value.normal || 0
+  if (!normal) return ''
+  return `已分析的对局里有 ${normal.toLocaleString()} 个玩家未达到可疑阈值，因此不在列表中。`
+})
+
 const showMore = ref(false)
 
 // ---- 日期范围：复用死亡笔记的 calendarStore ----

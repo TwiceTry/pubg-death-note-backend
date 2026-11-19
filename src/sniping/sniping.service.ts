@@ -1338,18 +1338,19 @@ export class SnipingService {
   }
 
   async board(targetId: number, opts: { level?: string; limit?: number; sort?: string; from?: string; to?: string } = {}) {
-    // level === 'all' 表示不按档位过滤 —— 包含 normal。
+    // level === 'all' 表示「三类可疑档混在一起看」，**不含 normal**。
     //
-    // 原来 all 定义为「三类可疑档混合」，仍然排除 normal。问题在于：
-    // 数据量小时（比如只有 200 场）很可能一个人都没到可疑阈值，
-    // 于是四个档位全是 0，页面上什么都看不到 —— 用户会以为数据丢了。
-    // 语义上「全部」就该是全部，包含普通玩家。
+    // 曾经为了修「数据量小时四个 tab 全 0」把它改成含 normal，
+    // 结果全量数据下「全部」变成 13 万人（normal 13.2 万 + 可疑 528）——
+    // 普通玩家是「没被判定为可疑」的人，列出来没有任何意义，
+    // 反而把真正要看的 528 个人淹掉。空态问题应该用文案解决，不是塞数据。
     const lv = opts.level && opts.level !== 'all' ? opts.level : undefined;
+    const ONLY_SUSPICIOUS = { level: { not: 'normal' } };
     // ---- 指定时间段：列出这段时间露过面的人，档位仍用累计值 ----
     // 不重算分数：短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
     if (opts.from || opts.to) {
       const all = await this.listInRange(targetId, opts.from, opts.to);
-      const inRange = lv ? all.filter((r) => r.level === lv) : all;
+      const inRange = lv ? all.filter((r) => r.level === lv) : all.filter((r) => r.level !== 'normal');
       let list = inRange;
       const key = opts.sort || 'llr';
       list = list.sort((a, b) => {
@@ -1370,7 +1371,7 @@ export class SnipingService {
       recent: [{ lastSeenAt: 'desc' }, { llr: 'desc' }],
     };
     const rows = (await this.prisma.sniperSuspect.findMany({
-      where: { targetId, ...(lv ? { level: lv } : {}) },
+      where: { targetId, ...(lv ? { level: lv } : ONLY_SUSPICIOUS) },
       orderBy: sortMap[opts.sort || 'llr'] || sortMap.llr,
       take: opts.limit ?? 50,
     })) as Array<Record<string, any>>;
@@ -1405,7 +1406,13 @@ export class SnipingService {
           const k = kills.get(r.suspectUserId)!;
           r.targetKills = k.kills;
           r.lastKilledAt = k.lastAt;
-          if (r.level === 'normal') r.level = 'prelim';
+          // 只有「原本是 normal、被硬规则提升到 prelim」的人才该并入。
+          //
+          // 原来这里无条件 rows.push(r)，于是按 prelim 筛选时，alarm/watch
+          // 档的人也被塞了进来 —— 实测 level=prelim 返回 139 条，前几条全是
+          // level=alarm。档位筛选必须严格，否则列表和左侧计数对不上。
+          if (r.level !== 'normal') continue;
+          r.level = 'prelim';
           rows.push(r);
         }
       }
@@ -1415,6 +1422,11 @@ export class SnipingService {
       if (opts.level === 'prelim') {
         rows.sort((a, b) => (b.targetKills || 0) - (a.targetKills || 0) || (b.llr || 0) - (a.llr || 0));
       }
+
+      // 硬规则并入的人可能让结果超出 limit（实测 limit=5 返回 139 条），
+      // 接口承诺多少条就该返回多少条。
+      const cap = opts.limit ?? 50;
+      if (rows.length > cap) rows.length = cap;
     }
     return this.attachFormerNames(rows);
   }
