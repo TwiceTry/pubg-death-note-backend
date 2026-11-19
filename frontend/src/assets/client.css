@@ -380,7 +380,9 @@ input[type="date"]:focus {
   align-items: center;
   justify-content: center;
   background: rgba(255, 255, 255, 0.028);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  /* 原来 0.09 在深色底上几乎隐形，格子边界看不出来。
+     提到 0.16 是「能分辨出是一格格」的下限，再高就开始抢戏。 */
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 6px;
   font-size: var(--fs-body);
   cursor: pointer;
@@ -399,17 +401,25 @@ input[type="date"]:focus {
    优先级更高，不能被局数底色盖掉。 */
 /* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
    否则会出现「打了 1 局的日子比没打的日子还暗」。 */
-.calendar-day.load-1:not(.selected) {
+.calendar-day.load-1:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
   background: rgba(88, 148, 255, 0.16);
+  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
+  border-color: rgba(88, 148, 255, 0.45);
 }
-.calendar-day.load-2:not(.selected) {
+.calendar-day.load-2:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
   background: rgba(88, 148, 255, 0.27);
+  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
+  border-color: rgba(88, 148, 255, 0.45);
 }
-.calendar-day.load-3:not(.selected) {
+.calendar-day.load-3:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
   background: rgba(88, 148, 255, 0.38);
+  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
+  border-color: rgba(88, 148, 255, 0.45);
 }
-.calendar-day.load-4:not(.selected) {
+.calendar-day.load-4:not(.selected):not(.in-range):not(.range-start):not(.range-end) {
   background: rgba(88, 148, 255, 0.52);
+  /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚 */
+  border-color: rgba(88, 148, 255, 0.45);
 }
 
 /* 深蓝底上的灰色数字读不清 */

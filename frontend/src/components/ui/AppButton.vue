@@ -11,7 +11,7 @@
 withDefaults(
   defineProps<{
     /** 视觉层级：primary 主操作 / secondary 次操作 / ghost 无边框 / chip 药丸 */
-    variant?: 'primary' | 'secondary' | 'ghost' | 'chip' | 'icon'
+    variant?: 'primary' | 'secondary' | 'ghost' | 'chip' | 'icon' | 'outline'
     /** 尺寸 */
     size?: 'md' | 'sm'
     disabled?: boolean
@@ -114,6 +114,23 @@ withDefaults(
 .app-btn--ghost:hover:not(:disabled) {
   background: var(--c-bg-3);
   border-color: transparent;
+  color: var(--c-text-1);
+}
+
+/* 描边按钮：透明底 + 可见边框。
+   用于「次要但需要看得出可点」的场合（比赛卡片的「狙击分析」）。
+   ghost 的边框是全透明的，在深色卡片上退化成一行灰字，看不出是按钮。 */
+.app-btn--outline {
+  background: transparent;
+  border-color: var(--c-line-2);
+  color: var(--c-text-2);
+}
+/* hover 只把描边提到品牌色、文字提到一级白，底色微亮。
+   整块变成橙字橙框太抢——这类是「查看详情」的次要动作，
+   提示「可点」就够了，不该和主操作抢注意力。 */
+.app-btn--outline:hover:not(:disabled) {
+  background: var(--c-bg-3);
+  border-color: var(--c-brand);
   color: var(--c-text-1);
 }
 

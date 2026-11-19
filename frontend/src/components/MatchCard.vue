@@ -22,7 +22,7 @@
       <div style="display:flex;align-items:center;">
         <AppButton
           size="sm"
-          variant="ghost"
+          variant="outline"
           class="snipe-jump"
           title="查看这一场的狙击分析"
           @click.stop="goMatchAnalysis"
