@@ -141,6 +141,21 @@ app.use((req, res, next) => {
 | **监控** | `api-stats.service` | 请求统计（内存累加 + 定期落库） |
 | | `api-request-detail.service` | 最近 500 条明细（环形缓冲） |
 
+**API Key 的两个来源**
+
+```
+env（PUBG_API_KEY_1..N / PUBG_API_KEYS / PUBG_API_KEY）
+  → 构造函数装进内存池，keyId = env:N，source='env'
+  → 不落库，只能停用不能删
+
+api_keys 表（管理端添加）
+  → onModuleInit 读 enabled=true 的追加，keyId = db:N，source='manual'
+  → 增删改都同步内存池，立刻生效，不用重启
+```
+
+池子用 **`keyId` 而不是数组下标** 标识 key：删掉中间一个时后面的 index
+会全部错位，前端拿旧 index 去停用会改错人。
+
 **Controller 划分**（4 个）：
 
 ```
@@ -166,17 +181,27 @@ core/                算法本体
   interfaces.ts     86 行   对外接口
 ```
 
-**档位阈值**（`online.ts`）：
+**档位规则**（`online.ts`）：
 
 ```
-llr >= 30   → alarm   （高度可疑）
-llr >= 15   → watch   （中度可疑）
-其它        → normal
-prelim      → 不走 LLR，由「击杀硬规则」判定（被同一账号击杀 ≥2 次）
+alarm   : llr >= 30
+watch   : llr >= 15 或 命中任一硬规则
+prelim  : 前 2 次同场都落点重合（2 场即可预警，不看 llr）
+normal  : 其余
+
+硬规则（只抬档位，不参与 llr 排序）：
+  击杀目标 >= 2 个场次
+  远距离击杀（>= 50m）>= 2 个场次
+  同局 >= 2 次且双向击杀（互相击杀）
+  已观测者（prelim）且出现「圈外击杀」或「目标死后 25s 内活着登出」→ 升 watch
 ```
 
 **为什么 prelim 单独一条路**：远距离狙杀可能完全没有贴近证据（LLR≈0），
-但「被同一个人杀了两次以上」本身就是强信号，必须单独捞出来。
+所以用「前两次同场是否都落点重合」这条零成本信号先把人列出来，再靠硬规则升级。
+
+**为什么硬规则不参与排序**：击杀/远杀在目标身上极稀疏（1,374 次击杀里
+"同一人 2 次都 >=50m" 仅 2 人），作为连续维度只会把长尾噪声带进 LLR；
+但作为档位下限，它把召回从 28% 提到 65%~78%，精度仍有 95%~100%。
 
 ### 2.3 AnalysisModule — 分析管线调度
 
@@ -278,12 +303,13 @@ createTask → setTaskRunning → updateProgress（0-100）→ setTaskCompleted 
 ```
 telemetry JSON (1.9MB)
      ↓ telemetry-stream.parse
-信号（谁在 100 米内待了多久、被打了几枪、落点是否重合）
+信号（谁在 100 米内待了多久、被打了几枪、落点是否重合、
+      谁在圈外击杀圈内的人、目标死后谁在附近登出/自杀）
      ↓ coalive.computeContacts
 接触记录 → online.detector.ingest
      ↓
 每个嫌疑人的 LLR 累积 + 档位判定
-     ↓ persist（一个事务）
+     ↓ persist（一个事务，只对「本场接触过的人」做快照 snapshotOf）
 sniper_match_evidence（逐场证据，全量保留）
 sniper_suspects（累计统计 + 档位）
 sniper_transitions（档位变更流水）
@@ -308,6 +334,25 @@ nickname_history（首次接触/改名时）
 
 三者各贡献一段 LLR，加起来是 `llr`；同时各自计数（`top1Count` 等）
 用于界面解释「凭什么是他」。
+
+```
+llr = max(llr_top1, llr_joint) + llr_drop        单位 nats（二项对数似然比）
+```
+`top1` 与 `joint` 取较大者而非相加：两者高度相关（`击杀 ⊂ 伤害≥50`，
+实测联合 LR 24.8，而两维相乘会给到 88），相加会重复计入同一份证据。
+落点维度可以相加——它的零假设来自**逐场**落点热门度均值，与排名维度独立。
+
+**另外两条只做展示/兜档的意图信号**（`telemetry-stream` 标记，不参与 llr）：
+
+| 信号 | 判定 | 用途 |
+|---|---|---|
+| 圈外击杀 | 击杀时凶手在圈外、目标在圈内（进阶：30s 前还在圈内） | prelim → watch |
+| 活着登出 | `LogPlayerLogout` 且登出早于自己的死亡 | prelim → watch |
+| 用武器自杀 | `isSuicide` 且带武器（不含掉线） | 仅证据卡片展示 |
+
+**状态聚合是可交换的**（换解析顺序结论不变）：首次落点预警保留「按比赛时间最早的
+两场」、会话统计存 `matchTimes` 快照时重算、衰减用 `lastEvidenceAt` 取最大、
+昵称/最后出现只在时间不倒退时覆盖。
 
 **时间段查询不改档位**。`listInRange` 只做「这段时间露过面」的筛选，
 档位用累计值——短窗口会把 Beta 先验拉满，7 天窗口下连真狙击者都会掉成 normal。

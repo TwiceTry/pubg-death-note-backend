@@ -1194,9 +1194,12 @@ GET /pubg/api/keys
   "success": true,
   "total": 1,
   "available": 1,
-  "keys": [
+  "items": [
     {
       "index": 0,
+      "keyId": "env:0",
+      "source": "env",
+      "label": null,
       "masked": "eyJ0eXAi...",
       "disabled": false,
       "disabledReason": null,
@@ -1214,7 +1217,74 @@ GET /pubg/api/keys
 }
 ```
 
-> Key 状态全在内存，**重启即重置**。配额按最近 60 秒滑窗计算。
+> Key 状态全在内存，**重启即重置**（配额窗口、冷却、错误计数）。
+> 配额按最近 60 秒滑窗计算。
+>
+> 列表字段是 `items`（旧版叫 `keys`）。每项始终返回**脱敏值**
+> （`masked` = 前 8 位 + `...`），token 原文永远不出后端。
+>
+> **`keyId` 是稳定标识**（`env:N` / `db:N`），停用和删除要用它而不是 `index`
+> —— 删掉中间一个 key 时后面的 `index` 会全部变化。`source` 区分来源：
+> `env` 的由部署配置决定（重启就会出现），只能停用不能删除；`manual`
+> 是管理端添加的，可以删。
+
+### 7.1.1 添加 API Key
+
+```
+POST /pubg/api/keys
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `token` | body | string | 是 | PUBG API Key（`eyJ` 开头的 JWT） |
+| `label` | body | string | 否 | 备注，便于区分多个 key |
+
+**响应**
+
+```json
+{ "success": true, "data": { "id": 3, "message": "已添加" } }
+```
+
+> **写库 + 立刻生效**：key 马上进内存池参与轮换，不用重启。
+> 接口只做「`eyJ` 开头且长度 ≥ 20」的形式检查，真正的有效性由第一次
+> 请求反映在 `stats.fail` / `stats.authFail` 里。
+
+**错误**：400（token 为空或格式不对）、401（缺 admin token）。
+
+### 7.1.2 启用 / 停用 API Key
+
+```
+PATCH /pubg/api/keys/:id
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `id` | path | number | 是 | 数据库主键（`keyId` 里 `db:` 后面那部分） |
+| `enabled` | body | boolean | 是 | `true` 启用 / `false` 停用 |
+
+**响应**
+
+```json
+{ "success": true, "data": { "id": 3, "enabled": false } }
+```
+
+> 停用**不删统计**：保留 `total` / `fail` / `limited` 便于判断这个 key
+> 是不是被限流或封了。停用期间不参与 `acquire()` 轮换。
+
+### 7.1.3 删除 API Key
+
+```
+DELETE /pubg/api/keys/:id
+```
+
+**响应**
+
+```json
+{ "success": true, "data": { "id": 3, "deleted": true } }
+```
+
+> 只能删 `manual` 来源的。`env` 的 key 不落库，删了也会在下次重启时回来，
+> 接口层直接返回 404（库里查不到）。
 
 ### 7.2 最近请求明细
 
@@ -1423,6 +1493,9 @@ GET /
 | POST | `/admin/analysis/jobs/:id/retry` | 重试单个 |
 | POST | `/admin/analysis/retry-failed` | 重试全部失败 |
 | GET | `/pubg/api/keys` | Key 状态 |
+| POST | `/pubg/api/keys` | 添加 Key |
+| PATCH | `/pubg/api/keys/:id` | 启用 / 停用 |
+| DELETE | `/pubg/api/keys/:id` | 删除 Key |
 | GET | `/pubg/api/requests` | 请求明细 |
 | GET | `/pubg/api/stats` | 端点统计 |
 | GET | `/pubg/admin/logs/channels` | 日志频道 |

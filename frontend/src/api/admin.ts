@@ -170,6 +170,12 @@ export async function initDeathNotePlayer(
 
 export interface ApiKeySnapshot {
   index: number
+  /** 稳定标识（env:N / db:N）。停用、删除用它而不是 index——删中间一个会让后面全错位 */
+  keyId?: string
+  /** 来源：环境变量 or 管理端添加。env 的只能停用不能删 */
+  source?: 'env' | 'manual'
+  /** 管理端填的备注 */
+  label?: string | null
   masked: string
   disabled: boolean
   disabledReason: string | null
@@ -191,11 +197,49 @@ export interface ApiKeySnapshot {
 export async function fetchApiKeys(): Promise<{
   total: number
   available: number
-  keys: ApiKeySnapshot[]
+  /** 列表字段统一叫 items（原来是 keys） */
+  items: ApiKeySnapshot[]
 }> {
   const res = await apiFetch('/api/keys')
   const d = await res.json()
   return pick(d)
+}
+
+/**
+ * 添加 API Key。
+ *
+ * 后端会写库 + 立刻塞进内存池，不用重启。token 只在这里传一次，
+ * 之后接口返回的都是脱敏值。
+ */
+export async function addApiKey(token: string, label?: string): Promise<{ id: number }> {
+  const res = await apiFetch('/api/keys', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, label }),
+  })
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}))
+    throw new Error(e.message || `${res.status} ${res.statusText}`)
+  }
+  return pick(await res.json())
+}
+
+/** 启用 / 停用（停用保留统计，便于判断这个 key 是不是被限流了） */
+export async function updateApiKey(id: number, enabled: boolean): Promise<{ id: number; enabled: boolean }> {
+  const res = await apiFetch(`/api/keys/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  return pick(await res.json())
+}
+
+/** 删除（只能删管理端添加的，env 里的不落库） */
+export async function deleteApiKey(id: number): Promise<{ id: number; deleted: boolean }> {
+  const res = await apiFetch(`/api/keys/${id}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  return pick(await res.json())
 }
 
 export interface ApiRequestRow {

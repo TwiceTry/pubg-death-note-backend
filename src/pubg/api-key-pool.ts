@@ -34,6 +34,12 @@ export interface ApiKeyStats {
 
 export interface ApiKeySnapshot {
   index: number;
+  /** 稳定标识（env:N / db:N）。前端停用、删除时用它，不用 index */
+  keyId?: string;
+  /** 来源：环境变量 or 管理端添加 */
+  source?: 'env' | 'manual';
+  /** 管理端填的备注 */
+  label?: string | null;
   /** 脱敏后的 token（前 8 位 + ...） */
   masked: string;
   disabled: boolean;
@@ -58,6 +64,11 @@ interface KeyState {
   /** 最近 60 秒的请求时间戳（升序） */
   window: number[];
   stats: ApiKeyStats;
+  /** 稳定标识：env:N 或 db:N */
+  keyId?: string;
+  /** 来源：环境变量 or 管理端添加 */
+  source?: 'env' | 'manual';
+  label?: string | null;
 }
 
 export interface ApiKeyLease {
@@ -74,9 +85,29 @@ export class ApiKeyPool {
     /** 每个 key 每分钟允许的请求数 */
     private readonly quotaPerMinute = 10,
   ) {
-    this.keys = tokens.map((token) => ({
+    this.keys = tokens.map((token, i) => this.buildKey(`env:${i}`, token, 'env', null));
+  }
+
+  /**
+   * 构造一个 key 的内部状态。
+   *
+   * `keyId` 是**稳定标识**，不用数组下标 —— 删掉中间一个 key 时，
+   * 后面所有的 index 都会变，前端拿旧 index 去停用会改错人。
+   *   env 来的：env:0 / env:1 …（按环境变量顺序）
+   *   手加的：db:12（数据库主键）
+   */
+  private buildKey(
+    keyId: string,
+    token: string,
+    source: 'env' | 'manual',
+    label: string | null,
+  ): KeyState {
+    return {
+      keyId,
       token,
       masked: token.length > 8 ? `${token.slice(0, 8)}...` : '***',
+      source,
+      label,
       disabled: false,
       disabledReason: null,
       cooldownUntil: 0,
@@ -90,7 +121,41 @@ export class ApiKeyPool {
         lastUsedAt: null,
         lastError: null,
       },
-    }));
+    } as KeyState;
+  }
+
+  /**
+   * 运行时追加一个 key（管理端「添加 API Key」走这里）。
+   *
+   * 已经存在同一个 token 时返回 false，避免重复计数导致配额翻倍。
+   */
+  addKey(keyId: string, token: string, label: string | null = null): boolean {
+    if (this.keys.some((k) => k.token === token)) return false;
+    this.keys.push(this.buildKey(keyId, token, 'manual', label));
+    return true;
+  }
+
+  /**
+   * 按 keyId 启用/停用。
+   *
+   * 停用而不是删除：保留统计信息（total/ok/fail）便于事后判断
+   * 「这个 key 是不是被封了」。真正删除走 removeKey。
+   */
+  setEnabled(keyId: string, enabled: boolean): boolean {
+    const k = this.keys.find((x) => (x as any).keyId === keyId);
+    if (!k) return false;
+    k.disabled = !enabled;
+    k.disabledReason = enabled ? null : 'disabled by admin';
+    return true;
+  }
+
+  /** 按 keyId 移除（仅手动添加的允许移除，env 的由部署配置决定） */
+  removeKey(keyId: string): boolean {
+    const i = this.keys.findIndex((x) => (x as any).keyId === keyId);
+    if (i < 0) return false;
+    if ((this.keys[i] as any).source === 'env') return false;
+    this.keys.splice(i, 1);
+    return true;
   }
 
   get size(): number {
@@ -214,6 +279,9 @@ export class ApiKeyPool {
       this.prune(k, now);
       return {
         index: i,
+        keyId: (k as any).keyId,
+        source: (k as any).source,
+        label: (k as any).label ?? null,
         masked: k.masked,
         disabled: k.disabled,
         disabledReason: k.disabledReason,

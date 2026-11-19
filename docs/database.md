@@ -29,6 +29,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `nickname_check_state` | 178 | 2 | 巡检进度 |
 | `tasks` | 138 | 4 | 异步任务 |
 | `death_note_generations` | 3 | 1 | 玩家清单 |
+| `api_keys` | 0–N | 1 | 管理端添加的 PUBG API Key |
 | 其余 10 张 | 0–41 | — | 配置 / 日志 / 空表 |
 
 ---
@@ -375,6 +376,42 @@ totalResponseTime / avgResponseTime · lastRequestAt
 
 几乎不用。PUBG 赛季信息，一个月刷一次，防止赛季切换后 API 请求带错 season id。
 
+### 6.5 `ApiKey` — 运行时添加的 API Key
+
+```
+id        自增主键 → 内存池里叫 db:N
+token     明文（调 PUBG API 必须原文）
+label     备注
+enabled   启用/停用
+createdAt / updatedAt
+unique(token)
+index(enabled)
+```
+
+**只存管理端添加的**。环境变量里的 key（`PUBG_API_KEY_1..N` /
+`PUBG_API_KEYS` / `PUBG_API_KEY`）**不落库**——它们由部署配置决定，
+重启就会出现，入库反而会造成「删了又回来」的困惑。内存池里用
+`source` 字段区分两者（`env` / `manual`）。
+
+**token 是明文存储**。这一点无法避免：调 PUBG API 需要原文。
+接口层永远只返回脱敏值（`masked` = 前 8 位 + `...`），
+但**能读到数据库文件的人能看到全部 key** —— 备份文件和
+`dev.db` 本身要按密钥对待。
+
+**为什么用 `keyId` 而不是数组下标**：内存池里的 `index` 是数组位置，
+删掉中间一个 key 后面的会全部错位，前端拿旧 index 去停用会改错人。
+`keyId`（`env:N` / `db:N`）是稳定的。
+
+**与内存的关系**：
+
+```
+启动   env 的 key 先进池子（构造函数）
+       → onModuleInit 读 api_keys 里 enabled=true 的追加
+运行中 添加 → 写库 + keyPool.addKey()       立即生效
+       停用 → 改库 + keyPool.setEnabled()   保留统计
+       删除 → 删库 + keyPool.removeKey()    仅 manual
+```
+
 ---
 
 ## 7. 关键设计决策汇总
@@ -389,6 +426,7 @@ totalResponseTime / avgResponseTime · lastRequestAt
 | 6 | **`KillEvent` 唯一约束** | 写入变慢 | 同步可任意重跑（幂等） |
 | 7 | **`AnalysisJob` 唯一约束** | 无法为同一场排两个同类任务 | 重复触发不产生重复工作 |
 | 8 | **明细不单独存快照** | 查询要 JOIN | `KillEvent` 已经是最细粒度，再存一份纯冗余 |
+| 9 | **API Key 存库但 env 的不存** | 两处配置来源 | 运行时能增删，同时不破坏既有部署方式 |
 
 ---
 

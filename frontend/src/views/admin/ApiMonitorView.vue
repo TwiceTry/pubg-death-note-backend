@@ -19,6 +19,26 @@
       <template #actions>
         <span class="hint">配额按最近 60 秒滑窗计算，5 秒自动刷新</span>
       </template>
+      <!-- 添加 key：折叠式，不占常驻空间（日常只是看状态） -->
+      <div class="key-add">
+        <AdButton size="sm" @click="showAddForm = !showAddForm">
+          {{ showAddForm ? '取消' : '+ 添加 API Key' }}
+        </AdButton>
+        <div v-if="showAddForm" class="key-form">
+          <input
+            v-model="newToken"
+            class="key-input"
+            placeholder="粘贴 PUBG API Key（eyJ 开头的 JWT）"
+            spellcheck="false"
+          />
+          <input v-model="newLabel" class="key-input key-input--sm" placeholder="备注（可选）" />
+          <AdButton size="sm" variant="primary" :disabled="adding" @click="submitKey">
+            {{ adding ? '添加中…' : '确认添加' }}
+          </AdButton>
+        </div>
+        <p v-if="addError" class="key-err">{{ addError }}</p>
+      </div>
+
       <div class="keys">
         <div
           v-for="k in keys"
@@ -27,13 +47,34 @@
           :class="{ 'keycard--off': k.disabled, 'keycard--cool': k.cooldownMs > 0 }"
         >
           <div class="kc-top">
-            <span class="kc-name">#{{ k.index }}</span>
+            <span class="kc-name">{{ k.label || `#${k.index}` }}</span>
             <span class="kc-token">{{ k.masked }}</span>
+            <!-- env 的 key 由部署配置决定，标出来免得用户以为能删 -->
+            <AdTag v-if="k.source === 'env'" tone="info">环境变量</AdTag>
             <AdTag v-if="k.disabled" tone="bad">已禁用</AdTag>
             <AdTag v-else-if="k.cooldownMs > 0" tone="warn">
               冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s
             </AdTag>
             <AdTag v-else tone="ok">可用</AdTag>
+            <span class="kc-actions">
+              <AdButton
+                v-if="k.keyId"
+                size="sm"
+                variant="ghost"
+                @click="toggleKey(k)"
+              >
+                {{ k.disabled ? '启用' : '停用' }}
+              </AdButton>
+              <AdButton
+                v-if="k.source === 'manual' && k.keyId"
+                size="sm"
+                variant="ghost"
+                class="danger"
+                @click="removeKey(k)"
+              >
+                删除
+              </AdButton>
+            </span>
           </div>
 
           <div class="quota">
@@ -115,9 +156,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  addApiKey,
+  deleteApiKey,
   fetchApiKeys,
   fetchApiRequests,
   fetchApiStats,
+  updateApiKey,
   type ApiKeySnapshot,
   type ApiRequestRow,
 } from '@/api/admin'
@@ -129,6 +173,59 @@ import AdButton from '@/components/admin/ui/AdButton.vue'
 import AdTag from '@/components/admin/ui/AdTag.vue'
 
 const keys = ref<ApiKeySnapshot[]>([])
+
+// 添加表单
+const showAddForm = ref(false)
+const newToken = ref('')
+const newLabel = ref('')
+const adding = ref(false)
+const addError = ref('')
+
+async function submitKey() {
+  addError.value = ''
+  const token = newToken.value.trim()
+  if (!token) {
+    addError.value = '请粘贴 API Key'
+    return
+  }
+  adding.value = true
+  try {
+    await addApiKey(token, newLabel.value.trim() || undefined)
+    newToken.value = ''
+    newLabel.value = ''
+    showAddForm.value = false
+    await loadKeys()
+  } catch (e: any) {
+    addError.value = e.message || '添加失败'
+  } finally {
+    adding.value = false
+  }
+}
+
+async function toggleKey(k: ApiKeySnapshot) {
+  if (!k.keyId) return
+  const id = Number(k.keyId.split(':')[1])
+  if (!Number.isFinite(id)) return
+  try {
+    await updateApiKey(id, k.disabled)
+    await loadKeys()
+  } catch (e: any) {
+    addError.value = e.message || '操作失败'
+  }
+}
+
+async function removeKey(k: ApiKeySnapshot) {
+  if (!k.keyId) return
+  const id = Number(k.keyId.split(':')[1])
+  if (!Number.isFinite(id)) return
+  if (!confirm(`确定删除「${k.label || k.masked}」？`)) return
+  try {
+    await deleteApiKey(id)
+    await loadKeys()
+  } catch (e: any) {
+    addError.value = e.message || '删除失败'
+  }
+}
 const stats = ref<any[]>([])
 const requests = ref<ApiRequestRow[]>([])
 const bufferCapacity = ref(500)
@@ -172,7 +269,7 @@ const quotaPerMinute = computed(() => keys.value[0]?.quotaPerMinute ?? 10)
 async function loadKeys() {
   try {
     const r = await fetchApiKeys()
-    keys.value = r.keys || []
+    keys.value = r.items || []
   } catch {
     keys.value = []
   }
@@ -402,5 +499,45 @@ onUnmounted(() => {
 }
 .row-failed td {
   background: #fef7f7;
+}
+
+/* ---------- 添加 key ---------- */
+.key-add {
+  margin-bottom: 12px;
+}
+.key-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: center;
+}
+.key-input {
+  flex: 1;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.key-input--sm {
+  flex: 0 0 160px;
+}
+.key-input:focus {
+  outline: none;
+  border-color: #2563eb;
+}
+.key-err {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #dc2626;
+}
+.kc-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.kc-actions .danger {
+  color: #dc2626;
 }
 </style>

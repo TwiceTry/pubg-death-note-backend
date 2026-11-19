@@ -396,3 +396,23 @@ model SniperIngestRun {
   @@index([targetId, startedAt])
   @@map("sniper_ingest_runs")
 }
+
+/// PUBG API Key（运行时可在管理端增删）
+///
+/// 与环境变量共存：启动时先把 env 里的 key 装进内存池，再把这里 enabled 的追加进去。
+/// env 的 key 不进这张表 —— 它们由部署配置决定，重启就会出现，删了也没意义，
+/// 池里会标记 source='env' 供界面区分。
+///
+/// token 是明文存储：调 PUBG API 必须原文。接口返回时只给 masked（前 8 位 + ...）。
+model ApiKey {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  /// 备注，便于区分多个 key 的用途（如「主账号」「备用」）
+  label     String?
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled])
+  @@map("api_keys")
+}

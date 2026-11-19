@@ -53,6 +53,67 @@ export class PubgApiService implements OnModuleInit {
   async onModuleInit() {
     // 不再从数据库恢复 lastRequest：多 key 时那是全局单值，
     // 语义本来就是错的；现在每个 key 的冷却/配额都在内存里。
+
+    // 把管理端添加的 key 追加进池子（env 的已经在构造函数里装好了）。
+    // env 的 key 不落库：它们由部署配置决定，重启就会出现，删了也没意义。
+    await this.loadDbKeys();
+  }
+
+  /** 从 api_keys 表加载所有启用的 key，追加到内存池 */
+  private async loadDbKeys(): Promise<void> {
+    try {
+      const rows = await this.prisma.client.apiKey.findMany({ where: { enabled: true } });
+      for (const r of rows) {
+        this.keyPool?.addKey(`db:${r.id}`, r.token, r.label);
+      }
+      if (rows.length) {
+        this.logger.log(`[API Key] 从数据库加载 ${rows.length} 个 key`);
+      }
+    } catch (e: any) {
+      // 表还不存在（迁移未跑）时不要让整个服务起不来
+      this.logger.warn(`[API Key] 加载数据库 key 失败：${e.message}`);
+    }
+  }
+
+  /**
+   * 运行时添加 key：写库 + 立刻进池子。
+   *
+   * 只写库不更新池子的话，要等下次重启才生效 —— 管理端点了「添加」
+   * 却没有任何变化，用户会以为没成功。
+   */
+  async addRuntimeKey(token: string, label: string | null): Promise<{ id: number }> {
+    const row = await this.prisma.client.apiKey.create({
+      data: { token: token.trim(), label: label?.trim() || null, enabled: true },
+    });
+    this.keyPool?.addKey(`db:${row.id}`, row.token, row.label);
+    this.logger.log(`[API Key] 新增 key db:${row.id}（${label || '无备注'}）`);
+    return { id: row.id };
+  }
+
+  /** 启用/停用数据库里的 key，并同步到内存池 */
+  async setRuntimeKeyEnabled(id: number, enabled: boolean): Promise<boolean> {
+    const row = await this.prisma.client.apiKey.findUnique({ where: { id } });
+    if (!row) return false;
+    await this.prisma.client.apiKey.update({ where: { id }, data: { enabled } });
+    const keyId = `db:${id}`;
+    if (enabled) {
+      // 停用后再启用：池子里可能已经没有它（被 removeKey 摘掉了），补回来
+      this.keyPool?.addKey(keyId, row.token, row.label);
+      this.keyPool?.setEnabled(keyId, true);
+    } else {
+      this.keyPool?.setEnabled(keyId, false);
+    }
+    return true;
+  }
+
+  /** 删除数据库里的 key，并从内存池摘掉 */
+  async removeRuntimeKey(id: number): Promise<boolean> {
+    const row = await this.prisma.client.apiKey.findUnique({ where: { id } });
+    if (!row) return false;
+    await this.prisma.client.apiKey.delete({ where: { id } });
+    this.keyPool?.removeKey(`db:${id}`);
+    this.logger.log(`[API Key] 删除 key db:${id}`);
+    return true;
   }
 
   /**

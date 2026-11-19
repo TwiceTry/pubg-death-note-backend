@@ -1,5 +1,18 @@
 // src/pubg/api-monitor.controller.ts
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
@@ -24,16 +37,63 @@ export class ApiMonitorController {
     private readonly detailService: ApiRequestDetailService,
   ) {}
 
-  /** 每个 key 的实时状态 */
+  /**
+   * 每个 key 的实时状态。
+   *
+   * 列表字段统一叫 items（原来是 keys）。返回的是**脱敏快照**：
+   * 只有 `masked`（前 8 位 + ...），token 原文永远不出后端。
+   */
   @Get('keys')
-  keys(): Record<string, any> {
-    const keys = this.pubgApi.getKeySnapshot();
+  listKeys(): Record<string, any> {
+    const items = this.pubgApi.getKeySnapshot();
     return {
-      success: true,
-      total: keys.length,
-      available: keys.filter((k) => !k.disabled && k.cooldownMs === 0 && k.remaining > 0).length,
-      keys,
+      total: items.length,
+      available: items.filter((k) => !k.disabled && k.cooldownMs === 0 && k.remaining > 0).length,
+      items,
     };
+  }
+
+  /**
+   * 添加一个 key。
+   *
+   * 写库 + 立刻进内存池，不用重启。env 里的 key 不经过这里，
+   * 它们由部署配置决定（重启就会出现），所以从接口加的只会是 manual 来源。
+   */
+  @Post('keys')
+  async addKey(@Body() body: { token?: string; label?: string }): Promise<Record<string, any>> {
+    const token = (body?.token || '').trim();
+    if (!token) {
+      throw new BadRequestException('token 不能为空');
+    }
+    // PUBG API key 是 JWT，形如 eyJ0eXAiOiJKV1Qi....；这里只做最基本的形式检查，
+    // 真正的有效性由「能不能调通 API」决定（添加后第一次请求就会反映在 stats 里）。
+    if (token.length < 20 || !token.startsWith('eyJ')) {
+      throw new BadRequestException('token 格式不对，PUBG API key 是以 eyJ 开头的 JWT');
+    }
+    const r = await this.pubgApi.addRuntimeKey(token, body?.label ?? null);
+    return { id: r.id, message: '已添加' };
+  }
+
+  /** 启用 / 停用（停用保留统计，便于事后判断这个 key 是不是被限流了） */
+  @Patch('keys/:id')
+  async updateKey(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { enabled?: boolean },
+  ): Promise<Record<string, any>> {
+    if (typeof body?.enabled !== 'boolean') {
+      throw new BadRequestException('enabled 必须是布尔值');
+    }
+    const ok = await this.pubgApi.setRuntimeKeyEnabled(id, body.enabled);
+    if (!ok) throw new NotFoundException('key 不存在');
+    return { id, enabled: body.enabled };
+  }
+
+  /** 删除（只能删管理端添加的；env 的 key 不在库里） */
+  @Delete('keys/:id')
+  async deleteKey(@Param('id', ParseIntPipe) id: number): Promise<Record<string, any>> {
+    const ok = await this.pubgApi.removeRuntimeKey(id);
+    if (!ok) throw new NotFoundException('key 不存在');
+    return { id, deleted: true };
   }
 
   /** 最近请求（内存缓冲） */
