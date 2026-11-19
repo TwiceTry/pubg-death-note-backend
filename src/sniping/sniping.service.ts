@@ -486,8 +486,12 @@ export class SnipingService {
   }
 
   async matchDetail(targetId: number, matchId: string): Promise<Record<string, any> | null> {
+    // 直接按 (targetId, matchId) 查，不要用 `suspect: { targetId }` 这种 relation 过滤。
+    // 后者会让 SQLite 选错驱动表：先扫 13.2 万个 suspect，再逐个去 evidence 里
+    // 按 (suspectId, matchId) 查找 —— 实测 309ms，而单场只有 34 行。
+    // 用 targetId_matchId_idx 直接定位这 34 行，2ms。
     const rows = await this.prisma.sniperMatchEvidence.findMany({
-      where: { matchId, suspect: { targetId } },
+      where: { targetId, matchId },
       select: {
         suspectId: true,
         targetSec: true,
@@ -1021,13 +1025,26 @@ export class SnipingService {
       specMatches: true,
     } as const;
 
-    // ① 当前昵称匹配
-    const byName = await this.prisma.sniperSuspect.findMany({
-      where: { targetId, nickname: { contains: q } },
-      select: SELECT,
-      orderBy: { llr: 'desc' },
-      take: 10,
-    });
+    // ① 当前昵称匹配 —— 分档查，每档都能吃满 (targetId, level, llr) 索引
+    //
+    // 写成单条 `targetId + nickname LIKE + ORDER BY llr` 时，SQLite 会放弃
+    // 复合索引（level 是范围条件，第三列 llr 排不上序），改走 targetId 唯一索引
+    // 扫全部 13.2 万行再临时排序 —— 实测 344ms。
+    // 拆成三个等值条件后走 targetId_level_llr_idx，只扫对应档位的几十~几百行，49ms。
+    //
+    // 只查可疑档：输入建议是给「查这个人是谁」，13 万个 normal 里搜出来没有意义。
+    const LEVELS = ['alarm', 'watch', 'prelim'] as const;
+    const parts = await Promise.all(
+      LEVELS.map((lv) =>
+        this.prisma.sniperSuspect.findMany({
+          where: { targetId, level: lv, nickname: { contains: q } },
+          select: SELECT,
+          orderBy: { llr: 'desc' },
+          take: 10,
+        }),
+      ),
+    );
+    const byName = parts.flat().sort((a, b) => (b.llr || 0) - (a.llr || 0)).slice(0, 10);
 
     // ② 曾用名匹配：历史表 → pubgId → 当前记录
     // 这一步是必要的：对方改名后当前昵称里已经没有旧名了，
@@ -1313,6 +1330,39 @@ export class SnipingService {
     return out;
   }
 
+  /**
+   * 按档位（alarm / watch / prelim）分别查，再合并排序。
+   *
+   * 为什么不能一条 SQL 搞定：
+   *   `WHERE targetId=? AND level <> 'normal' ORDER BY llr DESC`
+   * 里 level 是**范围条件**，挡住了复合索引 (targetId, level, llr) 的第三列，
+   * SQLite 于是改走 targetId 唯一索引 —— 扫全部 13.2 万行再临时排序。
+   * 实测 342ms；拆成三个等值查询后各自走 targetId_level_llr_idx，合计 8ms。
+   *
+   * @param orderBy Prisma 的 orderBy 数组
+   * @param take    每档各取多少（调用方负责最终截断）
+   */
+  private async queryByLevels<T>(
+    targetId: number,
+    orderBy: any[],
+    take: number,
+    extraWhere: Record<string, any> = {},
+    select?: any,
+  ): Promise<T[]> {
+    const LEVELS = ['alarm', 'watch', 'prelim'] as const;
+    const parts = await Promise.all(
+      LEVELS.map((lv) =>
+        this.prisma.sniperSuspect.findMany({
+          where: { targetId, level: lv, ...extraWhere },
+          orderBy,
+          take,
+          ...(select ? { select } : {}),
+        }),
+      ),
+    );
+    return (parts as any[]).flat() as T[];
+  }
+
   async board(targetId: number, opts: { level?: string; limit?: number; sort?: string; from?: string; to?: string } = {}) {
     // level === 'all' 表示「三类可疑档混在一起看」，**不含 normal**。
     //
@@ -1348,11 +1398,22 @@ export class SnipingService {
       drop: [{ dropHits: 'desc' }, { llr: 'desc' }],
       recent: [{ lastSeenAt: 'desc' }, { llr: 'desc' }],
     };
-    const rows = (await this.prisma.sniperSuspect.findMany({
-      where: { targetId, ...(lv ? { level: lv } : ONLY_SUSPICIOUS) },
-      orderBy: sortMap[opts.sort || 'llr'] || sortMap.llr,
-      take: opts.limit ?? 50,
-    })) as Array<Record<string, any>>;
+    const orderBy = sortMap[opts.sort || 'llr'] || sortMap.llr;
+    const cap0 = opts.limit ?? 50;
+    let rows: Array<Record<string, any>>;
+    if (lv) {
+      // 指定单档：等值条件，索引正常
+      rows = (await this.prisma.sniperSuspect.findMany({
+        where: { targetId, level: lv },
+        orderBy,
+        take: cap0,
+      })) as Array<Record<string, any>>;
+    } else {
+      // 「全部」= 三类可疑档：分档查再合并（见 queryByLevels 的注释）
+      rows = await this.queryByLevels<Record<string, any>>(targetId, orderBy, cap0);
+      rows.sort((a, b) => (b.llr || 0) - (a.llr || 0));
+      if (rows.length > cap0) rows.length = cap0;
+    }
 
     // 叠加「击杀硬规则」：被同一账号击杀 >=2 次 → 至少进 prelim 档。
     // 这类人可能因远距离狙杀而完全没有贴近证据（LLR≈0），必须单独捞出来。

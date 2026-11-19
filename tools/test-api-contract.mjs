@@ -31,7 +31,7 @@ const CASES = [
   { name: '名册 limit=1', path: '/pubg/tasks/nicknames?limit=1', admin: true },
   { name: '名册 limit=99999（应被夹到 200）', path: '/pubg/tasks/nicknames?limit=99999', admin: true, expectMaxPageSize: 200 },
   { name: '名册 search=andy', path: '/pubg/tasks/nicknames?search=andy', admin: true },
-  { name: '名册 search=不存在', path: '/pubg/tasks/nicknames?search=qqqqqqqqqq', admin: true, expectEmpty: true },
+  { name: '名册 search=不存在', path: '/pubg/tasks/nicknames?search=zzqqxxvv', admin: true, expectEmpty: true },
   { name: '名册 changedOnly=true', path: '/pubg/tasks/nicknames?changedOnly=true', admin: true },
 
   { name: '分析队列 默认', path: '/admin/analysis/jobs', admin: true },
