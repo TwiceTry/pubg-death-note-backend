@@ -54,7 +54,91 @@
 三个兼容重定向：`/admin/jobs → /admin/tasks`、`/admin/sync → /admin/data`、
 `/admin/deathnote → /admin/players`。
 
-### 0.3 全局组件层
+### 0.3 代码分层
+
+```
+views/        页面（15 个，见 §5 清单）
+  └─ 只负责排版与交互，不直接调 fetch
+
+components/   UI 组件
+  ├─ ui/         App* 客户端 + 共享
+  ├─ admin/ui/   Ad* 管理端（覆盖不全，见 0.4）
+  ├─ sniping/    狙击分析专用
+  └─ *.vue       业务组件（MatchCard / DayCard / KillItem…）
+
+stores/       跨页面状态（Pinia）
+  ├─ death-note.ts   当前玩家、日期范围、对局、日历
+  ├─ admin.ts        任务列表、玩家列表、分页
+  ├─ calendar.ts     日历周月视图 + 区间选择
+  └─ i18n.ts         游戏字典（地图/武器/模式的中文名）
+
+composables/  可复用逻辑（见 0.3.2）
+utils/        纯函数（见 0.3.3）
+api/          接口调用 + 响应解包（见 0.3.1）
+```
+
+**数据流向**
+
+```
+view  →  store  →  api  →  fetch
+  ↑         ↓
+  └── 响应式 ──┘
+```
+
+视图读 store，store 调 api，api 负责解包。**视图不直接调 api**——
+除了少数一次性动作（触发同步、删任务、展开明细），这些走完就丢，不值得进 store。
+
+#### 0.3.1 api 层
+
+| 文件 | 行数 | 覆盖 |
+|---|---:|---|
+| `api/admin.ts` | 594 | 管理端全部接口 |
+| `api/sniping.ts` | 294 | 狙击分析 11 个 |
+| `api/death-note.ts` | 102 | 死亡笔记 6 个 |
+| `api/types.ts` | 155 | 共享类型 |
+
+**统一解包**：后端所有响应都是 `{ success, data }`（`main.ts` 的 Express
+中间件包装），三个文件各有一个 `unwrap` / `pick`，逻辑一致：
+
+```ts
+const inner = body.data ?? body
+return { ...inner, success: true }    // 保留 success，见 §3.1
+```
+
+**为什么保留 `success`**：store 里还有 `if (data.success)` 这类判断，
+解包后丢掉它会让条件永远为 false，表现是「页面空白且控制台无报错」。
+
+#### 0.3.2 composables
+
+| 文件 | 行数 | 用途 |
+|---|---:|---|
+| `useFormat.ts` | 171 | 日期 / 距离 / 模式 / 地图的格式化。`formatDistance` 把厘米转米，`parseMode` 把 `squad-fpp` 解析成「四排 FPP」 |
+| `useTaskPolling.ts` | 76 | 任务进度轮询 + `formatTaskResult` 把各类型的 result JSON 转成一句话 |
+| `useToast.ts` | 33 | 全局轻提示（`ToastContainer` 渲染） |
+| `snipingMatch.ts` | 21 | `provide/inject` 单场狙击徽章数据，避免逐层透传 |
+| `sniperIds.ts` | 6 | 同上，传「狙击手 id 集合」给 `KillItem` |
+
+**`provide/inject` 而不是 props 的原因**：`DayCard → MatchCard → KillItem`
+是三层嵌套，中间两层并不使用这些数据，逐层透传会让它们的 props 表膨胀。
+
+注意 `sniperIds` 用的是 `ComputedRef<Set>` —— deathnote 查询会整体替换这个
+Set，必须保持响应式，直接传 `Set` 会拿到旧值。
+
+#### 0.3.3 utils
+
+`utils/sniping.ts`（165 行）是**狙击分析的翻译层**：
+
+```ts
+levelLabel('alarm')            → '高度可疑'
+llrHint(llr)                   → '强证据' / '中等证据' / '弱证据'
+signalText({ top1, joint })    → '全场最关注 18 次' / '伤害≥50 时也关注 9 次'
+```
+
+**为什么单独抽一层**：内部术语（LLR / top1 / joint / drop）是模型的语言，
+不是用户的语言。转换集中在这里，页面只负责排版——同一个判据在榜单、
+详情页、证据卡片三处展示，措辞必须一致。
+
+### 0.4 全局组件层
 
 ```
 components/ui/            客户端与管理端共用
@@ -93,13 +177,32 @@ components/               业务组件
   sniping/SignalBadges   信号徽章（同场/跟随/落点）
 ```
 
-### 0.4 样式体系
+### 0.5 样式体系
+
+**四个文件，按职责分**
+
+| 文件 | 大小 | 何时加载 | 职责 |
+|---|---:|---|---|
+| `styles/reset.css` | 3.4 KB | `main.ts` 全局 | 盒模型、标题行高、表单继承 |
+| `assets/client.css` | 23.2 KB | `main.ts` 全局 | 客户端 token + 业务样式 |
+| `styles/admin-tokens.css` | 2.5 KB | `AdminLayout.vue` | 管理端设计 token（**只放变量**） |
+| `assets/admin.css` | 13.6 KB | `AdminLayout.vue` | 管理端旧全局样式（.card / .btn / .seg…） |
+
+**`admin.css` 按需加载**：它 import 在 `AdminLayout.vue` 里，
+只有进 `/admin` 才会被下载。客户端页面不会拉这 13.6KB。
+
+**`admin-tokens.css` 只放变量**，文件头写明了分层职责：
 
 ```
-styles/reset.css      全局基线（盒模型 / 标题行高 / 表单继承）
-assets/client.css     客户端：token + 业务样式
-assets/admin.css      管理端：浅色系
+tokens.css     只有变量
+base.css       reset + 排版基线
+ui/*.vue       组件自己的 scoped 样式
+views/**       页面只写本页特有布局，不再定义通用外观
 ```
+
+背景是原来的 `admin.css` 一张表里混着布局（.sidebar）、通用组件（.card/.btn）
+和具体业务（.task-status/.death-note-table），168 个选择器谁都能往里加，
+改一个值不知道会影响哪个页面。
 
 **客户端 token 三层**
 
@@ -122,6 +225,62 @@ assets/admin.css      管理端：浅色系
 **两端 body 分离**：`body[data-area='client' | 'admin']`，由
 `router.afterEach` 打标记。客户端有 15px padding 和深色渐变背景，
 管理端是 `padding:0` + 浅灰底——两者不能互相污染。
+
+### 0.6 入口与配置
+
+**`main.ts`** 只有 5 件事：
+
+```ts
+createApp(App)
+  .use(createPinia())
+  .use(router)
+import './styles/reset.css'    // 全局基线
+import './assets/client.css'   // 客户端样式（全局加载）
+app.mount('#app')
+```
+
+`App.vue` 就是一个 `<router-view />`。**没有全局守卫、没有插件注册**——
+管理端的 token 检查在 `api/admin.ts` 的 `apiFetch` 里（带 header），
+不在路由层。
+
+**API 基址是硬编码同源**
+
+```ts
+function getApiBase() {
+  return window.location.origin + '/api/v1'
+}
+```
+
+**没有环境变量**（整个 `src/` 里没有 `import.meta.env`）。前端和后端
+在同一个进程里（NestJS 托管 `public/`），所以同源即可。开发时靠
+Vite 的 dev server 代理，或直接用后端起的 3000 端口。
+
+**`index.html`** 里只有两件事值得记：
+
+```html
+<!-- 字体：必须用 <link> 不能用 CSS @import -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto+Condensed:wght@400;700&display=swap" />
+```
+
+`@import` 会阻塞 CSS 解析（必须先下完 CSS 才知道要拉字体），
+`<link>` 可以并行下主样式。而且放在 HTML 里不会被任何「按 `:root`
+切割 CSS 文件」的脚本误伤——这个坑真踩过，全站字体回退过一次。
+
+**`vite.config.ts`** 三处非默认配置：
+
+```ts
+resolve.alias['@']      = src                  // 全项目用 @/ 前缀
+build.outDir            = ../public            // 直接产出到后端的静态目录
+server.port             = 5173
+server.proxy['/api']    = https://forum-...    // 开发时代理到线上后端
+```
+
+`outDir` 指向 `../public` 意味着 **`npm run build` 之后后端直接就能提供
+新页面**，不需要手动拷贝。开发时 `npm run dev` 起 5173，接口请求代理到
+线上那台（本地后端也可以，改 proxy target 即可）。
 
 ---
 
