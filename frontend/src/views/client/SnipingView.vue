@@ -158,7 +158,7 @@
                  二级（另一口径）缩小降对比。两行平铺时看不出来
                  「我到底该看哪个」。 -->
             <template v-if="useRangeScore">
-              <div class="fact-row primary" v-if="rangeFacts(r).length">
+              <div class="fact-row primary range" v-if="rangeFacts(r).length">
                 <span class="fact-label">本段</span>
                 <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
               </div>
@@ -172,7 +172,7 @@
                 <span class="fact-label">累计</span>
                 <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
               </div>
-              <div class="fact-row secondary" v-if="rangeFacts(r).length">
+              <div class="fact-row secondary range" v-if="rangeFacts(r).length">
                 <span class="fact-label">本段</span>
                 <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
               </div>
@@ -1027,21 +1027,33 @@ watch(() => props.nickname, init, { immediate: true })
 
 /* 事实行的主次：当前口径那行正常字重，另一口径缩小降对比。
    两行同样大小地并排时，读者不知道该看哪一个。 */
+/* 主次用「加」区分，不用「减」。
+   两行都是用户要读的信息（这一段怎么样、整体怎么样），
+   把次要那行调小调暗会让人读得更费劲 —— 重点靠加标记实现，
+   另一行保持完整可读。 */
+.fact-row.primary {
+  position: relative;
+  padding-left: 10px;
+  margin-top: 5px;
+}
+/* 重点行左侧的品牌色竖条 */
+.fact-row.primary::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--c-brand);
+}
 .fact-row.primary .fact-label {
   color: var(--c-text-2);
-  opacity: 1;
 }
 .fact-row.primary .fact-list {
-  color: var(--c-text-1);
-  opacity: 1;
-}
-.fact-row.secondary {
-  margin-top: 2px;
-}
-.fact-row.secondary .fact-label,
-.fact-row.secondary .fact-list {
-  font-size: 11.5px;
-  opacity: 0.62;
+  /* 只加字重，不改颜色 —— 本段那行的蓝色是 .fact-row.range 给的，
+     覆盖掉就丢掉「本段」的视觉标识了 */
+  font-weight: 500;
 }
 
 /* 分数口径标注：按本段排序时提示这个分是「这段日期」的 */
