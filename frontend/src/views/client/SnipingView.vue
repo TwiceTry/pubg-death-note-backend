@@ -28,7 +28,7 @@
             <template v-if="status.range?.from">
               {{ currentLabel }} 出现过的对象
               <span class="sep">·</span>
-              档位与可疑度为<b>累计值</b>
+              档位为<b>累计值</b>，可按<b>本段证据度</b>或<b>整体可疑度</b>排序
             </template>
             <template v-else>
               分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
@@ -141,9 +141,12 @@
                 :title="'曾用名：' + r.formerNames.join('、')"
               >曾用名 {{ r.formerNames[r.formerNames.length - 1] }}</span>
               <LevelTag :level="r.level" size="sm" />
-              <span class="score">
-                <span class="score-num">{{ suspectScore(r.llr) }}</span>
-                <span class="score-band">{{ scoreBand(suspectScore(r.llr)) }}</span>
+              <span class="score" :title="scoreTitle(r)">
+                <!-- 按本段排序时显示本段证据度，否则显示累计。
+                     不切换的话，按本段排序会出现「分数不递减」的观感。 -->
+                <span class="score-num">{{ suspectScore(scoreOf(r)) }}</span>
+                <span class="score-band">{{ scoreBand(suspectScore(scoreOf(r))) }}</span>
+                <span v-if="useRangeScore" class="score-scope">本段</span>
               </span>
             </div>
 
@@ -277,17 +280,22 @@ const levels = [
   { key: 'all', label: '全部' },
 ]
 
-// 只保留两个真正有用的：按可疑度（默认）和按最近出现。
-// 同场/跟随/同点三个排序维度容易被误读成"可疑度"，且极少用到，先收起。
-const sortOptions = [
-  { key: 'llr', label: '可疑度' },
-  { key: 'recent', label: '最近出现' },
-]
 
 const status = ref<SnipingStatus | null>(null)
 const rows = ref<SnipingSuspect[]>([])
 const level = ref('alarm')
 const sort = ref('llr')
+
+/** 卡片显示哪个分数：本段排序用 rangeLlr，其余用累计 llr */
+function scoreOf(r: any): number {
+  return useRangeScore.value ? (r.rangeLlr ?? r.llr ?? 0) : (r.llr ?? 0)
+}
+
+function scoreTitle(r: any): string {
+  const cur = Math.round((r.llr ?? 0) * 10) / 10
+  const rng = Math.round((r.rangeLlr ?? 0) * 10) / 10
+  return useRangeScore.value ? `本段证据度 ${rng}（整体 ${cur}）` : `整体可疑度 ${cur}（本段 ${rng}）`
+}
 const loading = ref(false)
 /** 首次加载（用来区分"还没开始"与"确实没有数据"） */
 const firstLoading = ref(true)
@@ -344,6 +352,43 @@ function onFocusDate(day: string) {
   if (!day) return
   calStore.setDate(day)
 }
+
+/**
+ * 排序选项随「是否选了时间范围」变化。
+ *
+ * 选了范围时默认按**本段证据度**排序 —— 用户选 7 天是想看
+ * 「这 7 天里谁最像在盯我」，而不是「谁历史上可疑、这 7 天正好也出现过」。
+ * 整体可疑度仍保留，两者回答的不是同一个问题。
+ */
+const sortOptions = computed(() => {
+  if (currentRange.value.from) {
+    return [
+      { key: 'rangeLlr', label: '本段证据度' },
+      { key: 'llr', label: '整体可疑度' },
+      { key: 'recent', label: '最近出现' },
+    ]
+  }
+  return [
+    { key: 'llr', label: '整体可疑度' },
+    { key: 'recent', label: '最近出现' },
+  ]
+})
+
+/** 是否按「本段」口径显示分数（决定卡片上那个数字取哪个） */
+const useRangeScore = computed(
+  () => !!currentRange.value.from && sort.value !== 'llr' && sort.value !== 'recent',
+)
+
+// 范围切换时同步排序默认值：
+//   进入范围 → llr 切到 rangeLlr（此时用户想看的是本段）
+//   退出范围 → rangeLlr 失去意义，退回 llr
+watch(
+  () => currentRange.value.from,
+  (f) => {
+    if (f && sort.value === 'llr') sort.value = 'rangeLlr'
+    else if (!f && sort.value === 'rangeLlr') sort.value = 'llr'
+  },
+)
 
 const isAll = computed(() => !calStore.selectedDate && !calStore.selectedRange.start)
 
@@ -917,5 +962,14 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .sk-body {
   flex: 1;
+}
+
+/* 分数口径标注：按本段排序时提示这个分是「这段日期」的 */
+.score-scope {
+  font-size: 9px;
+  color: var(--c-brand);
+  opacity: 0.85;
+  margin-left: 3px;
+  vertical-align: super;
 }
 </style>

@@ -1172,9 +1172,13 @@ export class SnipingService {
           suspectId: true,
           playedAt: true,
           top1: true,
+          joint: true,
           dropOverlap: true,
           kill: true,
           damage: true,
+          // 范围内重算 LLR 需要每场的零假设基线
+          p0Top1: true,
+          dropBaseRate: true,
         },
       })) as Array<Record<string, any>>;
       ev.push(...part);
@@ -1188,21 +1192,34 @@ export class SnipingService {
     // ③ 聚合（现在只涉及几百人，不是十几万）
     const agg = new Map<
       number,
-      { n: number; top1: number; drop: number; kill: number; dmg: number; first: Date; last: Date }
+      {
+        n: number; top1: number; joint: number; drop: number; kill: number; dmg: number;
+        p0Sum: number; dropBaseSum: number;
+        first: Date; last: Date;
+      }
     >();
     for (const r of ev) {
       let a = agg.get(r.suspectId);
       if (!a) {
         agg.set(
           r.suspectId,
-          (a = { n: 0, top1: 0, drop: 0, kill: 0, dmg: 0, first: r.playedAt, last: r.playedAt }),
+          (a = {
+            n: 0, top1: 0, joint: 0, drop: 0, kill: 0, dmg: 0,
+            p0Sum: 0, dropBaseSum: 0,
+            first: r.playedAt, last: r.playedAt,
+          }),
         );
       }
       a.n++;
       if (r.top1) a.top1++;
+      if (r.joint) a.joint++;
       if (r.dropOverlap) a.drop++;
       if (r.kill) a.kill++;
       a.dmg += r.damage || 0;
+      // 零假设基线按场累加，最后取均值（与 online.ts 的 muDrop 口径一致：
+      // 用均值而不是逐场累加，避免个别冷门局的极低基线把 LLR 抬得过高）
+      a.p0Sum += Number(r.p0Top1) || 0;
+      a.dropBaseSum += Number(r.dropBaseRate) || 0;
       if (r.playedAt < a.first) a.first = r.playedAt;
       if (r.playedAt > a.last) a.last = r.playedAt;
     }
@@ -1241,14 +1258,29 @@ export class SnipingService {
       .filter((m) => agg.has(m.id))
       .map((m) => {
         const a = agg.get(m.id)!;
+        // 本段证据度：用范围内的计数 + 范围内的基线均值，按 online.ts 的
+        // postLlr 公式重算。**不乘时间衰减** —— 范围已经是用户指定的历史段，
+        // 再按「距现在多久」衰减会让「三个月前那波」的排序失真。
+        //
+        // 口径说明：累计 llr = max(top1维, joint维) + drop维；
+        // 这里只算 top1维 + drop维。joint 是 top1 的子集
+        // （要求 top1 且伤害 >= 50），用 top1 计数不丢信息，
+        // 而且 evidence 表没有存逐场的 p0Joint，无法精确重算 joint 维。
+        const muTopRange = a.p0Sum / a.n;
+        const muDropRange = a.dropBaseSum / a.n;
+        const rangeLlr =
+          postLlr(a.top1, a.n, muTopRange) +
+          postLlr(a.drop, a.n, Math.max(muDropRange, 0.01));
         return {
           ...m,
           rangeMatches: a.n,
           rangeTop1: a.top1,
+          rangeJoint: a.joint,
           rangeDrop: a.drop,
           rangeKills: a.kill,
           rangeDeaths: deathByUid.get(m.suspectUserId) || 0,
           rangeDamage: Math.round(a.dmg),
+          rangeLlr: Math.round(rangeLlr * 10) / 10,
           rangeFirst: a.first,
           rangeLast: a.last,
         };
@@ -1378,13 +1410,24 @@ export class SnipingService {
       // 90 天要 4.7 秒。
       const list0 = await this.listInRange(targetId, opts.from, opts.to, opts.level);
       let list = list0;
-      const key = opts.sort || 'llr';
+      // 排序键：
+      //   rangeLlr（默认，有范围时）— 本段证据度，用这段日期内的证据重算
+      //   llr                      — 整体可疑度（累计值，不受范围影响）
+      //   rangeMatches / rangeTop1 / rangeDrop — 本段各项计数
+      //   recent                   — 本段最后一次出现
+      //
+      // 之前这里写死用 b.llr / b.specMatches（都是累计值），
+      // 范围只决定「谁进列表」，不参与排序 —— 用户选了 7 天，
+      // 排在前面的仍是靠历史数据堆起来的老人。
+      const key = opts.sort || 'rangeLlr';
       list = list.sort((a, b) => {
-        if (key === 'matches') return b.specMatches - a.specMatches || b.llr - a.llr;
-        if (key === 'top1') return b.top1Count - a.top1Count || b.llr - a.llr;
-        if (key === 'drop') return b.dropHits - a.dropHits || b.llr - a.llr;
-        if (key === 'recent') return +new Date(b.lastSeenAt) - +new Date(a.lastSeenAt);
-        return b.llr - a.llr;
+        if (key === 'llr') return b.llr - a.llr || b.rangeLlr - a.rangeLlr;
+        if (key === 'rangeMatches') return b.rangeMatches - a.rangeMatches || b.rangeLlr - a.rangeLlr;
+        if (key === 'rangeTop1') return b.rangeTop1 - a.rangeTop1 || b.rangeLlr - a.rangeLlr;
+        if (key === 'rangeDrop') return b.rangeDrop - a.rangeDrop || b.rangeLlr - a.rangeLlr;
+        if (key === 'recent') return +new Date(b.rangeLast || b.lastSeenAt) - +new Date(a.rangeLast || a.lastSeenAt);
+        // 默认：本段证据度
+        return b.rangeLlr - a.rangeLlr || b.llr - a.llr;
       });
       return this.attachFormerNames(list.slice(0, opts.limit ?? 50));
     }

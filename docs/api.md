@@ -375,7 +375,26 @@ GET /sniping/nickname/:nickname/board
 | `nickname` | path | string | — | 必填 |
 | `level` | query | string | `all` | `alarm` / `watch` / `prelim` / `normal` / `all`（`all` = 三类可疑档合计，**不含 normal**） |
 | `limit` | query | number | 50 | 返回条数 |
-| `sort` | query | string | `llr` | `llr`(可疑度) / `recent`(最近出现) / `matches`(同场次数) |
+| `sort` | query | string | 见下 | `rangeLlr` / `llr` / `rangeMatches` / `rangeTop1` / `rangeDrop` / `recent` |
+
+**排序键的含义**（传了 `from`/`to` 时才区分口径）：
+
+| 值 | 依据 | 默认 |
+|---|---|---|
+| `rangeLlr` | **本段证据度**：用这段日期内的证据重算 LLR | 传了范围时 |
+| `llr` | **整体可疑度**：累计值，不受范围影响 | 没传范围时 |
+| `rangeMatches` | 本段同场次数 | |
+| `rangeTop1` | 本段「全场最关注」次数 | |
+| `rangeDrop` | 本段落点重合次数 | |
+| `recent` | 本段最后一次出现 | |
+
+> 两者的区别：一个人历史可疑度 123.5，但最近 7 天几乎没有接触，
+> `rangeLlr` 只有 1.3 —— 按 `llr` 排会排在最前（说明"他一直很可疑"），
+> 按 `rangeLlr` 排会掉到后面（说明"这几天他没动"）。用户选时间范围
+> 通常是后者的问题。
+>
+> **本段证据度不乘时间衰减**：范围已经是用户指定的历史段，
+> 再按「距现在多久」衰减会让「三个月前那波」的排序失真。
 | `from` | query | string | — | 范围起 |
 | `to` | query | string | — | 范围止 |
 
@@ -405,6 +424,38 @@ GET /sniping/nickname/:nickname/board
   ]
 }
 ```
+
+**传了 `from` / `to` 时**，每个 item 还会多带这组「本段」字段：
+
+```json
+{
+  "rangeMatches": 10,
+  "rangeTop1": 5,
+  "rangeJoint": 3,
+  "rangeDrop": 4,
+  "rangeKills": 6,
+  "rangeDeaths": 1,
+  "rangeDamage": 1240,
+  "rangeLlr": 10.2,
+  "rangeFirst": "2026-11-14T...",
+  "rangeLast": "2026-11-19T..."
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `rangeMatches` | 这段日期内的同场次数 |
+| `rangeTop1` | 其中「全场最关注目标」的次数 |
+| `rangeJoint` | 其中「最关注且伤害 ≥ 50」的次数 |
+| `rangeDrop` | 其中落点重合的次数 |
+| `rangeKills` / `rangeDeaths` | 本段击杀目标 / 被目标击杀 |
+| `rangeDamage` | 本段对目标造成的总伤害 |
+| `rangeLlr` | **本段证据度**：用范围内的计数 + 范围内的基线均值重算的 LLR |
+| `rangeFirst` / `rangeLast` | 本段首次 / 最后一次出现 |
+
+> `rangeLlr` 的口径：`postLlr(rank维) + postLlr(drop维)`，不乘时间衰减。
+> 与累计 `llr` 的差别是没有 joint 维（evidence 表未存逐场的 `p0Joint`），
+> 但 joint 是 top1 的子集（要求 top1 且伤害 ≥ 50），用 top1 计数不丢信息。
 
 ### 2.3 嫌疑人详情
 
