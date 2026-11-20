@@ -599,6 +599,9 @@ GET /sniping/nickname/:nickname/match/:matchId
       "suspectUserId": "account.b1a0...",
       "nickname": "SB_KuKaFei",
       "level": "alarm",
+      "llr": 153.9,
+      "matches": 2,
+      "specMatches": 1,
       "top1": true,
       "dropOverlap": false,
       "kill": true,
@@ -616,6 +619,17 @@ GET /sniping/nickname/:nickname/match/:matchId
 ```
 
 > `killInfo.weapon` 返回**原始 id**（如 `WeapSKS_C`），由前端 `i18n.translateWeapon()` 翻译。
+>
+> **`matches` 和 `specMatches` 是两个不同的数**：
+>
+> | 字段 | 含义 | 典型差异 |
+> |---|---|---|
+> | `matches` | 与该嫌疑人的**总同场次数** | 2 |
+> | `specMatches` | 其中**构成接触**的场次（100 米内共处过） | 1 |
+>
+> 差的那部分就是「同场但从没靠近过」——比如被远距离一枪打死，或者
+> 只是同一局而已。**前端显示「累计同场 N 次」必须用 `matches`**，
+> 用 `specMatches` 会和详情页的「同场 2 场（1 场贴近过）」自相矛盾。
 
 ### 2.7 可疑 id 列表（轻量）
 
