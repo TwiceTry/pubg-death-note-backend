@@ -21,7 +21,10 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 |---|---:|---:|---|
 | `KillEvent` | 394,694 | 5 | 最大表，每条击杀一行 |
 | `sniper_match_evidence` | 165,466 | 4 | 逐场证据，第二大 |
-| `sniper_suspects` | 142,063 | 3 | 每个「目标×嫌疑人」一行 |
+| `sniper_suspects` | 83,575 | 3 | 每个「目标×嫌疑人」一行（物化结果） |
+| `sniper_suspect_state` | 149,592 | 3 | 算法运行状态，每人一行（JSON） |
+| `sniper_detector_stats` | 3 | 1 | 每目标一行的全局计数 |
+| `sniper_ingested` | 2,102 | 1 | 已处理场次的幂等集合 |
 | `nickname_history` | 139,368 | 3 | id × 昵称 |
 | `Match` | 4,007 | 1 | 对局元数据 |
 | `user_matches` | 3,646 | 3 | 玩家 × 对局 |
@@ -293,6 +296,69 @@ unique(suspectId, matchId)
 **`medianDist` 的语义陷阱**：它是**全场采样**的距离中位数，不是「和目标的共处距离」。
 前端文案曾写成「共处距离」被纠正过。
 
+### 4.5 `SniperSuspectState` — 算法运行状态（每人一行）
+
+```
+(targetId, suspectUserId)  复合主键
+state                     完整的 SuspectState JSON（约 1KB/人）
+matches / specMatches / llr / sessionMatches / sessionContacts / lastSeenAt
+                          冗余列，仅供批量 UPDATE 与过滤，值来自 state 内同名字段
+```
+
+**为什么从文件挪到表**：原来是 `game-data/analysis-state/<targetId>.state.gz`
+（21MB gzip / 258MB JSON）。每处理**一场**比赛都要把**全部 21.5 万嫌疑人**
+反序列化再序列化，而一场只涉及约 46~100 人：
+
+```
+blob 方案   每场读 258MB → JSON.parse 2 秒 → 计算 → 写回 258MB
+表方案      每场只读本场那几十上百行（约 100KB）
+```
+
+实测（重建 3606 场）：
+
+| | blob | 表 |
+|---|---|---|
+| RSS | 1.3 GB 且随进度增长 | **380~490 MB 平稳** |
+| 速度 | 86 场/分 | 105 场/分 |
+
+**为什么 `state` 存整段 JSON 而不是拆 40 个列**：
+
+- 算法字段还在演进，拆列意味着每加一个字段就要迁移一次
+- 这里不需要按字段查询（对外查询走 `sniper_suspects` 物化表）
+- 单行 1KB，按行读写成本可以忽略
+
+**会话重置改成惰性判断**：原来换时段要遍历全部 21.5 万人清零
+`sessionMatches` / `sessionContacts`。现在每个嫌疑人的 state 里记着
+`sessionId`，取用时发现不是当前时段就先清零 —— 等价，且不用全量遍历。
+
+### 4.6 `SniperDetectorStats` / `SniperIngested`
+
+```
+SniperDetectorStats   targetId 主键 / processed / sessionId / lastMatchAt / clockAt
+SniperIngested        (targetId, matchId) 复合主键
+```
+
+拆出来的原因：这些原来是 state.gz 的顶层字段。
+
+- `ingested`（已处理 matchId 集合）单独成表 —— 3450 个 uuid 存 JSON 的话
+  每场要重写 124KB，按行 `INSERT OR IGNORE` 只有几十字节
+- 其余三个计数每场 UPDATE 一次
+
+> ⚠️ **`lastMatchAt` / `clockAt` 必须是 `BigInt`**
+>
+> 它们存的是毫秒时间戳（13 位，约 1.7e12），而 Prisma 的 `Int` 是 32 位
+> （上限 2.1e9）。SQLite 本身是 64 位、**写入会成功**，但 Prisma 按列的
+> **声明类型**校验，读出来时报：
+>
+> ```
+> ORM  → Value 1795174043000 does not fit in an INT column, try migrating to BIGINT
+> raw  → Code: N/A / Message: N/A            ← 完全没有信息量
+> ```
+>
+> 后者是 `loadDetectorStats` 用的方式，导致每次 detector 重建都失败，
+> 表现为「重建 3606 场，1549 场 ingest 失败」且**失败阶段随机漂移**。
+> 这个错误排查了很久，教训是：**SQLite 的 INTEGER 存得下不代表 Prisma 读得出**。
+
 ### 4.4 `SniperTransition` / `SniperIngestRun`
 
 ```
@@ -442,6 +508,8 @@ index(enabled)
 | 榜单（指定档位） | `sniper_suspects` | `(targetId, level, llr)` |
 | 榜单（全部可疑档） | `sniper_suspects` | **必须拆三档查**，见 §4.2 |
 | 某目标某时段证据 | `sniper_match_evidence` | `(targetId, playedAt)` |
+| 本场涉及的嫌疑人状态 | `sniper_suspect_state` | `(targetId, suspectUserId)` 主键 |
+| 这场处理过没有 | `sniper_ingested` | `(targetId, matchId)` 主键 |
 | 某嫌疑人的逐场证据 | `sniper_match_evidence` | `(suspectId, playedAt)` |
 | 某场的证据（单场详情） | `sniper_match_evidence` | `(targetId, matchId)` |
 | 名册当前昵称 | `nickname_history` | `(isCurrent, pubgId)` |

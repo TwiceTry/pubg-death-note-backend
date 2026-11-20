@@ -295,8 +295,11 @@ createTask → setTaskRunning → updateProgress（0-100）→ setTaskCompleted 
 
 **③ 批量模式（`setBatchMode(true)`）**
 
-分析管线每场会写一次状态快照文件（gzip 后 22MB）。逐场写 3,917 次就是
-一次灾难。批量模式下改成「每 N 场 flush 一次」。
+曾经需要：状态是 22MB gzip 的单文件，每场写一次是灾难。
+改成按行存表之后（见 §3.3），每场只写本场那几十上百行（约 100KB），
+这个开关已经退化成一个空壳 —— 保留只是为了不改调用方。
+
+`flushState()` 现在只刷新 `processedMatches` 给界面看进度。
 
 ### 3.3 分析管线（一次比赛进来到 suspects 更新）
 
@@ -314,12 +317,20 @@ sniper_match_evidence（逐场证据，全量保留）
 sniper_suspects（累计统计 + 档位）
 sniper_transitions（档位变更流水）
 nickname_history（首次接触/改名时）
+sniper_suspect_state（本场涉及的人的算法状态，按行 UPSERT）
+sniper_detector_stats（processed / sessionId / lastMatchAt / clockAt）
      ↓
-状态快照写文件（事务提交之后）
+sniper_ingested（INSERT OR IGNORE，标记这场已处理）
 ```
 
-**顺序不能反**：文件超前于数据库时崩溃，会导致「状态认为算过了、证据却没写」。
-所以是**先提交事务、再落状态文件**。
+**全部在同一个事务里**。原来是「事务提交后再写状态文件」，因为文件无法
+参与事务；改成表之后就没有这个先后问题了，反而**必须**合并 ——
+SQLite 是单写者，多一个写事务就多一次抢锁（实测拆开后
+`parseAndSaveKillEvents` 立刻开始报 `database is locked`）。
+
+**状态为什么要按场加载**：`detector.state.suspects` 里只装本场同场者
+（约 46~100 人），算完写回并清空。原来是把 21.5 万人全量反序列化再序列化，
+峰值 RSS 1.3GB；现在稳定在 400MB 左右。详见 `docs/database.md` §4.5。
 
 **为什么证据全量保留**：`p0Top1` 和 `dropBaseRate` 是 LLR 的零假设基线，
 存下来才能**复算**——算法改进时可以重新跑出新的 llr，而不必重新采集遥测。
@@ -466,6 +477,44 @@ logs/task-*.log              任务日志
 
 `AdminAuthGuard`：读 `x-admin-token`，与 `ADMIN_API_TOKEN` 比对。
 只挂在管理端 controller 上，客户端接口公开。
+
+### 4.4.1 SQLite 连接与 PRAGMA
+
+```ts
+new PrismaClient({
+  datasourceUrl: `${DATABASE_URL}?connection_limit=1`,   // 强制单连接
+  transactionOptions: { maxWait: 15000, timeout: 60000 },
+});
+```
+
+**为什么强制单连接**：
+
+- `PRAGMA` 是**每连接**的。`onModuleInit` 里设了 `journal_mode=WAL` /
+  `synchronous=NORMAL` / `busy_timeout=30000`，但连接池里只有被设置到的
+  那条生效 —— 实测其他连接仍是 `busy_timeout=5000` / `synchronous=FULL(2)`。
+- SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争。
+
+**锁等待的错误长得很有欺骗性**：Prisma 把 SQLite 的 busy 包成
+
+```
+Invalid `prisma.$queryRawUnsafe()` invocation:
+Raw query failed. Code: `N/A`. Message: `N/A`
+```
+
+既没有 SQL 也没有参数，而且**报错的 await 位置会漂移**（这次在
+`ensureTarget`、下次在 `detector`）—— 因为它反映的是「等锁超时」，
+不是某条具体语句本身有问题。
+
+所以 `rawQuery` 现在包装了一层，失败时补上 SQL 前 90 字符和参数类型：
+
+```ts
+rawQuery 失败 sql="SELECT processed, sessionId, ..." params=1 [number] :: ...
+```
+
+**另一个同类陷阱**：SQLite 的 `INTEGER` 列能存 64 位，但 **Prisma 的 `Int`
+是 32 位**。毫秒时间戳（1.7e12）写进去成功，读出来报
+`does not fit in an INT column`（走 raw query 时同样是 `Code: N/A`）。
+时间戳列一律用 `BigInt`。
 
 ### 4.5 进程内存与容器
 
