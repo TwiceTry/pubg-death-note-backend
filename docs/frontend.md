@@ -269,18 +269,31 @@ Vite 的 dev server 代理，或直接用后端起的 3000 端口。
 `<link>` 可以并行下主样式。而且放在 HTML 里不会被任何「按 `:root`
 切割 CSS 文件」的脚本误伤——这个坑真踩过，全站字体回退过一次。
 
-**`vite.config.ts`** 三处非默认配置：
+**`vite.config.ts`** 的非默认配置：
 
 ```ts
 resolve.alias['@']      = src                  // 全项目用 @/ 前缀
 build.outDir            = ../public            // 直接产出到后端的静态目录
 server.port             = 5173
-server.proxy['/api']    = https://forum-...    // 开发时代理到线上后端
+server.proxy['/api']    = process.env.VITE_API_PROXY || 'https://forum-...'
 ```
 
 `outDir` 指向 `../public` 意味着 **`npm run build` 之后后端直接就能提供
-新页面**，不需要手动拷贝。开发时 `npm run dev` 起 5173，接口请求代理到
-线上那台（本地后端也可以，改 proxy target 即可）。
+新页面**，不需要手动拷贝。
+
+**dev 代理目标可用环境变量切换**：
+
+```bash
+# 默认：代理到线上后端（只改样式、想看真实数据时用）
+npm run dev
+
+# 联调本地后端（改了后端代码，或要测本地接口耗时）
+VITE_API_PROXY=http://localhost:3000 npm run dev
+```
+
+默认值保持线上是为了不打断原有习惯；要连本地时用环境变量，**不要直接
+改文件里的 target**——那是共享配置，改了会影响其他人的调试方式。
+`secure: false` 是为 https 自签证书准备的，连本地 http 时无影响。
 
 ---
 
