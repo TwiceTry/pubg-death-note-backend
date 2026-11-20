@@ -150,17 +150,33 @@
               </span>
             </div>
 
-            <div class="card-reason">{{ mainReason(r) }}</div>
+            <!-- 主因也跟着排序口径走：按本段排时说「这段里」的事，
+                 不能一边按 7 天排序、一边用三个月前的战绩当标题。 -->
+            <div class="card-reason">{{ primaryReason(r) }}</div>
 
-            <div class="fact-row" v-if="cumulativeFacts(r).length">
-              <span class="fact-label">累计</span>
-              <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
-            </div>
-
-            <div class="fact-row range" v-if="rangeFacts(r).length">
-              <span class="fact-label">本段</span>
-              <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
-            </div>
+            <!-- 事实行按当前口径分主次：一级（当前口径）正常字重，
+                 二级（另一口径）缩小降对比。两行平铺时看不出来
+                 「我到底该看哪个」。 -->
+            <template v-if="useRangeScore">
+              <div class="fact-row primary" v-if="rangeFacts(r).length">
+                <span class="fact-label">本段</span>
+                <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
+              </div>
+              <div class="fact-row secondary" v-if="cumulativeFacts(r).length">
+                <span class="fact-label">累计</span>
+                <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
+              </div>
+            </template>
+            <template v-else>
+              <div class="fact-row primary" v-if="cumulativeFacts(r).length">
+                <span class="fact-label">累计</span>
+                <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
+              </div>
+              <div class="fact-row secondary" v-if="rangeFacts(r).length">
+                <span class="fact-label">本段</span>
+                <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
+              </div>
+            </template>
 
           </div>
         </div>
@@ -217,6 +233,7 @@ import {
   cumulativeFacts,
   rangeFacts,
   mainReason,
+  mainReasonRange,
   shortDate,
 } from '@/utils/sniping'
 
@@ -289,6 +306,21 @@ const sort = ref('llr')
 /** 卡片显示哪个分数：本段排序用 rangeLlr，其余用累计 llr */
 function scoreOf(r: any): number {
   return useRangeScore.value ? (r.rangeLlr ?? r.llr ?? 0) : (r.llr ?? 0)
+}
+
+/**
+ * 卡片主因：按当前排序口径选文案来源。
+ *
+ * 按本段排序时用 mainReasonRange（只说这一段的事），
+ * 否则用 mainReason（累计）。两者措辞刻意不同，
+ * 避免「标题说三个月累计、副行说这七天」这种错位。
+ */
+function primaryReason(r: any): string {
+  if (useRangeScore.value) {
+    const t = mainReasonRange(r)
+    if (t) return t
+  }
+  return mainReason(r)
 }
 
 function scoreTitle(r: any): string {
@@ -962,6 +994,25 @@ watch(() => props.nickname, init, { immediate: true })
 }
 .sk-body {
   flex: 1;
+}
+
+/* 事实行的主次：当前口径那行正常字重，另一口径缩小降对比。
+   两行同样大小地并排时，读者不知道该看哪一个。 */
+.fact-row.primary .fact-label {
+  color: var(--c-text-2);
+  opacity: 1;
+}
+.fact-row.primary .fact-list {
+  color: var(--c-text-1);
+  opacity: 1;
+}
+.fact-row.secondary {
+  margin-top: 2px;
+}
+.fact-row.secondary .fact-label,
+.fact-row.secondary .fact-list {
+  font-size: 11.5px;
+  opacity: 0.62;
 }
 
 /* 分数口径标注：按本段排序时提示这个分是「这段日期」的 */

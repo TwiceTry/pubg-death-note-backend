@@ -138,6 +138,31 @@ export function mainReason(s: SnipingSuspect): string {
   return '接触次数偏多'
 }
 
+/**
+ * 本段主因：只用「这段日期内」的证据下结论。
+ *
+ * 与 mainReason() 的区别：后者看的是累计统计，选 7 天时它还在说
+ * 「在 10 场里远距离狙杀你」——那是三个月里的事，跟这 7 天无关。
+ *
+ * 措辞统一用「这段里」，和卡片上「本段」那一行的口径对齐。
+ */
+export function mainReasonRange(s: SnipingSuspect): string {
+  if (!s.rangeMatches) return ''
+  const rk = s.rangeKills ?? 0
+  const rt = s.rangeTop1 ?? 0
+  const rd = s.rangeDrop ?? 0
+
+  // 击杀是最强的意图信号，优先说
+  if (rk >= 3) return `这段里击杀你 ${rk} 次`
+  if (rk >= 1 && rt >= 2) return `这段里击杀你 ${rk} 次，另有 ${rt} 场最关注你`
+  if (rk >= 1) return `这段里击杀你 ${rk} 次`
+  if (rt >= 2 && rd >= 2) return `这段里既总在你附近，又常与你同落点`
+  if (rt >= 2) return `这段里 ${rt} 场他和你共处的时间超过场上任何人`
+  if (rd >= 2) return `这段里与你在 ${rd} 场落点重合`
+  if (rd === 1) return '这段里有一场落点重合（证据较弱）'
+  return `这段里同场 ${s.rangeMatches} 场，没有明显信号`
+}
+
 /** 日期：只留月-日，跨年时补年份 */
 /** MM-DD HH:mm（北京时间）。逐场记录用——同一天可能有几场，只给日期分不清是哪一局 */
 export function shortDateTime(iso: string | null | undefined): string {
