@@ -5,6 +5,7 @@ import { DeathNoteProgressService } from '../pubg/pubg-death-note-progress.servi
 import { DeathNoteGenerationService } from '../pubg/death-note-generation.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TaskService } from '../task/task.service';
+import { cache } from './cache.utils';
 
 @Injectable()
 export class AppBootstrapService implements OnModuleInit {
@@ -20,6 +21,27 @@ export class AppBootstrapService implements OnModuleInit {
   async onModuleInit() {
     await this.cleanupStaleTasks();
     await this.resumeIncompleteTasks();
+    this.startCacheSweeper();
+  }
+
+  /**
+   * 每 60 秒清一次过期缓存。
+   *
+   * 只靠 get() 惰性删除不够：一个 key 没人再访问，它的过期数据就永远留着。
+   * 死亡笔记缓存一条 1~4MB，实测打 12 个不同日期区间就涨 49MB 且不回落。
+   */
+  private startCacheSweeper(): void {
+    const timer = setInterval(() => {
+      const removed = cache.sweep();
+      if (removed > 0) {
+        const st = cache.stats();
+        this.logger.log(
+          `Cache swept ${removed} entries (now ${st.entries} entries, ~${Math.round(st.bytes / 1024 / 1024)}MB)`,
+          'Bootstrap',
+        );
+      }
+    }, 60000);
+    timer.unref?.();
   }
 
   /**

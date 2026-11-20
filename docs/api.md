@@ -1337,6 +1337,49 @@ DELETE /pubg/api/keys/:id
 > 只能删 `manual` 来源的。`env` 的 key 不落库，删了也会在下次重启时回来，
 > 接口层直接返回 404（库里查不到）。
 
+### 7.1.4 内存诊断
+
+```
+GET /pubg/api/memory
+```
+
+排查内存问题时看这个 —— RSS 受 GC 与操作系统归还策略影响，看不出到底
+是谁占的，这里直接给 V8 堆与缓存的真实占用。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "process": {
+      "rss": 197.2,
+      "heapTotal": 108.4,
+      "heapUsed": 69.2,
+      "external": 7.2,
+      "arrayBuffers": 3.7
+    },
+    "cache": {
+      "entries": 16,
+      "bytesMB": 18.3,
+      "maxEntries": 16,
+      "maxBytesMB": 32
+    },
+    "uptimeSec": 812
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `rss` | 进程常驻内存（含未归还给系统的部分） |
+| `heapUsed` | V8 堆实际使用 —— **排查泄漏主要看这个** |
+| `external` / `arrayBuffers` | Buffer / TypedArray 占的堆外内存 |
+| `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
+| `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
+
+> 单位都是 MB（保留一位小数）。
+
 ### 7.2 最近请求明细
 
 ```
@@ -1548,6 +1591,7 @@ GET /
 | PATCH | `/pubg/api/keys/:id` | 启用 / 停用 |
 | DELETE | `/pubg/api/keys/:id` | 删除 Key |
 | GET | `/pubg/api/requests` | 请求明细 |
+| GET | `/pubg/api/memory` | 内存诊断 |
 | GET | `/pubg/api/stats` | 端点统计 |
 | GET | `/pubg/admin/logs/channels` | 日志频道 |
 | GET | `/pubg/admin/logs/read` | 读取日志 |

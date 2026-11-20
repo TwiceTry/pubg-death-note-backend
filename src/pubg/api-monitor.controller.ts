@@ -17,6 +17,7 @@ import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
+import { cache } from '../common/cache.utils';
 
 /**
  * PUBG API 监控。
@@ -94,6 +95,34 @@ export class ApiMonitorController {
     const ok = await this.pubgApi.removeRuntimeKey(id);
     if (!ok) throw new NotFoundException('key 不存在');
     return { id, deleted: true };
+  }
+
+  /**
+   * 内存诊断。
+   *
+   * RSS 受 GC 与操作系统归还策略影响，看不出到底是谁占的；
+   * 这里直接给 V8 堆与各缓存的实际占用，排查泄漏时看这个。
+   */
+  @Get('memory')
+  memory(): Record<string, any> {
+    const m = process.memoryUsage();
+    const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10;
+    return {
+      process: {
+        rss: mb(m.rss),
+        heapTotal: mb(m.heapTotal),
+        heapUsed: mb(m.heapUsed),
+        external: mb(m.external),
+        arrayBuffers: mb(m.arrayBuffers),
+      },
+      cache: {
+        entries: cache.stats().entries,
+        bytesMB: mb(cache.stats().bytes),
+        maxEntries: cache.stats().maxEntries,
+        maxBytesMB: mb(cache.stats().maxBytes),
+      },
+      uptimeSec: Math.round(process.uptime()),
+    };
   }
 
   /** 最近请求（内存缓冲） */

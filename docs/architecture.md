@@ -383,12 +383,33 @@ llr = max(llr_top1, llr_joint) + llr_drop        单位 nats（二项对数似�
 ### 4.1 缓存
 
 ```
-common/cache.utils.ts        通用 TTL 缓存（死亡笔记查询用）
+common/cache.utils.ts        SimpleCache：TTL + 容量上限 + 定时清理
 sniping.service.rangeCache   时间段查询 60 秒缓存（status 与 board 共用）
 ```
 
 **为什么时间段查询要单独一份**：`status` 和 `board` 会各请求一次，
 不缓存就要扫两遍证据表（90 天 15.5 万行）。
+
+**两道内存闸门**（踩过坑之后加的）：
+
+| 机制 | 参数 | 作用 |
+|---|---|---|
+| 容量上限 | `maxEntries=16` / `maxBytes=32MB` | 超了按 LRU 淘汰 |
+| 定时清理 | 每 60 秒 `sweep()` | 兜住「没人再访问」的过期项 |
+
+原来的实现只**在 `get()` 时惰性删过期项**，意味着一个 key 一旦没人再访问，
+它的过期数据就永远留在内存里。而死亡笔记缓存一条 1.6MB —— 实测打 12 个
+不同日期区间，heapUsed 从 25.8MB 涨到 69.2MB，**再等 3 分钟也不回落**。
+
+修完后同样压力（40 次请求）只涨 10MB，5 分钟后 sweep 自动清零：
+
+```
+35.7MB / 16 条  →  28.9MB / 0 条
+日志：Cache swept 16 entries
+```
+
+**诊断入口**：`GET /pubg/api/memory` 返回 V8 堆与缓存的实时占用
+（RSS 受 GC 与系统归还策略影响，看不出真实分布，排查要看 `heapUsed`）。
 
 ### 4.2 限流与 key 池
 

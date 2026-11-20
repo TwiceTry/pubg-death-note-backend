@@ -14,6 +14,9 @@ import {
   MatchGroup,
 } from './death-note.types';
 
+/** 共享的空明细数组：每场都新建两个 [] 的话，几千场下来光是数组对象就很可观 */
+const EMPTY_DETAILS = Object.freeze([]) as unknown as any[]
+
 @Injectable()
 export class DeathNoteService {
   private readonly CACHE_TTL = DEATH_NOTE.CACHE_TTL_SECONDS;
@@ -437,8 +440,13 @@ export class DeathNoteService {
         deaths,
       };
 
-      // 明细留空，由前端按需拉取（见 getMatchKillDetails）
-      dayMatches.push({ ...base, killDetails: [], deathDetails: [] } as MatchGroup);
+      // 明细留空，由前端按需拉取（见 getMatchKillDetails）。
+      //
+      // 共享同一个冻结的空数组，而不是每场各建两个 []：
+      // 3450 场就是 6900 个空数组对象，V8 每个至少占 32 字节，
+      // 光这一项就 200KB+；共享后是 2 个。
+
+      dayMatches.push({ ...base, killDetails: EMPTY_DETAILS, deathDetails: EMPTY_DETAILS } as MatchGroup);
     }
 
     dayMatches.sort((a, b) => {
