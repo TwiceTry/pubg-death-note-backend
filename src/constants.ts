@@ -5,7 +5,19 @@ export const DEATH_NOTE = {
   DEFAULT_PAGE: 1,
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 50,
-  CACHE_TTL_SECONDS: 300,
+  /**
+   * 查询缓存 TTL。
+   *
+   * 300 秒是在「没有主动失效」时的唯一保护，陈旧窗口太长：
+   * 增量更新跑完、页面还是 5 分钟前的数据。
+   *
+   * 现在任务成功后会主动清 `deathnote:` 前缀（见 task.decorator.ts
+   * 的 invalidateCachesAfterTask），TTL 只兜底两种情况：
+   *   · 任务失败/取消 —— 已写入的部分不会触发失效
+   *   · 直接改库 / 另一个进程写入
+   * 所以可以缩短到 120 秒，让兜底窗口更小。
+   */
+  CACHE_TTL_SECONDS: 120,
 
   /**
    * 批处理：每处理 N 场就释放一次内存并暂停。

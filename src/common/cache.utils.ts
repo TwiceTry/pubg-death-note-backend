@@ -113,6 +113,26 @@ export class SimpleCache {
     return removed;
   }
 
+  /**
+   * 按 key 前缀失效，返回删除条数。
+   *
+   * 用于「数据变更后立刻让相关缓存失效」——比等 TTL 过期更及时。
+   * 死亡笔记的 key 形如 `deathnote:<nickname>:<查询类型>`，
+   * 一次增量更新可能影响所有玩家、所有日期组合，所以统一清前缀，
+   * 而不是按 nickname 精确清（成本一样，覆盖面更稳）。
+   */
+  invalidatePrefix(prefix: string): number {
+    let removed = 0;
+    for (const key of this.store.keys()) {
+      if (key.startsWith(prefix)) {
+        this.store.delete(key);
+        this.touched.delete(key);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   /** 供诊断接口读取 */
   stats(): { entries: number; bytes: number; maxEntries: number; maxBytes: number } {
     return {

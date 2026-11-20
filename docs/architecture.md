@@ -396,6 +396,27 @@ sniping.service.rangeCache   时间段查询 60 秒缓存（status 与 board 共
 |---|---|---|
 | 容量上限 | `maxEntries=16` / `maxBytes=32MB` | 超了按 LRU 淘汰 |
 | 定时清理 | 每 60 秒 `sweep()` | 兜住「没人再访问」的过期项 |
+| **主动失效** | 任务成功后清 `deathnote:` 前缀 | 增量更新完立刻看到新数据 |
+| TTL | 120 秒 | 兜底失败/取消的任务、或直接改库 |
+
+**主动失效挂在哪**：`task.decorator.ts` 的 `taskFn` 成功分支。
+
+```
+任务产出 result → buildResult() → invalidateCachesAfterTask(type) → 返回
+```
+
+放在这里而不是 `executeTask()`：**同步任务不经过 `executeTask`**，而这两条
+路径都会经过 `taskFn`。11 个写数据的任务类型（同步 / 生成 / 增量 /
+断点续跑 / 三种重解析…）一次覆盖，不用逐个在业务代码里清 ——
+漏一个就会出现「任务显示完成、页面还是旧数据」，且极难复现。
+
+**为什么不做「有新增才清」的精细判断**：各任务 result 的字段名不统一
+（`newMatches` / `processedMatches` / `successMatches` / `updatedMatches`），
+靠字段名判断容易漏判；而清空 16 条缓存是微秒级，多清一次的代价远小于漏清。
+
+`sniping_rebuild` 例外：它不改 Match/KillEvent/user_matches，只重算
+suspects/evidence，所以不清 `deathnote:`，而是在重建开始时
+`this.sniping.clearRangeCache()` 清掉榜单缓存（重建期间不能返回旧榜单）。
 
 `sniping.service` 里三个常驻 Map 也上了闸门：
 

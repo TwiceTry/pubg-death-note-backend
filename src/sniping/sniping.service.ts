@@ -1336,6 +1336,21 @@ export class SnipingService {
    * 因为 TTL 是从**计算完成**那一刻开始的，命中刷新会让热 key 永不失效，
    * 分析结果更新后还会一直返回旧榜单。
    */
+  /**
+   * 清空榜单查询缓存。
+   *
+   * 重建分析会 resetAllTargets 再逐场重算，期间任何命中的 rangeCache
+   * 都是重建前的旧结果（可能把已清空的嫌疑人还列着）。
+   */
+  clearRangeCache(): number {
+    const n = this.rangeCache.size;
+    if (n > 0) {
+      this.rangeCache.clear();
+      this.logger.log(`[缓存] 重建前清空榜单缓存 ${n} 条`);
+    }
+    return n;
+  }
+
   /** 供 /pubg/api/memory 读取的内部占用 */
   memoryStats(): { rangeCacheEntries: number; rangeCacheMB: number; detectors: number } {
     let bytes = 0;

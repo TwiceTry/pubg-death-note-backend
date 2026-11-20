@@ -25,6 +25,7 @@
  */
 import { AsyncLocalStorage } from 'async_hooks';
 import { TaskService, TaskResult } from './task.service';
+import { cache } from '../common/cache.utils';
 
 // ============================================================
 // 类型定义
@@ -166,6 +167,37 @@ export function getCurrentTaskContext(): TaskContext | undefined {
  * @param options 装饰器配置
  * @returns 方法装饰器
  */
+/**
+ * 任务成功后让相关缓存失效。
+ *
+ * ## 为什么在任务出口统一做，而不是每个 service 自己清
+ *
+ * 缓存的是「按玩家 × 查询类型」的查询结果（`deathnote:<nickname>:...`），
+ * 而写数据的入口有 11 个任务类型（同步、生成、增量、断点续跑、三种重解析…）。
+ * 逐个在业务代码里清，漏一个就会出现「任务显示完成、页面还是旧数据」，
+ * 而且这种不一致极难复现。
+ *
+ * ## 为什么不做「有新增才清」的精细判断
+ *
+ * 各任务 result 的字段名不统一（`newMatches` / `processedMatches` /
+ * `successMatches` / `updatedMatches`），靠字段名判断「是否真的写了数据」
+ * 容易漏判 —— 漏判的后果是用户看到旧数据、以为功能坏了。
+ * 而清空 16 条缓存的成本是微秒级，多清一次的代价远小于漏清。
+ *
+ * 失败/取消的任务不走这里：已写入的部分由 TTL 兜底（见 CACHE_TTL_SECONDS）。
+ */
+function invalidateCachesAfterTask(type: string): void {
+  // 只有「狙击重建」会重算 suspects/evidence，与死亡笔记的查询结果无关；
+  // 其余任务都可能改了 Match / KillEvent / user_matches。
+  if (type === 'sniping_rebuild') return;
+  const removed = cache.invalidatePrefix('deathnote:');
+  if (removed > 0) {
+    // 不引入 logger 依赖（装饰器层拿不到实例），靠调用方可观测
+    // eslint-disable-next-line no-console
+    console.log(`[cache] 任务 ${type} 完成，失效 ${removed} 条死亡笔记缓存`);
+  }
+}
+
 export function ExecutableTask(options: TaskDecoratorOptions) {
   return function (target: unknown, propertyKey: string, descriptor: PropertyDescriptor): void {
     const originalMethod = descriptor.value;
@@ -229,13 +261,20 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
           const result = await originalMethod.call(this, ...args);
 
           // 构建任务结果
-          return options.buildResult
+          const built = options.buildResult
             ? options.buildResult(result, args)
             : {
                 success: true,
                 message: (result as Record<string, unknown>)?.message as string | undefined || 'Task completed successfully',
                 ...(result as Record<string, unknown>),
               };
+
+          // 数据已经落库，让相关查询缓存立刻失效。
+          // 放在这里而不是 executeTask 里：同步任务不经过 executeTask，
+          // 而这两条路径都会经过 taskFn。
+          if (built.success !== false) invalidateCachesAfterTask(options.type);
+
+          return built;
         });
       };
 

@@ -891,6 +891,10 @@ export class PubgMatchService {
     processed: number;
     failed: number;
   }> {
+    // 先让榜单缓存失效：重建期间如果还返回旧结果，页面会显示
+    // 已经不该存在的嫌疑人。
+    this.sniping.clearRangeCache();
+
     const reset = await this.sniping.resetAllTargets();
     this.logger.log(
       `[重建] 已清空 ${reset.targets} 个目标：证据 ${reset.evidence} 条 / 嫌疑人 ${reset.suspects}`,
