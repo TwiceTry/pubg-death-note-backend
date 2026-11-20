@@ -272,6 +272,23 @@ WHERE targetId = 1 AND level = 'alarm' ORDER BY llr DESC  × 3 次
 
 **凡是 `level <> 'normal'` 配 `ORDER BY llr` 的地方，都要拆档位查**。
 
+> **这个坑踩了两次**。第一次在 `findSuspectsByName`（昵称联想，
+> 344ms → 49ms）；第二次在 `listInRange`（榜单带时间范围，
+> 369ms → 7ms，接口 358ms → 30ms）。
+>
+> 第二次排查时的关键数据：
+>
+> ```
+> level: {not:'normal'}   369ms   532 行
+> level=alarm（等值）       1ms     32 行
+> level=watch（等值）       2ms    145 行
+> level=prelim（等值）      4ms    355 行
+> ```
+>
+> 注意 `not:'normal'` 那行**返回的函数量并不大（532 行）**，慢的是
+> 「先扫 14.4 万行再逐行判断」这个过程 —— 只看返回行数很容易被误导。
+> 判断方式：`EXPLAIN QUERY PLAN` 看是不是只有 `(targetId=?)`。
+
 ### 4.3 `SniperMatchEvidence` — 逐场证据
 
 ```
