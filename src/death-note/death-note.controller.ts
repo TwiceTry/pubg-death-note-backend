@@ -156,14 +156,35 @@ export class DeathNoteController {
    * GET /api/v1/death-note/nickname/:nickname/matches?date=2024-01-01
    * GET /api/v1/death-note/nickname/:nickname/matches?startDate=2024-01-01&endDate=2024-01-07
    */
+  /**
+   * 单场击杀/死亡明细（按需加载）。
+   *
+   * 死亡笔记的区间查询只返回每场摘要（击杀数/死亡数），
+   * 明细在这里按场取 —— 一次区间可能几千场，全塞进去响应体会到几 MB。
+   *
+   * GET /api/v1/death-note/nickname/:nickname/match/:matchId/kill-details
+   */
+  @Get('nickname/:nickname/match/:matchId/kill-details')
+  async matchKillDetails(
+    @Param('nickname') nickname: string,
+    @Param('matchId') matchId: string,
+  ) {
+    validateNickname(nickname);
+    const data = await this.deathNoteService.getMatchKillDetails(nickname, matchId);
+    return this.successResponse(data);
+  }
+
   @Get('nickname/:nickname/matches')
   async getDeathNoteMatches(
     @Param('nickname') nickname: string,
     @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
+    @Query('limit') limit?: string,
+    /** 旧参数名，保留兼容（前端传了两年了，一次性改名会静默变成默认值） */
+    @Query('pageSize') pageSizeLegacy?: string,
     @Query('date') date?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('lifetime') lifetime?: string,
   ) {
     try {
       validateNickname(nickname);
@@ -173,7 +194,12 @@ export class DeathNoteController {
         if (!dateRegex.test(date)) {
           throw new HttpException('Invalid date format, use YYYY-MM-DD', HttpStatus.BAD_REQUEST);
         }
-        const result = await this.deathNoteService.getDeathNoteByDate(nickname, date);
+        // lifetime=1：KPI 按全部历史统计，与分页接口口径一致（列表仍只返回这一天）
+        const result = await this.deathNoteService.getDeathNoteByDate(
+          nickname,
+          date,
+          lifetime === '1',
+        );
         return this.successResponse(result);
       }
       
@@ -186,7 +212,7 @@ export class DeathNoteController {
         return this.successResponse(result);
       }
       
-      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(page, pageSize);
+      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(page, limit ?? pageSizeLegacy);
       
       const result = await this.deathNoteService.getDeathNotePaginated(nickname, pageNum, pageSizeNum);
       return this.successResponse(result);

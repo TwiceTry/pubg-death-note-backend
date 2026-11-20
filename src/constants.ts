@@ -6,6 +6,20 @@ export const DEATH_NOTE = {
   DEFAULT_PAGE_SIZE: 10,
   MAX_PAGE_SIZE: 50,
   CACHE_TTL_SECONDS: 300,
+
+  /**
+   * 批处理：每处理 N 场就释放一次内存并暂停。
+   *
+   * 背景：增量 27 场连续处理后 RSS 从 158MB 涨到 2214MB（系统可用只剩 1.68GB），
+   * 每场的遥测 JSON（约 30MB）与算法状态（238MB）会同时驻留，V8 要等堆涨到高水位才 GC。
+   * 分批后每批结束主动清理 + GC，峰值被压到单批规模。
+   */
+  BATCH_SIZE: 10,
+  /**
+   * 批间暂停：给 V8 留 GC 时间，同时降低触发 PUBG API 每分钟 60 次限流的概率
+   *（每场 2 个请求，10 场 = 20 个）。
+   */
+  BATCH_COOLDOWN_MS: 5000,
 } as const;
 
 export const PUBG_API = {

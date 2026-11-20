@@ -1,16 +1,44 @@
+# 依赖与产物（容器内会重新安装 / 构建）
 node_modules
+**/node_modules
 dist
-logs
+public
+frontend/dist
+
+# 运行期数据：绝不能进构建上下文
+# game-data 单目录就有 7.5G，漏掉它会让 COPY . . 把整个构建层撑爆
+game-data
+game-data*
 data
+logs
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.tar
+
+# 环境与密钥
 .env
 .env.*
 !.env.example
+.admin-token
+
+# 版本控制与编辑器
 .git
 .gitignore
 .vscode
 .idea
 *.md
+
+# 本地调试脚本（puppeteer 截图等）
+*-tmp.js
+shot-*.js
+click-shot.js
+tools/tmp-*.js
+research
+docs
+
+# Docker 自身
 Dockerfile
 .dockerignore
 docker-compose.yml

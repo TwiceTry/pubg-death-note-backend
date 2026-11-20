@@ -17,6 +17,7 @@ import { DeathNoteProgressService } from './pubg-death-note-progress.service';
 import { DeathNoteGenerationService } from './death-note-generation.service';
 import { UserMatchService } from './user-match.service';
 import { KillEventService } from './kill-event.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 // ============================================================
 // 类型定义
@@ -40,6 +41,7 @@ export class PubgDeathNoteService {
     private readonly progressService: DeathNoteProgressService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly userMatchService: UserMatchService,
+    private readonly prisma: PrismaService,
     private readonly killEventService: KillEventService,
     private readonly logger: DualOutputLoggerService,
   ) {}
@@ -141,6 +143,24 @@ export class PubgDeathNoteService {
    * 5. 恢复"API 已无法提供"的老比赛的 userMatch 关联
    * 6. 更新生成状态
    */
+  /**
+   * 删除某个玩家的死亡笔记。
+   *
+   * 只删「这个玩家的视图」：生成记录、参赛关联、进度。
+   * 不删 Match / KillEvent / 狙击分析数据——那些是全局共享的，
+   * 删了要重下几千场、重算 40 分钟，而且别的玩家也在用同一批比赛。
+   */
+  async deleteDeathNote(userId: string): Promise<{ generations: number }> {
+    // userMatch 删除返回 void，数量在删除前先数
+    const userMatchCount = await this.userMatchService.countByUserId(userId).catch(() => 0);
+    await this.userMatchService.deleteByUserId(userId);
+    const generations = await this.generationService.deleteByUserId(userId);
+    this.logger.log(
+      `Deleted death note for ${userId}: ${generations.count} generation, ${userMatchCount} user matches`,
+    );
+    return { generations: generations.count };
+  }
+
   @ExecutableTask({
     type: 'death_note_force_generate',
     getUserId: (args) => args[0] as string,
@@ -153,42 +173,44 @@ export class PubgDeathNoteService {
     }),
   })
   async forceGenerateDeathNote(userId: string): Promise<DeathNoteGenerationResult> {
-    // 步骤 1：记录当前用户所有比赛 ID 和完整信息
+    // ⚠️ 语义已变更：不再"推倒重建"，改为「只刷新 API 返回的那些比赛」。
+    // 原实现会先 delete generation + 全部 userMatch，一旦中途失败用户就卡在"生成中"，
+    // 而且会把 API 已经不返回的老比赛一起抹掉（还得再靠 restoreOldMatchAssociations 补回来）。
+    // 现在完全不删除，只对 API 列表里的比赛强制作一次重新下载 + 解析。
+
     const existingMatches = await this.userMatchService.findAllByUserId(userId);
     const existingMatchIds = new Set(existingMatches.map(m => m.matchId));
     this.logger.log(`User ${userId} has ${existingMatchIds.size} existing matches`);
 
-    // 步骤 2：删除生成记录和用户比赛关联（重置状态）
-    await this.generationService.deleteByUserId(userId);
-    await this.userMatchService.deleteByUserId(userId);
-
-    // 步骤 3：从 API 获取最近比赛列表
+    // 从 API 获取最近比赛列表
     const apiMatchIds = await this.matchService.getUserMatchHistory(userId);
     this.logger.log(`API returned ${apiMatchIds.length} matches for user ${userId}`);
 
     const apiMatchIdSet = new Set(apiMatchIds);
-    const oldMatches = existingMatches.filter(m => !apiMatchIdSet.has(m.matchId));
-    this.logger.log(`Found ${oldMatches.length} old matches that API no longer returns`);
-
-    // 创建新记录标记生成中
-    await this.generationService.create(userId, { isGenerated: false });
-
-    // 步骤 4：强制重新处理 API 返回的比赛（forceReparse=true）
-    const { processedCount: apiProcessedCount } = await this.processMatchesWithRetry(userId, apiMatchIds, true);
-
-    // 步骤 5：恢复 API 已无法提供的老比赛关联
-    if (oldMatches.length > 0) {
-      this.logger.log(`Restoring ${oldMatches.length} old match associations...`);
-      await this.restoreOldMatchAssociations(userId, oldMatches);
+    // API 已不再返回的老比赛：数据库里保留，不动
+    const keptMatches = existingMatches.filter(m => !apiMatchIdSet.has(m.matchId));
+    if (keptMatches.length) {
+      this.logger.log(`Keeping ${keptMatches.length} old matches that API no longer returns`);
     }
 
-    // 步骤 6：完成生成、清理进度、清除缓存
+    // 生成记录：没有才建，已有则保持原状态（不重置 isGenerated）
+    const gen = await this.generationService.findByUserId(userId);
+    if (!gen) {
+      await this.generationService.create(userId, { isGenerated: false });
+    }
+
+    // 强制重新处理 API 返回的比赛（forceReparse=true → 从 API 重新下载遥测）
+    const { processedCount: apiProcessedCount } = await this.processMatchesWithRetry(userId, apiMatchIds, true);
+
+    // 收尾
     const nickname = await this.finalizeAndCleanup(userId);
 
-    const totalMatches = apiMatchIds.length + oldMatches.length;
-    const processedCount = apiProcessedCount + oldMatches.length;
+    const totalMatches = apiMatchIds.length + keptMatches.length;
+    const processedCount = apiProcessedCount + keptMatches.length;
 
-    this.logger.log(`Force generation completed for user ${userId}. Total: ${totalMatches} matches.`);
+    this.logger.log(
+      `Force refresh completed for user ${userId}. Refreshed ${apiProcessedCount}/${apiMatchIds.length} from API, kept ${keptMatches.length} old.`,
+    );
 
     return {
       userId,
@@ -253,6 +275,11 @@ export class PubgDeathNoteService {
 
     // 步骤 6-8：完成生成、清理进度、清除缓存
     const nickname = await this.finalizeAndCleanup(userId);
+
+    // 释放狙击分析的状态缓存并触发 GC：
+    // 实测增量 27 场后 RSS 从 158MB 涨到 1281MB 且 5 分钟内不回落，
+    // 其中 249MB 是检测器状态，870MB 是 V8 未归还的堆。
+    this.matchService.releaseSnipingCaches();
 
     this.logger.log(`Incremental update completed for user ${userId}. Processed ${processedCount} matches.`);
 
@@ -350,6 +377,84 @@ export class PubgDeathNoteService {
   /**
    * 根据昵称获取用户 ID（仅查询数据库）
    */
+  /**
+   * 只建死亡笔记记录，不拉任何比赛（不调 API）。
+   *
+   * 为什么需要它：从别的环境复制了 game-data 之后，用户想先用本地数据
+   * 建好笔记，再决定要不要走 API 补最新对局。而原来的「初次生成」
+   * 第一步就是调 API 拿比赛列表——本地明明有全量数据也用不上。
+   *
+   * 昵称到 accountId 的解析优先查本地：
+   *   users（生成过的玩家）→ nickname_history（所有出现过的账号）
+   * 都查不到才提示走「直接生成」（那条路会调 API 按昵称反查）。
+   */
+  async initDeathNotePlayer(
+    nickname: string,
+  ): Promise<{ userId: string; nickname: string; source: 'local' | 'api' }> {
+    const name = (nickname || '').trim();
+    if (!name) throw new Error('昵称不能为空');
+
+    // ① 本地优先：users → nickname_history，纯本地查询，零 API
+    let userId = await this.resolveUserIdLocally(name);
+    let source: 'local' | 'api' = 'local';
+
+    // ② 本地没有 → 走 PUBG API 反查，并把这名玩家记进 users 表
+    //
+    // 原来是直接抛错让用户「改用直接生成」，结果新环境（空库 + 有 game-data）
+    // 完全走不通：新建需要本地有昵称映射，而昵称映射只有分析比赛时才产生，
+    // 分析又要求先有 generation 记录——闭环死锁。
+    // 反查本身只要 1 次请求，比让用户改用「直接生成」（会拉上百场）划算得多。
+    if (!userId) {
+      let info: { id: string; name: string };
+      try {
+        info = await this.userService.getUserByNickname(name);
+      } catch {
+        throw new Error(
+          `「${name}」在本地的玩家记录里没有，PUBG API 也查不到。请确认昵称是否正确（改名或注销的账号查不到）。`,
+        );
+      }
+      userId = info.id;
+      source = 'api';
+      this.logger.log(`[新建] ${name} 本地无记录，API 反查得到 ${userId}，已写入 users 表`);
+    }
+
+    // ③ 建/复用 generation 记录（不碰任何比赛数据）
+    const gen = await this.generationService.findByUserId(userId);
+    if (gen?.isGenerated) {
+      throw new Error(`「${name}」已生成死亡笔记，请直接做增量更新`);
+    }
+    if (!gen) {
+      await this.generationService.create(userId, { isGenerated: false });
+    }
+
+    this.logger.log(`[新建] ${name} → ${userId}（来源 ${source}，仅建记录，未拉数据）`);
+    return { userId, nickname: name, source };
+  }
+
+  /** 昵称 → accountId，只查本地库 */
+  async resolveUserIdLocally(nickname: string): Promise<string | null> {
+    const n = (nickname || '').trim();
+    if (!n) return null;
+
+    // 1) 已生成过的玩家（users 表有昵称）
+    const user = await this.prisma.user.findFirst({
+      where: { nickname: { equals: n } },
+      select: { pubgId: true },
+    });
+    if (user?.pubgId) return user.pubgId;
+
+    // 2) 昵称历史里的当前昵称（覆盖所有在比赛里出现过的账号）
+    const hist = (await this.prisma.rawQuery(
+      // 排除 AI 怪物（Monster.Bear-1 之类）——它们也在昵称表里，
+      // 名字还重得离谱（"Bear" 对应三个 id），不加过滤会建出无意义的目标
+      `SELECT pubgId FROM nickname_history
+        WHERE nickname = ? AND isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'
+        ORDER BY lastSeenAt DESC LIMIT 1`,
+      n,
+    )) as Array<{ pubgId: string }>;
+    return hist[0]?.pubgId ?? null;
+  }
+
   async getUserIdByNickname(nickname: string): Promise<string | null> {
     return this.userService.getUserIdByNickname(nickname);
   }
@@ -487,6 +592,8 @@ export class PubgDeathNoteService {
     const totalMatches = matchIds.length;
     const processedIds = initialProcessedIds ?? new Set<string>();
 
+    // 批处理计数器：每 BATCH_SIZE 场做一次内存回收 + 冷却
+    let sinceBatch = 0;
     for (const matchId of matchIds) {
       // 检查任务是否被取消
       context?.checkCancelled();
@@ -518,7 +625,36 @@ export class PubgDeathNoteService {
           await this.progressService.saveProgress(userId, taskId, processedIds, processedCount, failedMatches, totalMatches);
         }
       }
+
+      // ---- 批边界：每处理满一批就回收内存并冷却 ----
+      sinceBatch++;
+      if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
+        sinceBatch = 0;
+        await this.onBatchBoundary(processedCount, totalMatches);
+      }
     }
+
+    // 收尾：最后不足一批的也要清理一次
+    if (sinceBatch > 0) await this.onBatchBoundary(processedCount, totalMatches);
+  }
+
+  /**
+   * 批处理边界：释放算法状态缓存、触发 GC、冷却。
+   *
+   * 连续处理时每场都会把「遥测 JSON + 算法状态」同时驻留，
+   * 实测 27 场后 RSS 达 2214MB；每 10 场回收可把峰值压到单批规模，
+   * 顺带降低 PUBG API 限流（60 次/分钟，每场 2 个请求）的风险。
+   */
+  private async onBatchBoundary(processedCount: number, totalMatches: number): Promise<void> {
+    try {
+      this.matchService.releaseSnipingCaches();
+    } catch (e) {
+      this.logger.warn(`批处理释放缓存失败（不影响任务）：${(e as Error)?.message ?? e}`);
+    }
+    this.logger.log(
+      `[批处理] 已完成 ${processedCount}/${totalMatches} 场，释放内存并暂停 ${DEATH_NOTE.BATCH_COOLDOWN_MS / 1000}s`,
+    );
+    await new Promise((r) => setTimeout(r, DEATH_NOTE.BATCH_COOLDOWN_MS));
   }
 
   /**
@@ -534,23 +670,26 @@ export class PubgDeathNoteService {
     if (!matchExists || forceReparse) {
       if (forceReparse) {
         this.logger.log(`Force reprocessing match ${matchId}, fetching fresh data from API...`);
-        matchData = await this.matchService.fetchMatchDataFromApi(matchId);
       } else {
         this.logger.log(`Match ${matchId} not found, fetching from API...`);
-        matchData = await this.matchService.getMatchOriginalData(matchId);
       }
+      // 这两条路都只负责「拿到数据 + 落盘」，不再内部跑分析
+      matchData = forceReparse
+        ? await this.matchService.fetchMatchDataFromApi(matchId)
+        : await this.matchService.getMatchOriginalData(matchId);
       await this.matchService.saveMatch(matchId, matchData);
     } else {
       matchData = await this.matchService.getMatchOriginalData(matchId);
     }
 
+    // ⚠️ userMatch 必须在分析之前建好：
+    //    markAnalyzed 靠它定位行，建晚了标记会落空（前端永远显示"未解析"）
     const participants = this.matchService.extractParticipants(matchData);
     const participantInfo = participants.get(userId) || { ranking: 0, won: false };
     await this.userMatchService.upsert(userId, matchId, participantInfo.ranking, participantInfo.won);
 
-    if (matchData.telemetryEvents?.length > 0) {
-      await this.matchService.parseAndSaveKillEvents(matchId, matchData.telemetryEvents);
-    }
+    // 统一收尾：击杀先落库，再跑分析（顺序由 finalizeMatchProcessing 保证）
+    await this.matchService.finalizeMatchProcessing(matchId, matchData);
   }
 
   /**
@@ -637,14 +776,6 @@ export class PubgDeathNoteService {
       const errorMessage = error instanceof Error ? error.message : String(error);
       this.logger.warn(`DeathNoteGeneration record for user ${userId} was deleted during processing, skipping final update: ${errorMessage}`);
     }
-  }
-
-  /**
-   * 恢复老比赛关联
-   */
-  private async restoreOldMatchAssociations(userId: string, oldMatches: UserMatchInfo[]): Promise<void> {
-    await this.userMatchService.createManyWithInfo(userId, oldMatches);
-    this.logger.log(`Restored ${oldMatches.length} old match associations for user ${userId}`);
   }
 
   /**

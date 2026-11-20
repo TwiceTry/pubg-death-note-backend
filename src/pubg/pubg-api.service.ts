@@ -6,6 +6,7 @@ import Bottleneck from 'bottleneck';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { ApiStatsService } from './api-stats.service';
+import { ApiKeyPool } from './api-key-pool';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import {
   PubgMatchResponse,
@@ -15,11 +16,7 @@ import {
 } from './pubg.interfaces';
 import { PUBG_API_MAX_BATCH_SIZE, PUBG_API_MIN_REQUEST_INTERVAL } from './pubg.constants';
 
-interface ApiTokenConfig {
-  token: string;
-  limiter: Bottleneck;
-  lastUsed: number;
-}
+// 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代
 
 export interface AxiosInstanceOptions {
   timeout?: number;
@@ -30,10 +27,14 @@ export interface AxiosInstanceOptions {
   };
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 @Injectable()
 export class PubgApiService implements OnModuleInit {
-  private apiTokens: ApiTokenConfig[] = [];
-  private currentTokenIndex = 0;
+  /** key 池：按「剩余配额 + 冷却」调度，不再是纯轮询 */
+  private keyPool: ApiKeyPool | null = null;
+  /** 每个 key 一个限流器，只负责「同 key 的请求间隔」，配额由 keyPool 控制 */
+  private keyLimiters = new Map<number, Bottleneck>();
 
   private readonly MAX_BATCH_SIZE = PUBG_API_MAX_BATCH_SIZE;
   private cachedAxiosInstance: AxiosInstance | null = null;
@@ -50,7 +51,69 @@ export class PubgApiService implements OnModuleInit {
   }
 
   async onModuleInit() {
-    await this.initializeLastRequestTime();
+    // 不再从数据库恢复 lastRequest：多 key 时那是全局单值，
+    // 语义本来就是错的；现在每个 key 的冷却/配额都在内存里。
+
+    // 把管理端添加的 key 追加进池子（env 的已经在构造函数里装好了）。
+    // env 的 key 不落库：它们由部署配置决定，重启就会出现，删了也没意义。
+    await this.loadDbKeys();
+  }
+
+  /** 从 api_keys 表加载所有启用的 key，追加到内存池 */
+  private async loadDbKeys(): Promise<void> {
+    try {
+      const rows = await this.prisma.client.apiKey.findMany({ where: { enabled: true } });
+      for (const r of rows) {
+        this.keyPool?.addKey(`db:${r.id}`, r.token, r.label);
+      }
+      if (rows.length) {
+        this.logger.log(`[API Key] 从数据库加载 ${rows.length} 个 key`);
+      }
+    } catch (e: any) {
+      // 表还不存在（迁移未跑）时不要让整个服务起不来
+      this.logger.warn(`[API Key] 加载数据库 key 失败：${e.message}`);
+    }
+  }
+
+  /**
+   * 运行时添加 key：写库 + 立刻进池子。
+   *
+   * 只写库不更新池子的话，要等下次重启才生效 —— 管理端点了「添加」
+   * 却没有任何变化，用户会以为没成功。
+   */
+  async addRuntimeKey(token: string, label: string | null): Promise<{ id: number }> {
+    const row = await this.prisma.client.apiKey.create({
+      data: { token: token.trim(), label: label?.trim() || null, enabled: true },
+    });
+    this.keyPool?.addKey(`db:${row.id}`, row.token, row.label);
+    this.logger.log(`[API Key] 新增 key db:${row.id}（${label || '无备注'}）`);
+    return { id: row.id };
+  }
+
+  /** 启用/停用数据库里的 key，并同步到内存池 */
+  async setRuntimeKeyEnabled(id: number, enabled: boolean): Promise<boolean> {
+    const row = await this.prisma.client.apiKey.findUnique({ where: { id } });
+    if (!row) return false;
+    await this.prisma.client.apiKey.update({ where: { id }, data: { enabled } });
+    const keyId = `db:${id}`;
+    if (enabled) {
+      // 停用后再启用：池子里可能已经没有它（被 removeKey 摘掉了），补回来
+      this.keyPool?.addKey(keyId, row.token, row.label);
+      this.keyPool?.setEnabled(keyId, true);
+    } else {
+      this.keyPool?.setEnabled(keyId, false);
+    }
+    return true;
+  }
+
+  /** 删除数据库里的 key，并从内存池摘掉 */
+  async removeRuntimeKey(id: number): Promise<boolean> {
+    const row = await this.prisma.client.apiKey.findUnique({ where: { id } });
+    if (!row) return false;
+    await this.prisma.client.apiKey.delete({ where: { id } });
+    this.keyPool?.removeKey(`db:${id}`);
+    this.logger.log(`[API Key] 删除 key db:${id}`);
+    return true;
   }
 
   /**
@@ -121,12 +184,11 @@ export class PubgApiService implements OnModuleInit {
    */
   private initializeApiTokens() {
     const tokens: string[] = [];
-    
-    // 方式 1：读取 PUBG_API_KEY_1, PUBG_API_KEY_2, ...
+
+    // 方式 1：PUBG_API_KEY_1, PUBG_API_KEY_2, ...
     let index = 1;
     while (true) {
-      const key = `PUBG_API_KEY_${index}`;
-      const token = this.configService.get<string>(key);
+      const token = this.configService.get<string>(`PUBG_API_KEY_${index}`);
       if (token && token.trim().length > 0) {
         tokens.push(token.trim());
         index++;
@@ -134,184 +196,185 @@ export class PubgApiService implements OnModuleInit {
         break;
       }
     }
-    
-    // 方式 2：读取 PUBG_API_KEYS（逗号分隔）
+
+    // 方式 2：PUBG_API_KEYS（逗号分隔）
     if (tokens.length === 0) {
       const apiKeys = this.configService.get<string>('PUBG_API_KEYS');
       if (apiKeys) {
-        const parsedTokens = apiKeys.split(',').map(token => token.trim()).filter(token => token.length > 0);
-        tokens.push(...parsedTokens);
+        tokens.push(
+          ...apiKeys
+            .split(',')
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0),
+        );
       }
     }
-    
-    // 方式 3：读取单个 PUBG_API_KEY
+
+    // 方式 3：单个 PUBG_API_KEY
     if (tokens.length === 0) {
-      const singleKey = this.configService.get<string>('PUBG_API_KEY');
-      if (singleKey && singleKey.trim().length > 0) {
-        tokens.push(singleKey.trim());
-      }
+      const single = this.configService.get<string>('PUBG_API_KEY');
+      if (single && single.trim().length > 0) tokens.push(single.trim());
     }
-    
+
     if (tokens.length === 0) {
       this.logger.error('No PUBG API keys configured');
       throw new Error('No PUBG API keys configured');
     }
-    
-    this.logger.log(`Initializing ${tokens.length} API tokens`);
-    
-    this.apiTokens = tokens.map(token => ({
-      token,
-      limiter: new Bottleneck({
-        maxConcurrent: 1,
-        minTime: PUBG_API_MIN_REQUEST_INTERVAL,
-      }),
-      lastUsed: 0,
-    }));
+
+    const quota = Number(this.configService.get<string>('PUBG_API_QUOTA_PER_MINUTE') ?? 10) || 10;
+    this.keyPool = new ApiKeyPool(tokens, quota);
+
+    // 每个 key 一个 limiter：只保证「同一个 key 的请求不会太密集」，
+    // 真正的总量控制交给 keyPool 的滑窗配额。
+    const minInterval = Number(this.configService.get<string>('PUBG_API_MIN_INTERVAL_MS') ?? 1000) || 1000;
+    tokens.forEach((_, i) => {
+      this.keyLimiters.set(
+        i,
+        new Bottleneck({ maxConcurrent: 1, minTime: minInterval }),
+      );
+    });
+
+    this.logger.log(
+      `Initializing ${tokens.length} API tokens (quota ${quota}/min each, minInterval ${minInterval}ms)`,
+    );
   }
 
-  /**
-   * 获取下一个 API Token（轮询方式）
-   * 
-   * @returns Token 配置对象
-   */
-  private getNextApiToken(): ApiTokenConfig {
-    const token = this.apiTokens[this.currentTokenIndex];
-    this.currentTokenIndex = (this.currentTokenIndex + 1) % this.apiTokens.length;
-    token.lastUsed = Date.now();
-    return token;
+  /** 管理端用：当前 key 池快照 */
+  getKeySnapshot() {
+    return this.keyPool?.snapshot() ?? [];
   }
 
   // ============================================================
   // 私有方法 - 请求时间管理
   // ============================================================
 
-  /**
-   * 初始化最后请求时间
-   * 
-   * 功能说明：
-   * - 从数据库读取上次请求时间
-   * - 计算需要等待的时间以满足限流要求
-   * - 等待必要的时间后再进行首次请求
-   */
-  private async initializeLastRequestTime() {
-    try {
-      this.logger.log('Initializing last request time...');
-      const apiRequestLog = await this.prisma.apiRequestLog.findFirst({
-        where: { requestType: 'rate_limited' },
-      });
-      
-      if (apiRequestLog) {
-        this.logger.log(`Found existing API request log: ${apiRequestLog.lastRequest}`);
-        const lastRequestTime = apiRequestLog.lastRequest.getTime();
-        const now = Date.now();
-        const timeSinceLastRequest = now - lastRequestTime;
-        const requiredWaitTime = 6000 - timeSinceLastRequest;
-        
-        if (requiredWaitTime > 0) {
-          this.logger.log(`Waiting ${requiredWaitTime}ms before first API request`);
-          await new Promise(resolve => setTimeout(resolve, requiredWaitTime));
-        } else {
-          this.logger.log(`No wait needed, time since last request: ${timeSinceLastRequest}ms`);
-        }
-      }
-    } catch (error) {
-      this.logger.error(`Error initializing last request time:`, error);
-    }
-  }
-
-  /**
-   * 更新最后请求时间到数据库
-   */
-  private async updateLastRequestTime() {
-    try {
-      await this.prisma.apiRequestLog.upsert({
-        where: { requestType: 'rate_limited' },
-        update: { lastRequest: new Date() },
-        create: { requestType: 'rate_limited', lastRequest: new Date() },
-      });
-    } catch (error) {
-      this.logger.error(`Error updating last request time:`, error);
-    }
-  }
-
   // ============================================================
   // 私有方法 - HTTP 请求
   // ============================================================
 
   /**
-   * 执行带限流的 API 请求
-   * 
-   * 功能说明：
-   * - 使用 Bottleneck 限流器控制请求频率
-   * - 支持自动重试
-   * - 记录请求详情和统计信息
-   * 
-   * @param url - 请求 URL
-   * @param config - Axios 配置
-   * @param retryCount - 重试次数
-   * @param endpoint - 端点类型
-   * @returns Axios 响应
+   * 执行带限流的 API 请求。
+   *
+   * 和旧实现的三个关键区别：
+   *   ① key 不再是闭包里的固定值 —— 429 / 401 时可以换下一个
+   *   ② 等待发生在 limiter 之外 —— 不占住该 key 的并发槽
+   *   ③ 不再每请求写一次 lastRequest（那是全局单值，多 key 语义本就错误）
    */
-  private async makeApiRequest<T>(url: string, config: any, retryCount: number, endpoint: string): Promise<any> {
-    const tokenConfig = this.getNextApiToken();
-    const maskedToken = tokenConfig.token.substring(0, 8) + '...';
-    
-    return tokenConfig.limiter.schedule(async () => {
-      let attempts = 0;
-      const startTime = Date.now();
-      let rateLimited = false;
-      
-      while (attempts < retryCount) {
-        try {
-          if (!config.headers) {
-            config.headers = {};
-          }
-          config.headers.Authorization = `Bearer ${tokenConfig.token}`;
-          
-          const response = await axios.get<T>(url, config);
-          const responseTime = Date.now() - startTime;
-          
-          let responseData: string | undefined;
-          if (endpoint === 'match') {
-            responseData = JSON.stringify({ matchId: (response.data as any)?.data?.id });
-          } else if (endpoint === 'telemetry') {
-            responseData = JSON.stringify({ telemetrySize: (response.data as any)?.length || 0 });
-          } else {
-            responseData = JSON.stringify(response.data).substring(0, 1000);
-          }
-          
-          await Promise.all([
-            this.apiStatsService.recordRequest(endpoint, responseTime, true, rateLimited),
-            this.apiRequestDetailService.recordRequest(
-              url, 'GET', maskedToken, responseTime, true, endpoint, undefined, responseData
-            ),
-          ]);
-          
-          return response;
-        } catch (error) {
-          attempts++;
-          if (attempts >= retryCount) {
-            const responseTime = Date.now() - startTime;
-            const errorMessage = error.response ? `${error.response.status} ${error.response.statusText}` : error.message;
-            
-            await Promise.all([
-              this.apiStatsService.recordRequest(endpoint, responseTime, false, rateLimited),
-              this.apiRequestDetailService.recordRequest(
-                url, 'GET', maskedToken, responseTime, false, endpoint, errorMessage
-              ),
-            ]);
-            
-            throw error;
-          }
-          this.logger.warn(`API request failed, retrying (${attempts}/${retryCount})...`);
-          rateLimited = true;
-          await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
-        } finally {
-          await this.updateLastRequestTime();
-        }
+  private async makeApiRequest<T>(
+    url: string,
+    config: any,
+    retryCount: number,
+    endpoint: string,
+  ): Promise<any> {
+    const pool = this.keyPool;
+    if (!pool) throw new Error('API key pool not initialized');
+
+    let lastError: any = null;
+    let rateLimited = false;
+
+    for (let attempt = 1; attempt <= retryCount; attempt++) {
+      const lease = pool.acquire();
+
+      // 全部 key 都在冷却或配额用尽：等最早可用的那个
+      if (!lease) {
+        const wait = pool.waitMs();
+        this.logger.warn(
+          `No API key available, waiting ${Math.round(wait / 1000)}s (${attempt}/${retryCount})`,
+        );
+        await sleep(wait);
+        continue;
       }
-      throw new Error('Max retries exceeded');
-    });
+
+      const limiter = this.keyLimiters.get(lease.index);
+      const startTime = Date.now();
+      const reqConfig = {
+        ...config,
+        headers: { ...(config.headers || {}), Authorization: `Bearer ${lease.token}` },
+      };
+
+      try {
+        const response = limiter
+          ? await limiter.schedule(() => axios.get<T>(url, reqConfig))
+          : await axios.get<T>(url, reqConfig);
+
+        const responseTime = Date.now() - startTime;
+        pool.reportOk(lease.index);
+        this.record(endpoint, url, lease.masked, responseTime, true, undefined, response, rateLimited);
+        return response;
+      } catch (error) {
+        const responseTime = Date.now() - startTime;
+        const status = (error as any)?.response?.status;
+        const errorMessage = (error as any)?.response
+          ? `${status} ${(error as any).response.statusText ?? ''}`.trim()
+          : (error as Error)?.message ?? String(error);
+        lastError = error;
+
+        // 429：给这个 key 打冷却，立刻换下一个，不在这里睡
+        if (status === 429) {
+          rateLimited = true;
+          const retryAfter = Number((error as any)?.response?.headers?.['retry-after']);
+          pool.reportRateLimited(lease.index, retryAfter);
+          this.logger.warn(
+            `API rate limited on key #${lease.index} ${lease.masked}, switching key (${attempt}/${retryCount})`,
+          );
+          this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, true);
+          continue;
+        }
+
+        // 401/403：key 本身无效，永久踢出轮询
+        if (status === 401 || status === 403) {
+          pool.reportAuthFail(lease.index, `${status} ${errorMessage}`);
+          this.logger.error(`API key #${lease.index} ${lease.masked} rejected (${status}), disabled`);
+          this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, rateLimited);
+          continue;
+        }
+
+        pool.reportFail(lease.index, errorMessage);
+        this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, rateLimited);
+
+        if (attempt >= retryCount) break;
+        this.logger.warn(`API request failed, retrying (${attempt}/${retryCount})...`);
+        await sleep(1000 * attempt);
+      }
+    }
+
+    throw lastError ?? new Error('Max retries exceeded');
+  }
+
+  /**
+   * 统一记录：统计与明细都是内存操作，不阻塞请求。
+   */
+  private record(
+    endpoint: string,
+    url: string,
+    maskedToken: string,
+    responseTime: number,
+    success: boolean,
+    error?: string,
+    response?: any,
+    rateLimited = false,
+  ): void {
+    let responseData: string | undefined;
+    if (success && response) {
+      if (endpoint === 'match') {
+        responseData = JSON.stringify({ matchId: response?.data?.id });
+      } else if (endpoint === 'telemetry') {
+        responseData = JSON.stringify({ telemetrySize: response?.data?.length || 0 });
+      } else {
+        responseData = JSON.stringify(response.data).substring(0, 1000);
+      }
+    }
+    void this.apiStatsService.recordRequest(endpoint, responseTime, success, rateLimited);
+    void this.apiRequestDetailService.recordRequest(
+      url,
+      'GET',
+      maskedToken,
+      responseTime,
+      success,
+      endpoint,
+      error,
+      responseData,
+    );
   }
 
   /**
@@ -514,6 +577,54 @@ export class PubgApiService implements OnModuleInit {
     }
 
     return allResults;
+  }
+
+  /**
+   * 按 accountId 批量查玩家（昵称以这里的返回为准）。
+   *
+   * 为什么需要它：`filter[playerNames]` 是按"名字"查，玩家一旦改名就查不到了，
+   * 而 accountId 改名不变。要检测改名只能用 ID 反查当前昵称。
+   *
+   * 每批最多 10 个（PUBG API 限制），走同一个限流器。
+   */
+  async getPlayersByAccountIds(ids: string[]): Promise<PubgPlayerInfo[]> {
+    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+    const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
+    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const url = `https://api.pubg.com/shards/${region}/players`;
+
+    const list = [...new Set(ids.filter(Boolean))];
+    const out: PubgPlayerInfo[] = [];
+
+    for (let i = 0; i < list.length; i += 10) {
+      const batch = list.slice(i, i + 10);
+      try {
+        const response = await this.makeApiRequest<any>(
+          url,
+          {
+            headers: { Accept: 'application/vnd.api+json' },
+            params: { 'filter[playerIds]': batch.join(',') },
+            timeout,
+          },
+          retryCount,
+          'player',
+        );
+        const arr = response?.data?.data || [];
+        for (const u of arr) {
+          out.push({
+            id: u.id,
+            name: u.attributes.name,
+            clanId: u.attributes.clanId,
+            shardId: u.attributes.shardId,
+            matches: u.relationships?.matches?.data?.map((m: any) => m.id) || [],
+          });
+        }
+      } catch (e) {
+        // 单批失败不影响其他批
+        this.logger?.warn?.(`getPlayersByAccountIds batch failed: ${(e as Error)?.message ?? e}`);
+      }
+    }
+    return out;
   }
 
   /**

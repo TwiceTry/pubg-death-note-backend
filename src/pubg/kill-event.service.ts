@@ -41,7 +41,7 @@ export class KillEventService {
       orderBy: { timestamp: 'desc' },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
     });
@@ -75,7 +75,7 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -93,7 +93,7 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -134,7 +134,7 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -179,7 +179,7 @@ export class KillEventService {
       where,
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true },
+          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -351,27 +351,26 @@ export class KillEventService {
    * @returns 比赛日期列表（YYYY-MM-DD 格式，降序）
    */
   async getMatchDates(userId: string): Promise<string[]> {
-    const matchDates = await this.prisma.match.findMany({
-      where: {
-        killEvents: {
-          some: {
-            OR: [
-              { killerId: userId },
-              { victimId: userId },
-            ],
-          },
-        },
-      },
-      select: { playedAt: true },
-      orderBy: { playedAt: 'desc' },
-      distinct: ['playedAt'],
-    });
-
-    return [...new Set(
-      matchDates
-        .filter(m => m.playedAt)
-        .map(m => new Date(m.playedAt!).toISOString().split('T')[0])
-    )].sort((a, b) => b.localeCompare(a));
+    // 直接用 KillEvent JOIN Match，不走 `Match.killEvents.some(...)` 相关子查询。
+    //
+    // 后者会让 SQLite 对 22 万场 Match 逐个去 KillEvent（39 万行）里探一次，
+    // 实测 53ms；改成从 KillEvent 侧驱动（killerId/victimId 都有 timestamp 索引）
+    // 再 JOIN Match 取 playedAt，20ms。
+    //
+    // ⚠️ 日期口径：SQL 里刻意**不加** '+8 hours'，与本项目其它分天逻辑一致
+    //    （kill-event.service 的 groupMatchesByDay、user-match.service 都用
+    //    `new Date(x).toISOString().split('T')[0]`，即 UTC 分天）。
+    //    加时区会让日历标记的日期与列表里的日期错开一天。
+    const rows = await this.prisma.rawQuery<Array<{ d: string }>>(
+      `SELECT DISTINCT date(m.playedAt / 1000, 'unixepoch') AS d
+       FROM KillEvent e
+       JOIN "Match" m ON m.id = e.matchId
+       WHERE (e.killerId = ? OR e.victimId = ?) AND m.playedAt IS NOT NULL
+       ORDER BY d DESC`,
+      userId,
+      userId,
+    );
+    return (rows || []).map((r) => r.d).filter(Boolean);
   }
 
   // ============================================================
@@ -405,6 +404,7 @@ export class KillEventService {
         playedAt: Date;
         mapName: string | null;
         gameMode: string | null;
+        matchType: string | null;
       } | null;
     }>,
     userId: string,
@@ -430,6 +430,7 @@ export class KillEventService {
           matchTime: event.match?.playedAt ?? null,
           mapName: event.match?.mapName ?? null,
           gameMode: event.match?.gameMode ?? null,
+          matchType: event.match?.matchType ?? null,
           ranking: rankingMap.get(matchId) ?? null,
           won: wonMap.get(matchId) ?? false,
           kills: 0,
@@ -625,6 +626,7 @@ export class KillEventService {
       matchTime: group.matchTime,
       mapName: group.mapName,
       gameMode: group.gameMode,
+      matchType: group.matchType ?? null,
       ranking: group.ranking,
       won: group.won,
       kills: group.kills,

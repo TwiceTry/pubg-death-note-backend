@@ -158,4 +158,61 @@ export class DualOutputLoggerService implements LoggerService {
     console.log(formatted);
     this.writeToFile(this.getLogFilePath('app'), formatted);
   }
+
+  // ============================================================
+  // 分频道输出
+  //
+  // 原来所有日志都堆在 app-YYYY-MM-DD.log 里，排查某类问题时
+  // 要在几万行里捞出几十行。按频道拆文件后：
+  //   app-*.log    常规流程
+  //   error-*.log  仅错误
+  //   api-*.log    PUBG API 请求明细（JSONL，可用 jq 分析）
+  //   task-*.log   任务执行（开始/进度/完成/失败）
+  // ============================================================
+
+  /** 写指定频道的日志文件 */
+  private writeChannel(channel: string, message: string): void {
+    this.writeToFile(this.getLogFilePath(channel), message);
+  }
+
+  /**
+   * PUBG API 请求明细。
+   *
+   * 写成 JSONL（每行一个 JSON）而不是文本：
+   *   · 字段固定，`jq` 直接能算「按端点/按 key 的耗时分布」
+   *   · 不会因为 URL 里带逗号、引号而被切错列
+   *
+   * 只写文件，不打控制台 —— 一次同步几千条，打屏就没法看别的了。
+   * 需要实时看的话用管理端「API」页，那边读的是内存里的最近 500 条。
+   */
+  apiRequest(rec: {
+    endpoint: string;
+    url: string;
+    method?: string;
+    key: string;
+    responseTime: number;
+    success: boolean;
+    rateLimited?: boolean;
+    error?: string;
+    responseData?: string;
+  }): void {
+    const line = JSON.stringify({
+      t: this.formatTimestamp(),
+      ...rec,
+    });
+    this.writeChannel('api', line);
+  }
+
+  /**
+   * 任务日志：开始、进度、完成、失败。
+   *
+   * 同时写 app 和 task 两个文件 —— task 用于任务维度排查，
+   * app 保留完整时间线（出问题时往往需要看任务前后发生了什么）。
+   */
+  task(message: string, context?: string): void {
+    const formatted = this.formatMessage('TASK', message, context);
+    console.log(formatted);
+    this.writeChannel('app', formatted);
+    this.writeChannel('task', formatted);
+  }
 }

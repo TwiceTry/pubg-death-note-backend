@@ -57,6 +57,8 @@ export interface MatchGroup {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType: string | null;
   ranking: number | null;
   won: boolean;
   kills: number;

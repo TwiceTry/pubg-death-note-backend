@@ -76,7 +76,7 @@ export class TaskService {
       },
     });
 
-    this.logger.log(`Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`);
+    this.logger.task(`Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`);
     return task.id;
   }
 
@@ -282,7 +282,26 @@ export class TaskService {
       this.logger.log(`Cleaned up ${staleTasks.length} stale running tasks`);
     }
 
-    return staleTasks.length;
+    // 卡住的 PENDING 也要清：它们从未开始（进程在入队后崩了），
+    // 原来只处理 RUNNING，导致这类任务永远堆在开头的"进行中"里。
+    // 判据用 createdAt —— pending 阶段还没有 startedAt。
+    const stalePending = await this.prisma.task.findMany({
+      where: { status: TaskStatus.PENDING, createdAt: { lt: threshold } },
+      select: { id: true },
+    });
+    if (stalePending.length > 0) {
+      await this.prisma.task.updateMany({
+        where: { id: { in: stalePending.map(t => t.id) } },
+        data: {
+          status: TaskStatus.FAILED,
+          error: '任务在队列中滞留过久，可能服务重启导致丢失',
+          completedAt: new Date(),
+        },
+      });
+      this.logger.log(`Cleaned up ${stalePending.length} stale pending tasks`);
+    }
+
+    return staleTasks.length + stalePending.length;
   }
 
   /**
@@ -339,11 +358,15 @@ export class TaskService {
    * @param limit 每页数量
    * @param types 任务类型筛选（可选）
    */
-  async getAllTasks(page = 1, limit = 20, types?: string[]) {
+  async getAllTasks(page = 1, limit = 20, types?: string[], status?: string) {
     const where: any = {};
 
     if (types && types.length > 0) {
       where.type = { in: types };
+    }
+    // 按状态筛：1363 条历史失败会把正常任务淹掉，必须能只看某一类
+    if (status && status !== 'all') {
+      where.status = status;
     }
 
     const [tasks, total] = await Promise.all([
@@ -356,9 +379,15 @@ export class TaskService {
       this.prisma.task.count({ where }),
     ]);
 
+    // 各状态的条数（给页签上的数字用）
+    const grouped = await this.prisma.task.groupBy({ by: ['status'], _count: { _all: true } });
+    const counts: Record<string, number> = {};
+    for (const g of grouped) counts[g.status] = g._count._all;
+
     return {
       tasks: tasks.map(task => this.mapTaskToInfo(task)),
       total,
+      counts,
       page,
       limit,
       totalPages: Math.ceil(total / limit),
@@ -452,26 +481,26 @@ export class TaskService {
   async executeTask(taskId: string, taskFn: (taskId: string) => Promise<TaskResult>): Promise<void> {
     try {
       await this.setTaskRunning(taskId, 0);
-      this.logger.log(`Task ${taskId} started`);
+      this.logger.task(`Task ${taskId} started`);
 
       const result = await taskFn(taskId);
 
       if (await this.isTaskCancelled(taskId)) {
-        this.logger.log(`Task ${taskId} was cancelled, skipping result update`);
+        this.logger.task(`Task ${taskId} was cancelled, skipping result update`);
         return;
       }
 
       await this.setTaskResult(taskId, result);
-      this.logger.log(`Task ${taskId} completed successfully`);
+      this.logger.task(`Task ${taskId} completed successfully`);
     } catch (error) {
       if (await this.isTaskCancelled(taskId)) {
-        this.logger.log(`Task ${taskId} was cancelled, skipping error update`);
+        this.logger.task(`Task ${taskId} was cancelled, skipping error update`);
         return;
       }
 
       const errorMessage = error instanceof Error ? error.message : String(error);
       await this.setTaskFailed(taskId, errorMessage);
-      this.logger.error(`Task ${taskId} failed: ${errorMessage}`);
+      this.logger.task(`Task ${taskId} failed: ${errorMessage}`); this.logger.error(`Task ${taskId} failed: ${errorMessage}`);
     }
   }
 }

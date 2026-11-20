@@ -1,0 +1,79 @@
+/* ============================================================
+   管理端设计 token
+   ------------------------------------------------------------
+   这里**只放变量**，不写任何选择器的外观规则。
+
+   分三层职责：
+     tokens.css      ← 本文件，只有变量
+     base.css        ← reset + 排版基线
+     ui/*.vue        ← 组件（卡片、按钮、表格…）自己的 scoped 样式
+     views/**        ← 页面只写本页特有布局，不再定义通用外观
+
+   为什么不再把所有样式堆在 admin.css：
+   那张表 168 个选择器里混着布局（.sidebar）、通用组件（.card/.btn）
+   和具体业务（.task-status/.death-note-table）。结果是谁都能往里加，
+   改一个值不知道会影响哪个页面，新页面也倾向于再写一份自己的版本。
+   ============================================================ */
+
+.admin-layout {
+  /* ---------- 字号 ---------- */
+  --adm-fs-xs: 12px;
+  --adm-fs-sm: 13px;
+  --adm-fs-md: 14px;
+  --adm-fs-lg: 16px;
+  --adm-fs-xl: 18px;
+
+  /* ---------- 间距（4 的倍数） ---------- */
+  --adm-space-1: 4px;
+  --adm-space-2: 8px;
+  --adm-space-3: 12px;
+  --adm-space-4: 16px;
+  --adm-space-5: 20px;
+  --adm-space-6: 24px;
+  --adm-space-8: 32px;
+
+  /* ---------- 形状 ---------- */
+  --adm-radius-sm: 6px;
+  --adm-radius: 10px;
+  --adm-radius-lg: 14px;
+
+  /* ---------- 描边与分隔 ---------- */
+  --adm-border-color: #e5e7eb;
+  --adm-border: 1px solid var(--adm-border-color);
+  --adm-divider: 1px solid #f1f2f4;
+
+  /* ---------- 控件 ---------- */
+  --adm-ctl-h: 34px;
+  --adm-ctl-h-sm: 28px;
+
+  /* ---------- 文字层级 ---------- */
+  --adm-text-1: #111827;
+  --adm-text-2: #4b5563;
+  --adm-text-3: #6b7280;
+  --adm-text-4: #9ca3af;
+
+  /* ---------- 背景层级 ---------- */
+  --adm-bg-page: #f7f8fa;
+  --adm-bg-card: #ffffff;
+  --adm-bg-subtle: #fafbfc;
+  --adm-bg-hover: #f3f4f6;
+
+  /* ---------- 语义色 ---------- */
+  --adm-primary: #3b82f6;
+  --adm-primary-hover: #2f74e0;
+  --adm-success: #16a34a;
+  --adm-success-bg: #dcfce7;
+  --adm-danger: #dc2626;
+  --adm-danger-bg: #fee2e2;
+  --adm-warn: #b45309;
+  --adm-warn-bg: #fef3c7;
+
+  /* ---------- 阴影（克制使用：浅灰底上阴影几乎不可见） ---------- */
+  --adm-shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
+
+  /* ---------- 侧边栏（深色） ---------- */
+  --adm-side-w: 220px;
+  --adm-side-bg: #111827;
+  --adm-side-text: rgba(255, 255, 255, 0.72);
+  --adm-side-text-strong: #ffffff;
+}

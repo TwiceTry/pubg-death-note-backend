@@ -2,6 +2,7 @@
 import {
   Controller,
   Post,
+  Delete,
   Get,
   Param,
   Query,
@@ -9,10 +10,12 @@ import {
   HttpStatus,
   BadRequestException,
   UseGuards,
+  Body,
 } from '@nestjs/common';
 import { PubgMatchService } from './pubg-match.service';
 import { PubgDeathNoteService } from './pubg-death-note.service';
 import { PubgUserService } from './pubg-user.service';
+import { UserMatchService } from './user-match.service';
 import { TaskService } from '../task/task.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
@@ -21,6 +24,8 @@ import { validateNickname, validateUserId, validateMatchId } from '../common/val
 /** 异步任务装饰器返回类型 */
 type AsyncTaskResult = { taskId: string };
 
+const nicknamesCache = new Map<string, { at: number; value: any }>();
+
 @UseGuards(AdminAuthGuard)
 @Controller('pubg/tasks')
 export class PubgTaskController {
@@ -28,6 +33,7 @@ export class PubgTaskController {
     private readonly pubgMatchService: PubgMatchService,
     private readonly pubgDeathNoteService: PubgDeathNoteService,
     private readonly pubgUserService: PubgUserService,
+    private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
     private readonly logger: DualOutputLoggerService,
   ) {}
@@ -43,6 +49,26 @@ export class PubgTaskController {
       success: true,
       ...(message && { message }),
       ...data,
+    };
+  }
+
+  /**
+   * 统一分页返回形状。
+   *
+   * 改前各接口各写各的：
+   *   tasks/list    { tasks, page, limit, total, totalPages }
+   *   nicknames     { rows,  page, limit, total }          ← 缺 totalPages
+   *   前端只能逐个记住字段名，分页组件也没法复用
+   *
+   * 现在统一为 { items, page, pageSize, total, totalPages }。
+   */
+  private paged<T>(items: T[], page: number, pageSize: number, total: number) {
+    return {
+      items,
+      page,
+      pageSize,
+      total,
+      totalPages: pageSize > 0 ? Math.ceil(total / pageSize) : 0,
     };
   }
 
@@ -99,12 +125,20 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/telemetry/reparse/match/:matchId
    */
   @Post('telemetry/reparse/match/:matchId')
-  async reparseMatchTelemetry(@Param('matchId') matchId: string): Promise<Record<string, any>> {
+  async reparseMatchTelemetry(
+    @Param('matchId') matchId: string,
+    @Query('forceRefresh') forceRefresh?: string,
+  ): Promise<Record<string, any>> {
     validateMatchId(matchId);
 
-    const result = await this.pubgMatchService.reparseMatchTelemetry(matchId) as unknown as AsyncTaskResult;
+    // 默认用本地缓存重解析；传 forceRefresh=true 才备份旧文件并从 API 重新下载
+    const refresh = forceRefresh === 'true' || forceRefresh === '1';
+    const result = await this.pubgMatchService.reparseMatchTelemetry(matchId, refresh) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Match telemetry reparse task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      refresh ? 'Match telemetry re-download task created' : 'Match telemetry reparse task created',
+    );
   }
 
   // ============================================================
@@ -115,6 +149,174 @@ export class PubgTaskController {
    * 获取全局最新任务状态
    * GET /api/v1/pubg/tasks/latest
    */
+  /** 本地比赛文件按天统计（管理端「数据」页） */
+  @Get('local-matches')
+  async localMatches() {
+    const rows = await this.pubgMatchService.getLocalMatchStats();
+    const sum = (k: string) => rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
+    return this.successResponse({
+      items: rows,
+      totalDates: rows.length,
+      totalFiles: sum('matchFiles'),
+      totalInDb: sum('inDb'),
+      totalTelemetry: sum('telemetryFiles'),
+      totalBytes: sum('matchBytes') + sum('telemetryBytes'),
+      // 异常日：入库数少于文件数（缺入库），或遥测数少于比赛数（缺遥测）
+      missingDb: rows.filter((r: any) => r.inDb < r.matchFiles).length,
+      missingTelemetry: rows.filter((r: any) => r.telemetryFiles < r.matchFiles).length,
+      range: rows.length
+        ? { from: rows[rows.length - 1].date, to: rows[0].date }
+        : null,
+    });
+  }
+
+  /** 某天本地比赛明细（数据页展开用） */
+  @Get('local-matches/:date')
+  async localMatchDetail(@Param('date') date: string) {
+    const rows = await this.pubgMatchService.getLocalMatchDetail(date);
+    return this.successResponse({ date, items: rows });
+  }
+
+  /**
+   * 玩家名册：id ↔ 昵称对应 + 曾用名数量。
+   *
+   * 数据源是 nickname_history（13 万）而不是 users（只有已生成死亡笔记的那几个）：
+   * 前者覆盖所有在比赛里出现过的账号。
+   */
+  /**
+   * 重建狙击分析（清空重算）。
+   * 算法改动后必须用它——「重解析全部」会被 already-ingested 挡掉。
+   */
+  /**
+   * 新建玩家死亡笔记（只建记录，不调 API、不拉数据）。
+   *
+   * 用途：复制了 game-data 之后先建好笔记，再用「同步本地数据」补齐，
+   * 全程零 API 消耗。昵称到 accountId 的解析只查本地库。
+   */
+  @Post('death-note/:nickname/init')
+  async initDeathNote(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+    try {
+      const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
+      return this.successResponse(r, `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`);
+    } catch (e) {
+      const msg = (e as Error)?.message ?? String(e);
+      return { success: false, message: msg };
+    }
+  }
+
+  @Post('rebuild-sniping')
+  async rebuildSniping(): Promise<Record<string, any>> {
+    const result = (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
+    return this.successResponse(result, '狙击分析重建任务已创建');
+  }
+
+  @Get('nicknames')
+  async nicknames(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('changedOnly') changedOnly?: string,
+  ): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const p = Math.max(Number(page) || 1, 1);
+    const l = Math.min(Number(limit) || 50, 200);
+    const offset = (p - 1) * l;
+    const kw = (search || '').trim();
+
+    // 排除 AI 怪物（Monster.Zombie-1 / Monster.Bear-1 之类），
+    // 它们也在遥测里被记进 nickname_history，但不是玩家。
+    const where: string[] = ["isCurrent = 1", "pubgId NOT LIKE 'Monster.%'"];
+    const params: any[] = [];
+    if (kw) {
+      where.push('(pubgId LIKE ? OR nickname LIKE ?)');
+      params.push(`%${kw}%`, `%${kw}%`);
+    }
+    if (changedOnly === 'true') {
+      // 改过名的 = 该 id 在历史表里有多行
+      where.push(
+        '(SELECT COUNT(*) FROM nickname_history h2 WHERE h2.pubgId = nickname_history.pubgId) > 1',
+      );
+    }
+    const whereSql = `WHERE ${where.join(' AND ')}`;
+
+    const cacheKey = `nicknames:${kw}:${changedOnly}:${p}:${l}`;
+    const cached = nicknamesCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 60_000) return this.successResponse(cached.value);
+
+    const t0 = Date.now();
+    // isCurrent 让主查询直接走索引，不再对 13 万行做 GROUP BY（原来 1.1 秒）
+    const rows = await prisma.rawQuery(
+      `SELECT pubgId, nickname, lastSeenAt FROM nickname_history
+       ${whereSql}
+       ORDER BY lastSeenAt DESC
+       LIMIT ? OFFSET ?`,
+      ...params,
+      l,
+      offset,
+    );
+    const totalRow = await prisma.rawQuery(
+      `SELECT COUNT(*) AS n FROM nickname_history ${whereSql}`,
+      ...params,
+    );
+
+    // 昵称数只对当前页这 50 条算，不扫全表
+    const ids = rows.map((r: any) => r.pubgId);
+    const countRows = ids.length
+      ? await prisma.rawQuery(
+          `SELECT pubgId, COUNT(*) AS n FROM nickname_history
+           WHERE pubgId IN (${ids.map(() => '?').join(',')}) GROUP BY pubgId`,
+          ...ids,
+        )
+      : [];
+    const countMap = new Map((countRows as any[]).map((r) => [r.pubgId, Number(r.n)]));
+
+    const checks = ids.length
+      ? await prisma.nicknameCheckState.findMany({ where: { pubgId: { in: ids } } })
+      : [];
+    const checkMap = new Map(checks.map((c: any) => [c.pubgId, c]));
+    const ms = Date.now() - t0;
+
+    const items = rows.map((r) => {
+        const c: any = checkMap.get(r.pubgId);
+        return {
+          pubgId: r.pubgId,
+          nickname: r.nickname,
+          namesCount: countMap.get(r.pubgId) ?? 1,
+          lastSeenAt: toIsoString(r.lastSeenAt),
+          lastCheckedAt: c?.lastCheckedAt ?? null,
+          changeCount: c?.changeCount ?? 0,
+        };
+    });
+    const payload = {
+      ...this.paged(items, p, l, Number(totalRow[0]?.n ?? 0)),
+      /** 查询耗时，供页面显示性能，不属于分页语义 */
+      ms,
+    };
+    nicknamesCache.set(cacheKey, { at: Date.now(), value: payload });
+    if (nicknamesCache.size > 200) nicknamesCache.clear();
+    return this.successResponse(payload);
+  }
+
+  /** 某个 id 的全部昵称（含当前） */
+  @Get('nicknames/:pubgId/history')
+  async nicknameHistory(@Param('pubgId') pubgId: string): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const rows = await prisma.rawQuery(
+      `SELECT nickname, firstSeenAt, lastSeenAt, isCurrent FROM nickname_history
+       WHERE pubgId = ? ORDER BY isCurrent DESC, lastSeenAt DESC`,
+      pubgId,
+    );
+    return this.successResponse({
+      pubgId,
+      items: rows.map((r) => ({
+        nickname: r.nickname,
+        isCurrent: r.isCurrent === 1 || r.isCurrent === true,
+        firstSeenAt: toIsoString(r.firstSeenAt),
+        lastSeenAt: toIsoString(r.lastSeenAt),
+      })),
+    });
+  }
+
   @Get('latest')
   async getLatestTask(): Promise<Record<string, any>> {
     const task = await this.taskService.getLatestGlobalTask();
@@ -130,10 +332,48 @@ export class PubgTaskController {
    * 获取所有任务列表（分页）
    * GET /api/v1/pubg/tasks/list?page=1&limit=20
    */
+  /**
+   * 控制台概览：一次拿齐首页要显示的所有数字。
+   * 分开查要 5 个请求，管理后台首屏没必要这么碎。
+   */
+  @Get('overview')
+  async overview(): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const [players, matches, targets, alarm, watch, prelim, runningTasks] = await Promise.all([
+      prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
+      prisma.match.count(),
+      prisma.sniperTarget.count(),
+      prisma.sniperSuspect.count({ where: { level: 'alarm' } }),
+      prisma.sniperSuspect.count({ where: { level: 'watch' } }),
+      prisma.sniperSuspect.count({ where: { level: 'prelim' } }),
+      prisma.task.count({ where: { status: { in: ['pending', 'running'] } } }),
+    ]);
+    return this.successResponse({
+      players,
+      matches,
+      targets,
+      levels: { alarm, watch, prelim },
+      runningTasks,
+    });
+  }
+
   @Get('list')
-  async getAllTasks(@Query('page') page?: string, @Query('limit') limit?: string): Promise<Record<string, any>> {
-    const result = await this.taskService.getAllTasks(Number(page) || 1, Number(limit) || 20);
-    return this.successResponse(result);
+  async getAllTasks(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('status') status?: string,
+  ): Promise<Record<string, any>> {
+    const pageNum = Math.max(Number(page) || 1, 1);
+    // 夹紧上限：原来 limit 直接透传，?limit=99999 会把整张表拉出来。
+    // nicknames 有 Math.min(...,200)、analysis/jobs 有 Math.min(...,100)，
+    // 只有这里漏了。
+    const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const result = await this.taskService.getAllTasks(pageNum, pageSize, undefined, status);
+    return this.successResponse({
+      ...this.paged(result.tasks ?? [], pageNum, pageSize, result.total ?? 0),
+      // 状态计数供页签显示，不属于分页语义
+      counts: result.counts,
+    });
   }
 
   /**
@@ -307,10 +547,78 @@ export class PubgTaskController {
    * 获取所有死亡笔记列表
    * GET /api/v1/pubg/tasks/death-note/list
    */
+  /** 某个玩家的对局列表 + 每场各分析模块的产出（管理端二级页） */
+  @Get('player/:nickname/matches')
+  async playerMatches(
+    @Param('nickname') nickname: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('filter') filter?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('team') team?: string,
+    @Query('view') view?: string,
+    @Query('type') type?: string,
+    @Query('wins') wins?: string,
+  ) {
+    const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
+    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
+
+    const prisma = (this.pubgMatchService as any).prisma;
+    const target = await prisma.sniperTarget.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    const gen = await prisma.deathNoteGeneration.findUnique({ where: { userId: user.id } });
+
+    const p = Math.max(Number(page) || 1, 1);
+    const l = Math.min(Number(limit) || 30, 100);
+    const { rows, total, counts, facets } = await this.userMatchService.listMatchesWithModules(
+      user.id,
+      target?.id ?? null,
+      p,
+      l,
+      filter || 'all',
+      {
+        from: from || undefined,
+        to: to || undefined,
+        team: team || undefined,
+        view: view || undefined,
+        type: type || undefined,
+        onlyWins: wins === '1',
+      },
+    );
+
+    return this.successResponse({
+      nickname: user.name,
+      userId: user.id,
+      // 统一列表/分页字段
+      items: rows,
+      page: p,
+      pageSize: l,
+      total,
+      totalPages: Math.ceil(total / l) || 0,
+      facets,
+      hasSnipingTarget: !!target,
+      isGenerated: !!gen?.isGenerated,
+      counts: counts || {},
+    });
+  }
+
+  /** 删除某个玩家的死亡笔记（共享的比赛与狙击数据保留） */
+  @Delete('death-note/:nickname')
+  async deleteDeathNote(@Param('nickname') nickname: string) {
+    const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
+    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
+    const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);
+    return this.successResponse({ ...result, nickname });
+  }
+
   @Get('death-note/list')
   async getDeathNoteList(): Promise<Record<string, any>> {
     const deathNotes = await this.pubgDeathNoteService.getAllDeathNotes();
-    return this.successResponse({ data: deathNotes, total: deathNotes.length });
+    // 统一列表字段名 items（原 data）
+    return this.successResponse({ items: deathNotes, total: deathNotes.length });
   }
 
   // ============================================================
@@ -323,9 +631,31 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/sync-local-matches
    */
   @Post('sync-local-matches')
-  async createSyncLocalMatchesTask(): Promise<Record<string, any>> {
-    const result = await this.pubgMatchService.syncLocalMatches() as unknown as AsyncTaskResult;
+  async createSyncLocalMatchesTask(
+    @Body() body?: { userIds?: string[] },
+  ): Promise<Record<string, any>> {
+    const userIds = Array.isArray(body?.userIds) ? body!.userIds!.filter(Boolean) : undefined;
+    const result = (await this.pubgMatchService.syncLocalMatches(
+      userIds?.length ? userIds : undefined,
+    )) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Local match sync task created');
+    const msg = userIds?.length
+      ? `已开始同步 ${userIds.length} 个玩家的本地数据`
+      : '本地数据同步任务已创建';
+    return this.taskCreatedResponse(result.taskId, msg);
   }
+}
+
+/**
+ * rawQuery 的时间字段有两种形态：
+ *   - Prisma 能识别的行 → Date 对象
+ *   - 聚合函数（MAX/COUNT 等）产出的值 → 原始字符串，Number() 会得到 NaN
+ * 统一转成 ISO 字符串。
+ */
+function toIsoString(v: any): string | null {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (typeof v === 'number') return new Date(v).toISOString();
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }

@@ -4,12 +4,14 @@ import { PubgUserService } from '../pubg/pubg-user.service';
 import { KillEventService } from '../pubg/kill-event.service';
 import { UserMatchService } from '../pubg/user-match.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { DEATH_NOTE } from '../constants';
 import { cache } from '../common/cache.utils';
 import {
   VictimKillHistoryResponse,
   DeathNotePaginatedResponse,
   SniperQueryResponse,
+  MatchGroup,
 } from './death-note.types';
 
 @Injectable()
@@ -20,6 +22,7 @@ export class DeathNoteService {
     private readonly pubgUserService: PubgUserService,
     private readonly killEventService: KillEventService,
     private readonly userMatchService: UserMatchService,
+    private readonly prisma: PrismaService,
     private readonly logger: DualOutputLoggerService,
   ) {}
 
@@ -209,6 +212,8 @@ export class DeathNoteService {
       allDates.map(date => ({ date, matches: [], kills: 0, deaths: 0 })),
     );
 
+    const lifetime = await this.computeLifetimeTotals(userId, allDates);
+
     const result: DeathNotePaginatedResponse = {
       userId,
       nickname: cachedUser.nickname,
@@ -217,8 +222,12 @@ export class DeathNoteService {
       endDate: globalEndDate,
       page: validPage,
       pageSize,
+      // total 与 totalDays 同值：totalDays 是业务语义（总天数），
+      // total 是分页语义（分页基准），前端分页组件统一读 total
+      total: totalDays,
       totalPages,
       days: pageDays,
+      ...lifetime,
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -274,8 +283,9 @@ export class DeathNoteService {
   async getDeathNoteByDate(
     nickname: string,
     date: string,
+    includeLifetime = false,
   ): Promise<DeathNotePaginatedResponse> {
-    const cacheKey = `deathnote:${nickname}:date:${date}`;
+    const cacheKey = `deathnote:${nickname}:date:${date}${includeLifetime ? ':life' : ''}`;
     const cached = await cache.get<DeathNotePaginatedResponse>(cacheKey);
     if (cached) {
       return cached;
@@ -321,22 +331,29 @@ export class DeathNoteService {
       endDate,
       page: 1,
       pageSize: allDates.length,
+      total: 0,
       totalPages: 1,
       days: dayData ? [dayData] : [],
+      // 默认给「当天」的合计；首屏需要 KPI 显示累计（与分页接口一致），
+      // 所以传 includeLifetime 时覆盖成全部历史
+      ...(includeLifetime
+        ? await this.computeLifetimeTotals(
+            userId,
+            await this.killEventService.getMatchDates(userId),
+            (
+              await this.prisma.sniperTarget.findUnique({
+                where: { userId },
+                select: { id: true },
+              })
+            )?.id ?? null,
+          )
+        : { totalKills, totalDeaths, totalMatches: dayMatches.length }),
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
     return result;
   }
 
-  /**
-   * 获取指定日期范围的死亡笔记数据
-   * 
-   * @param nickname - 用户昵称
-   * @param startDate - 开始日期（YYYY-MM-DD）
-   * @param endDate - 结束日期（YYYY-MM-DD）
-   * @returns 日期范围内的死亡笔记数据
-   */
   async getDeathNoteByDateRange(
     nickname: string,
     startDate: string,
@@ -357,23 +374,83 @@ export class DeathNoteService {
     const startDateTime = new Date(startDate + 'T00:00:00.000Z');
     const endDateTime = new Date(endDate + 'T23:59:59.999Z');
 
-    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
-    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
+    // 两条 SQL 出全部数据：摘要 + 明细。
+    //
+    // 原来走 killEvent.findMany({ include: { match } })，把每条击杀明细
+    // 连同 Match 一起拉进内存（156 天 = 5850 行 × 9 字段 + JOIN 后的 Match），
+    // 再用 groupEventsByMatch 在 JS 里合并成 3450 场 —— 实测 354ms，且随范围线性。
+    //
+    // 现在：
+    //   ① 摘要让 SQLite 直接 GROUP BY 出「每场击杀/死亡数」，只回 3450 行
+    //   ② 明细用裸 SQL 取（Prisma 反序列化 5850 个对象要 134ms，裸 SQL 68ms）
+    //   ③ JS 只做一次索引组装，不再逐条判归属
+    const summaryRows = await this.prisma.rawQuery<Array<Record<string, any>>>(
+        `SELECT m.id AS matchId,
+                m.playedAt AS playedAt,
+                m.mapName AS mapName,
+                m.gameMode AS gameMode,
+                m.matchType AS matchType,
+                um.ranking AS ranking,
+                um.won AS won,
+                SUM(CASE WHEN e.killerId = ? THEN 1 ELSE 0 END) AS kills,
+                SUM(CASE WHEN e.victimId = ? THEN 1 ELSE 0 END) AS deaths
+         FROM KillEvent e
+         JOIN "Match" m ON m.id = e.matchId
+         LEFT JOIN user_matches um ON um.match_id = m.id AND um.user_id = ?
+         WHERE (e.killerId = ? OR e.victimId = ?)
+           AND e.timestamp >= ? AND e.timestamp <= ?
+         GROUP BY m.id`,
+        userId,
+        userId,
+        userId,
+        userId,
+        userId,
+        startDateTime.getTime(),
+        endDateTime.getTime(),
+      );
 
-    const dayMatches = Array.from(matchMap.values())
-      .filter(match => match.kills > 0 || match.deaths > 0)
-      .sort((a, b) => {
-        const timeA = a.matchTime?.getTime() || 0;
-        const timeB = b.matchTime?.getTime() || 0;
-        return timeB - timeA;
-      });
+    // 击杀/死亡明细**不在这里查**。
+    //
+    // 156 天有 5850 条明细，光查询 70ms、序列化进响应体又是几十毫秒，
+    // 而前端只在用户点开某一场时才需要（KillItem 只渲染武器/对手/距离/爆头）。
+    // 现在只返回每场摘要（1448 天 → 3450 行），明细走
+    // GET /death-note/nickname/:nickname/match/:matchId/kill-details 按场取。
+
+    const dayMatches: MatchGroup[] = [];
+    for (const r of summaryRows || []) {
+      const matchId = String(r.matchId);
+      const kills = Number(r.kills) || 0;
+      const deaths = Number(r.deaths) || 0;
+      // 与旧实现一致：只保留有击杀或死亡的对局
+      if (kills === 0 && deaths === 0) continue;
+
+      const matchTime = r.playedAt === null || r.playedAt === undefined ? null : new Date(Number(r.playedAt));
+      const base = {
+        matchId,
+        matchTime,
+        mapName: r.mapName ?? null,
+        gameMode: r.gameMode ?? null,
+        matchType: r.matchType ?? null,
+        ranking: r.ranking === null || r.ranking === undefined ? null : Number(r.ranking),
+        won: Number(r.won) === 1,
+        kills,
+        deaths,
+      };
+
+      // 明细留空，由前端按需拉取（见 getMatchKillDetails）
+      dayMatches.push({ ...base, killDetails: [], deathDetails: [] } as MatchGroup);
+    }
+
+    dayMatches.sort((a, b) => {
+      const timeA = a.matchTime?.getTime() || 0;
+      const timeB = b.matchTime?.getTime() || 0;
+      return timeB - timeA;
+    });
 
     const totalKills = dayMatches.reduce((sum, m) => sum + m.kills, 0);
     const totalDeaths = dayMatches.reduce((sum, m) => sum + m.deaths, 0);
 
-    const dayData = dayMatches.length > 0
-      ? { date: startDate + ' ~ ' + endDate, matches: dayMatches, kills: totalKills, deaths: totalDeaths }
-      : null;
+    const dayGroups = this.killEventService.groupMatchesByDay(dayMatches);
 
     const allDates = await this.killEventService.getMatchDates(userId);
     const { startDate: globalStartDate, endDate: globalEndDate } = this.killEventService.calculateDateRange(
@@ -388,12 +465,61 @@ export class DeathNoteService {
       endDate: globalEndDate,
       page: 1,
       pageSize: allDates.length,
+      total: 0,
       totalPages: 1,
-      days: dayData ? [dayData] : [],
+      days: dayGroups,
+      totalKills,
+      totalDeaths,
+      totalMatches: dayMatches.length,
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
     return result;
+  }
+
+
+  /**
+   * 单场的击杀/死亡明细（按需加载）。
+   *
+   * 从 getDeathNoteByDateRange 里拆出来的：区间查询一次可能涉及几千场、
+   * 上万条明细，全塞进响应体既拖慢接口也拖慢序列化，而前端只在
+   * 用户展开某一张卡片时才需要。
+   */
+  async getMatchKillDetails(
+    nickname: string,
+    matchId: string,
+  ): Promise<{ kills: any[]; deaths: any[] }> {
+    const user = await this.pubgUserService.findUserByNickname(nickname);
+    if (!user) return { kills: [], deaths: [] };
+    const userId = user.pubgId;
+
+    const rows = await this.prisma.rawQuery<Array<Record<string, any>>>(
+      `SELECT killerId, killerName, victimId, victimName, weaponId, distance, isHeadshot, timestamp
+       FROM KillEvent
+       WHERE matchId = ? AND (killerId = ? OR victimId = ?)`,
+      matchId,
+      userId,
+      userId,
+    );
+
+    const kills: any[] = [];
+    const deaths: any[] = [];
+    for (const d of rows || []) {
+      const item = {
+        matchId,
+        weaponId: d.weaponId,
+        victimName: d.victimName,
+        victimId: d.victimId,
+        killerName: d.killerName ?? 'Unknown',
+        killerId: d.killerId,
+        distance: Number(d.distance) || 0,
+        isHeadshot: Number(d.isHeadshot) === 1,
+        timestamp: new Date(Number(d.timestamp)),
+      };
+      if (d.killerId === userId) kills.push(item);
+      else if (d.victimId === userId) deaths.push(item);
+    }
+    return { kills, deaths };
   }
 
   // ============================================================
@@ -478,8 +604,83 @@ export class DeathNoteService {
       endDate: null,
       page,
       pageSize,
+      total: totalDays,
       totalPages,
       days: [],
+      totalKills: 0,
+      totalDeaths: 0,
+      totalMatches: 0,
+    };
+  }
+
+  /**
+   * 按用户全部有数据的日期汇总终身击杀/死亡/比赛场次统计
+   * 用于补全响应中缺失的 totalKills/totalDeaths/totalMatches（前端面板依赖这些字段）
+   */
+  private async computeLifetimeTotals(
+    userId: string,
+    allDates: string[],
+    targetId?: number | null,
+  ): Promise<{
+    totalKills: number;
+    totalDeaths: number;
+    totalMatches: number;
+    totalWins: number;
+    totalAIKills: number;
+    sniperMatchCount: number;
+  }> {
+    if (allDates.length === 0) {
+      return {
+        totalKills: 0,
+        totalDeaths: 0,
+        totalMatches: 0,
+        totalWins: 0,
+        totalAIKills: 0,
+        sniperMatchCount: 0,
+      };
+    }
+    const startDateTime = new Date(allDates[allDates.length - 1] + 'T00:00:00.000Z');
+    const endDateTime = new Date(allDates[0] + 'T23:59:59.999Z');
+    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
+    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
+    const matches = Array.from(matchMap.values()).filter((m) => m.kills > 0 || m.deaths > 0);
+    // 吃鸡 / AI 击杀 / 被狙击局数也一并按全量算。
+    // KPI 面板是并排展示的，三项累计三项当天会让人以为数据错了
+    // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
+    const [winRow, aiRow, sniperRow] = await Promise.all([
+      this.prisma.rawQuery(`SELECT COUNT(*) AS n FROM user_matches WHERE user_id = ? AND won = 1`, userId),
+      this.prisma.rawQuery(
+        `SELECT COUNT(*) AS n FROM "KillEvent" WHERE killerId = ? AND lower(victimId) LIKE 'ai%'`,
+        userId,
+      ),
+      targetId
+        ? this.prisma.rawQuery(
+            // "被狙击局" = 场上有被判定为可疑(alarm/watch)的人，且与他**有过击杀关系**
+            // （他杀你 或 你杀他）。
+            // 不能用"同场过"（等于全部场次 3398/3398），也不能用 damage>0
+            // （互相打一枪就命中，实测虚高到 754）。
+            `SELECT COUNT(DISTINCT e.matchId) AS n
+               FROM sniper_match_evidence e
+               JOIN sniper_suspects s ON s.id = e.suspectId
+              WHERE e.targetId = ? AND s.level IN ('alarm', 'watch')
+                AND (e.kill = 1 OR EXISTS (
+                      SELECT 1 FROM "KillEvent" k
+                       WHERE k.matchId = e.matchId
+                         AND k.killerId = (SELECT userId FROM sniper_targets WHERE id = ?)
+                         AND k.victimId = s.suspectUserId))`,
+            targetId,
+            targetId,
+          )
+        : Promise.resolve([{ n: 0 }]),
+    ]);
+
+    return {
+      totalKills: matches.reduce((sum, m) => sum + m.kills, 0),
+      totalDeaths: matches.reduce((sum, m) => sum + m.deaths, 0),
+      totalMatches: matches.length,
+      totalWins: Number((winRow as any[])[0]?.n ?? 0),
+      totalAIKills: Number((aiRow as any[])[0]?.n ?? 0),
+      sniperMatchCount: Number((sniperRow as any[])[0]?.n ?? 0),
     };
   }
 

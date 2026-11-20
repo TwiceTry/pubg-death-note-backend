@@ -1,0 +1,686 @@
+/* ==================== 管理后台样式（亮色主题） ==================== */
+/* 迁移自 public/admin/css/style.css，保留原有外观 */
+
+.admin-layout {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #f7f8fa;
+  color: #111827;
+  display: flex;
+  min-height: 100vh;
+}
+
+/* ==================== 侧边栏 ==================== */
+
+.admin-layout .nav-item.active,
+.admin-layout .nav-item.router-link-active {
+  background: #1f2937;
+  color: #3b82f6;
+  border-left: 3px solid #3b82f6;
+}
+
+/* ==================== 主内容区 ==================== */
+
+.admin-layout .token-input-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-layout .token-input {
+  padding: 6px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  font-size: 13px;
+  width: 200px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.admin-layout .token-input:focus {
+  border-color: #3b82f6;
+}
+
+/* ==================== 卡片 ==================== */
+
+/* 卡片：灰底上用描边而不是阴影 —— 阴影在 #f7f8fa 上几乎看不见，
+   边框能让各页面的卡片边界统一且清晰。
+   之前这个类被重复定义了三次（8px 阴影 / 10px 无阴影 / 12px 微阴影），
+   页面 scoped 样式又各覆盖一次，导致圆角有的 8 有的 10 有的 12。 */
+/* 卡片：与 components/admin/ui/AdCard.vue 保持同一套数值。
+   之前 header 有两处定义（16px 20px 被后面的 14px 18px 覆盖），
+   而 AdCard 是 12px 16px / 标题 14px / body 16px —— 两套并存，
+   切换页面时卡片头高度会跳。这里以 AdCard 为准。 */
+.admin-layout .card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.admin-layout .card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f1f2f4;
+}
+
+.admin-layout .card-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+  white-space: nowrap;
+}
+
+.admin-layout .card-body {
+  padding: 16px;
+}
+
+.admin-layout .card-body .desc {
+  color: #4b5563;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+/* ==================== 表单 ==================== */
+
+.admin-layout .form-group {
+  margin-bottom: 16px;
+}
+
+.admin-layout .form-group label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 6px;
+  color: #555;
+}
+
+.admin-layout .form-group input {
+  width: 100%;
+  max-width: 400px;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 14px;
+  transition: border-color 0.2s;
+}
+
+.admin-layout .form-group input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(79, 172, 254, 0.1);
+}
+
+/* ==================== 按钮 ==================== */
+
+.admin-layout .btn {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  margin-right: 8px;
+  margin-bottom: 8px;
+}
+
+.admin-layout .btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-layout .btn-sm {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.admin-layout .btn-primary {
+  background: #3b82f6;
+  color: #fff;
+}
+
+.admin-layout .btn-primary:hover:not(:disabled) {
+  background: #3d9bf0;
+}
+
+.admin-layout .btn-secondary {
+  background: #6c757d;
+  color: #fff;
+}
+
+.admin-layout .btn-secondary:hover:not(:disabled) {
+  background: #5a6268;
+}
+
+.admin-layout .btn-success {
+  background: #28a745;
+  color: #fff;
+}
+
+.admin-layout .btn-success:hover:not(:disabled) {
+  background: #218838;
+}
+
+.admin-layout .btn-danger {
+  background: #ff6b6b;
+  color: #fff;
+}
+
+.admin-layout .btn-danger:hover:not(:disabled) {
+  background: #ee5a5a;
+}
+
+/* ==================== 进度条 ==================== */
+
+.admin-layout .progress-container {
+  display: flex;
+  align-items: center;
+  margin-top: 16px;
+  gap: 12px;
+}
+
+.admin-layout .progress-bar {
+  flex: 1;
+  height: 8px;
+  background: #e5e7eb;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.admin-layout .progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6, #00f2fe);
+  border-radius: 4px;
+  transition: width 0.3s;
+  width: 0%;
+}
+
+.admin-layout .progress-text {
+  font-size: 14px;
+  color: #4b5563;
+  min-width: 40px;
+}
+
+/* ==================== 结果提示框 ==================== */
+
+.admin-layout .result-box {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.admin-layout .result-box.success {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #c8e6c9;
+}
+
+.admin-layout .result-box.error {
+  background: #fef2f2;
+  color: #c62828;
+  border: 1px solid #fecaca;
+}
+
+.admin-layout .result-box.info {
+  background: #e3f2fd;
+  color: #1565c0;
+  border: 1px solid #bbdefb;
+}
+
+/* ==================== 任务列表 ==================== */
+
+.admin-layout .task-list {
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+.admin-layout .task-item {
+  padding: 14px 16px;
+  border-bottom: 1px solid #f1f2f4;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: background 0.15s;
+}
+
+.admin-layout .task-item:hover {
+  background: #fafbfc;
+}
+
+.admin-layout .task-item:last-child {
+  border-bottom: none;
+}
+
+.admin-layout .task-info {
+  flex: 1;
+}
+
+.admin-layout .task-type {
+  font-weight: 500;
+  font-size: 14px;
+  color: #111827;
+}
+
+.admin-layout .task-time {
+  font-size: 12px;
+  color: #888;
+  margin-top: 4px;
+}
+
+.admin-layout .task-status {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  min-width: 70px;
+  text-align: center;
+}
+
+.admin-layout .task-status.completed {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.admin-layout .task-status.running {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.admin-layout .task-status.failed {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.admin-layout .task-status.pending {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.admin-layout .task-status.cancelled {
+  background: #e2e3e5;
+  color: #383d41;
+}
+
+.admin-layout .empty-state {
+  text-align: center;
+  padding: 40px;
+  color: #9ca3af;
+  font-size: 14px;
+}
+
+/* ==================== 死亡笔记列表 ==================== */
+
+.admin-layout .death-note-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.admin-layout .death-note-table thead {
+  background: #fafbfc;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.admin-layout .death-note-table th {
+  padding: 12px 16px;
+  text-align: left;
+  font-weight: 600;
+  color: #111827;
+  border-bottom: 2px solid #e5e7eb;
+  white-space: nowrap;
+}
+
+.admin-layout .death-note-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f1f2f4;
+  vertical-align: middle;
+}
+
+.admin-layout .death-note-table tbody tr:hover {
+  background: #fafbfc;
+}
+
+.admin-layout .nickname-cell {
+  font-weight: 500;
+}
+
+.admin-layout .nickname-link {
+  color: #111827;
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.admin-layout .nickname-link:hover {
+  color: #667eea;
+  text-decoration: underline;
+}
+
+.admin-layout .status-badge {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-block;
+  min-width: 60px;
+  text-align: center;
+}
+
+.admin-layout .status-badge.completed {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.admin-layout .status-badge.pending {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.admin-layout .mini-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-layout .mini-progress-bar {
+  height: 6px;
+  background: #3b82f6;
+  border-radius: 3px;
+  min-width: 60px;
+  max-width: 120px;
+  transition: width 0.3s;
+}
+
+.admin-layout .mini-progress span {
+  font-size: 12px;
+  color: #4b5563;
+  min-width: 35px;
+}
+
+.admin-layout .incremental-badge {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-block;
+}
+
+.admin-layout .incremental-badge.enabled {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.admin-layout .incremental-badge.disabled {
+  background: #f5f5f5;
+  color: #9ca3af;
+}
+
+/* ==================== 分页 ==================== */
+
+.admin-layout .pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  gap: 12px;
+}
+
+.admin-layout .page-info {
+  font-size: 14px;
+  color: #4b5563;
+}
+
+/* ==================== 响应式 ==================== */
+
+@media (max-width: 768px) {
+  .admin-layout .sidebar {
+    width: 60px;
+  }
+
+  .admin-layout .sidebar-header h2 {
+    display: none;
+  }
+
+  .admin-layout .nav-item {
+    text-align: center;
+    padding: 12px;
+    font-size: 12px;
+  }
+
+  .admin-layout .main-content {
+    margin-left: 60px;
+  }
+
+  .admin-layout .content-area {
+    padding: 16px;
+  }
+
+  .admin-layout .form-group input {
+    max-width: 100%;
+  }
+}
+
+/* ==================== 视觉细则（覆盖上面的旧规则） ==================== */
+
+.admin-layout {
+  background: #f7f8fa;
+  color: #111827;
+  -webkit-font-smoothing: antialiased;
+}
+
+
+
+/* 按钮：统一高度与圆角 */
+.admin-layout .btn {
+  border-radius: 7px;
+  font-weight: 500;
+  transition: all 0.15s;
+}
+.admin-layout .btn + .btn {
+  margin-left: 8px;
+}
+
+/* 输入框 */
+.admin-layout .form-group input {
+  border-radius: 7px;
+  border-color: #d1d5db;
+}
+.admin-layout .form-group input:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+/* 表格：去掉斑马纹，用细线分隔，数字等宽 */
+.admin-layout table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.admin-layout table thead th {
+  background: #fafbfc;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+.admin-layout table tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #f1f2f4;
+  font-size: 13px;
+  color: #374151;
+}
+.admin-layout table tbody tr:last-child td {
+  border-bottom: none;
+}
+.admin-layout table tbody tr:hover td {
+  background: #fafbfc;
+}
+
+/* 侧边栏：中性深灰 + 左侧色条 */
+.admin-layout .nav-item.active,
+.admin-layout .nav-item.router-link-active {
+  background: #1f2937;
+  color: #93c5fd;
+  border-left-color: #3b82f6;
+}
+
+/* topbar */
+/* 页面标题（AdminLayout 去掉了 topbar，每个页面自己带标题） */
+.admin-layout .page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.admin-layout .page-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #111827;
+}
+.admin-layout .page-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+/* ==================================================================
+   与 client.css 的隔离层
+   （client.css 在 main.ts 里全局引入，它的 .btn/.tab/.panel 会漏到管理端：
+    .btn 带 width:100% + clip-path 斜切 → 所有按钮变成全宽梯形）
+   ================================================================== */
+.admin-layout .btn {
+  width: auto;
+  clip-path: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 7px 15px;
+  border-radius: 8px;
+  margin-right: 0;
+  margin-bottom: 0;
+  background: #fff;
+  border: 1px solid #d1d5db;
+  color: #111827;
+}
+.admin-layout .btn:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+.admin-layout .btn-primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.admin-layout .btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+.admin-layout .btn-success {
+  background: #059669;
+  border-color: #059669;
+  color: #fff;
+}
+.admin-layout .btn-success:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+}
+.admin-layout .btn-danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+.admin-layout .btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.admin-layout .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.admin-layout .btn + .btn {
+  margin-left: 8px;
+}
+
+.admin-layout .tab,
+.admin-layout .panel {
+  clip-path: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: inherit;
+}
+.admin-layout .panel {
+  display: block;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+/* 旧布局残留：sticky 侧边栏已占位，不能再加 margin-left（否则内容被推到中间） */
+/* 表单控件：明确的白底 + 清晰边界 */
+.admin-layout input[type='text'],
+.admin-layout input[type='password'],
+.admin-layout select {
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  color: #111827;
+  font-size: 13px;
+  padding: 8px 11px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.admin-layout input[type='text']:focus,
+.admin-layout input[type='password']:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.admin-layout input::placeholder {
+  color: #9ca3af;
+}
+.admin-layout .form-group label {
+  display: block;
+  font-size: 12px;
+  color: #6b7280;
+  margin-bottom: 6px;
+}
+.admin-layout .form-group input {
+  max-width: 320px;
+}
+
+
+
+
+/* 表单标签不要被继承成大写 */
+.admin-layout .form-group label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+/* ==================== 管理端 body ====================
+   客户端把 15px padding 和深色渐变写在了裸 body 上，管理端也吃到了：
+   每个页面被多撑 30px（内容少也滚动），边缘露出深色一圈。
+   现在两边按 data-area 分开，管理端回到「无内边距 + 浅灰底」。 */
+body[data-area='admin'] {
+  margin: 0;
+  padding: 0;
+  background: #f7f8fa;
+  color: #111827;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  min-height: 100vh;
+}

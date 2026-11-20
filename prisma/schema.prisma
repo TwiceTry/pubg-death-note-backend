@@ -15,6 +15,9 @@ model Match {
   id             String     @id
   mapName        String?
   gameMode       String?
+  // 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz
+  // 之前只在原始 JSON 里，查一次要读 150KB 文件；入库后前端可直接标记
+  matchType      String?
   playedAt       DateTime
   dataPath       String?
   createdAt      DateTime   @default(now())
@@ -40,11 +43,6 @@ model KillEvent {
   isHeadshot  Boolean  @default(false)
   timestamp   DateTime
 
-  @@index([matchId])
-  @@index([killerId]) // 直接通过 userId 查询"我杀了谁"
-  @@index([victimId]) // 直接通过 userId 查询"谁杀了我"
-  @@index([killerName]) // 兼容按昵称查询
-  @@index([victimName]) // 兼容按昵称查询
   @@index([killerId, timestamp]) // 优化按时间排序的查询
   @@index([victimId, timestamp]) // 优化按时间排序的查询
   @@index([killerId, matchId]) // 优化按用户和比赛查询
@@ -73,6 +71,9 @@ model UserMatch {
   matchId   String   @map("match_id")
   ranking   Int?
   won       Boolean  @default(false)
+  // 最后一次跑完分析管线的时间。有值 = 这场解析过；
+  // 空 = 从未解析（区别于"解析过但这局没证据"，后者 analyzedAt 有值但证据数 0）
+  analyzedAt DateTime?
   user      User     @relation(fields: [userId], references: [pubgId], onDelete: Cascade)
   match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
@@ -174,9 +175,15 @@ model DeathNoteProgress {
 // 定时任务配置表
 model ScheduledTaskConfig {
   id          String   @id
-  type        String   @unique // daily_incremental
+  type        String   @unique // daily_incremental | nickname_refresh
   cron        String   // cron 表达式
   enabled     Boolean  @default(true)
+  /// all = 全部；category = 按 scopeCategory 的玩家类别；selected = 只跑 scopeUsers
+  scopeType   String   @default("all")
+  /// 玩家类别：death_note（已生成笔记）| sniper_leveled（有档位嫌疑人）| roster_all（全部账号）
+  scopeCategory String?
+  /// JSON 数组，元素是 PUBG userId（account.xxx）
+  scopeUsers  String?
   lastRun     DateTime?
   nextRun     DateTime?
   createdAt   DateTime @default(now())
@@ -206,3 +213,206 @@ model Task {
   @@map("tasks")
 }
 
+
+// ============================================================
+// 狙击行为分析（算法实现在 src/sniping/core）
+// ============================================================
+
+// 分析目标：生成过死亡笔记的玩家
+model SniperTarget {
+  id           Int       @id @default(autoincrement())
+  userId       String    @unique
+  nickname     String
+  // 算法内部状态（紧凑 JSON + gzip），用于跨进程续算
+  stateBlob    Bytes?
+  stateVersion Int       @default(2)
+  // 已分析的对局数：从 stateBlob 里读需要 gunzip 20MB+（实测 2.8s/次），
+  // 单独存一个数字供接口直接读取
+  processedMatches Int   @default(0)
+  lastIngestAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  suspects    SniperSuspect[]
+  transitions SniperTransition[]
+  runs        SniperIngestRun[]
+
+  @@map("sniper_targets")
+}
+
+// 榜单主体：每个目标下的嫌疑人及当前等级/证据强度
+model SniperSuspect {
+  id            Int       @id @default(autoincrement())
+  targetId      Int
+  suspectUserId String
+  nickname      String
+  level         String    @default("normal") // alarm | watch | prelim | normal
+  llr           Float     @default(0)        // 证据强度（nats），榜单排序键
+  // 判据分解：三个维度各自贡献多少 nats（界面上用来解释"凭什么是他"）
+  llrTop1       Float     @default(0)        // 全场最关注维度
+  llrJoint      Float     @default(0)        // 联合维度（top1 且 伤害>=50）
+  llrDrop       Float     @default(0)        // 落点重合维度
+  specMatches   Int       @default(0)
+  top1Count     Int       @default(0)
+  jointCount    Int       @default(0)
+  dropHits      Int       @default(0)
+  // 击杀类证据（硬规则用，界面上解释"为什么进观察档"）
+  kills         Int       @default(0) // 击杀目标的场次数
+  farKills      Int       @default(0) // 其中距离 >= 50m 的场次数
+  outOfZoneKills Int      @default(0) // 击杀目标时自己在安全区外、目标在圈内的场次数
+  suicideAfterTargets Int @default(0) // 目标死后 25 秒内、200 米内用武器自杀的场次数
+  logoutAfterTargets Int  @default(0) // 目标死后 25 秒内、200 米内活着登出的场次数
+  deaths        Int       @default(0) // 被目标击杀的场次数（双向对抗）
+  matches       Int       @default(0) // 与目标的同场总次数
+  firstSeenAt   DateTime?
+  lastSeenAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  target   SniperTarget          @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  evidence SniperMatchEvidence[]
+
+  @@unique([targetId, suspectUserId])
+  // 榜单按档位过滤、统计按档分组都走这个索引（12.9 万行全表扫很慢）
+  @@index([targetId, level])
+  @@index([targetId, level, llr])
+  @@map("sniper_suspects")
+}
+
+// 逐场证据（全量保留，含两个关键零假设值，缺了就无法复算）
+model SniperMatchEvidence {
+  id           Int      @id @default(autoincrement())
+  suspectId    Int
+  // 冗余的目标 id：按场聚合时避免 JOIN 12.9 万行 suspects（实测省 400ms+）
+  targetId     Int      @default(0)
+  matchId      String
+  playedAt     DateTime
+  targetSec    Float
+  medianDist   Float?
+  damage       Float    @default(0)
+  kill         Boolean  @default(false)
+  dropOverlap  Boolean  @default(false)
+  top1         Boolean  @default(false)
+  joint        Boolean  @default(false)
+  p0Top1       Float
+  dropBaseRate Float
+
+  suspect SniperSuspect @relation(fields: [suspectId], references: [id], onDelete: Cascade)
+
+  @@unique([suspectId, matchId])
+  @@index([suspectId, playedAt])
+  // 按场聚合主路径：WHERE targetId + 时间范围 → GROUP BY matchId
+  @@index([targetId, playedAt])
+  @@index([targetId, matchId])
+  @@map("sniper_match_evidence")
+}
+
+// 档位变更历史（可审计：谁在第几场被升级/降级）
+// 昵称历史：pubgId 是身份锚点（改名不变），记录每个昵称的使用区间。
+// 改变名的目的是可追溯——改名后旧证据仍然挂在同一个 suspect 上，
+// 但昵称会被覆盖，没有这张表就永远不知道"这个人以前叫什么"。
+// 异步分析任务队列（落库，进程重启后可续跑）。
+// 只存轻量上下文：matchId / analyzer / payload(JSON)，不存遥测。
+model AnalysisJob {
+  id         String    @id @default(cuid())
+  matchId    String
+  analyzer   String
+  status     String    @default("pending") // pending | running | done | failed
+  payload    String?
+  attempts   Int       @default(0)
+  lastError  String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  // 同一场 + 同一模块只排一次：重复解析不会产生重复任务
+  @@unique([matchId, analyzer])
+  @@index([status, createdAt])
+  @@map("analysis_jobs")
+}
+
+model NicknameHistory {
+  id          Int      @id @default(autoincrement())
+  pubgId      String
+  nickname    String
+  /// 该 pubgId 当前使用的昵称。每个 pubgId 只有一行 true。
+  /// 有了它就不用「按 lastSeenAt 排序取第一行」的子查询了
+  /// （13 万行的名册页原来就是被这个子查询拖到 1.1 秒）。
+  isCurrent   Boolean  @default(false)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@unique([pubgId, nickname])
+  @@index([pubgId])
+  @@index([isCurrent, pubgId])
+  @@map("nickname_history")
+}
+
+/// 昵称巡检的轮转进度（每个参赛 id 一条）。
+///
+/// 单独建表而不是给 nickname_history 加列：
+/// 后者是「id × 昵称」的多行，加巡检时间会重复 13 万行里的每一行。
+model NicknameCheckState {
+  pubgId        String   @id
+  nickname      String
+  lastCheckedAt DateTime @default(now())
+  changedAt     DateTime?
+  changeCount   Int      @default(0)
+
+  @@index([lastCheckedAt])
+  @@map("nickname_check_state")
+}
+
+model SniperTransition {
+  id       Int      @id @default(autoincrement())
+  targetId Int
+  nickname String
+  at       DateTime @default(now())
+  from     String
+  to       String
+  llr      Float
+  matches  Int
+
+  target SniperTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([targetId, at])
+  @@map("sniper_transitions")
+}
+
+// 增量批次记录
+model SniperIngestRun {
+  id               Int       @id @default(autoincrement())
+  targetId         Int
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+  status           String    @default("running") // running | ok | failed
+  matchesProcessed Int       @default(0)
+  matchesSkipped   Int       @default(0)
+  error            String?
+
+  target SniperTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([targetId, startedAt])
+  @@map("sniper_ingest_runs")
+}
+
+/// PUBG API Key（运行时可在管理端增删）
+///
+/// 与环境变量共存：启动时先把 env 里的 key 装进内存池，再把这里 enabled 的追加进去。
+/// env 的 key 不进这张表 —— 它们由部署配置决定，重启就会出现，删了也没意义，
+/// 池里会标记 source='env' 供界面区分。
+///
+/// token 是明文存储：调 PUBG API 必须原文。接口返回时只给 masked（前 8 位 + ...）。
+model ApiKey {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  /// 备注，便于区分多个 key 的用途（如「主账号」「备用」）
+  label     String?
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled])
+  @@map("api_keys")
+}

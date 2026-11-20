@@ -1,0 +1,1073 @@
+:root {
+  /* 档位 / 状态 */
+  --c-alarm: #ff5c5c;
+  --c-alarm-weak: #ff9b9b;
+  --c-alarm-bg: rgba(255, 92, 92, 0.14);
+  --c-alarm-strong: #b03636;
+  --c-watch: #f5b942;
+  --c-watch-weak: #ffd479;
+  --c-watch-bg: rgba(245, 185, 66, 0.14);
+  --c-prelim: #4aa8d8;
+  --c-prelim-weak: #7fc8ec;
+  --c-prelim-bg: rgba(74, 168, 216, 0.13);
+
+  /* 交互 */
+  --c-link: #6ab0ff;
+  --c-link-hover: #8cc4ff;
+  --c-ok: #2ed573;
+
+  /* 品牌橙：原来全站 30 处直接写 #ffa500，散在 8 个近似值里改不动 */
+  --c-brand: #ffa500;
+  --c-brand-strong: #ff8c00;
+  --c-brand-weak: #ffd479;
+  --c-brand-bg: rgba(255, 165, 0, 0.14);
+  /* 品牌色的半透明变体：描边 / hover 底 */
+  --c-brand-border: rgba(255, 165, 0, 0.3);
+  --c-brand-hover: rgba(255, 165, 0, 0.2);
+
+  /* 负向（死亡 / 错误）：与 --c-alarm（可疑）语义不同，原来都写 #ff4757 */
+  --c-negative: #ff4757;
+  --c-negative-bg: rgba(255, 71, 87, 0.14);
+
+  /* 成功 / 链接的浅底（与 --c-alarm-bg 同一套用法） */
+  --c-ok-bg: rgba(46, 213, 115, 0.14);
+  --c-link-bg: rgba(106, 176, 255, 0.14);
+
+  /* 半透明表面：深色底上做层次，比写死 rgba 更好调 */
+  --c-surface-1: rgba(255, 255, 255, 0.03);
+  --c-surface-2: rgba(255, 255, 255, 0.05);
+  --c-surface-3: rgba(255, 255, 255, 0.08);
+
+  /* 文本（3 级） */
+  --c-text-1: #e6e6e6;
+  --c-text-2: #9a9a9a;
+  --c-text-3: #6f6f6f;
+
+  /* 背景 / 描边 */
+  --c-bg-page: #0a0a0a;
+  --c-bg-1: #101010;
+  --c-bg-2: #161616;
+  --c-bg-3: #1e1e1e;
+  --c-line-1: #1f1f1f;
+  --c-line-2: #2a2a2a;
+  --c-line-3: #3a3a3a;
+
+  /* 字号阶梯（按语义命名，不是 xs/sm/lg 这种无语义的名字）
+     ------------------------------------------------------------
+     原来 5 档 xs/sm/md/lg/xl 和实际使用的 9 档对不上，
+     于是各处只能写死 px —— 61 处硬编码，改 token 等于没改。
+
+     现在每档对应一个明确的用途：
+       label-xs  徽章 / 单位 / 星期 / 极小的角标
+       label     模式标签 / 展开提示
+       caption   时间 / 距离 / 统计标签等辅助信息
+       body-sm   按钮 / 页码 / 区块小标题
+       body      正文主力：地图名 / 输入框 / 日期格
+       body-lg   强调正文：日卡日期 / 嫌疑人名
+       title     区块标题：日历标题 / 结果标题
+       title-lg  数值强调：统计值 / 玩家名
+       display   大数字：对比页数值 / 图标
+     ------------------------------------------------------------ */
+  --fs-label-xs: 10px;
+  --fs-label: 11px;
+  --fs-caption: 12px;
+  --fs-body-sm: 13px;
+  --fs-body: 14px;
+  --fs-body-lg: 15px;
+  --fs-title: 16px;
+  --fs-title-lg: 18px;
+  --fs-headline: 20px;   /* 页面主标题 */
+  --fs-stat-sm: 22px;
+  --fs-stat: 26px;       /* 卡片大数字 */
+  --fs-stat-lg: 34px;    /* 特大数字（可疑度分数） */
+  --fs-display: 32px;
+
+  /* 旧名保留为别名，避免一次性改所有引用（值与原阶梯一致） */
+  --fs-xs: var(--fs-label);
+  --fs-sm: var(--fs-caption);
+  --fs-md: var(--fs-body);
+  --fs-lg: var(--fs-title-lg);
+  --fs-xl: 24px;
+
+  /* 间距（4 的倍数） */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+
+  /* 圆角 */
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* 只在客户端生效：管理端有自己的浅色 / 无内边距的 body（见 admin.css）。
+   这两条规则原来写在裸 body 上，管理端也被套用了 15px padding 和深色背景。 */
+body[data-area='client'] {
+  font-family: 'Roboto Condensed', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--c-bg-page);
+  background-image:
+    radial-gradient(ellipse at top, rgba(255, 165, 0, 0.08) 0%, transparent 60%),
+    linear-gradient(180deg, var(--c-bg-page) 0%, #1a1a1a 100%);
+
+  /* 关键：不让渐变随内容长度重复。
+     html 没有背景时，body 的背景会「传播」到 canvas，此时
+     background-size:auto 的参照物变成视口而不是 body 本身，
+     配合默认的 repeat，3312px 的页面会把 700px 的渐变平铺 4~5 遍。
+     （这就是滚动时看到"渐变又从头开始"的原因）
+
+     fixed 让两层渐变都锚定在视口：橙光晕恒在顶部、底色渐变只走一屏，
+     往下滚时背景不动，不会出现第二条光晕。
+     移动端 Safari 会把 fixed 降级成 scroll，但那是浏览器限制，
+     此时至少不再重复（size:auto 相对视口仍只铺一屏）。 */
+  background-attachment: fixed, fixed;
+
+  min-height: 100vh;
+  color: var(--c-text-1);
+  padding: 15px;
+}
+
+.container {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+h1 {
+  text-align: center;
+  font-family: 'Black Ops One', cursive;
+  color: var(--c-brand);
+  margin-bottom: 25px;
+  font-size: 2.2em;
+  text-shadow:
+    0 0 10px rgba(255, 165, 0, 0.5),
+    2px 2px 4px rgba(0, 0, 0, 0.8);
+  letter-spacing: 3px;
+}
+
+.subtitle {
+  text-align: center;
+  color: var(--c-text-2);
+  font-size: var(--fs-body);
+  margin-bottom: 20px;
+}
+
+.subtitle span {
+  color: var(--c-brand);
+  font-weight: 700;
+}
+
+.tabs {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 15px;
+  flex-wrap: wrap;
+}
+
+.tab {
+  flex: 1;
+  min-width: 120px;
+  padding: 10px 15px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-brand-border);
+  color: var(--c-text-1);
+  cursor: pointer;
+  font-family: 'Roboto Condensed', sans-serif;
+  font-size: var(--fs-body-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: all 0.3s;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.tab:hover {
+  background: var(--c-brand-hover);
+}
+
+.tab.active {
+  background: linear-gradient(135deg, var(--c-brand) 0%, var(--c-brand-strong) 100%);
+  color: #000;
+  border-color: var(--c-brand);
+}
+
+.panel {
+  display: none;
+  background: rgba(20, 20, 20, 0.9);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+  padding: 20px;
+}
+
+.panel.active {
+  display: block;
+}
+
+.victim-guide {
+  text-align: center;
+  padding: 15px;
+  margin-bottom: 15px;
+  background: rgba(255, 165, 0, 0.08);
+  border: 1px dashed var(--c-brand-border);
+  border-radius: 4px;
+}
+
+.guide-icon {
+  font-size: var(--fs-display);
+  margin-bottom: 8px;
+}
+
+.guide-text {
+  color: var(--c-brand);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+.form-group {
+  margin-bottom: 15px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--c-brand);
+  font-size: var(--fs-caption);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+input[type="text"],
+input[type="date"] {
+  width: 100%;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--c-brand-border);
+  border-radius: 2px;
+  color: #fff;
+  font-size: var(--fs-body);
+  font-family: 'Roboto Condensed', sans-serif;
+  transition: border-color 0.3s;
+}
+
+input[type="text"]:focus,
+input[type="date"]:focus {
+  outline: none;
+  border-color: var(--c-brand);
+  box-shadow: 0 0 5px var(--c-brand-border);
+}
+
+.victim-buttons {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.victim-buttons .btn {
+  flex: 1;
+}
+
+/* ==================== 日历 ==================== */
+
+.calendar-section {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+  display: block;
+}
+
+/* 当前查询范围：日历标题只说月份，具体范围在这里说清楚 */
+.calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+  gap: 6px;
+}
+
+/* 时间段选择按钮：四个状态用颜色区分 */
+.calendar-range-btn {
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: var(--fs-title);
+  cursor: pointer;
+  transition: all 0.2s;
+  background: transparent;
+  border: 1px solid var(--c-line-2);
+  color: var(--c-text-3);
+}
+.calendar-range-btn:hover {
+  border-color: var(--c-line-3);
+  color: var(--c-text-1);
+}
+/* ① 未进入区间模式 */
+.calendar-range-btn.idle {
+  border-color: var(--c-line-2);
+  color: var(--c-text-2);
+}
+/* ② 已进入，等待选起点 */
+.calendar-range-btn.picking {
+  border-color: var(--c-watch);
+  color: var(--c-watch);
+  background: var(--c-watch-bg);
+}
+/* ③ 选了起点，等待选终点 */
+.calendar-range-btn.awaiting {
+  border-color: var(--c-link);
+  color: var(--c-link);
+  background: var(--c-link-bg);
+  animation: rangePulse 1.2s ease-in-out infinite;
+}
+/* ④ 区间已完成（点它可清除） */
+.calendar-range-btn.done {
+  border-color: var(--c-ok);
+  color: var(--c-ok);
+  background: var(--c-ok-bg);
+}
+@keyframes rangePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(106, 176, 255, 0.5); }
+  50% { box-shadow: 0 0 0 4px rgba(106, 176, 255, 0); }
+}
+
+.calendar-title {
+  flex: 1;
+  text-align: center;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  color: var(--c-brand);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.calendar-title:hover {
+  color: var(--c-brand-strong);
+}
+
+.calendar-expand-hint {
+  font-size: var(--fs-label);
+  color: var(--c-text-2);
+  margin-left: 8px;
+}
+
+/* SVG 图标统一尺寸，避免各浏览器 button 内 svg 基线错位 */
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  /* 不铺满整宽：900px 容器里 7 等分会让每格变成 125×36 的横条，
+     限宽 560px 后接近方形，才像"日历"而不是"一排按钮"。 */
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.calendar-weekday {
+  text-align: center;
+  padding: 6px 4px;
+  font-size: var(--fs-caption);
+  color: var(--c-text-2);
+  text-transform: uppercase;
+}
+
+.calendar-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.028);
+  /* 原来 0.09 在深色底上几乎隐形，格子边界看不出来。
+     提到 0.16 是「能分辨出是一格格」的下限，再高就开始抢戏。 */
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  font-size: var(--fs-body);
+  cursor: pointer;
+  transition: all 0.2s;
+  position: relative;
+  height: 42px;
+}
+
+.calendar-day:hover {
+  background: var(--c-brand-hover);
+  border-color: var(--c-brand);
+}
+
+/* 背景深浅 = 当天局数（1~4 档）。
+   :not(.selected):not(.in-range) 是必须的——选中和区间是操作态，
+   优先级更高，不能被局数底色盖掉。 */
+/* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
+   否则会出现「打了 1 局的日子比没打的日子还暗」。 */
+.calendar-day.load-1:not(.selected) {
+  background: rgba(88, 148, 255, 0.16);
+}
+.calendar-day.load-2:not(.selected) {
+  background: rgba(88, 148, 255, 0.27);
+}
+.calendar-day.load-3:not(.selected) {
+  background: rgba(88, 148, 255, 0.38);
+}
+.calendar-day.load-4:not(.selected) {
+  background: rgba(88, 148, 255, 0.52);
+}
+
+/* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚。
+   只改边框，不动背景 —— 区间选择时局数深浅必须保留，
+   否则「这几天里哪天打得多」就看不出来了。
+   排除区间三态是为了不盖掉它们各自的白描边
+   （两者特异性相同，靠 :not 让位）。 */
+.calendar-day.load-1:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-2:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
+  border-color: rgba(88, 148, 255, 0.45);
+}
+
+/* 深蓝底上的灰色数字读不清 */
+.calendar-day.load-3,
+.calendar-day.load-4 {
+  color: #eef2f8;
+}
+.calendar-day.load-4 {
+  font-weight: 600;
+}
+
+.calendar-day.selected {
+  background: var(--c-brand);
+  color: #000;
+  font-weight: 700;
+}
+/* 区间：中间浅底；起止用独立配色 + 内描边。
+   放在 selected 之后是刻意的——起点那天同时也是"选中"，
+   两者都涂橙色会糊成一片，所以起止必须压过 selected。 */
+/* 区间：中性白描边。
+   之前用蓝色边框，和「有对局」的蓝色底色同色相——
+   底色想加深就和框糊在一起，想分开就得淡到看不见。
+   白色不占用任何数据语义色，两者可以各走各的。 */
+/* 区间内：明显但不抢过起止。
+   0.42 在蓝色底上几乎和底色融在一起，提到 0.72 才能一眼看出「这段被选中了」；
+   起止是 0.9 + 内描边，仍然比中间重。 */
+.calendar-day.in-range {
+  border-color: rgba(255, 255, 255, 0.72);
+}
+.calendar-day.range-start {
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+.calendar-day.range-end {
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+.calendar-day.range-start::after,
+.calendar-day.range-end::after {
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* 小点 = 「这天有高度可疑对象」，按占比分三档。
+   没有特殊事件的日子不再画点（灰点曾和背景深浅重复表达同一件事）。
+   背景色负责「打了几局」，小点负责「有没有被盯」——两个维度分开。 */
+.calendar-day.heat-2::after,
+.calendar-day.heat-3::after,
+.calendar-day.heat-4::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.calendar-day.heat-2::after {
+  background: var(--c-watch);
+  transform: scale(1.15);
+}
+.calendar-day.heat-3::after {
+  background: var(--c-brand-strong);
+  transform: scale(1.35);
+}
+.calendar-day.heat-4::after {
+  background: var(--c-alarm);
+  transform: scale(1.6);
+  box-shadow: 0 0 4px rgba(255, 92, 92, 0.8);
+}
+/* 选中时点的颜色不变——点的颜色是"这天被盯多狠"，选中只是个操作态，
+   不该把信息抹掉。只加一圈深色描边，保证在橙色底上仍能分辨。 */
+.calendar-day.selected::after {
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55) !important;
+}
+
+.calendar-day.other-month {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.calendar-day.today {
+  border-color: var(--c-brand);
+}
+
+/* ==================== 结果区域 ==================== */
+
+.result {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(0, 0, 0, 0.4);
+  border-left: 3px solid var(--c-brand);
+  border-radius: 0 4px 4px 0;
+  display: none;
+}
+
+.result.show {
+  display: block;
+}
+
+.result.error {
+  border-left-color: var(--c-negative);
+}
+
+.result.success {
+  border-left-color: var(--c-ok);
+}
+
+.result-title {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  margin-bottom: 12px;
+  color: var(--c-brand);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--c-surface-2);
+}
+
+.stat-row:last-child {
+  border-bottom: none;
+}
+
+
+
+/* ==================== 日期卡片 ==================== */
+
+.day-card {
+  background: rgba(255, 165, 0, 0.05);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.day-card:last-child {
+  margin-bottom: 0;
+}
+
+.day-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 2px solid rgba(255, 165, 0, 0.4);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.day-header:hover {
+  background: rgba(255, 165, 0, 0.1);
+}
+
+.day-date {
+  font-size: var(--fs-body-lg);
+  font-weight: 700;
+  color: var(--c-brand);
+}
+
+.day-stats {
+  display: flex;
+  gap: 10px;
+}
+
+.day-stat {
+  font-size: var(--fs-caption);
+  color: var(--c-text-2);
+  padding: 3px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 2px;
+}
+
+.day-stat.kills {
+  color: var(--c-ok);
+}
+
+.day-stat.deaths {
+  color: var(--c-negative);
+}
+
+.day-matches {
+  padding: 10px;
+}
+
+/* ==================== 对局卡片 ==================== */
+
+.match-card {
+  background: rgba(0, 0, 0, 0.3);
+  border-left: 3px solid var(--c-brand);
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.match-card:last-child {
+  margin-bottom: 0;
+}
+
+.match-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.match-header:hover {
+  background: rgba(255, 165, 0, 0.05);
+}
+
+.match-toggle {
+  color: var(--c-brand);
+  font-size: var(--fs-caption);
+  transition: transform 0.3s;
+  margin-left: 8px;
+}
+
+.match-toggle.expanded {
+  transform: rotate(90deg);
+}
+
+.match-details {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease-out;
+}
+
+.match-details.expanded {
+  max-height: 2000px;
+  transition: max-height 0.5s ease-in;
+}
+
+.match-details-inner {
+  padding: 0 12px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 10px;
+}
+
+.match-info {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.chicken-dinner-badge {
+  background: linear-gradient(135deg, var(--c-brand), var(--c-brand-strong));
+  color: #1a1a2e;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: var(--fs-caption);
+  font-weight: bold;
+  animation: chicken-glow 2s ease-in-out infinite alternate;
+}
+
+@keyframes chicken-glow {
+  from { box-shadow: 0 0 5px rgba(255, 215, 0, 0.5); }
+  to { box-shadow: 0 0 15px rgba(255, 215, 0, 0.8); }
+}
+
+.match-map {
+  font-weight: 700;
+  color: #fff;
+  font-size: var(--fs-body);
+}
+
+.match-mode {
+  background: var(--c-brand-border);
+  color: var(--c-brand);
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+
+.match-time {
+  color: var(--c-text-2);
+  font-size: var(--fs-caption);
+}
+
+.match-actions {
+  display: flex;
+  align-items: center;
+  /* 「狙击分析」和后面的击杀/死亡统计要有间隔，
+     原来是内联 style 的裸 flex，两者紧贴着。 */
+  gap: 12px;
+}
+
+.match-stats {
+  display: flex;
+  gap: 12px;
+}
+
+.match-stat {
+  text-align: center;
+}
+
+.match-stat-value {
+  font-size: var(--fs-title-lg);
+  font-weight: 700;
+}
+
+.match-stat-value.kills {
+  color: var(--c-ok);
+}
+
+.match-stat-value.deaths {
+  color: var(--c-negative);
+}
+
+.match-stat-label {
+  font-size: var(--fs-label-xs);
+  color: var(--c-text-2);
+  text-transform: uppercase;
+}
+
+/* ==================== 击杀条目 ==================== */
+
+.kill-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: rgba(255, 165, 0, 0.05);
+  border: 1px solid rgba(255, 165, 0, 0.1);
+  border-radius: 2px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kill-item:last-child {
+  margin-bottom: 0;
+}
+
+.kill-item.death-item {
+  background: rgba(255, 71, 87, 0.05);
+  border-color: rgba(255, 71, 87, 0.15);
+}
+
+.kill-section-title,
+.death-section-title {
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 10px 0 6px 0;
+  padding: 4px 8px;
+  border-radius: 2px;
+}
+
+.kill-section-title {
+  color: var(--c-ok);
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.death-section-title {
+  color: var(--c-negative);
+  background: rgba(255, 71, 87, 0.1);
+}
+
+.kill-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kill-weapon {
+  background: var(--c-brand);
+  color: #000;
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+
+.kill-victim {
+  color: #ddd;
+  font-size: var(--fs-body-sm);
+}
+
+.kill-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kill-headshot {
+  background: var(--c-negative);
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: var(--fs-label-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.ai-badge {
+  background: #9b59b6;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: var(--fs-label-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 6px;
+}
+
+.kill-distance {
+  color: var(--c-text-2);
+  font-size: var(--fs-caption);
+}
+
+.sniper-badge {
+  background: #00cec9;
+  color: var(--c-bg-page);
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: var(--fs-label-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-left: 6px;
+  border: 1px solid #00cec9;
+  box-shadow: 0 0 6px rgba(0, 206, 201, 0.5);
+}
+
+/* ==================== VS 对比 ==================== */
+
+.vs-stats {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding: 15px;
+  margin: 10px 0;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+}
+
+.vs-stat {
+  text-align: center;
+}
+
+.vs-stat-value {
+  font-size: var(--fs-display);
+  font-weight: 700;
+}
+
+.vs-stat-value.kills {
+  color: var(--c-ok);
+}
+
+.vs-stat-value.deaths {
+  color: var(--c-negative);
+}
+
+.vs-stat-label {
+  font-size: var(--fs-caption);
+  color: var(--c-text-2);
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
+.vs-divider {
+  font-size: var(--fs-title-lg);
+  font-weight: 700;
+  color: var(--c-brand);
+  font-family: 'Black Ops One', cursive;
+}
+
+.vs-section {
+  margin-top: 15px;
+}
+
+.vs-section-title {
+  font-size: var(--fs-body-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 2px;
+}
+
+.vs-section-title.kills {
+  color: var(--c-ok);
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.vs-section-title.deaths {
+  color: var(--c-negative);
+  background: rgba(255, 71, 87, 0.1);
+}
+
+/* ==================== 狙击榜单 ==================== */
+
+.sniper-details-loading,
+.sniper-details-error,
+/* ==================== 分享链接 ==================== */
+
+/* ==================== 通用 ==================== */
+
+.loading {
+  text-align: center;
+  padding: 20px;
+  color: var(--c-brand);
+}
+
+.loading::after {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--c-brand);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.empty-state {
+  text-align: center;
+  padding: 25px;
+  color: #666;
+  font-size: var(--fs-body);
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-brand-hover);
+  flex-wrap: wrap;
+}
+
+.page-info {
+  color: var(--c-text-2);
+  font-size: var(--fs-body-sm);
+}
+
+/* ==================== 响应式 ==================== */
+
+@media (max-width: 600px) {
+  body {
+    padding: 10px;
+  }
+
+  h1 {
+    font-size: 1.6em;
+    margin-bottom: 20px;
+  }
+
+  .tabs {
+    gap: 3px;
+  }
+
+  .tab {
+    min-width: 90px;
+    padding: 8px 10px;
+    font-size: var(--fs-label);
+  }
+
+  .panel {
+    padding: 15px;
+  }
+
+  .day-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .day-stats {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .match-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .match-stats {
+    width: 100%;
+    justify-content: space-around;
+  }
+
+  .kill-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .kill-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pagination {
+    gap: 5px;
+  }
+
+  .calendar-day {
+    font-size: var(--fs-caption);
+  }
+
+  .calendar-weekday {
+    font-size: var(--fs-label-xs);
+    padding: 6px 2px;
+  }
+}
+
+@media (max-width: 400px) {
+  h1 {
+    font-size: 1.4em;
+  }
+
+  .tab {
+    min-width: 80px;
+    font-size: var(--fs-label-xs);
+    padding: 6px 8px;
+  }
+
+  .match-map {
+    font-size: var(--fs-body-sm);
+  }
+
+  .kill-weapon {
+    font-size: var(--fs-label-xs);
+    padding: 2px 6px;
+  }
+}

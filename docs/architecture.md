@@ -1,0 +1,525 @@
+# 后端架构与业务流程
+
+> NestJS + Prisma + SQLite。
+>
+> `docs/api.md` 写的是「每个接口怎么调」，本文写的是「这些接口背后怎么运转」：
+> 模块怎么分、数据从哪来、一次同步/一次分析具体做了什么。
+
+---
+
+## 0. 概览
+
+```
+NestJS 10          HTTP 层 + 依赖注入
+Prisma 5           ORM（SQLite，单文件 prisma/dev.db）
+TypeScript         strict 模式
+```
+
+**规模**：`src/` 共 16,260 行 TS，其中 `sniping/core` 的算法占 2,936 行。
+
+```
+src/
+├── main.ts              入口（CORS、全局前缀、响应包装中间件）
+├── app.module.ts        模块装配
+├── config/              环境变量校验（zod schema）
+├── common/              横切：缓存、日志、鉴权、校验、工具
+├── prisma/              PrismaService（含 rawQuery / rawExecute 封装）
+├── task/                异步任务状态机
+├── pubg/                PUBG 数据域（19 文件，最大的模块）
+├── death-note/          死亡笔记查询与对外接口
+├── sniping/             狙击分析（含 core/ 算法 2,936 行）
+├── analysis/            分析管线调度（每场 × 分析器）
+├── scheduled-task/      定时任务（cron）
+└── game-data-i18n/      游戏字典（地图/武器/模式）
+```
+
+**各模块规模**（实测行数）
+
+| 模块 | 行数 | 说明 |
+|---|---:|---|
+| `pubg` | 6,830 | 数据域，19 个文件 |
+| `sniping` | 4,785 | 含 core 算法 2,936 |
+| `death-note` | 1,126 | 查询与对外接口 |
+| `common` | 835 | 缓存、日志、鉴权、工具 |
+| `scheduled-task` | 773 | cron 驱动 |
+| `task` | 767 | 任务状态机 |
+| `analysis` | 663 | 管线调度 |
+| `prisma` | 149 | ORM 封装 |
+| `game-data-i18n` | 58 | 游戏字典 |
+| `config` | 48 | 环境变量校验 |
+
+### 0.1 模块依赖树
+
+```
+AppModule
+├── ConfigModule           环境变量校验，isGlobal
+├── PrismaModule           PrismaService，isGlobal
+├── LoggerModule           双写日志（控制台 + 文件）
+├── TaskModule             任务状态机（被多处依赖）
+├── DeathNoteModule
+│     └── imports: PrismaModule, PubgModule, TaskModule, GameDataI18nModule
+├── PubgModule             ← 最大的模块
+│     └── imports: TaskModule, SnipingModule, AnalysisModule
+│           controllers: PubgMatch / PubgTask / ApiMonitor / LogViewer
+└── ScheduledTaskModule    cron 驱动，内部调 PubgModule 的能力
+```
+
+**注意 `SnipingModule` 和 `AnalysisModule` 不在 `AppModule` 里直接导入**——
+它们由 `PubgModule` 引入。因为「分析」只服务于数据同步这条链路，
+不属于对外的 HTTP 能力。
+
+---
+
+## 1. 分层与职责
+
+```
+Controller      HTTP 入参校验、调用 service、返回业务数据
+                 不做业务判断，不碰 prisma
+     ↓
+Service         业务逻辑、事务边界、缓存
+                 可以互相依赖（PubgModule 里 19 个 service）
+     ↓
+PrismaService   数据访问。除了常规 ORM，还封装了 rawQuery / rawExecute
+```
+
+### 1.1 响应格式统一在中间件
+
+不是每个 controller 各写各的包装，而是在 `main.ts` 劫持 `res.json`：
+
+```ts
+app.use((req, res, next) => {
+  const original = res.json.bind(res)
+  res.json = (body) => {
+    if (typeof body.success === 'boolean' && ('data' in body || 'error' in body))
+      return original(body)                 // 已是新格式
+    if ('statusCode' in body) return original(body)   // NestJS 异常，不包
+    if (typeof body.success === 'boolean') {          // 老接口手写了 success
+      const { success, ...rest } = body
+      return original({ success, data: rest })
+    }
+    return original({ success: true, data: body })
+  }
+  next()
+})
+```
+
+**为什么不用 `NestInterceptor`**：本项目 `node_modules/rxjs` 只有 `dist/cjs`，
+缺类型声明，`import` 会编译失败（运行时没问题，是包不完整）。Express 中间件
+效果等价且不依赖 rxjs。
+
+### 1.2 `PrismaService` 的两个额外方法
+
+| 方法 | 返回 | 用途 |
+|---|---|---|
+| `rawQuery<T>(sql, ...params)` | 行数组 | 复杂聚合、跨表 JOIN |
+| `rawExecute(sql, ...params)` | 影响行数 | 批量 UPDATE、原生 UPSERT |
+| `prisma.client` | PrismaClient | **要放进 `$transaction([...])` 时必须用这个** |
+
+**最后一条是个坑**：`rawExecute` 返回普通 Promise，塞进 `$transaction([...])`
+会**立即执行而不参与事务**。要进事务必须用 `client.$executeRawUnsafe()`。
+昵称历史的双 `isCurrent` bug 就是这么来的（见 §5.2）。
+
+---
+
+## 2. 模块详解
+
+### 2.1 PubgModule — 数据域（19 文件 / 6,830 行）
+
+按职责分四组：
+
+| 组 | 文件 | 职责 |
+|---|---|---|
+| **外部 API** | `pubg-api.service` | 调 PUBG 官方 API（限流、重试、429 冷却） |
+| | `api-key-pool` | 多 key 轮换。某 key 429 后进 cooldown，其它 key 继续 |
+| | `pubg-season.service` | 赛季 id（一个月刷一次） |
+| **本地数据** | `pubg-match.service` | 读 `game-data/match-data/*.json` 入库 |
+| | `kill-event.service` | 击杀事件查询、按场/按天聚合 |
+| | `user-match.service` | 玩家 × 对局关联 |
+| **死亡笔记** | `pubg-death-note.service` | 生成流程编排 |
+| | `pubg-death-note-progress.service` | 断点续传 |
+| | `death-note-generation.service` | 玩家清单（`isGenerated` 标记） |
+| **监控** | `api-stats.service` | 请求统计（内存累加 + 定期落库） |
+| | `api-request-detail.service` | 最近 500 条明细（环形缓冲） |
+
+**API Key 的两个来源**
+
+```
+env（PUBG_API_KEY_1..N / PUBG_API_KEYS / PUBG_API_KEY）
+  → 构造函数装进内存池，keyId = env:N，source='env'
+  → 不落库，只能停用不能删
+
+api_keys 表（管理端添加）
+  → onModuleInit 读 enabled=true 的追加，keyId = db:N，source='manual'
+  → 增删改都同步内存池，立刻生效，不用重启
+```
+
+池子用 **`keyId` 而不是数组下标** 标识 key：删掉中间一个时后面的 index
+会全部错位，前端拿旧 index 去停用会改错人。
+
+**Controller 划分**（4 个）：
+
+```
+PubgMatchController    /pubg/match/*      单场数据
+PubgTaskController     /pubg/tasks/*      任务、玩家、名册、同步（23 个接口）
+ApiMonitorController   /pubg/api/*        key 池、统计、明细
+LogViewerController    /pubg/admin/logs/* 日志频道与读取
+```
+
+### 2.2 SnipingModule — 狙击分析（3 文件 + core 2,936 行）
+
+```
+sniping.controller   11 个接口（status / board / matches / suspect / evidence…）
+sniping.service      业务层：榜单、证据、时间段查询、昵称落库
+core/                算法本体
+  online.ts      1,227 行   在线检测器：LLR 累积、档位判定、状态快照
+  coalive.ts       454 行   共处时段计算（100 米内同场多久）
+  telemetry-stream 404 行   遥测流解析（从原始 JSON 提取信号）
+  types.ts         277 行   信号与状态类型
+  sprt.ts          222 行   SPRT（序贯概率比检验）
+  maxstat.ts       143 行   滑动窗口极值
+  constants.ts     123 行   阈值、先验
+  interfaces.ts     86 行   对外接口
+```
+
+**档位规则**（`online.ts`）：
+
+```
+alarm   : llr >= 30
+watch   : llr >= 15 或 命中任一硬规则
+prelim  : 前 2 次同场都落点重合（2 场即可预警，不看 llr）
+normal  : 其余
+
+硬规则（只抬档位，不参与 llr 排序）：
+  击杀目标 >= 2 个场次
+  远距离击杀（>= 50m）>= 2 个场次
+  同局 >= 2 次且双向击杀（互相击杀）
+  已观测者（prelim）且出现「圈外击杀」或「目标死后 25s 内活着登出」→ 升 watch
+```
+
+**为什么 prelim 单独一条路**：远距离狙杀可能完全没有贴近证据（LLR≈0），
+所以用「前两次同场是否都落点重合」这条零成本信号先把人列出来，再靠硬规则升级。
+
+**为什么硬规则不参与排序**：击杀/远杀在目标身上极稀疏（1,374 次击杀里
+"同一人 2 次都 >=50m" 仅 2 人），作为连续维度只会把长尾噪声带进 LLR；
+但作为档位下限，它把召回从 28% 提到 65%~78%，精度仍有 95%~100%。
+
+### 2.3 AnalysisModule — 分析管线调度
+
+```
+analysis.controller      /admin/analysis/*（队列查询、重试）
+analysis-runner.service  队列消费（MAX_ASYNC_CONCURRENCY = 2）
+analyzer.interface       分析器协议（每个分析器实现 run(ctx)）
+analyzers/sniping.analyzer.ts   目前唯一的分析器
+```
+
+**职责**：一场比赛进来后，按「分析器 × 场次」拆成工作项排队，
+逐个执行、更新 suspects/evidence。
+
+**为什么落库而不是纯内存队列**：进程重启后可以续跑，失败项能重试，
+而且能看到「卡在哪一场哪个分析器」。
+
+### 2.4 TaskModule — 任务状态机
+
+`Task` 表记录用户可见的长任务（一个任务含几千场）。
+
+```
+createTask → setTaskRunning → updateProgress（0-100）→ setTaskCompleted / Failed
+                                  ↑
+                             updateHeartbeat   （检测卡死）
+```
+
+**`cleanupStaleTasks`**：心跳超过 `STALE_TIMEOUT_MS` 的任务会被标记失败，
+避免「任务永远 running、页面一直转圈」。
+
+### 2.5 ScheduledTaskModule — 定时任务
+
+`onModuleInit` 时读 `scheduled_task_configs`，按 cron 注册定时器。
+
+两种类型：`daily_incremental`（每日增量同步）、`nickname_refresh`（昵称巡检）。
+
+**scopeType 三层**：`all` / `category` / `selected`。日常只跑
+`sniper_leveled`（7 个有档位的玩家），`roster_all`（3,310 个账号）
+全量一轮要几小时。
+
+---
+
+## 3. 核心业务流程
+
+### 3.1 数据从哪来
+
+```
+① 本地文件         game-data/match-data/<matchId>.json
+   └─ 同步接口读取 → 写 Match / KillEvent
+
+② PUBG 官方 API    /shards/<region>/matches/<id>
+   └─ 死亡笔记生成时拉取 → 写 Match / KillEvent
+
+③ 遥测文件         game-data/telemetry-data/<matchId>.json（1.9MB/场）
+   └─ 只被「分析」读取，不直接入业务表
+```
+
+**两条写入路径最终都落到同样的三张表**（`Match` / `KillEvent` / `user_matches`），
+区别只在「谁触发」和「有没有后续分析」。
+
+### 3.2 同步本地数据（`POST /pubg/tasks/sync-local-matches`）
+
+```
+1. 扫描 game-data/match-data/ 得到 matchId 列表（约 3,917 个）
+        ↓
+2. 过滤掉「已经同步过」的场次
+   · 全局模式：库里已有 Match + KillEvent 且关联用户都分析过
+   · 限定玩家：只跳到「这些玩家在该场都有 userMatch」的
+        ↓
+3. 逐场处理（约 100 场/分钟）
+   · 读 match JSON → upsert Match
+   · 逐条写 KillEvent（有唯一约束兜底，重复同步不会产生脏数据）
+   · 若指定了 userIds：建 userMatch → 跑分析管线
+        ↓
+4. 更新 Task 进度 + 心跳
+```
+
+**三个关键设计**
+
+**① 不筛 `isGenerated`**
+
+```ts
+// 不筛 isGenerated：新建的玩家（只有记录、还没数据）也要能用本地文件补齐。
+// 之前只处理 isGenerated=true，导致「先新建再同步」永远同步不了——
+// 而 isGenerated 恰恰要等同步出数据后才置位，是同一个死锁模式。
+```
+
+**② 跳过判据分两种**
+
+全局模式跳过「库里已完整」的场次；限定玩家模式必须换判据——
+那些场次在库里确实完整，但不包含新玩家，用全局判据会**永远建不出他的记录**。
+
+**③ 批量模式（`setBatchMode(true)`）**
+
+分析管线每场会写一次状态快照文件（gzip 后 22MB）。逐场写 3,917 次就是
+一次灾难。批量模式下改成「每 N 场 flush 一次」。
+
+### 3.3 分析管线（一次比赛进来到 suspects 更新）
+
+```
+telemetry JSON (1.9MB)
+     ↓ telemetry-stream.parse
+信号（谁在 100 米内待了多久、被打了几枪、落点是否重合、
+      谁在圈外击杀圈内的人、目标死后谁在附近登出/自杀）
+     ↓ coalive.computeContacts
+接触记录 → online.detector.ingest
+     ↓
+每个嫌疑人的 LLR 累积 + 档位判定
+     ↓ persist（一个事务，只对「本场接触过的人」做快照 snapshotOf）
+sniper_match_evidence（逐场证据，全量保留）
+sniper_suspects（累计统计 + 档位）
+sniper_transitions（档位变更流水）
+nickname_history（首次接触/改名时）
+     ↓
+状态快照写文件（事务提交之后）
+```
+
+**顺序不能反**：文件超前于数据库时崩溃，会导致「状态认为算过了、证据却没写」。
+所以是**先提交事务、再落状态文件**。
+
+**为什么证据全量保留**：`p0Top1` 和 `dropBaseRate` 是 LLR 的零假设基线，
+存下来才能**复算**——算法改进时可以重新跑出新的 llr，而不必重新采集遥测。
+
+### 3.4 狙击分析的三个判据
+
+| 维度 | 含义 | 归零假设 |
+|---|---|---|
+| `top1` | 全场最关注目标 | 随机选一个在场的人，关注到他的概率 `p0Top1` |
+| `joint` | top1 且伤害 ≥ 50 | 两个条件同时成立的概率 |
+| `drop` | 落点重合 | 随机落点撞上的基础概率 `dropBaseRate` |
+
+三者各贡献一段 LLR，加起来是 `llr`；同时各自计数（`top1Count` 等）
+用于界面解释「凭什么是他」。
+
+```
+llr = max(llr_top1, llr_joint) + llr_drop        单位 nats（二项对数似然比）
+```
+`top1` 与 `joint` 取较大者而非相加：两者高度相关（`击杀 ⊂ 伤害≥50`，
+实测联合 LR 24.8，而两维相乘会给到 88），相加会重复计入同一份证据。
+落点维度可以相加——它的零假设来自**逐场**落点热门度均值，与排名维度独立。
+
+**另外两条只做展示/兜档的意图信号**（`telemetry-stream` 标记，不参与 llr）：
+
+| 信号 | 判定 | 用途 |
+|---|---|---|
+| 圈外击杀 | 击杀时凶手在圈外、目标在圈内（进阶：30s 前还在圈内） | prelim → watch |
+| 活着登出 | `LogPlayerLogout` 且登出早于自己的死亡 | prelim → watch |
+| 用武器自杀 | `isSuicide` 且带武器（不含掉线） | 仅证据卡片展示 |
+
+**状态聚合是可交换的**（换解析顺序结论不变）：首次落点预警保留「按比赛时间最早的
+两场」、会话统计存 `matchTimes` 快照时重算、衰减用 `lastEvidenceAt` 取最大、
+昵称/最后出现只在时间不倒退时覆盖。
+
+**时间段查询不改档位**。`listInRange` 只做「这段时间露过面」的筛选，
+档位用累计值——短窗口会把 Beta 先验拉满，7 天窗口下连真狙击者都会掉成 normal。
+
+### 3.5 死亡笔记生成（`death_note_generate`）
+
+```
+1. 建 Task，写 death_note_generations（isGenerated=false）
+        ↓
+2. 昵称 → userId（三级降级）
+   本地 users → nickname_history → PUBG API 反查一次
+        ↓
+3. 拉玩家最近 N 场 matchId（PUBG API，受 key 池限流）
+        ↓
+4. 逐场下载 + 入库（同 3.2 的单场逻辑）
+   · 每场处理完写 DeathNoteProgress（断点续传）
+        ↓
+5. 全部完成后 isGenerated=true
+```
+
+**断点续传**：`DeathNoteProgress.processedMatches` 是 JSON 数组，
+中途断掉（限流/重启）不从头来。
+
+---
+
+## 4. 横切机制
+
+### 4.1 缓存
+
+```
+common/cache.utils.ts        通用 TTL 缓存（死亡笔记查询用）
+sniping.service.rangeCache   时间段查询 60 秒缓存（status 与 board 共用）
+```
+
+**为什么时间段查询要单独一份**：`status` 和 `board` 会各请求一次，
+不缓存就要扫两遍证据表（90 天 15.5 万行）。
+
+### 4.2 限流与 key 池
+
+```
+api-key-pool.ts
+  · 多 key 轮换，每个 key 独立统计
+  · 429 → cooldown（按 Retry-After 或默认值），到期自动恢复
+  · 全部 key 都在 cooldown 时等待最短的那个
+```
+
+### 4.3 日志
+
+```
+dual-output-logger.service   同时写控制台和 logs/serve.log
+logs/api-YYYY-MM-DD.log      API 请求归档（JSONL）
+logs/task-*.log              任务日志
+```
+
+`LogViewerController` 读的是文件（带白名单校验，`../../etc/passwd` 返回 400）。
+
+### 4.4 鉴权
+
+`AdminAuthGuard`：读 `x-admin-token`，与 `ADMIN_API_TOKEN` 比对。
+只挂在管理端 controller 上，客户端接口公开。
+
+### 4.5 启动钩子
+
+| 服务 | 做什么 |
+|---|---|
+| `AppBootstrapService` | 检查目录、清理僵尸任务 |
+| `ScheduledTaskService` | 按 cron 注册定时器 |
+| `AnalysisRunnerService` | 加载 pending 的分析任务，启动消费循环 |
+
+---
+
+## 5. 关键设计决策与坑
+
+### 5.1 决策表
+
+| 决策 | 代价 | 收益 |
+|---|---|---|
+| 响应格式统一在 Express 中间件 | 劫持 `res.json` 有点 hack | 54 个接口不用逐个改 |
+| 分析任务落库（`AnalysisJob`） | 多一张表 | 重启可续跑、失败可重试 |
+| 证据表冗余 `targetId` | 多存 16 万次 | 按场聚合省 400ms（免 JOIN 14 万行） |
+| 状态快照写文件而不是库 | 文件与库可能不同步 | 20MB blob 不进 SQLite |
+| 同步跳过已完成的场次 | 判据复杂（两种模式） | 全量重跑从 2h44m 降到 43min |
+
+### 5.2 踩过的坑
+
+**① `rawExecute` 脱离事务**
+
+```ts
+// 错：普通 Promise，进 $transaction 数组会立即执行
+this.prisma.$transaction([...ops, this.prisma.rawExecute(sql)])
+
+// 对：PrismaPromise，真正参与事务
+this.prisma.$transaction([...ops, this.prisma.client.$executeRawUnsafe(sql)])
+```
+
+后果：昵称历史的「清零」和「写入」没有先后保证，加上清零条件的作用域
+用错了（per-target 而非全局），31 个 pubgId 出现两行 `isCurrent=1`。
+
+**② 用 `MAX/MIN` 保证单调，却忘了联动字段**
+
+`lastSeenAt = MAX(...)` 保证时间戳不回退，但 `isCurrent` 还是「谁最后写谁赢」，
+于是重放老比赛会把当前昵称顶回旧名（32 行中招）。改成按时间裁决后解决。
+
+**③ 相关子查询让索引失效**
+
+```sql
+-- 慢：对 22 万场 Match 逐个去 KillEvent 探一次（53ms）
+WHERE killEvents.some({ killerId: ? OR victimId: ? })
+
+-- 快：从 KillEvent 侧驱动，走 timestamp 索引（22ms）
+FROM KillEvent e JOIN "Match" m ON m.id = e.matchId WHERE e.killerId = ? OR e.victimId = ?
+```
+
+**④ 复合索引被范围条件挡住**
+
+```sql
+WHERE targetId = ? AND level <> 'normal' ORDER BY llr DESC
+--                              ↑ 范围条件，第三列 llr 排不上序
+-- → 放弃 (targetId, level, llr) 索引，扫 14 万行临时排序（342ms）
+
+-- 拆成三个等值查询，各走满索引（8ms）
+WHERE targetId = ? AND level = 'alarm' ORDER BY llr DESC   × 3
+```
+
+### 5.3 死锁与循环依赖
+
+**「先新建再同步」死锁**（已修）：
+
+```
+只同步 isGenerated=true 的玩家
+但 isGenerated 要等同步出数据后才置位
+→ 新建的玩家永远同步不了
+```
+
+**修法**：不筛 `isGenerated`，所有 `death_note_generations` 里的玩家都参与。
+
+---
+
+## 6. 一次请求的完整路径
+
+以 `GET /sniping/nickname/andySOSOS/status?from=&to=` 为例：
+
+```
+1. Express 中间件        挂 res.json 包装器
+2. NestJS 路由           SnipingController.status
+3. AdminAuthGuard        不挂（客户端公开接口）
+4. Controller            解析 nickname → findTargetByNickname
+5. Service               有 from/to → rangeLevelCounts（一条 JOIN+GROUP BY，228ms）
+                         无 from/to → levelCounts（groupBy，14ms）
+6. PrismaService         rawQuery → SQLite
+7. 返回                   { ready, nickname, counts, matches, range }
+8. 中间件                包成 { success: true, data: {...} }
+```
+
+**耗时分布**（90 天，冷缓存）：
+
+```
+身份解析（findTargetByNickname）    <1ms
+档位统计（rangeLevelCounts）       228ms   ← 主要成本
+序列化                              <1ms
+```
+
+---
+
+## 7. 这份文档没覆盖的
+
+- **PUBG API 的具体协议**：字段名、shard 规则等，看 `docs/api.md` 不涉及，
+  实现细节在 `pubg-api.service.ts` 的注释里
+- **算法推导**：LLR / SPRT / Beta 先验的数学依据，在 `core/` 各文件的头部注释
+- **部署与运维**：备份、重建流程在 `docs/database.md` §9

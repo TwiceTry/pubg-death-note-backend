@@ -54,6 +54,8 @@ export interface VictimKillDetail {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType?: string | null;
   weaponId: string;
   distance: number;
   isHeadshot: boolean;
@@ -89,6 +91,8 @@ export interface MatchKillDetail {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType?: string | null;
   weaponId: string;
   victimName: string;
   victimId: string;
@@ -104,6 +108,8 @@ export interface MatchGroup {
   matchTime: Date | null;
   mapName: string | null;
   gameMode: string | null;
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType: string | null;
   ranking: number | null;
   won: boolean;
   kills: number;
@@ -127,8 +133,14 @@ export interface DeathNotePaginatedResponse {
   endDate: string | null;
   page: number;
   pageSize: number;
+  /** 分页基准（= totalDays），与其它接口的分页字段保持一致 */
+  total: number;
   totalPages: number;
   days: DayMatchGroup[];
+  // 终身/区间汇总统计（由后端按全部日期计算，前端优先使用，避免面板空白）
+  totalKills?: number;
+  totalDeaths?: number;
+  totalMatches?: number;
 }
 
 export interface SniperPlayer {

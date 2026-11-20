@@ -1,0 +1,155 @@
+// ==================== 公开接口类型 ====================
+
+export interface KillDetail {
+  victimId: string
+  victimName: string
+  killerId: string
+  killerName: string
+  weaponId: string
+  distance: number // 厘米
+  isHeadshot: boolean
+  matchTime: string
+  mapName: string
+}
+
+export interface MatchDetail {
+  matchId: string
+  mapName: string
+  gameMode: string
+  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
+  matchType?: string | null
+  matchTime: string
+  kills: number
+  deaths: number
+  ranking: number
+  won: boolean
+  killDetails: KillDetail[]
+  deathDetails: KillDetail[]
+}
+
+export interface DayData {
+  date: string
+  matches: MatchDetail[]
+  kills: number
+  deaths: number
+}
+
+export interface DeathNoteResponse {
+  success: boolean
+  message?: string
+  nickname: string
+  // 后端可能在响应中提供终身/区间汇总统计；缺失时由前端从 days 推导
+  totalMatches?: number
+  totalKills?: number
+  totalDeaths?: number
+  startDate?: string
+  endDate?: string
+  days: DayData[]
+}
+
+export interface AvailableDatesResponse {
+  success: boolean
+  dates: string[]
+  winDates: string[]
+}
+
+export interface SniperInfo {
+  killerId: string
+  killerName: string
+  killsByThem: number
+  killsByMe: number
+  totalInteractions: number
+}
+
+export interface SnipersResponse {
+  success: boolean
+  message?: string
+  nickname: string
+  totalSnipers: number
+  snipers: SniperInfo[]
+}
+
+export interface VictimHistoryResponse {
+  success: boolean
+  message?: string
+  killDetails: KillDetail[]
+}
+
+// 两名玩家相互击杀的汇总（与狙击手详情结构一致）
+export interface VsKillSummary {
+  myKills: number
+  theirKills: number
+  myKillDetails: KillDetail[]
+  theirKillDetails: KillDetail[]
+}
+
+export interface VictimResult extends VsKillSummary {
+  targetName: string
+}
+
+export interface GameDataI18nResponse {
+  success: boolean
+  maps: Record<string, string>
+  weapons: Record<string, string>
+  gameModes: Record<string, string>
+  /** 队伍规模：solo / duo / squad → 中文 */
+  teams?: Record<string, string>
+  /** 对局类型：official / competitive / ... → 中文 */
+  matchTypes?: Record<string, string>
+  /** 模式归类：战术竞技 / 团队竞技 / 僵尸 / 竞技场 / 特殊玩法 */
+  modeKinds?: Record<string, string>
+}
+
+// ==================== 管理接口类型 ====================
+
+export interface Task {
+  id: string
+  type: string
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+  progress: number
+  createdAt: string
+  updatedAt: string
+  result?: Record<string, any>
+}
+
+export interface TaskListResponse {
+  success: boolean
+  /** 统一列表字段（原来是 tasks，各接口叫法不一：rows / data / channels…） */
+  items: Task[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  /** 各状态条数，供页签显示数字 */
+  counts?: Record<string, number>
+}
+
+export interface TaskStatusResponse {
+  success: boolean
+  task: Task
+}
+
+export interface CreateTaskResponse {
+  success: boolean
+  taskId: string
+  message?: string
+}
+
+export interface DeathNoteRecord {
+  /** account.xxx，批量操作要用 */
+  userId: string
+  nickname: string
+  isGenerated: boolean
+  latestTaskType: string
+  latestTaskProgress: number
+  dailyIncrementalEnabled: boolean
+  firstRequestTime: string
+  lastUpdateTime: string | null
+}
+
+export interface DeathNoteListResponse {
+  success: boolean
+  /** 统一列表字段名（原 data） */
+  items: DeathNoteRecord[]
+  total: number
+}

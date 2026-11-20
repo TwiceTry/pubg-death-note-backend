@@ -1,0 +1,71 @@
+/**
+ * 赛后分析模块的统一契约。
+ *
+ * 背景：原先「狙击分析」是硬编码在某几个解析路径里的，结果有两条路径漏了
+ * （syncLocalMatches 顺序反了、processSingleMatch 压根没调），而且这类 bug
+ * 是静默的——分析函数拿到空遥测就直接返回，不报错。
+ *
+ * 现在收敛成管线：所有解析路径只调一次 `finalizeMatchProcessing`，
+ * 由它按 order 依次执行注册的分析模块。新增分析维度只要写一个 implements
+ * 并在 AnalysisModule 里注册，不用再改任何调用点。
+ */
+export interface MatchAnalysisContext {
+  matchId: string;
+  /** 原始 match 数据（data.attributes / included） */
+  matchData: any;
+  /**
+   * 遥测事件。
+   * ⚠️ 约定：分析模块只读，禁止修改或清空。
+   * 清空由编排方在所有模块跑完后统一做（parseAndSaveKillEvents 会清）。
+   */
+  telemetryEvents: any[];
+  /** 对局开始时间（ms），解析失败为 null */
+  playedAt: number | null;
+  /**
+   * 比赛数据文件路径（可选）。
+   *
+   * 给 async 模块用：它们在主流程结束后才执行，那时 telemetryEvents 已经被
+   * parseAndSaveKillEvents 清空，只能拿着路径自己重新读盘。
+   */
+  dataPath?: string | null;
+}
+
+export interface MatchAnalyzer {
+  /** 唯一标识，用于日志与开关 */
+  readonly name: string;
+  /**
+   * 执行顺序，小的先跑。
+   * 约定：依赖基础事件的（击杀/伤害）放前面，依赖其它分析产出的放后面。
+   */
+  readonly order: number;
+  /**
+   * 是否必须有遥测事件。默认 true——
+   * 为 false 时即使遥测为空也会执行（比如只依赖比赛结果的模块）。
+   */
+  readonly needsTelemetry?: boolean;
+  /** 运行开关，默认 true */
+  readonly enabled?: boolean;
+  /**
+   * 执行方式，默认 'sync'。
+   *
+   * - 'sync'  ：在主流程内串行执行，能拿到 telemetryEvents（推荐，快且可控）
+   * - 'async' ：主流程结束后进后台队列，**ctx.telemetryEvents 为空数组**，
+   *             需要遥测的模块必须用 ctx.dataPath 自己读盘。
+   *             适合耗时长、且失败也不影响主流程的统计类分析。
+   */
+  readonly mode?: 'sync' | 'async';
+  analyze(ctx: MatchAnalysisContext): Promise<void>;
+}
+
+/** 单个模块的执行结果，用于日志汇总 */
+export interface AnalyzerRunResult {
+  name: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
+  /** async 模块：已入队，结果不可同步获取 */
+  queued?: boolean;
+}
+
+/** DI token：注入时用这个，而不是让 runner 依赖具体模块类 */
+export const MATCH_ANALYZERS = Symbol('MATCH_ANALYZERS');
