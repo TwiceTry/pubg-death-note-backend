@@ -1208,13 +1208,15 @@ export class SnipingService {
     if (hit && Date.now() - hit.at < 60000) return hit.rows;
 
     // ① 候选对象：按档位筛。未指定 / 'all' = 三类可疑档（不含 normal）
-    const levelWhere =
-      level && level !== 'all' ? { level } : { level: { not: 'normal' } };
-    const suspects = (await this.prisma.sniperSuspect.findMany({
-      where: { targetId, ...levelWhere },
-      // normal 档在真实数据里有十几万人，加个上限防止接口被拖垮
-      take: level === 'normal' ? 2000 : undefined,
-      select: {
+    //
+    // ⚠️ 不能写成 `level: { not: 'normal' }`：`(targetId, level, llr)` 索引里
+    // level 是范围条件，SQLite 用不上它过滤，只能走 targetId 那一列扫全部
+    // 14.4 万行再逐行判断 —— 实测 369ms。拆成三个等值查询各走满索引，
+    // 合计约 7ms（实测 alarm 1ms / watch 2ms / prelim 4ms）。
+    //
+    // 同一个坑在 findSuspectsByName 里也记过（那边 344ms → 49ms）。
+    const LEVELS = ['alarm', 'watch', 'prelim'] as const;
+    const selectFields = {
         id: true,
         nickname: true,
         suspectUserId: true,
@@ -1233,8 +1235,27 @@ export class SnipingService {
         matches: true,
         firstSeenAt: true,
         lastSeenAt: true,
-      },
-    })) as Array<Record<string, any>>;
+    } as const;
+
+    const fetchByLevel = (lv: string, take?: number) =>
+      this.prisma.sniperSuspect.findMany({
+        where: { targetId, level: lv },
+        take,
+        select: selectFields,
+      }) as Promise<Array<Record<string, any>>>;
+
+    let suspects: Array<Record<string, any>>;
+    if (level === 'normal') {
+      // normal 档在真实数据里有十几万人，加个上限防止接口被拖垮
+      suspects = await fetchByLevel('normal', 2000);
+    } else if (level && level !== 'all') {
+      suspects = await fetchByLevel(level);
+    } else {
+      // 三类可疑档并行取，合起来 532 行
+      const parts = await Promise.all(LEVELS.map((lv) => fetchByLevel(lv)));
+      suspects = parts.flat();
+    }
+
     if (!suspects.length) {
       this.setRangeCache(key, []);
       return [];
