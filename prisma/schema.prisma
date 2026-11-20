@@ -465,9 +465,13 @@ model SniperDetectorStats {
   processed   Int  @default(0)
   /// 当前时段 id（换时段时整表 sessionCount 清零）
   sessionId   Int  @default(0)
-  lastMatchAt Int?
-  /// 状态时钟：最近一次处理的对局时间（衰减基准）
-  clockAt     Int?
+  /// 毫秒时间戳（13 位）。必须用 BigInt：Prisma 的 Int 是 32 位，
+  /// 上限 21 亿，而毫秒时间戳是 1.7 万亿 —— 存进去能成功（SQLite 是 64 位），
+  /// 但读出来会报 "does not fit in an INT column"，
+  /// 走 raw query 时则表现为无从解释的 `Code: N/A / Message: N/A`。
+  lastMatchAt BigInt?
+  /// 状态时钟：最近一次处理的对局时间（衰减基准），同样是毫秒时间戳
+  clockAt     BigInt?
   /// 注意：这里不能用 @updatedAt —— 写入走的是原生 SQL，
   /// Prisma 的自动填充只在 ORM 的 create/update 上生效，
   /// 原生 INSERT 会因 NOT NULL 而失败（实测报 code 1299）。

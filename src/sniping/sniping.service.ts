@@ -738,14 +738,41 @@ export class SnipingService {
     telemetryEvents: unknown[];
     playedAt: number | null;
   }): Promise<IngestResult> {
+    // 阶段标记：出错时能直接看出是哪个 await 炸的。
+    // Prisma 的 raw query 参数错误只给 "Code: N/A / Message: N/A"，
+    // 不标阶段就只能一路二分。
+    let step = 'ensureTarget';
+    try {
+      return await this.ingestMatchInner(params, (v) => (step = v));
+    } catch (e) {
+      const err = e as Error;
+      throw new Error(
+        `ingestMatch[${step}] match=${params.matchId?.slice(0, 8)} target=${params.nickname} :: ${err?.message}`,
+      );
+    }
+  }
+
+  private async ingestMatchInner(
+    params: {
+      userId: string;
+      nickname: string;
+      matchId: string;
+      telemetryEvents: unknown[];
+      playedAt: number | null;
+    },
+    mark: (step: string) => void,
+  ): Promise<IngestResult> {
     const target = await this.ensureTarget(params.userId, params.nickname);
+    mark('detector');
     const det = await this.detector(target.id);
 
     // 幂等：原来查 detector 内存里的 Set，现在查 sniper_ingested 表
+    mark('isMatchIngested');
     if (await isMatchIngested(this.prisma, target.id, params.matchId)) {
       return { processed: false, reason: 'already-ingested', events: 0, transitions: [] };
     }
 
+    mark('extractSignals');
     const signals = await extractMatchSignalsFromEvents(
       params.matchId,
       params.telemetryEvents as never[],
@@ -772,6 +799,7 @@ export class SnipingService {
 
     // 变更前的档位：直接从库里读（只为本场涉及的人查，避免全量快照）
     const pids = [...contactPids];
+    mark('prevSuspects');
     const prev = pids.length
       ? await this.prisma.sniperSuspect.findMany({
           where: { targetId: target.id, suspectUserId: { in: pids } },
@@ -785,19 +813,24 @@ export class SnipingService {
     // 只把本场同场者装进检测器。ingest 内部对他们做 matches++ / 各类计数累积，
     // 涉及的永远是这批人（除了时段切换 —— 那里已改为惰性判断，不再全量遍历）。
     const sameMatchPids = [...signals.names.keys()].filter((p) => p !== params.userId);
+    mark(`loadSuspectStates(${sameMatchPids.length})`);
     const loaded = await loadSuspectStates(this.prisma, target.id, sameMatchPids);
     det.state.suspects = Object.fromEntries(loaded);
 
+    mark('det.ingest');
     const events = det.ingest(signals, params.playedAt, params.matchId, { spec, contacts });
 
     // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
     // 必须落盘——否则重启后该场会被重复处理（幂等性依赖 ingested 集合持久化）。
+    mark(`persist(suspects=${Object.keys(det.state.suspects).length})`);
     const transitions = await this.persist(target.id, det, contactPids, prevLevel, prevNickname, params.playedAt);
 
     // 逐场证据（全量）：只记"贴近过"的人，字段足以离线复算
+    mark('persistEvidence');
     await this.persistEvidence(target.id, spec, contacts, params.matchId, params.playedAt);
 
     // 状态行已由 persist 写回，这里标记本场已处理并释放本场对象
+    mark('markMatchIngested');
     await markMatchIngested(this.prisma, target.id, params.matchId);
     det.state.suspects = {};
 

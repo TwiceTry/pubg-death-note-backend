@@ -239,22 +239,26 @@ export async function clearSuspectStates(prisma: PrismaService, targetId: number
   return prisma.rawExecute(`DELETE FROM sniper_suspect_state WHERE targetId = ?`, targetId);
 }
 
-/** 读取检测器全局状态；没有则返回 null */
+/**
+ * 读取检测器全局状态；没有则返回 null。
+ *
+ * ⚠️ 这里**不能**用 `$queryRawUnsafe`：`lastMatchAt` / `clockAt` 允许为 NULL，
+ * 而 Prisma 的 SQLite raw query 无法推断 NULL 的类型，会抛出
+ * `Code: N/A / Message: N/A`（实测：只查有值的 processed/sessionId 正常，
+ * 一旦带上这两个 NULL 列就必失败）。这个错误没有任何细节，排查了很久。
+ *
+ * 改用 ORM 查询后 Prisma 走 schema 的类型信息，NULL 正常映射成 null。
+ */
 export async function loadDetectorStats(
   prisma: PrismaService,
   targetId: number,
 ): Promise<{ processed: number; sessionId: number; lastMatchAt: number | null; clockAt: number | null } | null> {
-  const rows = await prisma.rawQuery<
-    Array<{ processed: number; sessionId: number; lastMatchAt: number | null; clockAt: number | null }>
-  >(
-    `SELECT processed, sessionId, lastMatchAt, clockAt FROM sniper_detector_stats WHERE targetId = ?`,
-    targetId,
-  );
-  const r = rows?.[0];
+  const r = await prisma.client.sniperDetectorStats.findUnique({ where: { targetId } });
   if (!r) return null;
+  // BigInt → number：毫秒时间戳（1.7e12）在 Number 的安全整数范围内
   return {
-    processed: Number(r.processed) || 0,
-    sessionId: Number(r.sessionId) || 0,
+    processed: r.processed ?? 0,
+    sessionId: r.sessionId ?? 0,
     lastMatchAt: r.lastMatchAt === null ? null : Number(r.lastMatchAt),
     clockAt: r.clockAt === null ? null : Number(r.clockAt),
   };

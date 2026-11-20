@@ -9,7 +9,21 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     // SQLite 是单写者：重解析时"击杀事件事务"与狙击分析写入会互相排队，
     // 默认 5s 事务超时在批量重解析下会被打满（实测达 15s）。
     // 这里把交互式事务的超时/等待放宽，避免整批任务因单场超时而失败。
+    //
+    // 另外强制 **单连接**（connection_limit=1）：
+    //   · PRAGMA 是每连接的，连接池里只有被设置到的那条生效 ——
+    //     实测池内连接仍是 busy_timeout=5000 / synchronous=FULL(2)，
+    //     而代码里设的是 NORMAL(1)；
+    //   · SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争；
+    //   · 直接后果是批量重解析时间歇抛 `$queryRawUnsafe ... Code: N/A`，
+    //     失败阶段还随机漂移（ensureTarget / detector 都有），
+    //     因为报错来自"等锁超时"而不是某条具体 SQL。
+    const base = process.env.DATABASE_URL || 'file:./dev.db';
+    const sep = base.includes('?') ? '&' : '?';
+    const url = base.includes('connection_limit=') ? base : `${base}${sep}connection_limit=1`;
+
     this.prisma = new PrismaClient({
+      datasourceUrl: url,
       transactionOptions: { maxWait: 15000, timeout: 60000 },
     });
   }
@@ -21,6 +35,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.prisma.$executeRawUnsafe('PRAGMA journal_mode=WAL');
       await this.prisma.$executeRawUnsafe('PRAGMA synchronous=NORMAL');
+      // 默认 5s 太短：批量写时另一条连接等 5 秒就抛错，
+      // 而 Prisma 会把它包成 `Code: N/A / Message: N/A`，完全看不出是锁。
+      await this.prisma.$executeRawUnsafe('PRAGMA busy_timeout=30000');
     } catch {
       /* 非 SQLite 或权限受限时忽略 */
     }
@@ -34,8 +51,17 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * 原生查询。用于聚合类查询——Prisma 的 groupBy 无法一次拿回
    * "分组计数 + 组内最大值 + 组内字符串聚合"，拆成两次往返要多花 20ms+。
    */
-  rawQuery<T = any>(sql: string, ...params: any[]): Promise<T> {
-    return this.prisma.$queryRawUnsafe<T>(sql, ...params);
+  async rawQuery<T = any>(sql: string, ...params: any[]): Promise<T> {
+    try {
+      return await this.prisma.$queryRawUnsafe<T>(sql, ...params);
+    } catch (e) {
+      // Prisma 对底层失败只给 "Code: N/A / Message: N/A"，不带 SQL 上下文。
+      // 这里补上，否则只能靠阶段标记一路二分。
+      throw new Error(
+        `rawQuery 失败 sql="${sql.replace(/\s+/g, ' ').slice(0, 90)}" params=${params.length} ` +
+          `[${params.map((v) => (v === undefined ? 'undefined' : typeof v)).join(',')}] :: ${(e as Error)?.message}`,
+      );
+    }
   }
 
   /** 原生写入（UPSERT 等 Prisma 表达不了的语句） */
