@@ -141,9 +141,9 @@
                 :title="'曾用名：' + r.formerNames.join('、')"
               >曾用名 {{ r.formerNames[r.formerNames.length - 1] }}</span>
               <LevelTag :level="r.level" size="sm" />
-              <span class="score" :title="scoreTitle(r)">
-                <!-- 按本段排序时显示本段证据度，否则显示累计。
-                     不切换的话，按本段排序会出现「分数不递减」的观感。 -->
+              <span class="score" :class="'tone-' + scoreTone(suspectScore(scoreOf(r)))" :title="scoreTitle(r)">
+                <!-- 分数按档位色上色：极高=红 / 较高=黄 / 中等=蓝 / 较低=灰，
+                     与左侧档位色条、档位标签同一套颜色。 -->
                 <span class="score-num">{{ suspectScore(scoreOf(r)) }}</span>
                 <span class="score-band">{{ scoreBand(suspectScore(scoreOf(r))) }}</span>
                 <span v-if="useRangeScore" class="score-scope">本段</span>
@@ -230,6 +230,7 @@ import {
   levelHint,
   suspectScore,
   scoreBand,
+  scoreTone,
   cumulativeFacts,
   rangeFacts,
   mainReason,
@@ -795,8 +796,10 @@ watch(() => props.nickname, init, { immediate: true })
   border-color: #333;
 }
 .card-bar {
-  width: 3px;
+  /* 3px 在深色卡片上几乎看不出颜色，4px 才有「这是一条色带」的观感 */
+  width: 4px;
   flex: none;
+  border-radius: 2px 0 0 2px;
 }
 .card-body {
   flex: 1;
@@ -828,6 +831,32 @@ watch(() => props.nickname, init, { immediate: true })
 .score-band {
   font-size: var(--fs-label);
   color: var(--c-text-3);
+}
+
+/* 分数色阶：与档位色同一套，一眼看出程度 */
+.score.tone-alarm .score-num {
+  color: var(--c-alarm);
+}
+.score.tone-alarm .score-band {
+  color: var(--c-alarm);
+  opacity: 0.85;
+}
+.score.tone-watch .score-num {
+  color: var(--c-watch);
+}
+.score.tone-watch .score-band {
+  color: var(--c-watch);
+  opacity: 0.85;
+}
+.score.tone-prelim .score-num {
+  color: var(--c-prelim);
+}
+.score.tone-prelim .score-band {
+  color: var(--c-prelim);
+  opacity: 0.85;
+}
+.score.tone-muted .score-num {
+  color: var(--c-text-2);
 }
 .former {
   font-size: var(--fs-xs);

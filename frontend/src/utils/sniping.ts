@@ -60,6 +60,25 @@ export function suspectScore(llr: number): number {
   return Math.min(100, Math.round(100 * (1 - Math.exp(-llr / 20))))
 }
 
+/**
+ * 可疑度 → 色阶名（用于卡片右上角的分数）。
+ *
+ * 与 scoreBand 的阈值严格对应，也用同一套档位色：
+ *   ≥78 极高 → alarm(红)
+ *   ≥53 较高 → watch(黄)
+ *   ≥30 中等 → prelim(蓝)
+ *   <30 较低 → 灰
+ *
+ * 这样「分数颜色」和「档位标签」说的是同一个东西，
+ * 不会出现分数是红、标签是蓝这种矛盾。
+ */
+export function scoreTone(score: number): string {
+  if (score >= 78) return 'alarm'
+  if (score >= 53) return 'watch'
+  if (score >= 30) return 'prelim'
+  return 'muted'
+}
+
 /** 可疑度 → 三档文字（用于卡片右上角） */
 export function scoreBand(score: number): string {
   if (score >= 78) return '极高'
