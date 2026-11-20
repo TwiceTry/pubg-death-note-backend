@@ -467,7 +467,51 @@ logs/task-*.log              任务日志
 `AdminAuthGuard`：读 `x-admin-token`，与 `ADMIN_API_TOKEN` 比对。
 只挂在管理端 controller 上，客户端接口公开。
 
-### 4.5 启动钩子
+### 4.5 进程内存与容器
+
+**三层内存，只有最外层进 cgroup 记账**：
+
+```
+heapUsed    27 MB     JS 活跃对象        ← 排查泄漏看这个
+heapTotal   33 MB     V8 堆总量
+rss        810 MB     进程驻留物理页      ← 容器 OOM 看这个
+```
+
+实测（跑完一次重建后）：`heapUsed` 早就掉到 27MB，RSS 却停在 810MB。
+`/proc/<pid>/smaps_rollup` 显示其中 **Anonymous 741MB** —— 不是 V8 堆，
+是 **glibc malloc 的 arena** 缓存下来的空闲块。
+
+**为什么不自动归还**：程序 `malloc(30MB)` → glibc 向内核要页；`free()` 时
+glibc 只把块标记为空闲留在自己手里，下次分配直接复用。归还 OS 要付
+`munmap` + 缺页异常的代价，glibc 默认选择留着。而这里的大块分配很密集
+（每场遥测 gunzip 2MB → 30MB Buffer，3450 场），arena 很快就涨到几百 MB。
+
+**三个环境变量（已写进 Dockerfile）**：
+
+```dockerfile
+ENV MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=131072 \
+    MALLOC_TRIM_THRESHOLD_=131072
+```
+
+| 变量 | 作用 |
+|---|---|
+| `ARENA_MAX=2` | 多线程各自 arena 是碎片主因，限到 2 |
+| `MMAP_THRESHOLD=131072` | **最关键**：128KB 以上一律走 mmap。默认 glibc 会**动态抬高**这个阈值——第一次 free 一个 30MB 块后，阈值被抬到 30MB 以上，后续同尺寸分配改走 `brk`，free 后就不归还了 |
+| `TRIM_THRESHOLD=131072` | 堆顶空闲超 128KB 就收缩 |
+
+**实测对比（同样负载）**：
+
+| | 无参数 | 有参数 |
+|---|---|---|
+| 峰值 | 815MB（跑完就停在那） | 1349MB |
+| 90 秒后 | 815MB，不回落 | **428MB（归还 72%）** |
+
+**峰值注意**：单场重解析/增量时，遥测解压 + 算法状态反序列化会让 RSS
+冲到 1.3~1.4GB。**容器内存限制低于 1.5GB 会在跑任务时被 OOM killer 干掉**，
+建议 `mem_limit: 2g` 或限制任务并发。
+
+### 4.6 启动钩子
 
 | 服务 | 做什么 |
 |---|---|

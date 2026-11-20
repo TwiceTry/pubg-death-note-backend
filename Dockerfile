@@ -75,6 +75,23 @@ ENV TZ=Asia/Shanghai
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# glibc 的内存归还策略。
+#
+# 容器里 cgroup 按 **RSS** 记账，而 process.memoryUsage() 里的 heapUsed
+# 只统计 JS 对象 —— 实测跑完一次重解析后 heapUsed 27MB、RSS 810MB，
+# 中间那 780MB 是 glibc malloc arena 缓存下来的空闲块，不会被自动归还。
+# 不管的话，容器内存限制会被这些「已释放但没还给系统」的页吃满。
+#
+#   ARENA_MAX=2            多线程各自 arena 是碎片主因，限到 2
+#   MMAP_THRESHOLD=131072  128KB 以上一律走 mmap（默认会动态抬高阈值，
+#                          导致 30MB 的 buffer 反而走 brk、free 后不归还）
+#   TRIM_THRESHOLD=131072  堆顶空闲超 128KB 就收缩
+#
+# 实测（单场重解析后）：峰值 1349MB → 90 秒后回落到 428MB（归还 72%）。
+ENV MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=131072 \
+    MALLOC_TRIM_THRESHOLD_=131072
+
 # 宿主机挂载：数据库、日志、遥测数据
 VOLUME ["/app/data", "/app/logs", "/app/game-data"]
 

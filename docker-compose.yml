@@ -5,10 +5,19 @@ services:
     restart: unless-stopped
     ports:
       - "3000:3000"
+    # ⚠️ 内存限制参考（按需开启）：
+    #     峰值出现在「重解析 / 增量」时——单场遥测解压 + 算法状态反序列化，
+    #     实测单场重解析峰值 1.3~1.4GB，回落后 400MB 左右。
+    #     限制低于 1.5GB 会在跑任务时被 OOM killer 干掉。
+    #     mem_limit: 2g
     environment:
       - NODE_ENV=production
       - TZ=Asia/Shanghai
       - PORT=3000
+      # glibc 内存归还（镜像里也有，这里显式写一遍便于审阅）
+      - MALLOC_ARENA_MAX=2
+      - MALLOC_MMAP_THRESHOLD_=131072
+      - MALLOC_TRIM_THRESHOLD_=131072
       - DATABASE_URL=file:/app/data/dev.db
       - DATABASE_MAX_CONNECTIONS=10
       - QUEUE_CONCURRENCY=5
