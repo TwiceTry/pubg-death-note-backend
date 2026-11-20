@@ -867,23 +867,26 @@ watch(() => props.nickname, init, { immediate: true })
   white-space: nowrap;
 }
 .card-reason {
-  margin-top: 5px;
-  font-size: var(--fs-body-sm);
-  color: #c8c8c8;
-  line-height: 1.5;
+  margin-top: 6px;
+  /* 主因是这张卡最该被读到的一句话，比事实行大一档 */
+  font-size: var(--fs-body);
+  color: #d2d2d2;
+  line-height: 1.55;
 }
 .fact-row {
   display: flex;
   align-items: baseline;
   gap: 8px;
   margin-top: 4px;
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+  /* 12px 在深色卡片上读着费劲，提到 13px（与主因只差一档） */
+  font-size: var(--fs-body-sm);
+  line-height: 1.55;
 }
 .fact-label {
   flex: none;
-  width: 28px;
+  width: 30px;
   color: var(--c-text-3);
+  line-height: inherit;
 }
 .fact-list {
   color: #b5b5b5;
