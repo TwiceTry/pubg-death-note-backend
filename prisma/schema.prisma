@@ -416,3 +416,72 @@ model ApiKey {
   @@index([enabled])
   @@map("api_keys")
 }
+
+/// 狙击分析的算法运行状态（每人一行）。
+///
+/// 替代原来的 `game-data/analysis-state/<targetId>.state.gz`（21MB gzip /
+/// 258MB JSON）。那个方案每场都要把**全部** 21.5 万嫌疑人反序列化再序列化，
+/// 峰值 RSS 1.3GB、单场 2 秒；而一场比赛只涉及约 46~100 个嫌疑人。
+///
+/// 改成表之后每场只读写这几十行 —— 磁盘总量仍在 250MB 量级，
+/// 但 IO 从 516MB/场降到约 100KB/场，内存峰值降到几 MB。
+///
+/// `state` 存完整的 SuspectState JSON 而不是拆成 40 个列：
+///   · 算法字段还在演进，拆列意味着每加一个字段就要迁移一次
+///   · 这里不需要按字段查询（对外查询走 sniper_suspects 物化表）
+///   · 单行约 1KB，按行读取的成本可以忽略
+/// 冗余出几个列只是为了批量操作（会话清零、按活跃度过滤），
+/// 与 JSON 内的同名字段保持一致。
+model SniperSuspectState {
+  targetId      Int
+  suspectUserId String
+
+  /// 完整 SuspectState 的 JSON
+  state String
+
+  /// 冗余列：供批量 UPDATE / 过滤，值来自 state 内的同名字段
+  matches         Int   @default(0)
+  specMatches     Int   @default(0)
+  llr             Float @default(0)
+  sessionMatches  Int   @default(0)
+  sessionContacts Int   @default(0)
+  lastSeenAt      Int
+
+  @@id([targetId, suspectUserId])
+  @@index([targetId])
+  @@index([targetId, specMatches])
+  @@map("sniper_suspect_state")
+}
+
+/// 检测器的全局状态（每 target 一行），配合 sniper_suspect_state 使用。
+///
+/// 原来这些字段都在 state.gz 的顶层（processed / sessionId / lastMatchAt /
+/// clockAt / ingested），现在拆到这里。ingested（已处理 matchId 集合）
+/// 单独放 sniper_ingested 表 —— 3450 个 uuid 存 JSON 的话每场要重写 124KB，
+/// 而按行 INSERT 只有几十字节。
+model SniperDetectorStats {
+  targetId    Int  @id
+  /// 已处理场次序号
+  processed   Int  @default(0)
+  /// 当前时段 id（换时段时整表 sessionCount 清零）
+  sessionId   Int  @default(0)
+  lastMatchAt Int?
+  /// 状态时钟：最近一次处理的对局时间（衰减基准）
+  clockAt     Int?
+  /// 注意：这里不能用 @updatedAt —— 写入走的是原生 SQL，
+  /// Prisma 的自动填充只在 ORM 的 create/update 上生效，
+  /// 原生 INSERT 会因 NOT NULL 而失败（实测报 code 1299）。
+
+  @@map("sniper_detector_stats")
+}
+
+/// 已 ingest 的 matchId（幂等去重）。
+///
+/// detector 内部用 Set 判断「这场处理过没有」，表方案下改成一次主键查询。
+model SniperIngested {
+  targetId Int
+  matchId  String
+
+  @@id([targetId, matchId])
+  @@map("sniper_ingested")
+}

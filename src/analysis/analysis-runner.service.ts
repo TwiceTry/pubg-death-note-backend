@@ -31,7 +31,19 @@ export class AnalysisRunnerService implements OnModuleInit, OnModuleDestroy {
   private readonly queued = new Set<string>();
   private runningAsync = 0;
 
-  private readonly MAX_ASYNC_CONCURRENCY = 2;
+  /**
+   * 异步模块的并发数。
+   *
+   * 从 2 降到 1：状态存储从「每场写一个 gz 文件」改成「每场写 DB 行」之后，
+   * 每场的事务里多了 sniper_suspect_state 的多行 UPSERT 和 detector_stats，
+   * 事务变长、持锁更久。SQLite 是单写者，两个 ingest 并发时
+   * parseAndSaveKillEvents 的大事务会开始报 P1008（数据库超时），
+   * 最终把进程带崩。
+   *
+   * 重建本来就是顺序的（3606 场无失败），串行化不影响正确性，
+   * 只是并发收益本来就不大（单场主要成本是遥测解压，不是写库）。
+   */
+  private readonly MAX_ASYNC_CONCURRENCY = 1;
   private readonly MAX_QUEUE_SIZE = 120;
   private readonly SWEEP_INTERVAL_MS = 30_000;
   private readonly MAX_ATTEMPTS = 3;
@@ -127,7 +139,10 @@ export class AnalysisRunnerService implements OnModuleInit, OnModuleDestroy {
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
         results.push({ name: a.name, ok: false, ms: Date.now() - t0, error: msg });
-        this.logger.warn(`[分析管线] ${a.name} 失败（不影响主流程）：${msg}`);
+        // 带上调用栈：Prisma 的参数错误常常只有 "Code: N/A / Message: N/A"，
+        // 不打印栈就不知道是哪条查询炸的。
+        const stack = ((e as Error)?.stack ?? '').split('\n').slice(1, 5).join(' | ');
+        this.logger.warn(`[分析管线] ${a.name} 失败（不影响主流程）：${msg}${stack ? ' @ ' + stack : ''}`);
       }
     }
 

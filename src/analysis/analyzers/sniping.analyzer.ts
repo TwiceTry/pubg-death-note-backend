@@ -115,13 +115,26 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     if (!targets.length) return;
 
     for (const t of targets) {
-      const r = await this.sniping.ingestMatch({
-        userId: t.userId,
-        nickname: t.nickname,
-        matchId: ctx.matchId,
-        telemetryEvents: ctx.telemetryEvents,
-        playedAt: ctx.playedAt,
-      });
+      let r;
+      try {
+        r = await this.sniping.ingestMatch({
+          userId: t.userId,
+          nickname: t.nickname,
+          matchId: ctx.matchId,
+          telemetryEvents: ctx.telemetryEvents,
+          playedAt: ctx.playedAt,
+        });
+      } catch (e) {
+        // 把「哪个 target / 哪一场 / 完整错误」打出来。
+        // Prisma 的 raw query 参数错误只给 Code/Message = N/A，
+        // 不在这层补上下文就完全无法定位。
+        this.logger.error(
+          `[狙击] ingest 失败 match=${ctx.matchId.slice(0, 8)} target=${t.nickname}(${t.userId}) ` +
+            `events=${ctx.telemetryEvents?.length ?? 0} :: ${(e as Error)?.message} ` +
+            `|| stack=${((e as Error)?.stack ?? '').split('\n').slice(1, 3).join(' | ')}`,
+        );
+        throw e;
+      }
       if (r.transitions.length) {
         this.logger.log(
           `[狙击] ${t.nickname} 分析后档位变化：` +

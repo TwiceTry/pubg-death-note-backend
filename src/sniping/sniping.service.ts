@@ -5,6 +5,7 @@ import { dirname, join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 import { OnlineDetector } from './core/online';
+import { loadSuspectStates, buildSaveSuspectStatesOps, buildSaveDetectorStatsOp, loadDetectorStats, isMatchIngested, markMatchIngested, clearSuspectStates, clearIngested } from './suspect-state.store';
 import type { SuspectSnapshot, OnlineState } from './core/online';
 import type { SprtConfig } from './core/sprt';
 import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
@@ -55,7 +56,13 @@ export class SnipingService {
     this.batchMode = v;
   }
 
-  /** 手工把内存状态落盘（批量模式下由调用方定期调用） */
+  /**
+   * 手工刷新进度计数。
+   *
+   * 状态行（sniper_suspect_state）已经按场写完了，这里只需要同步
+   * processed / lastIngestAt —— 保留方法是因为调用方（重建、增量）会定期调它
+   * 来刷新界面上的进度。
+   */
   async flushState(targetId: number) {
     const det = this.detectors.get(targetId);
     if (!det) return;
@@ -63,12 +70,6 @@ export class SnipingService {
       where: { id: targetId },
       data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
     });
-    // level 1：压缩率降到约 6x（22MB → 38MB），但压缩耗时降到 1/4。
-    // 状态文件只在启动时读一次，写却是每批一次，所以宁可文件大也不要在写路径上耗时间。
-    this.writeStateFile(
-      targetId,
-      gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8'), { level: 1 }),
-    );
   }
 
   /**
@@ -244,7 +245,10 @@ export class SnipingService {
     removed.suspects = su.count;
     removed.transitions = tr.count;
 
-    // 状态文件 + 遗留的 stateBlob 一起清
+    // 状态行 / 幂等集合 / 全局计数 / 遗留的 gz 文件，一起清干净
+    await clearSuspectStates(this.prisma, targetId);
+    await clearIngested(this.prisma, targetId);
+    await this.prisma.rawExecute(`DELETE FROM sniper_detector_stats WHERE targetId = ?`, targetId);
     this.removeStateFile(targetId);
     await this.prisma.sniperTarget.update({
       where: { id: targetId },
@@ -666,7 +670,13 @@ export class SnipingService {
     return row?.processedMatches ?? 0;
   }
 
-  /** 从 stateBlob 恢复检测器；首次调用时创建空状态 */
+  /**
+   * 取（或创建）检测器。
+   *
+   * 状态不再整体从文件恢复：suspects 留空，由 ingestMatch 每场按需加载
+   * 本场涉及的几十上百人（见 suspect-state.store.ts 的说明）。
+   * 这里只恢复全局计数（processed / sessionId / lastMatchAt / clockAt）。
+   */
   private async detector(targetId: number): Promise<OnlineDetector> {
     const cached = this.detectors.get(targetId);
     if (cached) {
@@ -674,41 +684,26 @@ export class SnipingService {
       return cached;
     }
 
-    // 不 select stateBlob：旧数据里它还有 21MB，不该为了一次恢复就把它读出来
     const row = await this.prisma.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true, nickname: true },
     });
     if (!row) throw new Error(`SniperTarget ${targetId} 不存在`);
 
-    let det: OnlineDetector;
-    const fileBuf = this.readStateFile(targetId);
-    if (fileBuf) {
-      const state = JSON.parse(gunzipSync(fileBuf).toString('utf-8')) as OnlineState;
-      det = new OnlineDetector(state);
-    } else {
-      // 兼容：库里可能还有老格式的 stateBlob，读到后顺手迁到文件并清空列
-      const legacy = await this.prisma.sniperTarget.findUnique({
-        where: { id: targetId },
-        select: { stateBlob: true },
-      });
-      if (legacy?.stateBlob && legacy.stateBlob.length) {
-        const buf = Buffer.from(legacy.stateBlob);
-        det = new OnlineDetector(
-          JSON.parse(gunzipSync(buf).toString('utf-8')) as OnlineState,
-        );
-        this.writeStateFile(targetId, buf);
-        await this.prisma.sniperTarget.update({
-          where: { id: targetId },
-          data: { stateBlob: null },
-        });
-      } else {
-        det = OnlineDetector.create(row.userId, row.nickname, DEFAULT_CFG, {
-          halflifeDays: 30,
-          nearM: NEAR_M,
-        });
-      }
+    const det = OnlineDetector.create(row.userId, row.nickname, DEFAULT_CFG, {
+      halflifeDays: 30,
+      nearM: NEAR_M,
+    });
+
+    const stats = await loadDetectorStats(this.prisma, targetId);
+    if (stats) {
+      det.state.processed = stats.processed;
+      det.state.sessionId = stats.sessionId;
+      det.state.lastMatchAt = stats.lastMatchAt;
+      det.state.clockAt = stats.clockAt;
     }
+    // suspects 故意留空：每场只把本场的人装进来，算完就写回并清掉
+
     // 超上限先淘汰最久没访问的（detectorAccess 记的是访问时间）
     while (this.detectors.size >= this.DETECTORS_MAX) {
       let victim: number | null = null;
@@ -746,7 +741,8 @@ export class SnipingService {
     const target = await this.ensureTarget(params.userId, params.nickname);
     const det = await this.detector(target.id);
 
-    if (det.hasIngested(params.matchId)) {
+    // 幂等：原来查 detector 内存里的 Set，现在查 sniper_ingested 表
+    if (await isMatchIngested(this.prisma, target.id, params.matchId)) {
       return { processed: false, reason: 'already-ingested', events: 0, transitions: [] };
     }
 
@@ -786,6 +782,12 @@ export class SnipingService {
     // 旧昵称：undefined 表示首次接触（要落一条历史），有值且不同表示改名
     const prevNickname = new Map(prev.map((r) => [r.suspectUserId, r.nickname]));
 
+    // 只把本场同场者装进检测器。ingest 内部对他们做 matches++ / 各类计数累积，
+    // 涉及的永远是这批人（除了时段切换 —— 那里已改为惰性判断，不再全量遍历）。
+    const sameMatchPids = [...signals.names.keys()].filter((p) => p !== params.userId);
+    const loaded = await loadSuspectStates(this.prisma, target.id, sameMatchPids);
+    det.state.suspects = Object.fromEntries(loaded);
+
     const events = det.ingest(signals, params.playedAt, params.matchId, { spec, contacts });
 
     // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
@@ -794,6 +796,10 @@ export class SnipingService {
 
     // 逐场证据（全量）：只记"贴近过"的人，字段足以离线复算
     await this.persistEvidence(target.id, spec, contacts, params.matchId, params.playedAt);
+
+    // 状态行已由 persist 写回，这里标记本场已处理并释放本场对象
+    await markMatchIngested(this.prisma, target.id, params.matchId);
+    det.state.suspects = {};
 
     return { processed: true, events: events.length, transitions };
   }
@@ -898,25 +904,37 @@ export class SnipingService {
       );
     }
 
-    // 计数走事务（和证据保持一致）；状态快照写文件，在事务提交之后做。
-    // 顺序不能反：文件超前于数据库时崩溃，会导致「状态认为算过了、证据却没写」。
-    const stateOps = this.batchMode
-      ? []
-      : [
-          this.prisma.sniperTarget.update({
-            where: { id: targetId },
-            data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
-          }),
-        ];
+    // 计数走事务（和 suspects/证据保持一致）
+    const stateOps = [
+      this.prisma.sniperTarget.update({
+        where: { id: targetId },
+        data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
+      }),
+    ];
 
-    // 一次事务提交：suspects + transitions + 昵称历史 (+ stateBlob)
-    const batch = [...ops, ...transOps, ...nicknameOps, ...stateOps];
+    // 算法状态也并进**同一个事务**。
+    //
+    // 原来是 gzip 整个 state 落一个文件；现在只写本场这几十上百人。
+    // 但不能写成独立事务：SQLite 单写者，每多一个写事务就多一次抢锁 ——
+    // 实测拆成独立事务后，并发 ingest 时 parseAndSaveKillEvents 的大事务
+    // 立刻开始报 `database is locked`。
+    //
+    // 进同一事务还有个好处：状态行与 suspects/证据原子提交，
+    // 不会出现「状态认为算过了、证据却没写」。
+    const stateWriteOps = buildSaveSuspectStatesOps(
+      this.prisma.client,
+      targetId,
+      Object.values(det.state.suspects),
+    );
+    const statsOp = buildSaveDetectorStatsOp(this.prisma.client, targetId, {
+      processed: det.state.processed,
+      sessionId: det.state.sessionId,
+      lastMatchAt: det.state.lastMatchAt,
+      clockAt: det.state.clockAt,
+    });
+
+    const batch = [...ops, ...transOps, ...nicknameOps, ...stateOps, ...stateWriteOps, statsOp];
     if (batch.length) await this.prisma.$transaction(batch);
-
-    // 事务成功后再落状态文件（批量模式由 flushState 负责）
-    if (!this.batchMode) {
-      this.writeStateFile(targetId, gzipSync(Buffer.from(JSON.stringify(det.state), 'utf-8')));
-    }
 
     // 首末时间需取"最早/最晚"，不能简单用当前场覆盖（对局可能乱序到达）
     const pidsInBatch = touched.map((x) => x.userId);

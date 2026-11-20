@@ -740,11 +740,17 @@ export class OnlineDetector {
     // ---------- 时段切分（迟到场次不改变时钟，只并入最近时段） ----------
     if (!late) {
       if (s.lastMatchAt === null || now - s.lastMatchAt > s.gapMinutes * 60_000) {
+        // 只推进全局时段号，**不再遍历所有嫌疑人清零**。
+        //
+        // 原来这里要 for (Object.values(s.suspects)) —— 21.5 万个对象。
+        // 改成「取用时惰性判断」：每个嫌疑人自己的 state.sessionId 记着
+        // 上次活跃在哪个时段，见下方 st.sessionId !== s.sessionId 的处理。
+        //
+        // 等价性：某人换时段后若再不出现，他的 session 计数留在原值；
+        // 下次出现时先被清零再 +1，结果与「当时全量清零」一致。
+        // 而 snapshot 本来就按 matchTimes 重算会话统计（与顺序无关），
+        // 增量值只服务 ingest 期间的 candidate 判定。
         s.sessionId++;
-        for (const st of Object.values(s.suspects)) {
-          st.sessionMatches = 0;
-          st.sessionContacts = 0;
-        }
       }
       s.lastMatchAt = now;
       s.clockAt = now;
@@ -838,6 +844,14 @@ export class OnlineDetector {
           firstAlarmDate: null,
         };
       if (!existed) s.suspects[pid] = st;
+
+      // 时段切换的惰性处理：这个嫌疑人上次活跃在旧时段，先清零会话计数。
+      // 新建的 st 已经带当前 sessionId，不会触发。
+      if (st.sessionId !== s.sessionId) {
+        st.sessionMatches = 0;
+        st.sessionContacts = 0;
+        st.sessionId = s.sessionId;
+      }
 
       // 先衰减推进，再叠加本场证据（顺序很重要）
       this.bringForward(st, now);
