@@ -528,7 +528,9 @@ export class SnipingService {
         top1: true,
         joint: true,
         playedAt: true,
-        suspect: { select: { nickname: true, level: true, llr: true, suspectUserId: true, specMatches: true } },
+        // matches 要一起返回：前端卡片显示「累计同场 N 次」，
+        // 用 specMatches（其中有贴近的）会和详情页的「同场 2 场（1 场贴近过）」矛盾。
+        suspect: { select: { nickname: true, level: true, llr: true, suspectUserId: true, specMatches: true, matches: true } },
       },
     });
     if (!rows.length) return null;
@@ -562,6 +564,7 @@ export class SnipingService {
         level: r.suspect.level,
         llr: r.suspect.llr,
         specMatches: r.suspect.specMatches,
+        matches: r.suspect.matches,
         targetSec: Math.round(r.targetSec),
         medianDist: r.medianDist === null ? null : Math.round(r.medianDist),
         damage: Math.round(r.damage),

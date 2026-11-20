@@ -189,7 +189,10 @@ export interface SnipingMatchSuspect {
   /** 历史累计档位 */
   level: string
   llr: number
+  /** 其中有贴近的场次 */
   specMatches: number
+  /** 总同场次数（卡片上的「累计同场 N 次」用这个） */
+  matches?: number
   targetSec: number
   medianDist: number | null
   damage: number
