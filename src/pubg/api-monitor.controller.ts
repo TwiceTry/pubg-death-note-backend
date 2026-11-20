@@ -18,6 +18,7 @@ import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import { cache } from '../common/cache.utils';
+import { SnipingService } from '../sniping/sniping.service';
 
 /**
  * PUBG API 监控。
@@ -36,6 +37,7 @@ export class ApiMonitorController {
     private readonly pubgApi: PubgApiService,
     private readonly statsService: ApiStatsService,
     private readonly detailService: ApiRequestDetailService,
+    private readonly sniping: SnipingService,
   ) {}
 
   /**
@@ -121,6 +123,8 @@ export class ApiMonitorController {
         maxEntries: cache.stats().maxEntries,
         maxBytesMB: mb(cache.stats().maxBytes),
       },
+      sniping: this.sniping.memoryStats(),
+      limits: { detectors: 8, rangeCache: 16 },
       uptimeSec: Math.round(process.uptime()),
     };
   }

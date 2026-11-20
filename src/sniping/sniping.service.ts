@@ -13,6 +13,7 @@ import { computeCoAliveSpec } from './core/coalive';
 import { computeMatchContacts, p0Top1, postLlr, LLR_ALARM, LLR_WATCH } from './core/online';
 import type { MatchContact } from './core/online';
 import type { SpecSig } from './core/coalive';
+import { estimateSize } from '../common/cache.utils';
 
 /** 默认 SPRT 配置（与 research 侧一致） */
 const DEFAULT_CFG: SprtConfig = { p0: 0.15, p1: 0.5, alpha: 0.005, beta: 0.1 };
@@ -128,6 +129,26 @@ export class SnipingService {
   }
 
   /** targetId(DB) -> 检测器（惰性从 stateBlob 恢复） */
+  /**
+   * 内存闸门。
+   *
+   * 这三个 Map 原来都只有「按时间清理」，没有容量上限 —— 只要构造出足够多的
+   * 不同参数组合（不同 from/to/level、不同 target），就能一直堆下去。
+   * 实测死亡笔记那条（SimpleCache）打 12 个不同日期区间涨 43MB 且不回落，
+   * 这里同理，只是单条更小、更不容易被察觉。
+   */
+  /** 榜单查询缓存：最多几条（单条可能几百 KB） */
+  private readonly RANGE_CACHE_MAX = 16;
+  /** 榜单查询缓存：估算总字节上限 */
+  private readonly RANGE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+  /**
+   * 检测器实例上限。
+   *
+   * 每个 OnlineDetector 持有该 target 的完整算法状态（几十万嫌疑人），
+   * 常驻几个是合理的，十几个就要考虑是不是在乱换 target 了。
+   */
+  private readonly DETECTORS_MAX = 8;
+
   private readonly detectors = new Map<number, OnlineDetector>();
 
   constructor(private readonly prisma: PrismaService) {
@@ -688,6 +709,21 @@ export class SnipingService {
         });
       }
     }
+    // 超上限先淘汰最久没访问的（detectorAccess 记的是访问时间）
+    while (this.detectors.size >= this.DETECTORS_MAX) {
+      let victim: number | null = null;
+      let oldest = Infinity;
+      for (const [id, at] of this.detectorAccess) {
+        if (id === targetId) continue;
+        if (at < oldest) {
+          oldest = at;
+          victim = id;
+        }
+      }
+      if (victim === null) break;
+      this.detectors.delete(victim);
+      this.detectorAccess.delete(victim);
+    }
     this.detectors.set(targetId, det);
     return det;
   }
@@ -1149,7 +1185,7 @@ export class SnipingService {
       },
     })) as Array<Record<string, any>>;
     if (!suspects.length) {
-      this.rangeCache.set(key, { at: Date.now(), rows: [] });
+      this.setRangeCache(key, []);
       return [];
     }
 
@@ -1185,7 +1221,7 @@ export class SnipingService {
     }
 
     if (!ev.length) {
-      this.rangeCache.set(key, { at: Date.now(), rows: [] });
+      this.setRangeCache(key, []);
       return [];
     }
 
@@ -1286,12 +1322,59 @@ export class SnipingService {
         };
       });
     out.sort((x: Record<string, any>, y: Record<string, any>) => (y.llr || 0) - (x.llr || 0));
-    this.rangeCache.set(key, { at: Date.now(), rows: out });
+    this.setRangeCache(key, out);
     return out;
   }
 
   /** 时间段查询的 60 秒缓存（status 与 board 会各请求一次） */
-  private rangeCache = new Map<string, { at: number; rows: Array<Record<string, any>> }>();
+  private rangeCache = new Map<string, { at: number; rows: Array<Record<string, any>>; bytes: number }>();
+
+  /**
+   * 写入榜单查询缓存，带条数与字节双重上限。
+   *
+   * `at` 同时用于 TTL（60 秒）和淘汰顺序 —— 这里不做「命中即刷新 at」，
+   * 因为 TTL 是从**计算完成**那一刻开始的，命中刷新会让热 key 永不失效，
+   * 分析结果更新后还会一直返回旧榜单。
+   */
+  /** 供 /pubg/api/memory 读取的内部占用 */
+  memoryStats(): { rangeCacheEntries: number; rangeCacheMB: number; detectors: number } {
+    let bytes = 0;
+    for (const v of this.rangeCache.values()) bytes += v.bytes;
+    return {
+      rangeCacheEntries: this.rangeCache.size,
+      rangeCacheMB: Math.round((bytes / 1024 / 1024) * 10) / 10,
+      detectors: this.detectors.size,
+    };
+  }
+
+  private setRangeCache(key: string, rows: Array<Record<string, any>>): void {
+    const size = estimateSize(rows);
+
+    // 已经存在同 key 时先删，避免 size 重复计算
+    this.rangeCache.delete(key);
+
+    while (this.rangeCache.size > 0) {
+      let total = size;
+      for (const v of this.rangeCache.values()) total += v.bytes;
+      const overCount = this.rangeCache.size >= this.RANGE_CACHE_MAX;
+      const overBytes = total > this.RANGE_CACHE_MAX_BYTES;
+      if (!overCount && !overBytes) break;
+
+      // 淘汰最旧的一条
+      let victim: string | null = null;
+      let oldest = Infinity;
+      for (const [k, v] of this.rangeCache) {
+        if (v.at < oldest) {
+          oldest = v.at;
+          victim = k;
+        }
+      }
+      if (!victim) break;
+      this.rangeCache.delete(victim);
+    }
+
+    this.rangeCache.set(key, { at: Date.now(), rows, bytes: size });
+  }
 
   /**
    * 范围内各档位的人数（一条 SQL，不搬 evidence）。

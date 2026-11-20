@@ -397,6 +397,17 @@ sniping.service.rangeCache   时间段查询 60 秒缓存（status 与 board 共
 | 容量上限 | `maxEntries=16` / `maxBytes=32MB` | 超了按 LRU 淘汰 |
 | 定时清理 | 每 60 秒 `sweep()` | 兜住「没人再访问」的过期项 |
 
+`sniping.service` 里三个常驻 Map 也上了闸门：
+
+| Map | 上限 | 清理 |
+|---|---|---|
+| `rangeCache`（榜单查询结果） | 16 条 / 32MB | 60 秒定时，120 秒空闲淘汰 |
+| `detectors`（算法状态，几十万嫌疑人/个） | 8 个 | 120 秒定时，600 秒空闲淘汰 |
+| `detectorAccess` | 随 `detectors` | 同上 |
+
+`detectors` 的上限不是防攻击，是防「乱换 target」——每个实例持有完整算法
+状态，常驻两三个合理，十几个就该查是不是有问题了。
+
 原来的实现只**在 `get()` 时惰性删过期项**，意味着一个 key 一旦没人再访问，
 它的过期数据就永远留在内存里。而死亡笔记缓存一条 1.6MB —— 实测打 12 个
 不同日期区间，heapUsed 从 25.8MB 涨到 69.2MB，**再等 3 分钟也不回落**。

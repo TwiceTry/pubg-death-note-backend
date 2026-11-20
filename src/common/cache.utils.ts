@@ -149,7 +149,7 @@ export class SimpleCache {
  * 每写一次缓存就多跑一次序列化，得不偿失）。这里按字段递归累加，
  * 只求量级正确，用来做容量判断。
  */
-function estimateSize(value: unknown, depth = 0): number {
+export function estimateSize(value: unknown, depth = 0): number {
   if (value === null || value === undefined) return 8;
   if (depth > 6) return 64;
   switch (typeof value) {

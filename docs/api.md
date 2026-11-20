@@ -1365,6 +1365,12 @@ GET /pubg/api/memory
       "maxEntries": 16,
       "maxBytesMB": 32
     },
+    "sniping": {
+      "rangeCacheEntries": 16,
+      "rangeCacheMB": 8.7,
+      "detectors": 2
+    },
+    "limits": { "detectors": 8, "rangeCache": 16 },
     "uptimeSec": 812
   }
 }
@@ -1377,6 +1383,9 @@ GET /pubg/api/memory
 | `external` / `arrayBuffers` | Buffer / TypedArray 占的堆外内存 |
 | `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
 | `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
+| `sniping.rangeCacheEntries` | 榜单查询缓存条数（上限 16） |
+| `sniping.rangeCacheMB` | 榜单查询缓存估算体积（上限 32MB） |
+| `sniping.detectors` | 常驻的算法检测器实例数（上限 8） |
 
 > 单位都是 MB（保留一位小数）。
 
