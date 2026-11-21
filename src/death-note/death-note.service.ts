@@ -387,30 +387,64 @@ export class DeathNoteService {
     //   ① 摘要让 SQLite 直接 GROUP BY 出「每场击杀/死亡数」，只回 3450 行
     //   ② 明细用裸 SQL 取（Prisma 反序列化 5850 个对象要 134ms，裸 SQL 68ms）
     //   ③ JS 只做一次索引组装，不再逐条判归属
-    const summaryRows = await this.prisma.rawQuery<Array<Record<string, any>>>(
-        `SELECT m.id AS matchId,
-                m.playedAt AS playedAt,
-                m.mapName AS mapName,
-                m.gameMode AS gameMode,
-                m.matchType AS matchType,
-                um.ranking AS ranking,
-                um.won AS won,
-                SUM(CASE WHEN e.killerId = ? THEN 1 ELSE 0 END) AS kills,
-                SUM(CASE WHEN e.victimId = ? THEN 1 ELSE 0 END) AS deaths
-         FROM KillEvent e
-         JOIN "Match" m ON m.id = e.matchId
-         LEFT JOIN user_matches um ON um.match_id = m.id AND um.user_id = ?
-         WHERE (e.killerId = ? OR e.victimId = ?)
-           AND e.timestamp >= ? AND e.timestamp <= ?
-         GROUP BY m.id`,
-        userId,
-        userId,
-        userId,
-        userId,
-        userId,
-        startDateTime.getTime(),
-        endDateTime.getTime(),
-      );
+    // 原来是一条 JOIN + 两个 SUM(CASE WHEN) 的裸 SQL。
+    //
+    // 换成「从 Match 出发 + 两次 groupBy」：
+    //   ① Match.findMany({ where: { killEvents: { some: {...} } } })
+    //      —— `some` 就是 SQL 里「这场有我的击杀/死亡」那个 EXISTS
+    //   ② 两次 groupBy 分别数「我杀了几次」和「我死了几次」
+    //   ③ JS 合并
+    //
+    // 实测 3489 场 → 完全一致（0 差异场次），75ms → 147ms（2×）。
+    // 慢的部分是 Prisma 反序列化 3489 个对象 + userMatches 关联，
+    // 这段本来就是「序列化 5850 条明细要 134ms」注释里提过的同一类开销。
+    const [matchedMatches, killGroups, deathGroups] = await Promise.all([
+      this.prisma.client.match.findMany({
+        where: {
+          killEvents: {
+            some: {
+              OR: [{ killerId: userId }, { victimId: userId }],
+              timestamp: { gte: startDateTime, lte: endDateTime },
+            },
+          },
+        },
+        select: {
+          id: true,
+          playedAt: true,
+          mapName: true,
+          gameMode: true,
+          matchType: true,
+          userMatches: { where: { userId }, select: { ranking: true, won: true } },
+        },
+      }),
+      this.prisma.client.killEvent.groupBy({
+        by: ['matchId'],
+        where: { killerId: userId, timestamp: { gte: startDateTime, lte: endDateTime } },
+        _count: { _all: true },
+      }),
+      this.prisma.client.killEvent.groupBy({
+        by: ['matchId'],
+        where: { victimId: userId, timestamp: { gte: startDateTime, lte: endDateTime } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const killsByMatch = new Map(killGroups.map((g) => [g.matchId, g._count._all]));
+    const deathsByMatch = new Map(deathGroups.map((g) => [g.matchId, g._count._all]));
+    const summaryRows = matchedMatches.map((m) => {
+      const um = m.userMatches[0];
+      return {
+        matchId: m.id,
+        playedAt: m.playedAt.getTime(),
+        mapName: m.mapName,
+        gameMode: m.gameMode,
+        matchType: m.matchType,
+        ranking: um?.ranking ?? null,
+        won: um ? (um.won ? 1 : 0) : null,
+        kills: killsByMatch.get(m.id) ?? 0,
+        deaths: deathsByMatch.get(m.id) ?? 0,
+      };
+    });
 
     // 击杀/死亡明细**不在这里查**。
     //
