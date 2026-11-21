@@ -183,17 +183,29 @@ export class UserMatchService {
     const dimConds: string[] = [];
     const dimParams: any[] = [];
 
-    // playedAt 在 SQLite 里是整数毫秒，日期要按北京时间切——直接 date(playedAt)
-    // 会整体差 8 小时，跨天场次全对不上
+    // 日期要按北京时间切（直接按 UTC 切会整体差 8 小时，跨天场次全对不上）。
+    //
+    // 原来写的是 SQLite 专有语法：
+    //   date(m.playedAt / 1000, 'unixepoch', '+8 hours') >= ?
+    // PostgreSQL 没有 `date(x, 'unixepoch')` 这种调用，换库会直接语法错误。
+    //
+    // 改成「把北京日期换算成 UTC 毫秒边界」再比较 —— 语义完全等价，
+    // 而且列上没有函数包裹，将来给 playedAt 加索引也能用上。
+    //
+    //   from='2026-11-01' → playedAt >= 2026-10-31T16:00:00Z（北京 11-01 00:00）
+    //   to  ='2026-11-19' → playedAt <  2026-11-19T16:00:00Z（北京 11-20 00:00）
+    const BJ_OFFSET_MS = 8 * 60 * 60 * 1000;
+    const dayStartUtc = (d: string): number => Date.parse(`${d}T00:00:00.000Z`) - BJ_OFFSET_MS;
     const dateConds: string[] = [];
     const dateParams: any[] = [];
     if (extra.from) {
-      dateConds.push(`date(m.playedAt / 1000, 'unixepoch', '+8 hours') >= ?`);
-      dateParams.push(extra.from);
+      dateConds.push('m.playedAt >= ?');
+      dateParams.push(dayStartUtc(extra.from));
     }
     if (extra.to) {
-      dateConds.push(`date(m.playedAt / 1000, 'unixepoch', '+8 hours') <= ?`);
-      dateParams.push(extra.to);
+      // 「<= 某日」在北京时间是「< 次日 00:00」，用半开区间避免时分秒边界问题
+      dateConds.push('m.playedAt < ?');
+      dateParams.push(dayStartUtc(extra.to) + 24 * 60 * 60 * 1000);
     }
     if (extra.team) {
       // gameMode 形如 solo / squad-fpp，按前缀匹配队伍规模
