@@ -625,7 +625,71 @@ curl -X POST localhost:3000/api/v1/pubg/tasks/rebuild-sniping \
   -H "x-admin-token: $ADMIN_API_TOKEN"
 ```
 
-### 9.4 迁移注意事项
+### 9.4 时间戳列的类型规则
+
+**这个坑踩了三次**，症状都一样但每次都要重新排查：
+
+| # | 列 | 表现 |
+|---|---|---|
+| ① | `sniper_detector_stats.lastMatchAt` | 重建 3606 场，1549 场 ingest 失败 |
+| ② | `sniper_detector_stats.clockAt` | 同上 |
+| ③ | `sniper_suspect_state.lastSeenAt` | 整表 `SELECT` 报错（那列没人读，直到某次全表查询才炸） |
+
+**症状长这样**：
+
+```
+ORM  → Value 1795174043000 does not fit in an INT column, try migrating to BIGINT
+raw  → Code: N/A. Message: N/A          ← 完全看不出是类型问题
+```
+
+而且**raw query 那条的错误位置会漂移** —— 报在 `ensureTarget`、`detector` 都有，
+因为它是「读这一行失败」而不是「这条 SQL 有问题」。
+
+**判断规则**：
+
+| 存什么 | 用什么 | 说明 |
+|---|---|---|
+| **时间点**（毫秒时间戳，13 位，约 1.7e12） | `DateTime` | SQLite 里声明 DATETIME、存整数毫秒，**Prisma 按 DateTime 读，不做 32 位检查**。首选。 |
+| 时间点，但需要与算法层交换**原始毫秒数** | `BigInt` | 读出后 `Number()`（1.7e12 在安全整数内） |
+| **耗时**（毫秒数，几毫秒~几秒） | `Int` | 如 `responseTime`（实测最大 2962ms） |
+| 计数 / 自增 ID / 百分比 | `Int` | — |
+
+> 注意：SQLite 的 `INTEGER` 是 64 位，**写进去永远成功**。问题只在读的时候——
+> Prisma 按列的**声明类型**校验。所以「写入没报错」不能作为类型正确的证据。
+
+**改法**（SQLite 不支持 `ALTER COLUMN TYPE`）：
+
+```sql
+-- 1. 先删引用该列的索引（否则 DROP COLUMN 报
+--    "error in index ... after drop column: no such column"）
+DROP INDEX IF EXISTS "xxx_idx";
+
+-- 2. 重建表
+CREATE TABLE "new_x" (... "lastMatchAt" BIGINT, ...);
+INSERT INTO "new_x" SELECT ... FROM "x";
+DROP TABLE "x";
+ALTER TABLE "new_x" RENAME TO "x";
+```
+
+主键的自动索引（`sqlite_autoindex_*`）不能删。
+
+**审计脚本**：
+
+```bash
+node tools/check-timestamps.mjs
+```
+
+两件事都查：
+
+1. **schema 层** —— 名字像时间戳（`*At` / `*Time` / `*Date`）但类型是 `Int` 的字段
+   （排除 `responseTime` 这类「耗时」语义）
+2. **数据层** —— 遍历所有表的 INTEGER 列，查实际最大值有没有超 2^31-1
+
+加字段或改 schema 后跑一次，比事后排查便宜得多。
+
+---
+
+### 9.5 迁移注意事项
 
 `prisma/migrations/` 里是增量 SQL。**不要手动改库结构**——
 Prisma migrate 会检测 drift 并拒绝执行。
