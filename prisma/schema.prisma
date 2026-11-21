@@ -426,33 +426,36 @@ model ApiKey {
 /// 改成表之后每场只读写这几十行 —— 磁盘总量仍在 250MB 量级，
 /// 但 IO 从 516MB/场降到约 100KB/场，内存峰值降到几 MB。
 ///
-/// `state` 存完整的 SuspectState JSON 而不是拆成 40 个列：
-///   · 算法字段还在演进，拆列意味着每加一个字段就要迁移一次
-///   · 这里不需要按字段查询（对外查询走 sniper_suspects 物化表）
-///   · 单行约 1KB，按行读取的成本可以忽略
-/// 冗余出几个列只是为了批量操作（会话清零、按活跃度过滤），
-/// 与 JSON 内的同名字段保持一致。
+/// ## 只有三列，状态整体存 JSON
+///
+/// SuspectState 有 56 个字段（pList / matchTimes / dayStats 等），
+/// 全部拆成列意味着：
+///   · 算法每加一个字段就要迁移一次（这套算法还在演进，已经改过很多轮）
+///   · 但这里**不需要按字段查询** —— 对外查询走 sniper_suspects 物化表（24 列），
+///     这张表只在 ingest 时按 (targetId, suspectUserId) 整行读写
+///
+/// 单行约 1KB，按行反序列化的成本可以忽略（对比原来一次 258MB）。
+///
+/// ## 曾经有 6 个「冗余列」，已删除
+///
+/// 最初把 matches / specMatches / llr / sessionMatches / sessionContacts /
+/// lastSeenAt 也提升成了列，想支持批量 UPDATE 和过滤。实际上：
+///   · loadSuspectStates 只 `SELECT suspectUserId, state`，从没读过这些列
+///   · 唯一用它们的 resetAllSessions 在改成「惰性会话重置」后已废弃
+///   · 双份存储意味着可能与 JSON 内的同名字段不一致
+///   · lastSeenAt 存毫秒时间戳（13 位）超了 Prisma Int 的 32 位上限，
+///     导致整表 SELECT 报 `Code: N/A`（和 detector_stats 那次是同一个坑）
+///
+/// 结论：不需要的列不要加，尤其是与 JSON 重复的那种。
 model SniperSuspectState {
   targetId      Int
   suspectUserId String
-
-  /// 完整 SuspectState 的 JSON
-  state String
-
-  /// 冗余列：供批量 UPDATE / 过滤，值来自 state 内的同名字段
-  matches         Int   @default(0)
-  specMatches     Int   @default(0)
-  llr             Float @default(0)
-  sessionMatches  Int   @default(0)
-  sessionContacts Int   @default(0)
-  lastSeenAt      Int
+  /// 完整 SuspectState 的 JSON（约 1KB）
+  state         String
 
   @@id([targetId, suspectUserId])
-  @@index([targetId])
-  @@index([targetId, specMatches])
   @@map("sniper_suspect_state")
 }
-
 /// 检测器的全局状态（每 target 一行），配合 sniper_suspect_state 使用。
 ///
 /// 原来这些字段都在 state.gz 的顶层（processed / sessionId / lastMatchAt /

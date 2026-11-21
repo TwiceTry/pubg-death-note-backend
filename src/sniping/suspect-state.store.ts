@@ -26,7 +26,7 @@ import type { SuspectState } from './core/online';
  */
 
 /** 一次最多写多少行（SQLite 有变量数上限，967 个参数） */
-const WRITE_CHUNK = 100;
+const WRITE_CHUNK = 300;
 
 /**
  * 加载指定嫌疑人的状态。
@@ -78,56 +78,6 @@ export async function loadSuspectStates(
   return out;
 }
 
-/** 写回一批状态（UPSERT）。只写调用方给出的这几个，不碰其他人。 */
-export async function saveSuspectStates(
-  prisma: PrismaService,
-  targetId: number,
-  states: Iterable<SuspectState>,
-): Promise<number> {
-  const list = [...states];
-  if (!list.length) return 0;
-
-  let written = 0;
-  for (let i = 0; i < list.length; i += WRITE_CHUNK) {
-    const chunk = list.slice(i, i + WRITE_CHUNK);
-    // 一条多值 UPSERT，避免 N 次往返。
-    // 7 个参数/行 × 100 行 = 700，在 SQLite 的 967 上限内。
-    const values = chunk
-      .map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .join(',');
-    const params: unknown[] = [];
-    for (const s of chunk) {
-      params.push(
-        targetId,
-        s.userId,
-        JSON.stringify(s),
-        s.matches ?? 0,
-        s.specMatches ?? 0,
-        s.llr ?? 0,
-        s.sessionMatches ?? 0,
-        s.sessionContacts ?? 0,
-        s.lastSeenAt ? Date.parse(String(s.lastSeenAt)) || 0 : 0,
-      );
-    }
-    await prisma.rawExecute(
-      `INSERT INTO sniper_suspect_state
-         (targetId, suspectUserId, state, matches, specMatches, llr, sessionMatches, sessionContacts, lastSeenAt)
-       VALUES ${values}
-       ON CONFLICT(targetId, suspectUserId) DO UPDATE SET
-         state = excluded.state,
-         matches = excluded.matches,
-         specMatches = excluded.specMatches,
-         llr = excluded.llr,
-         sessionMatches = excluded.sessionMatches,
-         sessionContacts = excluded.sessionContacts,
-         lastSeenAt = excluded.lastSeenAt`,
-      ...params,
-    );
-    written += chunk.length;
-  }
-  return written;
-}
-
 /**
  * 构造状态 UPSERT 的 PrismaPromise 数组，供调用方并入**已有事务**。
  *
@@ -149,34 +99,19 @@ export function buildSaveSuspectStatesOps(
   const ops: any[] = [];
   for (let i = 0; i < list.length; i += WRITE_CHUNK) {
     const chunk = list.slice(i, i + WRITE_CHUNK);
-    const values = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(',');
+    // 3 个参数/行 → 一批能塞 300 行（SQLite 参数上限 999）
+    const values = chunk.map(() => '(?, ?, ?)').join(',');
     const params: unknown[] = [];
     for (const st of chunk) {
-      params.push(
-        targetId,
-        st.userId,
-        JSON.stringify(st),
-        st.matches ?? 0,
-        st.specMatches ?? 0,
-        st.llr ?? 0,
-        st.sessionMatches ?? 0,
-        st.sessionContacts ?? 0,
-        st.lastSeenAt ? Date.parse(String(st.lastSeenAt)) || 0 : 0,
-      );
+      params.push(targetId, st.userId, JSON.stringify(st));
     }
     ops.push(
       client.$executeRawUnsafe(
         `INSERT INTO sniper_suspect_state
-           (targetId, suspectUserId, state, matches, specMatches, llr, sessionMatches, sessionContacts, lastSeenAt)
+           (targetId, suspectUserId, state)
          VALUES ${values}
          ON CONFLICT(targetId, suspectUserId) DO UPDATE SET
-           state = excluded.state,
-           matches = excluded.matches,
-           specMatches = excluded.specMatches,
-           llr = excluded.llr,
-           sessionMatches = excluded.sessionMatches,
-           sessionContacts = excluded.sessionContacts,
-           lastSeenAt = excluded.lastSeenAt`,
+           state = excluded.state`,
         ...params,
       ),
     );
@@ -216,21 +151,6 @@ export function buildMarkIngestedOp(
     `INSERT OR IGNORE INTO sniper_ingested (targetId, matchId) VALUES (?, ?)`,
     targetId,
     matchId,
-  );
-}
-
-/**
- * 换时段：把所有嫌疑人的会话计数清零。
- *
- * 原来是 `for (const st of Object.values(state.suspects))` 遍历 21.5 万个对象；
- * 现在一条 UPDATE 就够，而且比遍历快得多。
- */
-export async function resetAllSessions(prisma: PrismaService, targetId: number): Promise<void> {
-  await prisma.rawExecute(
-    `UPDATE sniper_suspect_state
-        SET sessionMatches = 0, sessionContacts = 0
-      WHERE targetId = ?`,
-    targetId,
   );
 }
 

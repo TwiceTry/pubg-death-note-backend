@@ -318,9 +318,32 @@ unique(suspectId, matchId)
 ```
 (targetId, suspectUserId)  复合主键
 state                     完整的 SuspectState JSON（约 1KB/人）
-matches / specMatches / llr / sessionMatches / sessionContacts / lastSeenAt
-                          冗余列，仅供批量 UPDATE 与过滤，值来自 state 内同名字段
 ```
+
+**只有三列。`SuspectState` 的 56 个字段全部在 `state` 这个 JSON 里。**
+
+为什么不拆成列：
+
+- 算法字段还在演进（这套 LLR 模型改过很多轮），拆列意味着每加一个字段
+  就要迁移一次
+- 这里**不需要按字段查询** —— 对外查询走 `sniper_suspects` 物化表（24 列），
+  这张表只在 ingest 时按 `(targetId, suspectUserId)` 整行读写
+- 单行 1KB，按行 `JSON.parse` 的成本可以忽略（对比原来一次 258MB）
+
+**曾经有 6 个「冗余列」，已删除**：
+
+最初把 `matches` / `specMatches` / `llr` / `sessionMatches` /
+`sessionContacts` / `lastSeenAt` 也提升成了列，想支持批量 UPDATE 和过滤。
+实际结果是三个问题：
+
+| 问题 | 具体表现 |
+|---|---|
+| **没人读** | `loadSuspectStates` 只 `SELECT suspectUserId, state`，这 6 列从没被读过 |
+| **用它们的函数已废弃** | 唯一的 `resetAllSessions` 在改成「惰性会话重置」后没人调用了 |
+| **双份存储 + 类型坑** | 值与 JSON 内同名字段重复；而且 `lastSeenAt` 用 `INTEGER` 存毫秒时间戳，超 Prisma `Int` 的 32 位上限 → **整表 SELECT 报 `Code: N/A`**（和 `SniperDetectorStats` 那次是同一个坑） |
+
+删掉之后还有个副作用收益：每行参数从 9 个降到 3 个，单条 UPSERT 能一次
+写 300 行（SQLite 参数上限 999），原来只能写 100 行。
 
 **为什么从文件挪到表**：原来是 `game-data/analysis-state/<targetId>.state.gz`
 （21MB gzip / 258MB JSON）。每处理**一场**比赛都要把**全部 21.5 万嫌疑人**
