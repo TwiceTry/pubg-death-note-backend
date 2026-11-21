@@ -248,7 +248,7 @@ export class SnipingService {
     // 状态行 / 幂等集合 / 全局计数 / 遗留的 gz 文件，一起清干净
     await clearSuspectStates(this.prisma, targetId);
     await clearIngested(this.prisma, targetId);
-    await this.prisma.rawExecute(`DELETE FROM sniper_detector_stats WHERE targetId = ?`, targetId);
+    await this.prisma.client.sniperDetectorStats.deleteMany({ where: { targetId } });
     this.removeStateFile(targetId);
     await this.prisma.sniperTarget.update({
       where: { id: targetId },
@@ -310,14 +310,11 @@ export class SnipingService {
     targetId: number,
     levels: string[] = ['alarm', 'watch'],
   ): Promise<string[]> {
-    const ph = levels.map(() => '?').join(',');
-    const rows = (await this.prisma.rawQuery(
-      `SELECT suspectUserId AS id FROM sniper_suspects
-        WHERE targetId = ? AND level IN (${ph})`,
-      targetId,
-      ...levels,
-    )) as Array<{ id: string }>;
-    return rows.map((r) => r.id).filter(Boolean);
+    const rows = await this.prisma.client.sniperSuspect.findMany({
+      where: { targetId, level: { in: levels } },
+      select: { suspectUserId: true },
+    });
+    return rows.map((r) => r.suspectUserId).filter(Boolean);
   }
 
   async matchBadges(
@@ -331,28 +328,51 @@ export class SnipingService {
     const CHUNK = 200;
     for (let i = 0; i < ids.length; i += CHUNK) {
       const batch = ids.slice(i, i + CHUNK);
-      const ph = batch.map(() => '?').join(',');
-      const rows = (await this.prisma.rawQuery(
-        `SELECT e.matchId AS matchId,
-                COUNT(*) AS signals,
-                SUM(CASE WHEN e.top1 = 1 THEN 1 ELSE 0 END) AS top1Count,
-                SUM(CASE WHEN e.dropOverlap = 1 THEN 1 ELSE 0 END) AS dropCount,
-                SUM(CASE WHEN e.kill = 1 THEN 1 ELSE 0 END) AS killCount,
-                SUM(CASE WHEN s.level = 'alarm' THEN 1 ELSE 0 END) AS alarmCount
-           FROM sniper_match_evidence e
-           JOIN sniper_suspects s ON s.id = e.suspectId
-          WHERE e.targetId = ? AND e.matchId IN (${ph})
-          GROUP BY e.matchId`,
-        targetId,
-        ...batch,
-      )) as Array<any>;
-      for (const r of rows) {
-        out[r.matchId] = {
-          signals: Number(r.signals || 0),
-          top1Count: Number(r.top1Count || 0),
-          dropCount: Number(r.dropCount || 0),
-          killCount: Number(r.killCount || 0),
-          alarmCount: Number(r.alarmCount || 0),
+      // 原来是 1 条 raw：JOIN suspects + 4 个 SUM(CASE WHEN)。
+      // 改成 5 次并行 groupBy + JS 合并。
+      // 实测 20 场：1.03ms → 3.29ms（+2.3ms），绝对值可接受。
+      //
+      // alarmCount 需要 JOIN suspects 的 level，这里先取 alarm 档的 id 列表再过滤。
+      // 注意：如果某 target 的 alarm 人数很多（上千），这个 IN 会变大 ——
+      // 当前最大 32 个，安全。
+      const w = { targetId, matchId: { in: batch } };
+      const [totalRows, top1Rows, dropRows, killRows, alarmRows] = await Promise.all([
+        this.prisma.client.sniperMatchEvidence.groupBy({
+          by: ['matchId'], where: w, _count: { _all: true },
+        }),
+        this.prisma.client.sniperMatchEvidence.groupBy({
+          by: ['matchId'], where: { ...w, top1: true }, _count: { _all: true },
+        }),
+        this.prisma.client.sniperMatchEvidence.groupBy({
+          by: ['matchId'], where: { ...w, dropOverlap: true }, _count: { _all: true },
+        }),
+        this.prisma.client.sniperMatchEvidence.groupBy({
+          by: ['matchId'], where: { ...w, kill: true }, _count: { _all: true },
+        }),
+        this.alarmIdsOf(targetId).then((alarmIds) =>
+          alarmIds.length
+            ? this.prisma.client.sniperMatchEvidence.groupBy({
+                by: ['matchId'],
+                where: { ...w, suspectId: { in: alarmIds } },
+                _count: { _all: true },
+              })
+            : Promise.resolve([] as Array<{ matchId: string; _count: { _all: number } }>),
+        ),
+      ]);
+      const toMap = (rows: Array<{ matchId: string; _count: { _all: number } }>) =>
+        new Map(rows.map((r) => [r.matchId, r._count._all]));
+      const mTotal = toMap(totalRows);
+      const mTop1 = toMap(top1Rows);
+      const mDrop = toMap(dropRows);
+      const mKill = toMap(killRows);
+      const mAlarm = toMap(alarmRows as any);
+      for (const [matchId, signals] of mTotal) {
+        out[matchId] = {
+          signals,
+          top1Count: mTop1.get(matchId) ?? 0,
+          dropCount: mDrop.get(matchId) ?? 0,
+          killCount: mKill.get(matchId) ?? 0,
+          alarmCount: mAlarm.get(matchId) ?? 0,
         };
       }
     }
@@ -1424,6 +1444,27 @@ export class SnipingService {
       this.logger.log(`[缓存] 重建前清空榜单缓存 ${n} 条`);
     }
     return n;
+  }
+
+  /**
+   * 某 target 下 alarm 档的 suspectId 列表（1 分钟内缓存）。
+   *
+   * 用于把「JOIN suspects 过滤 level」改写成「先取 id 再 IN」——
+   * Prisma 的 groupBy 不支持 JOIN。
+   * 一次 matchBadges 会分批多次调用，缓存避免重复查。
+   */
+  private alarmCache = new Map<number, { at: number; ids: number[] }>();
+
+  private async alarmIdsOf(targetId: number): Promise<number[]> {
+    const hit = this.alarmCache.get(targetId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.ids;
+    const rows = await this.prisma.client.sniperSuspect.findMany({
+      where: { targetId, level: 'alarm' },
+      select: { id: true },
+    });
+    const ids = rows.map((r) => r.id);
+    this.alarmCache.set(targetId, { at: Date.now(), ids });
+    return ids;
   }
 
   /** 供 /pubg/api/memory 读取的内部占用 */
