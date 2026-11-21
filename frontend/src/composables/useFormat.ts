@@ -20,18 +20,6 @@ export function useFormat() {
   // 所有游戏数据中文名都来自这一份（后端下发的 JSON），前端不再写死
   const i18n = useI18nStore()
 
-  function formatDate(dateStr: string): string {
-    if (!dateStr) return '未知'
-    const date = new Date(dateStr)
-    return date.toLocaleString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
   function formatDistance(centimeters: number): string {
     const cm = Number(centimeters)
     if (!isFinite(cm)) return '-'
@@ -171,7 +159,6 @@ export function useFormat() {
   }
 
   return {
-    formatDate,
     formatDistance,
     isAIPlayer,
     formatTaskType,

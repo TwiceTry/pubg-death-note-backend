@@ -4,7 +4,7 @@
       <div class="match-info">
         <span class="match-map">{{ i18n.translateMap(match.mapName) }}</span>
         <span class="match-mode" :title="modeInfo.detail">{{ modeInfo.label }}</span>
-        <span class="match-time">{{ formatDate(match.matchTime) }}</span>
+        <span class="match-time">{{ shortTime(match.matchTime) }}</span>
         <!-- 非普通匹配才标注（official 占 97%，满屏标签反而干扰） -->
         <AppTag v-if="typeTag" tone="neutral">{{ typeTag }}</AppTag>
         <AppTag v-if="match.ranking === 1" tone="brand" strong>
@@ -73,6 +73,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { MatchDetail } from '@/api/types'
 import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
+import { shortTime } from '@/utils/sniping'
 import { snipingMatchKey } from '@/composables/snipingMatch'
 import KillItem from './KillItem.vue'
 import { fetchMatchKillDetails } from '@/api/death-note'
@@ -86,7 +87,10 @@ const props = defineProps<{
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
-const { formatDate, isArcadeMode, parseMode } = useFormat()
+// 时间只显示 HH:mm —— 日期由分组标题（DayCard 的「11 月 21 日 周六」）给出，
+// 条目里再写一遍既冗余，也会让人以为两处日期不一致。
+// shortTime 用的是**浏览器时区**，与后端按 X-Timezone 分天的口径一致。
+const { isArcadeMode, parseMode } = useFormat()
 const expanded = ref(false)
 
 /**
