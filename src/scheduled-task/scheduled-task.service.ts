@@ -353,19 +353,20 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     if (category === 'sniper_leveled') {
-      const rows = (await this.prisma.rawQuery(
-        `SELECT DISTINCT suspectUserId AS id FROM sniper_suspects
-          WHERE level IN ('alarm', 'watch', 'prelim')`,
-      )) as Array<{ id: string }>;
-      return rows.map((r) => r.id);
+      const rows = await this.prisma.client.sniperSuspect.findMany({
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+        select: { suspectUserId: true },
+        distinct: ['suspectUserId'],
+      });
+      return rows.map((r) => r.suspectUserId);
     }
 
     if (category === 'roster_all') {
-      const rows = (await this.prisma.rawQuery(
-        `SELECT pubgId AS id FROM nickname_history
-          WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'`,
-      )) as Array<{ id: string }>;
-      return rows.map((r) => r.id);
+      const rows = await this.prisma.client.nicknameHistory.findMany({
+        where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
+        select: { pubgId: true },
+      });
+      return rows.map((r) => r.pubgId);
     }
 
     return [];
@@ -373,19 +374,16 @@ export class ScheduledTaskService implements OnModuleInit {
 
   /** 各类别的人数（给前端下拉显示） */
   async categorySizes(): Promise<Record<string, number>> {
-    const q = async (sql: string) => {
-      const r = (await this.prisma.rawQuery(sql)) as Array<{ n: any }>;
-      return Number(r[0]?.n ?? 0);
-    };
-    return {
-      death_note: await q('SELECT COUNT(*) AS n FROM death_note_generations WHERE isGenerated = 1'),
-      sniper_leveled: await q(
-        "SELECT COUNT(*) AS n FROM sniper_suspects WHERE level IN ('alarm','watch','prelim')",
-      ),
-      roster_all: await q(
-        "SELECT COUNT(*) AS n FROM nickname_history WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'",
-      ),
-    };
+    const [deathNote, sniperLeveled, rosterAll] = await Promise.all([
+      this.prisma.client.deathNoteGeneration.count({ where: { isGenerated: true } }),
+      this.prisma.client.sniperSuspect.count({
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+      }),
+      this.prisma.client.nicknameHistory.count({
+        where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
+      }),
+    ]);
+    return { death_note: deathNote, sniper_leveled: sniperLeveled, roster_all: rosterAll };
   }
 
   /** 读取配置，不存在则按默认值创建 */
@@ -454,21 +452,28 @@ export class ScheduledTaskService implements OnModuleInit {
     for (const u of dbUsers) nicknameById.set(u.pubgId, u.nickname);
 
     // 巡检实际覆盖多少人（alarm/watch + 已生成玩家）
-    const rosterRow = (await this.prisma.rawQuery(
-      `SELECT COUNT(*) AS n FROM (
-         SELECT suspectUserId AS pubgId FROM sniper_suspects
-           WHERE level IN ('alarm','watch')
-         UNION
-         SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
-       )`,
-    )) as Array<{ n: any }>;
-    const rosterTotal = Number(rosterRow[0]?.n ?? 0);
+    // 原来是 `SELECT COUNT(*) FROM (A UNION B)`，UNION 会去重。
+    // Prisma 没有 UNION，改成取两个集合再在 JS 里合并去重。
+    // 规模：alarm+watch 约 180 人，generated 约几千 → 可接受。
+    const [alarmWatch, generated] = await Promise.all([
+      this.prisma.client.sniperSuspect.findMany({
+        where: { level: { in: ['alarm', 'watch'] } },
+        select: { suspectUserId: true },
+        distinct: ['suspectUserId'],
+      }),
+      this.prisma.client.deathNoteGeneration.findMany({
+        where: { isGenerated: true },
+        select: { userId: true },
+        distinct: ['userId'],
+      }),
+    ]);
+    const setA = new Set(alarmWatch.map((x) => x.suspectUserId));
+    const setB = new Set(generated.map((x) => x.userId));
+    let rosterTotal = setA.size + setB.size;
+    for (const id of setB) if (setA.has(id)) rosterTotal -= 1;
 
     // 已巡检过多少个（进度）
-    const checkedRow = (await this.prisma.rawQuery(
-      `SELECT COUNT(*) AS n FROM nickname_check_state`,
-    )) as Array<{ n: any }>;
-    const checkedTotal = Number(checkedRow[0]?.n ?? 0);
+    const checkedTotal = await this.prisma.client.nicknameCheckState.count();
 
     return {
       rosterTotal,
