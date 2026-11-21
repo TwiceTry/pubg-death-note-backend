@@ -359,7 +359,7 @@ onUnmounted(() => {
 
 .hint {
   font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
 }
 .dot {
   margin: 0 6px;
@@ -370,11 +370,11 @@ onUnmounted(() => {
   font-weight: 600;
 }
 .bad {
-  color: var(--adm-danger, #dc2626);
+  color: var(--adm-danger, var(--danger));
   font-weight: 600;
 }
 .alarm {
-  color: var(--adm-danger, #dc2626);
+  color: var(--adm-danger, var(--danger));
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -384,7 +384,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .muted {
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
 }
 .num {
   text-align: right;
@@ -394,7 +394,7 @@ onUnmounted(() => {
   padding: var(--adm-space-6, 24px) 0;
   text-align: center;
   font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-4, #9ca3af);
+  color: var(--adm-text-4, var(--text-3));
 }
 
 /* Key 卡片 */
@@ -405,9 +405,9 @@ onUnmounted(() => {
 }
 .keycard {
   padding: var(--adm-space-3, 12px) var(--adm-space-4, 16px);
-  border: var(--adm-border, 1px solid #e5e7eb);
+  border: var(--adm-border, 1px solid var(--line));
   border-radius: var(--adm-radius-sm, 6px);
-  background: var(--adm-bg-subtle, #fafbfc);
+  background: var(--adm-bg-subtle, var(--bg-subtle));
 }
 .keycard--off {
   border-color: #fecaca;
@@ -415,7 +415,7 @@ onUnmounted(() => {
 }
 .keycard--cool {
   border-color: #fde68a;
-  background: #fffdf7;
+  background: var(--bg)df7;
 }
 
 .kc-top {
@@ -427,13 +427,13 @@ onUnmounted(() => {
 .kc-name {
   font-size: var(--adm-fs-sm, 13px);
   font-weight: 600;
-  color: var(--adm-text-1, #111827);
+  color: var(--adm-text-1, var(--text));
 }
 .kc-token {
   flex: 1;
   font-family: ui-monospace, monospace;
   font-size: 12px;
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -454,11 +454,11 @@ onUnmounted(() => {
   background: #34d399;
 }
 .quota-bar i.used {
-  background: var(--adm-border-color, #e5e7eb);
+  background: var(--adm-border-color, var(--line));
 }
 .quota-text {
   font-size: var(--adm-fs-xs, 12px);
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
 }
 
 .kc-stats {
@@ -466,10 +466,10 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 12px;
   font-size: var(--adm-fs-xs, 12px);
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
 }
 .kc-stats b {
-  color: var(--adm-text-1, #111827);
+  color: var(--adm-text-1, var(--text));
   font-weight: 600;
 }
 
@@ -479,10 +479,10 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 2px;
   font-size: 11.5px;
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
 }
 .kc-foot .err {
-  color: var(--adm-danger, #dc2626);
+  color: var(--adm-danger, var(--danger));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -495,7 +495,7 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
-  color: var(--adm-text-3, #6b7280);
+  color: var(--adm-text-3, var(--text-2));
 }
 .row-failed td {
   background: #fef7f7;
@@ -515,7 +515,7 @@ onUnmounted(() => {
   flex: 1;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--line);
   border-radius: 6px;
   font-size: 13px;
   font-family: inherit;
@@ -525,12 +525,12 @@ onUnmounted(() => {
 }
 .key-input:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: var(--accent);
 }
 .key-err {
   margin-top: 8px;
   font-size: 13px;
-  color: #dc2626;
+  color: var(--danger);
 }
 .kc-actions {
   margin-left: auto;
@@ -538,6 +538,6 @@ onUnmounted(() => {
   gap: 4px;
 }
 .kc-actions .danger {
-  color: #dc2626;
+  color: var(--danger);
 }
 </style>

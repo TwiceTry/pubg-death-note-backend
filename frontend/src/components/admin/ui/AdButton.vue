@@ -79,15 +79,28 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
   font-size: var(--t-xs);
 }
 
+/*
+ * 主按钮用近黑而不是蓝。
+ *
+ * 蓝色实心按钮在浅色界面里是最抢眼的东西，而「执行」「保存」这类动作
+ * 在管理端每天要点几十次 —— 它不该是页面的视觉中心。
+ * 近黑（--text）既明确是「主要动作」，又不会和链接、选中态（--accent）抢。
+ */
 .ad-btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--text);
+  border-color: var(--text);
   color: #fff;
 }
 
 .ad-btn--primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: #000;
+  border-color: #000;
+}
+
+.ad-btn--primary:disabled {
+  background: var(--line);
+  border-color: var(--line);
+  color: var(--text-3);
 }
 
 .ad-btn--danger {

@@ -381,20 +381,20 @@ watch(() => route.params.nickname, () => {
 <style scoped>
 .back {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-2);
   text-decoration: none;
 }
 .back:hover {
-  color: #111827;
+  color: var(--text);
 }
 .page-head h2 {
   margin: 6px 0 0;
 }
 .page-sub b.ok {
-  color: #047857;
+  color: var(--success);
 }
 .page-sub b.off {
-  color: #b91c1c;
+  color: var(--danger);
 }
 
 /* ---------- 图例 ---------- */
@@ -405,14 +405,14 @@ watch(() => route.params.nickname, () => {
   flex-wrap: wrap;
   padding: 10px 14px;
   margin-bottom: 14px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px;
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .lg-title {
-  color: #374151;
+  color: var(--text);
   font-weight: 500;
 }
 .lg-item {
@@ -422,13 +422,13 @@ watch(() => route.params.nickname, () => {
 }
 .lg-item.dim {
   margin-left: auto;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #d1d5db;
+  background: var(--line-strong);
 }
 .dot.ok {
   background: #10b981;
@@ -436,8 +436,8 @@ watch(() => route.params.nickname, () => {
 
 /* ---------- 表格 ---------- */
 .table-wrap {
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -446,27 +446,27 @@ table {
   border-collapse: collapse;
 }
 thead th {
-  background: #fafbfc;
+  background: var(--bg-subtle);
   font-size: 13px;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--text-2);
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 tbody td {
   padding: 10px 12px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--bg-hover);
   font-size: 14px;
-  color: #374151;
+  color: var(--text);
   vertical-align: middle;
 }
 tbody tr:last-child td {
   border-bottom: none;
 }
 tbody tr:hover td {
-  background: #fafbfc;
+  background: var(--bg-subtle);
 }
 th.num,
 td.num {
@@ -480,30 +480,30 @@ td.mod {
   white-space: nowrap;
 }
 .time {
-  color: #6b7280;
+  color: var(--text-2);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .map {
-  color: #111827;
+  color: var(--text);
 }
 .mode {
   margin-left: 6px;
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .win {
   color: #b45309;
   font-weight: 600;
 }
 .kd b.k {
-  color: #047857;
+  color: var(--success);
 }
 .kd b.d {
-  color: #b91c1c;
+  color: var(--danger);
 }
 .na {
-  color: #d1d5db;
+  color: var(--line-strong);
 }
 .badge {
   display: inline-block;
@@ -514,22 +514,22 @@ td.mod {
   font-variant-numeric: tabular-nums;
 }
 .badge.has {
-  background: #ecfdf5;
-  color: #047857;
+  background: #f0fdf4;
+  color: var(--success);
 }
 .badge.warn {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--danger-bg);
+  color: var(--danger);
   font-weight: 600;
 }
 .badge.none {
-  color: #d1d5db;
+  color: var(--line-strong);
 }
 .alarm-tip {
   display: block;
   margin-top: 2px;
   font-size: 12px;
-  color: #b91c1c;
+  color: var(--danger);
 }
 
 /* ---------- 骨架 / 空态 ---------- */
@@ -540,14 +540,14 @@ td.mod {
 }
 .sk-row {
   padding: 14px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 .sk-bar {
   height: 11px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #f1f2f4 25%, #e6e8eb 37%, #f1f2f4 63%);
+  background: linear-gradient(90deg, var(--line) 25%, #e6e8eb 37%, var(--line) 63%);
   background-size: 400% 100%;
   animation: sk-shimmer 1.4s ease infinite;
 }
@@ -558,18 +558,18 @@ td.mod {
 .empty {
   padding: 54px 20px;
   text-align: center;
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 .empty-title {
   font-size: 14px;
-  color: #374151;
+  color: var(--text);
 }
 .empty-sub {
   margin-top: 5px;
   font-size: 13px;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .pagination {
   display: flex;
@@ -577,11 +577,11 @@ td.mod {
   justify-content: center;
   gap: 12px;
   padding: 14px;
-  border-top: 1px solid #f3f4f6;
+  border-top: 1px solid var(--bg-hover);
 }
 .page-info {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 
 /* 筛选条 */
@@ -592,8 +592,8 @@ td.mod {
   flex-wrap: wrap;
   padding: 10px 14px;
   margin-bottom: 14px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 .filters .spacer {
@@ -601,25 +601,25 @@ td.mod {
 }
 .filters .hint {
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .chip {
   background: transparent;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--line);
   border-radius: 20px;
-  color: #4b5563;
+  color: var(--text-2);
   font-size: 13px;
   padding: 3px 11px;
   cursor: pointer;
   transition: all 0.15s;
 }
 .chip:hover {
-  border-color: #9ca3af;
-  background: #fafbfc;
+  border-color: var(--text-3);
+  background: var(--bg-subtle);
 }
 .chip.on {
-  background: #111827;
-  border-color: #111827;
+  background: var(--text);
+  border-color: var(--text);
   color: #fff;
 }
 .chip em {
@@ -639,19 +639,19 @@ td.mod {
   white-space: nowrap;
 }
 .op-btn {
-  background: #fff;
-  border: 1px solid #d1d5db;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  color: #374151;
+  color: var(--text);
   font-size: 12px;
   padding: 2px 8px;
   cursor: pointer;
   transition: all 0.15s;
 }
 .op-btn:hover:not(:disabled) {
-  border-color: #2563eb;
-  color: #2563eb;
-  background: #eff6ff;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
 }
 .op-btn:disabled {
   opacity: 0.45;
@@ -661,15 +661,15 @@ td.mod {
 .arcade-tag {
   margin-left: 5px;
   font-size: 12px;
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--text-2);
+  background: var(--bg-hover);
   border-radius: 3px;
   padding: 0 4px;
   vertical-align: 1px;
 }
 .badge.skip {
-  background: #f3f4f6;
-  color: #9ca3af;
+  background: var(--bg-hover);
+  color: var(--text-3);
 }
 
 /* 对局类型标签 */
@@ -679,15 +679,15 @@ td.mod {
   padding: 0 5px;
   margin-left: 5px;
   border-radius: 3px;
-  border: 1px solid #e5e7eb;
-  color: #6b7280;
+  border: 1px solid var(--line);
+  color: var(--text-2);
   white-space: nowrap;
   vertical-align: 1px;
 }
 .type-tag.competitive {
   color: #b45309;
   border-color: #fcd34d;
-  background: #fffbeb;
+  background: var(--bg)beb;
 }
 .type-tag.event {
   color: #0369a1;
@@ -696,7 +696,7 @@ td.mod {
 }
 .type-tag.arcade,
 .type-tag.muted {
-  color: #6b7280;
+  color: var(--text-2);
   border-style: dashed;
 }
 
@@ -708,7 +708,7 @@ td.mod {
   gap: 10px 14px;
   padding: 10px 14px;
   margin-bottom: 12px;
-  background: #fafbfc;
+  background: var(--bg-subtle);
   border: 1px solid #eceff3;
   border-radius: 10px;
   font-size: 13px;
@@ -717,7 +717,7 @@ td.mod {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .dimbar .dim > span {
   white-space: nowrap;
@@ -726,10 +726,10 @@ td.mod {
 .dimbar select {
   font-size: 13px;
   padding: 3px 7px;
-  border: 1px solid #dfe3e8;
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #fff;
-  color: #111827;
+  background: var(--bg);
+  color: var(--text);
 }
 .dimbar input[type='date'] {
   width: 132px;
@@ -740,20 +740,20 @@ td.mod {
 }
 .dimbar .dim em {
   font-style: normal;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .dimbar .switch {
   gap: 5px;
   cursor: pointer;
 }
 .dimbar .switch input {
-  accent-color: #2563eb;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .dimbar .btn-link {
   background: none;
   border: none;
-  color: #2563eb;
+  color: var(--accent);
   font-size: 13px;
   cursor: pointer;
   padding: 0;
@@ -762,7 +762,7 @@ td.mod {
   text-decoration: underline;
 }
 .dim-note {
-  color: #2563eb;
+  color: var(--accent);
   margin-left: auto;
 }
 

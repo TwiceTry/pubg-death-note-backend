@@ -139,7 +139,7 @@ body[data-area='client'] {
   margin: 0 auto;
 }
 
-h1 {
+body[data-area='client'] h1 {
   text-align: center;
   font-family: 'Black Ops One', cursive;
   color: var(--c-brand);
@@ -197,7 +197,7 @@ h1 {
   border-color: var(--c-brand);
 }
 
-.panel {
+body[data-area='client'] .panel {
   display: none;
   background: rgba(20, 20, 20, 0.9);
   border: 1px solid var(--c-brand-hover);
@@ -233,7 +233,7 @@ h1 {
   margin-bottom: 15px;
 }
 
-label {
+body[data-area='client'] label {
   display: block;
   margin-bottom: 6px;
   color: var(--c-brand);
@@ -242,8 +242,8 @@ label {
   letter-spacing: 1px;
 }
 
-input[type="text"],
-input[type="date"] {
+body[data-area='client'] input[type="text"],
+body[data-area='client'] input[type="date"] {
   width: 100%;
   padding: 10px 12px;
   background: rgba(0, 0, 0, 0.5);
@@ -255,8 +255,8 @@ input[type="date"] {
   transition: border-color 0.3s;
 }
 
-input[type="text"]:focus,
-input[type="date"]:focus {
+body[data-area='client'] input[type="text"]:focus,
+body[data-area='client'] input[type="date"]:focus {
   outline: none;
   border-color: var(--c-brand);
   box-shadow: 0 0 5px var(--c-brand-border);

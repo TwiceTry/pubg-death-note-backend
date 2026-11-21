@@ -188,13 +188,13 @@ onMounted(load)
 .search {
   width: 200px;
   padding: 7px 11px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   font-size: 13px;
   outline: none;
 }
 .search:focus {
-  border-color: #2563eb;
+  border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 .toggle {
@@ -202,18 +202,18 @@ onMounted(load)
   align-items: center;
   gap: 5px;
   font-size: 12.5px;
-  color: #4b5563;
+  color: var(--text-2);
   cursor: pointer;
   white-space: nowrap;
 }
 .table-meta {
   padding: 11px 14px;
   font-size: 12.5px;
-  color: #6b7280;
-  border-bottom: 1px solid #f1f2f4;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--line);
 }
 .table-meta b {
-  color: #111827;
+  color: var(--text);
 }
 .roster {
   width: 100%;
@@ -224,10 +224,10 @@ onMounted(load)
   text-align: left;
   font-weight: 500;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-2);
   padding: 9px 14px;
-  background: #fafbfc;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 .roster td {
@@ -235,13 +235,13 @@ onMounted(load)
   border-bottom: 1px solid #f5f6f8;
 }
 .row:hover {
-  background: #fafbfc;
+  background: var(--bg-subtle);
 }
 .row.changed .nick {
   font-weight: 600;
 }
 .nick {
-  color: #111827;
+  color: var(--text);
 }
 .tag-changed,
 .tag-current {
@@ -252,27 +252,27 @@ onMounted(load)
   margin-left: 6px;
 }
 .tag-changed {
-  background: #fff7ed;
+  background: var(--bg)7ed;
   color: #c2410c;
   border: 1px solid #fed7aa;
 }
 .tag-current {
-  background: #ecfdf5;
-  color: #047857;
+  background: #f0fdf4;
+  color: var(--success);
   border: 1px solid #a7f3d0;
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
-  color: #4b5563;
+  color: var(--text-2);
 }
 .dim {
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .link {
   background: none;
   border: none;
-  color: #2563eb;
+  color: var(--accent);
   font-size: 12.5px;
   cursor: pointer;
   padding: 0;
@@ -281,7 +281,7 @@ onMounted(load)
   text-decoration: underline;
 }
 .hist-row td {
-  background: #fafbfc;
+  background: var(--bg-subtle);
   padding: 10px 14px 14px 34px;
 }
 .hist-list {
@@ -296,25 +296,25 @@ onMounted(load)
   font-size: 12.5px;
 }
 .hist-nick {
-  color: #374151;
+  color: var(--text);
   min-width: 120px;
 }
 .hist-item.current .hist-nick {
-  color: #111827;
+  color: var(--text);
   font-weight: 600;
 }
 .hist-time {
-  color: #9ca3af;
+  color: var(--text-3);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
 }
 .hist-empty {
-  color: #9ca3af;
+  color: var(--text-3);
   font-size: 12.5px;
 }
 .empty {
   text-align: center;
-  color: #9ca3af;
+  color: var(--text-3);
   padding: 30px !important;
 }
 .pager {
@@ -323,11 +323,11 @@ onMounted(load)
   justify-content: center;
   gap: 12px;
   padding: 12px;
-  border-top: 1px solid #f1f2f4;
+  border-top: 1px solid var(--line);
 }
 .pager-text {
   font-size: 12.5px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .btn-sm {
   padding: 4px 12px;
@@ -338,8 +338,8 @@ onMounted(load)
   border-radius: 8px;
   font-size: 13px;
   margin-bottom: 12px;
-  background: #fef2f2;
+  background: var(--danger-bg);
   border: 1px solid #fecaca;
-  color: #b91c1c;
+  color: var(--danger);
 }
 </style>

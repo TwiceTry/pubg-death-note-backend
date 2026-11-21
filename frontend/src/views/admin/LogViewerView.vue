@@ -235,7 +235,7 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-2, #4b5563);
+  color: var(--adm-text-2, var(--text-2));
 }
 .field span {
   white-space: nowrap;
@@ -244,10 +244,10 @@ onMounted(async () => {
 .field input {
   height: var(--adm-ctl-h-sm, 28px);
   padding: 0 8px;
-  border: var(--adm-border, 1px solid #e5e7eb);
+  border: var(--adm-border, 1px solid var(--line));
   border-radius: var(--adm-radius-sm, 6px);
-  background: #fff;
-  color: var(--adm-text-1, #111827);
+  background: var(--bg);
+  color: var(--adm-text-1, var(--text));
   font-family: inherit;
   font-size: var(--adm-fs-sm, 13px);
   outline: none;
@@ -287,7 +287,7 @@ onMounted(async () => {
 .ln {
   flex: 0 0 48px;
   text-align: right;
-  color: #4b5563;
+  color: var(--text-2);
   user-select: none;
 }
 .tx {
@@ -306,14 +306,14 @@ onMounted(async () => {
   color: #60a5fa;
 }
 .line.lv-debug .tx {
-  color: #6b7280;
+  color: var(--text-2);
 }
 
 .pane-empty {
   padding: 60px 0;
   text-align: center;
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .pane-empty.bad {
   color: #f87171;
