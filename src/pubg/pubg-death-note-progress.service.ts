@@ -1,6 +1,7 @@
 // src/pubg/pubg-death-note-progress.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { safeJsonParse } from '../common/safe-json';
 import { TaskService } from '../task/task.service';
 import { FailedMatch, DeathNoteProgressData } from './pubg-death-note.types';
 
@@ -39,8 +40,9 @@ export class DeathNoteProgressService {
       taskId: progress.taskId,
       totalMatches: progress.totalMatches,
       processedCount: progress.processedCount,
-      processedMatches: JSON.parse(progress.processedMatches) as string[],
-      failedMatches: JSON.parse(progress.failedMatches) as FailedMatch[],
+      // 库里是 TEXT，坏一行不该让「查进度」整个 500
+      processedMatches: safeJsonParse<string[]>(progress.processedMatches, []),
+      failedMatches: safeJsonParse<FailedMatch[]>(progress.failedMatches, []),
       updatedAt: progress.updatedAt,
     };
   }

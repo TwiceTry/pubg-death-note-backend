@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { CronJob } from 'cron';
 import { PrismaService } from '../prisma/prisma.service';
+import { safeJsonStringArray } from '../common/safe-json';
 import { TaskService, TaskResult } from '../task/task.service';
 import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -649,7 +650,8 @@ export class ScheduledTaskService implements OnModuleInit {
         enabled: c.enabled,
         scopeType: c.scopeType,
         scopeCategory: c.scopeCategory,
-        scopeUsers: c.scopeUsers ? (JSON.parse(c.scopeUsers) as string[]) : [],
+        // 坏一行配置不该让整个定时任务页 500；顺便滤掉非字符串元素
+        scopeUsers: safeJsonStringArray(c.scopeUsers),
         lastRun: c.lastRun,
         // 现算，不存库：cron 可能被改、enabled 可能被关、进程可能停机 ——
         // 落库的 nextRun 一秒后就可能是错的。它本来就是 cron + now 的纯函数。

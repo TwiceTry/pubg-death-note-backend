@@ -2,6 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskType } from './task.types';
+import { safeJsonParse } from '../common/safe-json';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TASK } from '../constants';
 
@@ -53,12 +54,7 @@ export class TaskService {
    * 实测当前 507 行全是合法 JSON，但这是运气，不是保证。
    */
   private parseResult(raw: string | null): any {
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return null;
-    }
+    return safeJsonParse<any>(raw, null);
   }
 
   /**
