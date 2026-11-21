@@ -326,6 +326,8 @@ export interface ScheduledTaskConfig {
   scopeCategory?: string | null
   scopeUsers: string[]
   lastRun: string | null
+  /** 后端现算：停用或非法 cron 时为 null */
+  nextRun: string | null
   running: boolean
 }
 
@@ -336,8 +338,16 @@ export interface ScheduledUser {
 
 const SCHEDULED_BASE = '/api/v1/admin/scheduled'
 
+/**
+ * 定时任务接口的请求。
+ *
+ * **必须用 `baseFetch` 而不是本地 `apiFetch`**：后者会拼上
+ * `API_BASE = '/api/v1/pubg'`，而 `SCHEDULED_BASE` 本身已经是
+ * `/api/v1/admin/scheduled` —— 用 `apiFetch` 会得到
+ * `/api/v1/pubg/api/v1/admin/scheduled/tasks`（404）。
+ */
 async function scheduledFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await apiFetch(`${SCHEDULED_BASE}${url}`, {
+  const res = await baseFetch(`${SCHEDULED_BASE}${url}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',

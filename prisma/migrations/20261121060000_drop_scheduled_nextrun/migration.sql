@@ -1,0 +1,15 @@
+-- 删除 scheduled_task_configs.nextRun。
+--
+-- 这个字段从建表到现在**一次都没被写过**（全项目零引用，连前端都不读）。
+-- 后来想把它用起来，结论是：**不该存**。
+--
+-- 「下次执行时间」= f(cron, enabled, now)，三种情况下库里的值都会错：
+--   · 进程停机 → 时间过了也不会执行，但库里还是那个过去的「下次」
+--   · cron 被改 → 旧值作废，而且改的时候还得记得同步更新
+--   · 任务被停用 → 根本不会执行，但库里还挂着一个未来的时间
+--
+-- 现在由 `listConfigs()` 用 `CronJob.nextDate()` 现算后返回，
+-- 停用任务返回 null。既不占列，也不会有一秒后就过期的数据。
+--
+-- SQLite 3.35+ 支持 DROP COLUMN；本项目实测版本远高于此。
+ALTER TABLE "scheduled_task_configs" DROP COLUMN "nextRun";

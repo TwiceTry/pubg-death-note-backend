@@ -23,6 +23,7 @@
             <th style="width: 230px">执行计划</th>
             <th style="width: 210px">作用范围</th>
             <th style="width: 130px">上次执行</th>
+            <th style="width: 130px">下次执行</th>
             <th style="width: 100px">状态</th>
             <th>操作</th>
           </tr>
@@ -53,6 +54,7 @@
                 </div>
               </td>
               <td class="mono">{{ c.lastRun ? shortTs(c.lastRun) : '从未' }}</td>
+              <td class="mono">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
               <td>
                 <span class="badge" :class="c.enabled ? 'on' : 'off'">
                   {{ c.enabled ? '启用' : '停用' }}

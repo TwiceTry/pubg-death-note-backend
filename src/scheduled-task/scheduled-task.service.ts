@@ -651,6 +651,9 @@ export class ScheduledTaskService implements OnModuleInit {
         scopeCategory: c.scopeCategory,
         scopeUsers: c.scopeUsers ? (JSON.parse(c.scopeUsers) as string[]) : [],
         lastRun: c.lastRun,
+        // 现算，不存库：cron 可能被改、enabled 可能被关、进程可能停机 ——
+        // 落库的 nextRun 一秒后就可能是错的。它本来就是 cron + now 的纯函数。
+        nextRun: this.computeNextRun(c.cron, c.enabled),
         running: this.isRunning(c.type),
       })),
       users: users.map((u) => ({
@@ -658,6 +661,29 @@ export class ScheduledTaskService implements OnModuleInit {
         nickname: nicknameById.get(u.userId) || u.userId.slice(0, 16),
       })),
     };
+  }
+
+  /**
+   * 由 cron 表达式算下一次执行时间。
+   *
+   * 用 `CronJob.nextDate()`（cron@4 返回 luxon DateTime），它已处理 DST
+   * 和时区。时区固定 `Asia/Shanghai` —— 必须与 `scheduleTask` 里构造
+   * CronJob 时传的值一致，否则显示的下次时间和实际执行时间会差几小时。
+   *
+   * **停用的任务返回 null**：cron 库不感知 enabled，一个 stopped 的
+   * CronJob 调 nextDate() 照样返回时间，直接用会误导。
+   *
+   * 非法 cron 也返回 null（管理端编辑框里可能只填了半截，不该抛错）。
+   */
+  private computeNextRun(cron: string, enabled: boolean): Date | null {
+    if (!enabled || !cron) return null;
+    try {
+      const job = new CronJob(cron, () => undefined, null, false, 'Asia/Shanghai');
+      const next = job.nextDate();
+      return typeof next?.toJSDate === 'function' ? next.toJSDate() : null;
+    } catch {
+      return null;
+    }
   }
 
   private isRunning(type: string): boolean {

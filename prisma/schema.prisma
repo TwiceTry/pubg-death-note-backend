@@ -166,7 +166,10 @@ model ScheduledTaskConfig {
   /// JSON 数组，元素是 PUBG userId（account.xxx）
   scopeUsers  String?
   lastRun     DateTime?
-  nextRun     DateTime?
+  /// 注意：这里**没有** nextRun 字段。
+  /// 「下次执行时间」是 (cron, enabled, now) 的纯函数，落库必然过期 ——
+  /// 进程停机、cron 被改、任务被停用，三种情况下库里的值都是错的。
+  /// 现在由 `listConfigs()` 用 `CronJob.nextDate()` 现算返回。
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   

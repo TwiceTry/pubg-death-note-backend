@@ -211,10 +211,6 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.nicknameCheckState;
   }
 
-  get analysisJob() {
-    return this.prisma.analysisJob;
-  }
-
   get sniperIngestRun() {
     return this.prisma.sniperIngestRun;
   }
