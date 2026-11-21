@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>定时任务</h2>
-        <p class="page-sub">执行计划、启停与作用范围，改完立即生效（不需要重启）</p>
+        
       </div>
       <button class="btn" :disabled="loading" @click="load">刷新</button>
     </div>

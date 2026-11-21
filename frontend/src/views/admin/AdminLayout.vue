@@ -1,330 +1,318 @@
-<template>
-  <div class="admin-layout">
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-mark">DN</span>
-        <div class="brand-text">
-          <b>死亡笔记</b>
-          <em>控制台</em>
-        </div>
-      </div>
+<script setup lang="ts">
+/**
+ * 管理端外壳。
+ *
+ * ## 设计取舍
+ *
+ * **① 浅色侧边栏，不是深色**
+ *
+ * 旧版侧边栏是 `#111827`（近黑），和白色内容区形成硬切。
+ * 那套深色还带来一整组额外配色（`--adm-side-*` 四个变量），每个都要维护。
+ *
+ * 现在侧边栏和内容区同底色，靠一条 1px 右边框分隔 —— 苹果备忘录、
+ * Linear 的侧边栏都是这样：**它是页面的一部分，不是另一个区域**。
+ *
+ * **② 不用图标**
+ *
+ * 旧版用 Unicode 符号（◱ ◉ ▤ ☰ ◷ ≡ ⇄ ▦）当图标。问题是：
+ *   · 不同字体下粗细和基线都不同，看起来像拼凑的
+ *   · 无法统一尺寸和对齐
+ *   · 8 个符号里有一半表意不清（◱ 是概览？▤ 是数据？）
+ *
+ * 与其画 8 个 SVG（每个都要维护），不如不用图标 —— 导航项都是两字词，
+ * 文字本身就是最好的图标。侧边栏因此也更窄（208px vs 220px）。
+ *
+ * **③ 导航分组**
+ *
+ * 8 项平铺会让「每天用的」和「偶尔查的」混在一起。分成两组：
+ *   主流程（概览 / 玩家 / 任务）
+ *   工具（数据 / 名册 / 定时 / API / 日志）
+ */
+import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18nStore } from '@/stores/i18n'
+import { setAdminToken, getAdminToken } from '@/api/admin'
+import '@/styles/admin-tokens.css'
+import '@/styles/admin-base.css'
 
-      <nav class="sidebar-nav">
-        <router-link
-          v-for="item in navItems"
-          :key="item.to"
-          :to="item.to"
-          class="nav-item"
-          :class="{ 'router-link-active': isActive(item) }"
-          exact-active-class="router-link-exact-active"
-        >
-          <span class="nav-icon">{{ item.icon }}</span>
-          <span class="nav-label">{{ item.label }}</span>
-        </router-link>
+const route = useRoute()
+
+const token = ref(getAdminToken())
+const reveal = ref(false)
+const showToken = ref(false)
+const saved = ref(false)
+
+const groups = [
+  {
+    label: '',
+    items: [
+      { to: '/admin', label: '概览', name: 'admin' },
+      { to: '/admin/players', label: '玩家', name: 'admin-players' },
+      { to: '/admin/tasks', label: '任务', name: 'admin-tasks' },
+    ],
+  },
+  {
+    label: '工具',
+    items: [
+      { to: '/admin/data', label: '数据', name: 'admin-data' },
+      { to: '/admin/roster', label: '名册', name: 'admin-roster' },
+      { to: '/admin/scheduled', label: '定时', name: 'admin-scheduled' },
+      { to: '/admin/api', label: 'API', name: 'admin-api' },
+      { to: '/admin/logs', label: '日志', name: 'admin-logs' },
+    ],
+  },
+]
+
+/** 概览是 /admin 本身，用路径精确匹配；其余按路由名 */
+const activeName = computed(() => {
+  if (route.path === '/admin' || route.path === '/admin/') return 'admin'
+  return route.name as string
+})
+
+function saveToken() {
+  setAdminToken(token.value.trim())
+  saved.value = true
+  setTimeout(() => (saved.value = false), 1600)
+}
+
+const i18nStore = useI18nStore()
+
+onMounted(() => {
+  void i18nStore.load()
+  const t = getAdminToken()
+  if (t) token.value = t
+  if (!t) showToken.value = true
+})
+</script>
+
+<template>
+  <div class="admin">
+    <aside class="nav">
+      <div class="brand">PUBG 死亡笔记</div>
+
+      <nav>
+        <div v-for="(g, gi) in groups" :key="gi" class="nav-group">
+          <div v-if="g.label" class="group-label">{{ g.label }}</div>
+          <router-link
+            v-for="item in g.items"
+            :key="item.to"
+            :to="item.to"
+            class="nav-item"
+            :class="{ on: activeName === item.name }"
+            :aria-current="activeName === item.name ? 'page' : undefined"
+          >
+            {{ item.label }}
+          </router-link>
+        </div>
       </nav>
 
-      <div class="side-foot">
-        <!-- Token 从 topbar 收进来：它是一次性配置，不该常年占着首屏 -->
-        <button class="token-btn" :class="{ ok: !!token }" @click="showToken = !showToken">
-          <span class="dot"></span>
-          {{ token ? '已连接' : '未配置 Token' }}
+      <div class="foot">
+        <button class="conn" :class="{ ok: !!token }" @click="showToken = !showToken">
+          <span class="dot" aria-hidden="true" />
+          {{ token ? '已连接' : '未连接' }}
         </button>
 
-        <div v-if="showToken" class="token-panel">
-          <label>Admin Token</label>
-          <div class="token-row">
-            <input
-              :type="reveal ? 'text' : 'password'"
-              v-model="token"
-              placeholder="粘贴 admin token"
-              @change="saveToken"
-              @keyup.enter="saveToken"
-            />
-            <button class="mini" @click="reveal = !reveal">{{ reveal ? '隐藏' : '显示' }}</button>
-          </div>
-          <p class="tip">
-            保存在浏览器本地，不会上传。填完按回车或失焦即生效。
-            <span v-if="saved" class="saved">已保存</span>
-          </p>
+        <div v-if="showToken" class="token-box">
+          <input
+            v-model="token"
+            :type="reveal ? 'text' : 'password'"
+            placeholder="Admin Token"
+            aria-label="Admin Token"
+            @change="saveToken"
+            @keyup.enter="saveToken"
+          />
+          <button class="link" @click="reveal = !reveal">
+            {{ reveal ? '隐藏' : '显示' }}
+          </button>
+          <span v-if="saved" class="saved">已保存</span>
         </div>
       </div>
     </aside>
 
-    <main class="main-content">
-      <div v-if="!token" class="warn-bar">
-        还没有配置 Admin Token，下面所有请求都会 401。点左下角「未配置 Token」填写。
+    <main class="main">
+      <div v-if="!token" class="need-token">
+        未配置 Token，请求会返回 401。在左下角填写。
       </div>
-      <div class="content-area">
+      <div class="view">
         <router-view />
       </div>
     </main>
   </div>
 </template>
 
-<script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { useI18nStore } from '@/stores/i18n'
-import { setAdminToken, getAdminToken } from '@/api/admin'
-import '@/styles/admin-tokens.css'
-import '@/assets/admin.css'
-
-const route = useRoute()
-const token = ref(getAdminToken())
-const reveal = ref(false)
-const showToken = ref(false)
-const saved = ref(false)
-
-const navItems = [
-  { to: '/admin', label: '概览', icon: '◱', match: ['admin', 'admin-overview'] },
-  { to: '/admin/players', label: '玩家', icon: '◉', match: ['admin-players'] },
-  { to: '/admin/data', label: '数据', icon: '▤', match: ['admin-data'] },
-  { to: '/admin/roster', label: '名册', icon: '☰', match: ['admin-roster'] },
-  { to: '/admin/scheduled', label: '定时', icon: '◷', match: ['admin-scheduled'] },
-  { to: '/admin/tasks', label: '任务', icon: '≡', match: ['admin-tasks'] },
-  { to: '/admin/api', label: 'API', icon: '⇄', match: ['admin-api'] },
-  { to: '/admin/logs', label: '日志', icon: '▦', match: ['admin-logs'] },
-]
-
-function isActive(item: { to: string; match: string[] }) {
-  // 概览是 /admin 本身，用精确匹配；其余按路由名
-  if (item.to === '/admin') return route.path === '/admin' || route.path === '/admin/'
-  return item.match.includes(route.name as string)
-}
-
-function saveToken() {
-  setAdminToken(token.value.trim())
-  saved.value = true
-  setTimeout(() => (saved.value = false), 1800)
-}
-
-const i18nStore = useI18nStore()
-
-onMounted(() => {
-  // 地图 / 模式 / 武器的中文名都在这份字典里，管理端也要加载
-  void i18nStore.load()
-  const t = getAdminToken()
-  if (t) token.value = t
-  // 没配 token 时直接把面板打开，省得用户找不到
-  if (!t) showToken.value = true
-})
-</script>
-
 <style scoped>
-.admin-layout {
+.admin {
   display: flex;
   min-height: 100vh;
-  background: #f7f8fa;
+  background: var(--bg);
 }
 
-/* ---------- 侧边栏 ---------- */
-.sidebar {
-  width: 196px;
-  flex: none;
-  background: #111827;
-  display: flex;
-  flex-direction: column;
+/* ---------- 侧边栏：与内容区同色，靠右边框分隔 ---------- */
+.nav {
   position: sticky;
   top: 0;
-  height: 100vh;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 18px 16px 16px;
-}
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-.brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.25;
-}
-.brand-text b {
-  font-size: 13.5px;
-  color: #f9fafb;
-  font-weight: 600;
-}
-.brand-text em {
-  font-style: normal;
-  font-size: 11px;
-  color: #6b7280;
+  width: var(--nav-w);
+  height: 100vh;
+  padding: var(--s-4) var(--s-3);
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+  flex: none;
 }
 
-.sidebar-nav {
+.brand {
+  padding: 0 var(--s-2) var(--s-5);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+nav {
   flex: 1;
-  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--s-5);
 }
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.group-label {
+  padding: 0 var(--s-2) var(--s-2);
+  font-size: 11px;
+  color: var(--text-3);
+  letter-spacing: 0.04em;
+}
+
+/* 导航项：只有 hover 底色和 active 的深色文字，没有竖条、没有图标 */
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  color: #9ca3af;
-  text-decoration: none;
-  font-size: 13.5px;
-  transition: all 0.15s;
-}
-.nav-item:hover {
-  background: #1f2937;
-  color: #e5e7eb;
-}
-.nav-item.router-link-active {
-  background: #1f2937;
-  color: #f9fafb;
-  font-weight: 500;
-}
-.nav-icon {
-  width: 14px;
-  text-align: center;
-  font-size: 12px;
-  opacity: 0.7;
-}
-.nav-item.router-link-active .nav-icon {
-  opacity: 1;
-  color: #60a5fa;
+  height: 30px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r);
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  transition:
+    background var(--ease),
+    color var(--ease);
 }
 
-/* ---------- Token ---------- */
-.side-foot {
-  padding: 10px;
-  border-top: 1px solid #1f2937;
-  position: relative;
+.nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
-.token-btn {
-  width: 100%;
+
+.nav-item.on {
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+/* ---------- 底部：连接状态 ---------- */
+.foot {
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+
+.conn {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: none;
+  border-radius: var(--r);
   background: transparent;
-  border: 1px solid #1f2937;
-  border-radius: 7px;
-  color: #9ca3af;
-  font-size: 12px;
-  padding: 7px 9px;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: var(--t-xs);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background var(--ease);
 }
-.token-btn:hover {
-  border-color: #374151;
-  color: #e5e7eb;
+
+.conn:hover {
+  background: var(--bg-hover);
 }
-.token-btn .dot {
+
+.dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b91c1c;
-  box-shadow: 0 0 5px rgba(185, 28, 28, 0.6);
+  background: var(--line-strong);
 }
-.token-btn.ok .dot {
-  background: #10b981;
-  box-shadow: 0 0 5px rgba(16, 185, 129, 0.6);
+.conn.ok .dot {
+  background: var(--success);
 }
-.token-panel {
-  position: absolute;
-  bottom: calc(100% - 4px);
-  left: 10px;
-  right: 10px;
-  background: #1f2937;
-  border: 1px solid #374151;
-  border-radius: 8px;
-  padding: 10px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
-}
-.token-panel label {
-  display: block;
-  font-size: 11px;
-  color: #9ca3af;
-  margin-bottom: 6px;
-}
-.token-row {
-  display: flex;
-  gap: 5px;
-}
-.token-panel input {
-  flex: 1;
-  min-width: 0;
-  background: #111827;
-  border: 1px solid #374151;
-  border-radius: 6px;
-  color: #f3f4f6;
-  font-size: 12px;
-  padding: 5px 8px;
-  outline: none;
-}
-.token-panel input:focus {
-  border-color: #3b82f6;
-}
-.token-panel .mini {
-  background: #374151;
-  border: none;
-  border-radius: 6px;
-  color: #d1d5db;
-  font-size: 11px;
-  padding: 0 8px;
-  cursor: pointer;
-}
-.token-panel .tip {
-  margin: 7px 0 0;
-  font-size: 10.5px;
-  line-height: 1.6;
-  color: #6b7280;
-}
-.token-panel .saved {
-  color: #34d399;
-  margin-left: 4px;
+.conn.ok {
+  color: var(--text-2);
 }
 
-/* ---------- 主区 ---------- */
-.main-content {
+.token-box {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  padding: 0 var(--s-2);
+}
+
+.token-box input {
+  flex: 1;
+  min-width: 0;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--t-xs);
+}
+
+.link {
+  flex: none;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--t-xs);
+  cursor: pointer;
+  padding: 0;
+}
+.link:hover {
+  color: var(--text);
+}
+
+.saved {
+  flex: none;
+  color: var(--success);
+  font-size: 11px;
+}
+
+/* ---------- 内容区 ---------- */
+.main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
-.warn-bar {
-  padding: 9px 28px;
-  background: #fffbeb;
-  border-bottom: 1px solid #fde68a;
-  color: #92400e;
-  font-size: 12.5px;
-}
-.content-area {
-  flex: 1;
-  padding: 22px 28px 40px;
-  max-width: 1180px;
-  width: 100%;
+
+.need-token {
+  padding: var(--s-2) var(--s-6);
+  border-bottom: 1px solid #f0c9c9;
+  background: var(--danger-bg);
+  color: #991b1b;
+  font-size: var(--t-xs);
 }
 
-@media (max-width: 720px) {
-  .sidebar {
-    width: 60px;
-  }
-  .brand-text,
-  .nav-label,
-  .token-btn {
-    display: none;
-  }
-  .nav-item {
-    justify-content: center;
-  }
-  .content-area {
-    padding: 16px 14px 32px;
-  }
+.view {
+  flex: 1;
+  padding: var(--s-6) var(--s-6) var(--s-7);
 }
 </style>

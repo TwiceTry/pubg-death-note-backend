@@ -60,7 +60,7 @@ withDefaults(
 .ad-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--adm-fs-md, 14px);
+  font-size: var(--t-md);
 }
 
 .ad-table :deep(th) {
@@ -68,10 +68,10 @@ withDefaults(
   top: 0;
   z-index: 1;
   padding: 10px 12px;
-  background: var(--adm-bg-subtle, #fafbfc);
-  border-bottom: var(--adm-border, 1px solid #e5e7eb);
-  color: var(--adm-text-3, #6b7280);
-  font-size: var(--adm-fs-sm, 13px);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: var(--t-sm);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -79,8 +79,8 @@ withDefaults(
 
 .ad-table :deep(td) {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--adm-bg-hover, #f3f4f6);
-  color: var(--adm-text-2, #4b5563);
+  border-bottom: 1px solid var(--bg-hover);
+  color: var(--text-2);
   vertical-align: middle;
 }
 
@@ -89,7 +89,7 @@ withDefaults(
 }
 
 .ad-table :deep(tbody tr:hover td) {
-  background: var(--adm-bg-subtle, #fafbfc);
+  background: var(--bg-subtle);
 }
 
 .ad-table :deep(.ad-table__cell--num) {
@@ -100,7 +100,7 @@ withDefaults(
 .ad-table__empty {
   padding: 32px 0;
   text-align: center;
-  font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-4, #9ca3af);
+  font-size: var(--t-sm);
+  color: var(--text-3);
 }
 </style>

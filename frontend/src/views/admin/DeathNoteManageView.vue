@@ -3,9 +3,7 @@
     <div class="page-head">
       <div>
         <h2>玩家</h2>
-        <p class="page-sub">
-          新建玩家，或对已有玩家执行增量更新 / 同步本地数据 / 删除
-        </p>
+
       </div>
     </div>
 

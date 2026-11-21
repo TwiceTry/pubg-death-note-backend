@@ -47,14 +47,14 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: var(--adm-ctl-h, 34px);
-  padding: 0 var(--adm-space-4, 16px);
-  border: var(--adm-border, 1px solid #e5e7eb);
-  border-radius: var(--adm-radius-sm, 6px);
-  background: var(--adm-bg-card, #fff);
-  color: var(--adm-text-1, #111827);
+  height: var(--ctl-h);
+  padding: 0 var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
   font-family: inherit;
-  font-size: var(--adm-fs-md, 14px);
+  font-size: var(--t-md);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -64,7 +64,7 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
 }
 
 .ad-btn:hover:not(:disabled) {
-  background: var(--adm-bg-subtle, #fafbfc);
+  background: var(--bg-subtle);
   border-color: #d1d5db;
 }
 
@@ -74,25 +74,25 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
 }
 
 .ad-btn--sm {
-  height: var(--adm-ctl-h-sm, 28px);
+  height: var(--ctl-h-sm);
   padding: 0 10px;
-  font-size: var(--adm-fs-xs, 12px);
+  font-size: var(--t-xs);
 }
 
 .ad-btn--primary {
-  background: var(--adm-primary, #3b82f6);
-  border-color: var(--adm-primary, #3b82f6);
+  background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
 }
 
 .ad-btn--primary:hover:not(:disabled) {
-  background: var(--adm-primary-hover, #2f74e0);
-  border-color: var(--adm-primary-hover, #2f74e0);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .ad-btn--danger {
   border-color: #fecaca;
-  color: var(--adm-danger, #dc2626);
+  color: var(--danger);
 }
 
 .ad-btn--danger:hover:not(:disabled) {
@@ -103,11 +103,11 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
 .ad-btn--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--adm-text-3, #6b7280);
+  color: var(--text-3);
 }
 
 .ad-btn--ghost:hover:not(:disabled) {
-  background: var(--adm-bg-hover, #f3f4f6);
+  background: var(--bg-hover);
   border-color: transparent;
 }
 

@@ -1,0 +1,95 @@
+/* ============================================================
+   管理端排版基线
+   ------------------------------------------------------------
+   只做三件事：字体、文档流、滚动条。
+   任何「看起来像组件」的规则都不该出现在这里 —— 那是 ui/Adm*.vue 的职责。
+   ============================================================ */
+
+.admin {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: var(--t-sm);
+  line-height: var(--lh);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+
+  /* 数字用等宽，表格里的数字才能对齐（Linear 的核心细节之一） */
+  font-variant-numeric: tabular-nums;
+}
+
+.admin h1,
+.admin h2,
+.admin h3,
+.admin h4,
+.admin p {
+  margin: 0;
+  font-weight: var(--w-normal);
+}
+
+.admin h1 {
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.015em;
+}
+
+.admin h2 {
+  font-size: var(--t-md);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+}
+
+.admin h3 {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
+}
+
+.admin a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.admin code,
+.admin .mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 滚动条：细、无轨道色，不抢视线 */
+.admin ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.admin ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.admin ::-webkit-scrollbar-thumb {
+  background: #d4d4d4;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+.admin ::-webkit-scrollbar-thumb:hover {
+  background: #a3a3a3;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+/* 尊重系统的「减少动效」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .admin *,
+  .admin *::before,
+  .admin *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -3,9 +3,7 @@
     <div class="page-head">
       <div>
         <h2>玩家名册</h2>
-        <p class="page-sub">
-          accountId 与昵称的对应关系；改过名的会保留全部历史昵称
-        </p>
+        <p class="page-sub">改过名的保留全部历史昵称</p>
       </div>
       <div class="head-ops">
         <input

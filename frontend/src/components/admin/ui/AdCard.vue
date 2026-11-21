@@ -43,9 +43,9 @@ withDefaults(
 
 <style scoped>
 .ad-card {
-  background: var(--adm-bg-card, #fff);
-  border: var(--adm-border, 1px solid #e5e7eb);
-  border-radius: var(--adm-radius, 10px);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
   overflow: hidden;
 }
 
@@ -53,36 +53,36 @@ withDefaults(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--adm-space-3, 12px);
+  gap: var(--s-3);
   min-height: 46px;
-  padding: var(--adm-space-3, 12px) var(--adm-space-4, 16px);
-  border-bottom: var(--adm-divider, 1px solid #f1f2f4);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--line);
 }
 
 .ad-card__head-main {
   display: flex;
   align-items: center;
-  gap: var(--adm-space-2, 8px);
+  gap: var(--s-2);
   min-width: 0;
 }
 
 .ad-card__title {
   margin: 0;
-  font-size: var(--adm-fs-md, 14px);
+  font-size: var(--t-md);
   font-weight: 600;
-  color: var(--adm-text-1, #111827);
+  color: var(--text);
   white-space: nowrap;
 }
 
 .ad-card__actions {
   display: flex;
   align-items: center;
-  gap: var(--adm-space-2, 8px);
+  gap: var(--s-2);
   flex-shrink: 0;
 }
 
 .ad-card__body {
-  padding: var(--adm-space-4, 16px);
+  padding: var(--s-4);
 }
 
 .ad-card__body--flush {
@@ -93,10 +93,10 @@ withDefaults(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--adm-space-3, 12px);
-  padding: var(--adm-space-2, 8px) var(--adm-space-4, 16px);
-  border-top: var(--adm-divider, 1px solid #f1f2f4);
-  font-size: var(--adm-fs-xs, 12px);
-  color: var(--adm-text-3, #6b7280);
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--t-xs);
+  color: var(--text-3);
 }
 </style>
