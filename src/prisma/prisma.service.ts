@@ -91,26 +91,50 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$disconnect();
   }
 
+  /** 当前数据源是不是 PostgreSQL（决定占位符是 `?` 还是 `$n`） */
+  private get isPostgres(): boolean {
+    const url = process.env.DATABASE_URL || '';
+    return url.startsWith('postgresql://') || url.startsWith('postgres://');
+  }
+
+  /**
+   * 把 `?` 占位符转成 PostgreSQL 的 `$1, $2, ...`。
+   *
+   * 业务层统一写 `?`（SQLite / MySQL 风格）。换到 PG 时如果逐处改这 37 个
+   * raw SQL 会很容易漏 —— 在这里做一次转换，所有调用点零改动。
+   *
+   * 前提：SQL 里 `?` 只作为占位符出现，不作为字面量。本项目所有 raw SQL
+   * 都符合（没有在字符串常量里放问号）。
+   */
+  private adaptPlaceholders(sql: string): string {
+    if (!this.isPostgres) return sql;
+    let i = 0;
+    return sql.replace(/\?/g, () => `$${++i}`);
+  }
+
   /**
    * 原生查询。用于聚合类查询——Prisma 的 groupBy 无法一次拿回
    * "分组计数 + 组内最大值 + 组内字符串聚合"，拆成两次往返要多花 20ms+。
+   *
+   * 业务层写 `?` 占位符即可，换库时由 adaptPlaceholders 自动适配。
    */
   async rawQuery<T = any>(sql: string, ...params: any[]): Promise<T> {
+    const q = this.adaptPlaceholders(sql);
     try {
-      return await this.prisma.$queryRawUnsafe<T>(sql, ...params);
+      return await this.prisma.$queryRawUnsafe<T>(q, ...params);
     } catch (e) {
       // Prisma 对底层失败只给 "Code: N/A / Message: N/A"，不带 SQL 上下文。
       // 这里补上，否则只能靠阶段标记一路二分。
       throw new Error(
-        `rawQuery 失败 sql="${sql.replace(/\s+/g, ' ').slice(0, 90)}" params=${params.length} ` +
+        `rawQuery 失败 sql="${q.replace(/\s+/g, ' ').slice(0, 90)}" params=${params.length} ` +
           `[${params.map((v) => (v === undefined ? 'undefined' : typeof v)).join(',')}] :: ${(e as Error)?.message}`,
       );
     }
   }
 
-  /** 原生写入（UPSERT 等 Prisma 表达不了的语句） */
+  /** 原生写入（UPSERT 等 Prisma 表达不了的语句）。同样自动适配占位符。 */
   rawExecute(sql: string, ...params: any[]): Promise<number> {
-    return this.prisma.$executeRawUnsafe(sql, ...params);
+    return this.prisma.$executeRawUnsafe(this.adaptPlaceholders(sql), ...params);
   }
 
   /**
