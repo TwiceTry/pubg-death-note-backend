@@ -159,10 +159,6 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.killEvent;
   }
 
-  get apiRequestLog() {
-    return this.prisma.apiRequestLog;
-  }
-
   get season() {
     return this.prisma.season;
   }
@@ -189,10 +185,6 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   get apiStats() {
     return this.prisma.apiStats;
-  }
-
-  get apiRequestDetail() {
-    return this.prisma.apiRequestDetail;
   }
 
   get sniperTarget() {

@@ -1,0 +1,27 @@
+-- 删除两张记录 PUBG API 请求的表。
+--
+-- ## api_request_logs（1 行）
+--
+-- `requestType @unique` + `lastRequest` —— 设计意图是「每种请求类型只留最后
+-- 一次时间」，用来做限流。但实际限流用的是 pubg-api.service 里的**内存池**
+-- （每个 key 的 cooldown / remaining），这张表**全项目零引用**。
+-- 表里那 1 行是很久以前写过一次残留的。
+--
+-- ## api_request_details（41 行）
+--
+-- 早期版本每条请求都 `create()` 一行（url / token / 响应时间 / 响应体）。
+-- 后来改成内存环形缓冲（`api-request-detail.service.ts`，容量 500），
+-- 原因是：
+--   · 请求量太大，落库会让 SQLite 成为瓶颈
+--   · `responseData` 动辄几 KB，41 行就 100+ KB
+-- 现在读接口（`getRecentRequests` / `getFailedRequests` /
+-- `getRequestsByEndpoint`）**全部只读内存 ring buffer**，
+-- 既不读也不写这张表。41 行是切换时留下的快照。
+--
+-- ## 保留
+--
+-- `api_request_detail_service`（内存缓冲）保留 —— 它是 ApiMonitorView
+-- 「最近请求」的数据源，只是不再持久化。请求历史本来就是调试用的，
+-- 进程重启后清空反而符合预期（不会有几百万行陈年日志）。
+DROP TABLE IF EXISTS "api_request_details";
+DROP TABLE IF EXISTS "api_request_logs";
