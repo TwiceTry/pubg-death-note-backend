@@ -361,16 +361,31 @@ export class KillEventService {
     //    （kill-event.service 的 groupMatchesByDay、user-match.service 都用
     //    `new Date(x).toISOString().split('T')[0]`，即 UTC 分天）。
     //    加时区会让日历标记的日期与列表里的日期错开一天。
-    const rows = await this.prisma.rawQuery<Array<{ d: string }>>(
-      `SELECT DISTINCT date(m.playedAt / 1000, 'unixepoch') AS d
-       FROM KillEvent e
-       JOIN "Match" m ON m.id = e.matchId
-       WHERE (e.killerId = ? OR e.victimId = ?) AND m.playedAt IS NOT NULL
-       ORDER BY d DESC`,
-      userId,
-      userId,
-    );
-    return (rows || []).map((r) => r.d).filter(Boolean);
+    // SQLite 专有写法 `date(m.playedAt/1000, 'unixepoch')`，PostgreSQL 不支持。
+    // 改成两步查询 + JS 去重：
+    //   ① 取该用户涉及的 matchId（distinct）
+    //   ② 查这些场的 playedAt，转 UTC 日期后去重排序
+    //
+    // 注意口径：这里**按 UTC 分天**（不加 +8 小时），与 groupMatchesByDay、
+    // user-match 列表里的日期口径一致。加时区会让日历标记与列表错开一天。
+    const myMatches = await this.prisma.client.killEvent.findMany({
+      where: { OR: [{ killerId: userId }, { victimId: userId }] },
+      select: { matchId: true },
+      distinct: ['matchId'],
+    });
+    const matchIds = myMatches.map((r) => r.matchId);
+    if (!matchIds.length) return [];
+
+    const matches = await this.prisma.client.match.findMany({
+      where: { id: { in: matchIds } },
+      select: { playedAt: true },
+    });
+    const daySet = new Set<string>();
+    for (const m of matches) {
+      // toISOString 就是 UTC，正好是本函数要的口径
+      daySet.add(m.playedAt.toISOString().slice(0, 10));
+    }
+    return [...daySet].sort().reverse();
   }
 
   // ============================================================

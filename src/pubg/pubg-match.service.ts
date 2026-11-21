@@ -443,14 +443,25 @@ export class PubgMatchService {
     // 数据库里每天入库多少场（一次聚合，避免逐天查）
     // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
     // 直接用 date(playedAt) 会整体差 8 小时、跨天场次全对不上。
-    const rows = await this.prisma.rawQuery<Array<any>>(
-      // playedAt 在 SQLite 里是整数毫秒，必须先转 unixepoch 再按 UTC+8 取日期
-      `SELECT date(playedAt / 1000, 'unixepoch', '+8 hours') AS d, COUNT(*) AS n
-       FROM "Match" GROUP BY d`,
-    );
-    const dbByDate = new Map<string, number>(
-      rows.map((r) => [String(r.d), Number(r.n || 0)]),
-    );
+    // 数据库里每天入库多少场（一次取回再分组，避免逐天查）
+    //
+    // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
+    // 直接按 UTC 取日期会整体差 8 小时、跨天场次全对不上。
+    //
+    // 原来用 SQLite 专有的
+    //   date(playedAt / 1000, 'unixepoch', '+8 hours')
+    // PostgreSQL 没有这种写法。改成取回 playedAt 后在 JS 里按 UTC+8 分组 ——
+    // Match 表只有几千行，拉回内存比保留方言 SQL 更值得。
+    const allMatches = await this.prisma.client.match.findMany({
+      select: { playedAt: true },
+    });
+    const BJ_OFFSET_MS = 8 * 60 * 60 * 1000;
+    const dbByDate = new Map<string, number>();
+    for (const m of allMatches) {
+      // 加 8 小时后取 UTC 日期，等价于「按北京时区分天」
+      const d = new Date(m.playedAt.getTime() + BJ_OFFSET_MS).toISOString().slice(0, 10);
+      dbByDate.set(d, (dbByDate.get(d) ?? 0) + 1);
+    }
 
     const rows2 = dates.map((date) => {
       // 一次 readdir + stat，同时拿到数量和体积（分两次扫目录会慢一倍）
