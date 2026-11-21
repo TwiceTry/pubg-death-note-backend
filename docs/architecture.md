@@ -489,10 +489,33 @@ new PrismaClient({
 
 **为什么强制单连接**：
 
-- `PRAGMA` 是**每连接**的。`onModuleInit` 里设了 `journal_mode=WAL` /
-  `synchronous=NORMAL` / `busy_timeout=30000`，但连接池里只有被设置到的
-  那条生效 —— 实测其他连接仍是 `busy_timeout=5000` / `synchronous=FULL(2)`。
-- SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争。
+- `PRAGMA` 是**每连接**的，连接池里只有被设置到的那条生效
+- SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争
+
+**PRAGMA 设置本身踩过两个坑**（2026-11 修复）：
+
+```ts
+// ❌ 原来的写法：三条串在一个 try 里
+try {
+  await $executeRawUnsafe('PRAGMA journal_mode=WAL');   // ← 有返回值，execute 会抛
+  await $executeRawUnsafe('PRAGMA synchronous=NORMAL');
+  await $executeRawUnsafe('PRAGMA busy_timeout=30000');
+} catch { /* 全部静默吞掉 */ }
+```
+
+| 坑 | 后果 |
+|---|---|
+| `journal_mode` 用 `$executeRawUnsafe` | 抛 `Execute returned results`（错误码 N/A），**第一条一炸，后两条全被跳过** |
+| 三条共用 try | 实测线上 `busy_timeout` 一直是默认 **5000**、`synchronous` 一直是 **FULL(2)**，与代码写的 30000 / NORMAL 完全不同 |
+| 不读回校验 | SQLite 对某些 PRAGMA 会静默忽略，不读回来不知道生效没有 |
+
+现在的写法：**逐条独立 try + 用 `$queryRawUnsafe` + 读回归一化比对**，
+不一致才 warn（启动日志干净就表示全部生效）。
+
+**`synchronous` 的收益实测有限**：本地 SSD 上 500 行批写从 24.8 → 22.6ms
+（快 1.1 倍）。mount 在网络存储或机械盘时差异会大得多。
+真正重要的是 `busy_timeout=30000` —— 原来 5 秒等不到锁就抛错，
+而 Prisma 会把它包成 `Code: N/A`，看起来像 SQL 有问题。
 
 **锁等待的错误长得很有欺骗性**：Prisma 把 SQLite 的 busy 包成
 
