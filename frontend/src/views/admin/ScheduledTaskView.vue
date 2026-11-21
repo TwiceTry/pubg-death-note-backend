@@ -270,9 +270,8 @@ function scopeCount(c: ScheduledTaskConfig): number {
 function shortTs(iso: string) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d
-    .toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', hour12: false })
-    .slice(5, 16)
+  // 时刻 → 浏览器时区（绝对值，跟着用户所在时区走）
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16)
 }
 
 const allSelected = computed(

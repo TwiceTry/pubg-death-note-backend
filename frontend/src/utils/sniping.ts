@@ -183,13 +183,26 @@ export function mainReasonRange(s: SnipingSuspect): string {
 }
 
 /** 日期：只留月-日，跨年时补年份 */
-/** MM-DD HH:mm（北京时间）。逐场记录用——同一天可能有几场，只给日期分不清是哪一局 */
+/**
+ * MM-DD HH:mm（**浏览器时区**）。逐场记录用——同一天可能有几场，只给日期分不清是哪一局。
+ *
+ * ⚠️ 日期部分是「时刻的本地日期」，可能与该场在**按天分组**里的归属日期差一天
+ * （后端分组按配置时区算，实测 35.7% 的比赛跨天）。所以用在分组列表的条目里时，
+ * 优先用 `shortTime` 只显示时刻，日期由分组标题提供。
+ */
 export function shortDateTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
-  const s = d.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', hour12: false })
-  return s.slice(5, 16) // "2026-11-11 16:08" → "11-11 16:08"
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16) // → "11-11 16:08"
+}
+
+/** 只要时刻 HH:mm（浏览器时区）。用于「按天分组」的条目里，避免与分组日期冲突 */
+export function shortTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(11, 16)
 }
 
 export function shortDate(iso: string | null | undefined): string {

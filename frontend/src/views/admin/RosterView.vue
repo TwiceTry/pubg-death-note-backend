@@ -123,7 +123,8 @@ function fmt(iso: string | null) {
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', hour12: false }).slice(5, 16)
+  // 时刻 → 浏览器时区
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16)
 }
 
 async function load() {
