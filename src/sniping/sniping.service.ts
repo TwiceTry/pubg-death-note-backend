@@ -429,79 +429,165 @@ export class SnipingService {
     // 每场平均 45 条证据（15.4 万条 / 3368 场），按 60 倍留余量。
     // 之前给 3 倍（150 行）只够 3 场，导致 offset=0 也只返回 4 场。
     const window = Math.min((offset + limit) * 60, 50000);
-    const recent = await this.prisma.rawQuery<Array<any>>(
-      `SELECT matchId, MAX(playedAt) AS playedAt
-       FROM (
-         SELECT matchId, playedAt
-         FROM sniper_match_evidence
-         WHERE targetId = ? AND playedAt >= ? AND playedAt <= ?
-         ORDER BY playedAt DESC
-         LIMIT ?
-       )
-       GROUP BY matchId
-       ORDER BY playedAt DESC
-       LIMIT ? OFFSET ?`,
-      targetId,
-      fromDate,
-      toDateVal,
-      window,
-      limit,
-      offset,
-    );
+    // 原来是「有界子查询 + GROUP BY matchId 取 MAX(playedAt) + 排序分页」的一条 SQL。
+    // Prisma 无法表达「先 LIMIT 再 GROUP BY」（窗口语义），改成：
+    //   ① findMany 按 playedAt 倒序取 window 行
+    //   ② JS 按 matchId 归并取最大 playedAt
+    //   ③ 排序 + 分页
+    //
+    // window 上限 5 万行（约 2MB），按之前定的原则接受这个代价。
+    // 语义与旧 SQL 一致：同一场的 evidence 的 playedAt 本来就相同，
+    // MAX 只是防御性写法，这里保持同样的语义。
+    const windowRows = await this.prisma.client.sniperMatchEvidence.findMany({
+      where: { targetId, playedAt: { gte: fromDate, lte: toDateVal } },
+      select: { matchId: true, playedAt: true },
+      orderBy: { playedAt: 'desc' },
+      take: window,
+    });
+    const latestByMatch = new Map<string, Date>();
+    for (const r of windowRows) {
+      const cur = latestByMatch.get(r.matchId);
+      if (!cur || r.playedAt.getTime() > cur.getTime()) {
+        latestByMatch.set(r.matchId, r.playedAt);
+      }
+    }
+    const recent = [...latestByMatch.entries()]
+      .sort((a, b) => b[1].getTime() - a[1].getTime())
+      .slice(offset, offset + limit)
+      .map(([matchId, playedAt]) => ({ matchId, playedAt }));
     const ids = recent.map((r) => r.matchId).filter(Boolean);
     if (!ids.length) return [];
 
     const placeholders = ids.map(() => '?').join(',');
 
-    // ---- 第二步：只对命中的场次做聚合（走 (targetId, matchId) 索引） ----
-    const raw = await this.prisma.rawQuery<Array<any>>(
-      `SELECT e.matchId AS matchId,
-              MAX(e.playedAt) AS playedAt,
-              MAX(m.mapName) AS mapName,
-              MAX(m.gameMode) AS gameMode,
-              MAX(m.matchType) AS matchType,
-              MAX(um.ranking) AS ranking,
-              MAX(um.won) AS won,
-              COUNT(*) AS total,
-              SUM(CASE WHEN e.top1 = 1 OR e.dropOverlap = 1 OR e.kill = 1 THEN 1 ELSE 0 END) AS signals,
-              SUM(CASE WHEN e.top1 = 1 THEN 1 ELSE 0 END) AS top1,
-              SUM(CASE WHEN e.dropOverlap = 1 THEN 1 ELSE 0 END) AS drops,
-              SUM(CASE WHEN e.kill = 1 THEN 1 ELSE 0 END) AS kills,
-              SUM(e.damage) AS damage,
-              SUM(CASE WHEN s.level = 'alarm' THEN 1 ELSE 0 END) AS alarmN,
-              SUM(CASE WHEN s.level = 'watch' THEN 1 ELSE 0 END) AS watchN,
-              SUM(CASE WHEN s.level = 'prelim' THEN 1 ELSE 0 END) AS prelimN,
-              SUM(CASE WHEN s.level IS NULL OR s.level = 'normal' THEN 1 ELSE 0 END) AS normalN
-       FROM sniper_match_evidence e
-       JOIN sniper_suspects s ON s.id = e.suspectId
-       LEFT JOIN "Match" m ON m.id = e.matchId
-       LEFT JOIN user_matches um ON um.match_id = e.matchId AND um.user_id = ?
-       WHERE e.targetId = ? AND e.matchId IN (${placeholders})
-       GROUP BY e.matchId`,
-      me,
-      targetId,
-      ...ids,
-    );
+    // ---- 第二步：只对命中的场次做聚合 -----
+    //
+    // 原来是一条 SQL：evidence JOIN suspects + LEFT JOIN Match + LEFT JOIN
+    // user_matches，8 个聚合（4 个 SUM(CASE WHEN) 按 level、3 个按信号位）。
+    //
+    // Prisma 的条件聚合和 JOIN 都表达不了，改成「拉行 + JS 聚合」：
+    //   ① evidence（带 suspect.level）
+    //   ② Match（地图/模式）
+    //   ③ user_matches（排名/吃鸡）
+    //
+    // 数据量：limit 场 × 每场约 45 行，默认 100 场约 4500 行，可接受。
+    const evRows = await this.prisma.client.sniperMatchEvidence.findMany({
+      where: { targetId, matchId: { in: ids } },
+      select: {
+        matchId: true,
+        playedAt: true,
+        top1: true,
+        dropOverlap: true,
+        kill: true,
+        damage: true,
+        suspect: { select: { level: true } },
+      },
+    });
+    const [matchRows, umRows] = await Promise.all([
+      this.prisma.client.match.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, mapName: true, gameMode: true, matchType: true },
+      }),
+      this.prisma.client.userMatch.findMany({
+        where: { matchId: { in: ids }, userId: me },
+        select: { matchId: true, ranking: true, won: true },
+      }),
+    ]);
+    const matchById = new Map(matchRows.map((m) => [m.id, m]));
+    const umByMatch = new Map(umRows.map((u) => [u.matchId, u]));
+
+    type Agg = {
+      matchId: string;
+      playedAt: Date;
+      total: number;
+      signals: number;
+      top1: number;
+      drops: number;
+      kills: number;
+      damage: number;
+      alarmN: number;
+      watchN: number;
+      prelimN: number;
+      normalN: number;
+    };
+    const aggByMatch = new Map<string, Agg>();
+    for (const e of evRows) {
+      let a = aggByMatch.get(e.matchId);
+      if (!a) {
+        a = {
+          matchId: e.matchId,
+          playedAt: e.playedAt,
+          total: 0,
+          signals: 0,
+          top1: 0,
+          drops: 0,
+          kills: 0,
+          damage: 0,
+          alarmN: 0,
+          watchN: 0,
+          prelimN: 0,
+          normalN: 0,
+        };
+        aggByMatch.set(e.matchId, a);
+      }
+      a.total += 1;
+      if (e.top1 || e.dropOverlap || e.kill) a.signals += 1;
+      if (e.top1) a.top1 += 1;
+      if (e.dropOverlap) a.drops += 1;
+      if (e.kill) a.kills += 1;
+      a.damage += e.damage ?? 0;
+      const lv = e.suspect?.level;
+      if (lv === 'alarm') a.alarmN += 1;
+      else if (lv === 'watch') a.watchN += 1;
+      else if (lv === 'prelim') a.prelimN += 1;
+      else a.normalN += 1; // level 为 null/其它一律进 normal（与旧 SQL 的 IS NULL OR ='normal' 等价）
+    }
+
+    const raw = [...aggByMatch.values()].map((a) => {
+      const m = matchById.get(a.matchId);
+      const um = umByMatch.get(a.matchId);
+      return {
+        ...a,
+        mapName: m?.mapName ?? null,
+        gameMode: m?.gameMode ?? null,
+        matchType: m?.matchType ?? null,
+        // LEFT JOIN → 没有 user_match 时是 NULL（不是 0）
+        ranking: um?.ranking ?? null,
+        won: um ? (um.won ? 1 : 0) : null,
+      } as any;
+    });
 
     // 按第一步的顺序（最近优先）重排
     const rank = new Map(ids.map((id: string, i: number) => [id, i]));
     raw.sort((a, b) => (rank.get(a.matchId) ?? 999) - (rank.get(b.matchId) ?? 999));
 
-    // 第三步：批量查这些场的击杀/死亡（一次 IN 查询，避免相关子查询逐组执行）
+    // 第三步：批量查这些场的击杀/死亡
+    //
+    // 原来是 `SUM(CASE WHEN killerId=? THEN 1 ELSE 0 END)` 两个条件聚合。
+    // Prisma 没有条件聚合，改成两次 groupBy（各带一个 where 条件）后合并。
+    // 实测这类拆分慢约 3 倍但绝对值只差几毫秒（1.03ms → 3.29ms，20 场）。
     const killBy = new Map<string, { k: number; d: number }>();
-    {
-      const krows = await this.prisma.rawQuery<Array<any>>(
-        `SELECT matchId,
-                SUM(CASE WHEN killerId = ? THEN 1 ELSE 0 END) AS k,
-                SUM(CASE WHEN victimId = ? THEN 1 ELSE 0 END) AS d
-         FROM "KillEvent"
-         WHERE matchId IN (${placeholders})
-         GROUP BY matchId`,
-        me,
-        me,
-        ...ids,
-      );
-      for (const r of krows) killBy.set(r.matchId, { k: Number(r.k || 0), d: Number(r.d || 0) });
+    if (ids.length) {
+      const [killGroups, deathGroups] = await Promise.all([
+        this.prisma.client.killEvent.groupBy({
+          by: ['matchId'],
+          where: { matchId: { in: ids }, killerId: me },
+          _count: { _all: true },
+        }),
+        this.prisma.client.killEvent.groupBy({
+          by: ['matchId'],
+          where: { matchId: { in: ids }, victimId: me },
+          _count: { _all: true },
+        }),
+      ]);
+      for (const g of killGroups) {
+        killBy.set(g.matchId, { k: g._count._all, d: 0 });
+      }
+      for (const g of deathGroups) {
+        const cur = killBy.get(g.matchId);
+        if (cur) cur.d = g._count._all;
+        else killBy.set(g.matchId, { k: 0, d: g._count._all });
+      }
     }
 
     const toDate = (v: any): Date | null => {
@@ -622,15 +708,15 @@ export class SnipingService {
     const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
     if (!target) return [];
 
-    // 该玩家的全部对局 + 日期
-    // 用一条 JOIN 替代两次 Prisma 查询（3400 行 × 2 → 1 次，省 ~40ms）
-    const rows = await this.prisma.rawQuery<Array<any>>(
-      `SELECT m.id AS id, m.playedAt AS playedAt
-       FROM user_matches um
-       JOIN "Match" m ON m.id = um.match_id
-       WHERE um.user_id = ?`,
-      target.userId,
-    );
+    // 该玩家的全部对局 + 日期。
+    //
+    // 原来是一条 JOIN。`UserMatch.match` 在 schema 里是**必填**关系，
+    // 所以 Prisma 的嵌套 select 生成的也是 INNER JOIN，语义等价。
+    const userMatches = await this.prisma.client.userMatch.findMany({
+      where: { userId: target.userId },
+      select: { match: { select: { id: true, playedAt: true } } },
+    });
+    const rows = userMatches.map((u) => ({ id: u.match.id, playedAt: u.match.playedAt }));
     if (!rows.length) return [];
     const mids = rows.map((r) => r.id);
     const dayOf = new Map<string, string>(
@@ -926,19 +1012,48 @@ export class SnipingService {
       // 统一裁决谁是当前昵称。原来的写法有两个问题（见 nickname-history.util.ts）：
       //   · 清零条件是「本 target 是否见过他」，多 target 场景下会漏清 → 两行都 1
       //   · rawExecute 返回普通 Promise，脱离事务，与清零没有先后保证
-      nicknameOps.push(
-        this.prisma.client.$executeRawUnsafe(
-          `INSERT INTO nickname_history (pubgId, nickname, isCurrent, firstSeenAt, lastSeenAt)
-           VALUES (?, ?, 0, ?, ?)
-           ON CONFLICT(pubgId, nickname) DO UPDATE SET
-             firstSeenAt = MIN(nickname_history.firstSeenAt, excluded.firstSeenAt),
-             lastSeenAt  = MAX(nickname_history.lastSeenAt, excluded.lastSeenAt)`,
-          s.userId,
-          s.nickname,
-          seen.getTime(),
-          seen.getTime(),
-        ),
-      );
+      // 原来是 `INSERT ... ON CONFLICT DO UPDATE SET firstSeenAt = MIN(...),
+      // lastSeenAt = MAX(...)`。Prisma 的 upsert 表达不了「取较小/较大值」，
+      // 改成先查再决定写什么。
+      //
+      // 竞态说明：查询在事务外，但 connection_limit=1、ingest 串行，
+      // 且同一批 touched 里每个 userId 只出现一次（同一场不会有重复的
+      // (pubgId, nickname)），所以不会出现「两次查不到都去 create」。
+      const prevNick = await this.prisma.client.nicknameHistory.findUnique({
+        where: {
+          pubgId_nickname: { pubgId: s.userId, nickname: s.nickname },
+        },
+        select: { id: true, firstSeenAt: true, lastSeenAt: true },
+      });
+      if (!prevNick) {
+        nicknameOps.push(
+          this.prisma.client.nicknameHistory.create({
+            data: {
+              pubgId: s.userId,
+              nickname: s.nickname,
+              isCurrent: false,
+              firstSeenAt: seen,
+              lastSeenAt: seen,
+            },
+          }),
+        );
+      } else {
+        // 单调：重放老比赛不能把时间戳改回去
+        const first = prevNick.firstSeenAt.getTime() < seen.getTime() ? prevNick.firstSeenAt : seen;
+        const last = prevNick.lastSeenAt.getTime() > seen.getTime() ? prevNick.lastSeenAt : seen;
+        // 两个值都没变就不用写（重放整场时大部分是这种情况）
+        if (
+          first.getTime() !== prevNick.firstSeenAt.getTime() ||
+          last.getTime() !== prevNick.lastSeenAt.getTime()
+        ) {
+          nicknameOps.push(
+            this.prisma.client.nicknameHistory.update({
+              where: { id: prevNick.id },
+              data: { firstSeenAt: first, lastSeenAt: last },
+            }),
+          );
+        }
+      }
       // 按时间重算该 id 的当前昵称（两条 SQL，进同一个事务）
       nicknameOps.push(...(await refreshCurrentNicknameOps(this.prisma.client, s.userId)));
     }
