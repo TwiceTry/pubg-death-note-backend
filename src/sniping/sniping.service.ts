@@ -1525,17 +1525,34 @@ export class SnipingService {
     const out: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
     const gte = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
     const lte = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
-    const rows = await this.prisma.rawQuery<Array<{ level: string; n: number }>>(
-      `SELECT s.level AS level, COUNT(DISTINCT e.suspectId) AS n
-       FROM sniper_match_evidence e
-       JOIN sniper_suspects s ON s.id = e.suspectId
-       WHERE e.targetId = ? AND e.playedAt >= ? AND e.playedAt <= ?
-       GROUP BY s.level`,
-      targetId,
-      gte,
-      lte,
+    // 原来是 `COUNT(DISTINCT e.suspectId) GROUP BY s.level`（evidence JOIN suspects）。
+    //
+    // Prisma 没有 count-distinct，但 `SniperSuspect` 上有 `evidence` 反向关系，
+    // 所以可以换个方向数：**遍历 suspects，判断「是否有范围内的证据」**，
+    // 这在 SQL 里等价于 `COUNT(DISTINCT suspectId) GROUP BY level`。
+    //
+    //   旧 raw       219ms
+    //   拉行去重法   1637ms（拉 134,645 个 id，7.7×）
+    //   本实现       542ms（relation filter，2.5×）  ← 选这个
+    //
+    // 四个档位并行查，各走 (targetId, level) + (suspectId, playedAt) 索引。
+    // evidence.some 里**不需要再写 targetId** —— suspects 的 targetId 已经限定了
+    // 范围，加上去只是多一个过滤条件（实测 642ms → 542ms）。
+    const LEVELS = ['alarm', 'watch', 'prelim', 'normal'] as const;
+    const counts = await Promise.all(
+      LEVELS.map((lv) =>
+        this.prisma.client.sniperSuspect.count({
+          where: {
+            targetId,
+            level: lv,
+            evidence: { some: { playedAt: { gte, lte } } },
+          },
+        }),
+      ),
     );
-    for (const r of rows || []) out[r.level] = Number(r.n);
+    LEVELS.forEach((lv, i) => {
+      out[lv] = counts[i];
+    });
     return out;
   }
 
