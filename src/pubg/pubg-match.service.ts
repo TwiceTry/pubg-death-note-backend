@@ -1300,23 +1300,22 @@ export class PubgMatchService {
       const ph = batch.map(() => '?').join(',');
       const uph = userIds.map(() => '?').join(',');
       try {
-        const rows = (await this.prisma.rawQuery(
-          `SELECT m.id AS id FROM "Match" m
-            WHERE m.id IN (${ph})
-              AND EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = m.id)
-              AND NOT EXISTS (
-                SELECT 1 FROM user_matches um
-                 WHERE um.match_id = m.id AND um.user_id IN (${uph})
-                   AND um.analyzedAt IS NULL
-              )
-              AND (
-                SELECT COUNT(DISTINCT um2.user_id) FROM user_matches um2
-                 WHERE um2.match_id = m.id AND um2.user_id IN (${uph})
-              ) > 0`,
-          ...batch,
-          ...userIds,
-          ...userIds,
-        )) as Array<{ id: string }>;
+        // 三个子查询都是 Match 上的反向关系：
+        //   EXISTS (KillEvent)                    → killEvents: { some: {} }
+        //   NOT EXISTS (这批人里有未解析的)         → userMatches: { none: {...} }
+        //   COUNT(DISTINCT userId) > 0            → userMatches: { some: {...} }
+        // 后两个落在同一字段上，Prisma 会把它们 AND 起来。
+        const rows = await this.prisma.client.match.findMany({
+          where: {
+            id: { in: batch },
+            killEvents: { some: {} },
+            userMatches: {
+              none: { userId: { in: userIds }, analyzedAt: null },
+              some: { userId: { in: userIds } },
+            },
+          },
+          select: { id: true },
+        });
         for (const r of rows) done.add(r.id);
       } catch (e) {
         this.logger.warn(`findAlreadySyncedForUsers failed: ${(e as Error)?.message ?? e}`);
@@ -1332,16 +1331,17 @@ export class PubgMatchService {
       const batch = matchIds.slice(i, i + CHUNK);
       const ph = batch.map(() => '?').join(',');
       try {
-        const rows = await this.prisma.rawQuery<Array<any>>(
-          `SELECT m.id AS id FROM "Match" m
-           WHERE m.id IN (${ph})
-             AND EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = m.id)
-             AND NOT EXISTS (
-               SELECT 1 FROM user_matches um
-               WHERE um.match_id = m.id AND um.analyzedAt IS NULL
-             )`,
-          ...batch,
-        );
+        // 原 SQL 的 EXISTS / NOT EXISTS 都能用 Match 上的反向关系表达：
+        //   EXISTS (KillEvent)              → killEvents: { some: {} }
+        //   NOT EXISTS (user_matches 未解析) → userMatches: { none: { analyzedAt: null } }
+        const rows = await this.prisma.client.match.findMany({
+          where: {
+            id: { in: batch },
+            killEvents: { some: {} },
+            userMatches: { none: { analyzedAt: null } },
+          },
+          select: { id: true },
+        });
         for (const r of rows) done.add(r.id);
       } catch (e) {
         this.logger.warn(`findAlreadySynced chunk failed: ${(e as Error)?.message ?? e}`);
