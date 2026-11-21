@@ -4,6 +4,7 @@ import { PubgUserService } from '../pubg/pubg-user.service';
 import { KillEventService } from '../pubg/kill-event.service';
 import { UserMatchService } from '../pubg/user-match.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { TimeUtil } from '../common/time.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEATH_NOTE } from '../constants';
 import { cache } from '../common/cache.utils';
@@ -27,6 +28,7 @@ export class DeathNoteService {
     private readonly userMatchService: UserMatchService,
     private readonly prisma: PrismaService,
     private readonly logger: DualOutputLoggerService,
+    private readonly time: TimeUtil,
   ) {}
 
   // ============================================================
@@ -169,7 +171,7 @@ export class DeathNoteService {
     page: number = 1,
     pageSize: number = 10,
   ): Promise<DeathNotePaginatedResponse> {
-    const cacheKey = `deathnote:${nickname}:${page}:${pageSize}`;
+    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:${page}:${pageSize}`;
     const cached = await cache.get<DeathNotePaginatedResponse>(cacheKey);
     if (cached) {
       return cached;
@@ -196,8 +198,9 @@ export class DeathNoteService {
 
     const startDate = paginatedDates[paginatedDates.length - 1];
     const endDate = paginatedDates[0];
-    const startDateTime = new Date(startDate + 'T00:00:00.000Z');
-    const endDateTime = new Date(endDate + 'T23:59:59.999Z');
+    // 按**请求时区**切天（不是 UTC）—— 与 day.date 的口径一致
+    const startDateTime = this.dayBounds(startDate).start;
+    const endDateTime = this.dayBounds(endDate).end;
 
     const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
     const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
@@ -249,7 +252,7 @@ export class DeathNoteService {
    * @returns 有数据的日期列表和吃鸡日期列表
    */
   async getAvailableDates(nickname: string): Promise<{ dates: string[]; winDates: string[] }> {
-    const cacheKey = `deathnote:${nickname}:dates`;
+    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:dates`;
     const cached = await cache.get<{ dates: string[]; winDates: string[] }>(cacheKey);
     if (cached) {
       return cached;
@@ -288,7 +291,7 @@ export class DeathNoteService {
     date: string,
     includeLifetime = false,
   ): Promise<DeathNotePaginatedResponse> {
-    const cacheKey = `deathnote:${nickname}:date:${date}${includeLifetime ? ':life' : ''}`;
+    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:date:${date}${includeLifetime ? ':life' : ''}`;
     const cached = await cache.get<DeathNotePaginatedResponse>(cacheKey);
     if (cached) {
       return cached;
@@ -300,8 +303,9 @@ export class DeathNoteService {
     }
 
     const userId = cachedUser.pubgId;
-    const startDateTime = new Date(date + 'T00:00:00.000Z');
-    const endDateTime = new Date(date + 'T23:59:59.999Z');
+    // 按**请求时区**切天，与分组名 day.date 同口径
+    const startDateTime = this.dayBounds(date).start;
+    const endDateTime = this.dayBounds(date).end;
 
     const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
     const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
@@ -362,7 +366,7 @@ export class DeathNoteService {
     startDate: string,
     endDate: string,
   ): Promise<DeathNotePaginatedResponse> {
-    const cacheKey = `deathnote:${nickname}:range:${startDate}:${endDate}`;
+    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:range:${startDate}:${endDate}`;
     const cached = await cache.get<DeathNotePaginatedResponse>(cacheKey);
     if (cached) {
       return cached;
@@ -374,8 +378,9 @@ export class DeathNoteService {
     }
 
     const userId = cachedUser.pubgId;
-    const startDateTime = new Date(startDate + 'T00:00:00.000Z');
-    const endDateTime = new Date(endDate + 'T23:59:59.999Z');
+    // 按**请求时区**切天，与分组名 day.date 同口径
+    const startDateTime = this.dayBounds(startDate).start;
+    const endDateTime = this.dayBounds(endDate).end;
 
     // 两条 SQL 出全部数据：摘要 + 明细。
     //
@@ -587,7 +592,7 @@ export class DeathNoteService {
    * @returns 狙击手列表，包含相互击杀统计数据
    */
   async getSniperList(nickname: string, targetNickname?: string): Promise<SniperQueryResponse> {
-    const cacheKey = `deathnote:${nickname}:snipers:${targetNickname || 'all'}`;
+    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:snipers:${targetNickname || 'all'}`;
     const cached = await cache.get<SniperQueryResponse>(cacheKey);
     if (cached) {
       return cached;
@@ -723,6 +728,24 @@ export class DeathNoteService {
     return hit.size;
   }
 
+  /**
+   * 某一天（请求时区下的那一天）的闭区间 [起, 止]。
+   *
+   * 下游 `findByUserIdAndDateRange` / KillEvent 查询用的是 `gte` + `lte`，
+   * 所以把 `dayRange` 的半开区间 `lt` 退 1ms，得到 `23:59:59.999` —— 语义等价。
+   *
+   * **为什么必须走 dayRange**：原来这里直接写
+   *   `new Date(date + 'T00:00:00.000Z')` / `'...T23:59:59.999Z'`
+   * 即「按 UTC 切天」。但分组名（day.date）是按请求时区算的，
+   * 于是出现「分组标 11-18，实际按 UTC 11-17 查」——
+   * `2026-11-17T17:59:10Z`（上海 11-18 01:59）会被归到 11-17 那一组。
+   *
+   * 实测：改前上海时区下 0 场跨天比赛归错，改后正确。
+   */
+  private dayBounds(dateStr: string): { start: Date; end: Date } {
+    return this.time.dayBounds(dateStr);
+  }
+
   private async computeLifetimeTotals(
     userId: string,
     allDates: string[],
@@ -745,8 +768,9 @@ export class DeathNoteService {
         sniperMatchCount: 0,
       };
     }
-    const startDateTime = new Date(allDates[allDates.length - 1] + 'T00:00:00.000Z');
-    const endDateTime = new Date(allDates[0] + 'T23:59:59.999Z');
+    // 按**请求时区**切天（与分组名同口径）；allDates 上面已判非空
+    const startDateTime = this.dayBounds(allDates[allDates.length - 1]).start;
+    const endDateTime = this.dayBounds(allDates[0]).end;
     const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
     const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
     const matches = Array.from(matchMap.values()).filter((m) => m.kills > 0 || m.deaths > 0);
@@ -794,8 +818,9 @@ export class DeathNoteService {
   private async getMatchIdsFromDates(userId: string, dates: string[]): Promise<string[]> {
     if (dates.length === 0) return [];
 
-    const startDate = new Date(dates[dates.length - 1] + 'T00:00:00.000Z');
-    const endDate = new Date(dates[0] + 'T23:59:59.999Z');
+    // 按**请求时区**切天（与分组名同口径）；dates 上面已判非空
+    const startDate = this.dayBounds(dates[dates.length - 1]).start;
+    const endDate = this.dayBounds(dates[0]).end;
 
     const matches = await this.killEventService.findByUserIdAndDateRange(userId, startDate, endDate);
     return [...new Set(matches.map(m => m.matchId))];

@@ -1,3 +1,4 @@
+import { apiFetch as baseFetch } from './http'
 import type {
   TaskListResponse,
   TaskStatusResponse,
@@ -34,8 +35,14 @@ function pick<T = any>(body: any): T {
   return inner as T
 }
 
+/**
+ * 管理端请求：在 baseFetch（已带时区头）之上再加 admin token。
+ *
+ * 命名注意：本地这个函数也叫 apiFetch，所以上面 import 用了 `as baseFetch`。
+ * 里面**必须调 baseFetch** —— 调自己会无限递归（改的时候踩过）。
+ */
 async function apiFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await fetch(`${API_BASE}${url}`, {
+  const res = await baseFetch(`${API_BASE}${url}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -71,7 +78,7 @@ export async function fetchOverview(): Promise<{ success: boolean } & OverviewSt
 const ANALYSIS_BASE = '/api/v1/admin/analysis'
 
 async function analysisFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await fetch(`${ANALYSIS_BASE}${url}`, {
+  const res = await apiFetch(`${ANALYSIS_BASE}${url}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -402,7 +409,7 @@ export interface ScheduledUser {
 const SCHEDULED_BASE = '/api/v1/admin/scheduled'
 
 async function scheduledFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await fetch(`${SCHEDULED_BASE}${url}`, {
+  const res = await apiFetch(`${SCHEDULED_BASE}${url}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',

@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { DualOutputLoggerService } from './common/dual-output-logger.service';
+import { timezoneMiddleware } from './common/timezone.middleware';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
@@ -76,6 +77,11 @@ async function bootstrap() {
 
   app.useStaticAssets(publicPath);
   app.setGlobalPrefix('api/v1');
+
+  // 解析前端的 X-Timezone，放进 AsyncLocalStorage。
+  // 必须放在所有业务中间件之前 —— 后面任何代码调用 TimeUtil 都要能读到它。
+  // 不传或传非法值时回退到 TZ 配置，所以这个头是可选增强。
+  app.use(timezoneMiddleware);
 
   // 统一响应格式：{ success, data }
   //

@@ -1,3 +1,4 @@
+import { apiFetch } from './http'
 import type {
   DeathNoteResponse,
   AvailableDatesResponse,
@@ -52,31 +53,31 @@ export async function fetchMatches(
 
   const qs = query.toString()
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/matches${qs ? '?' + qs : ''}`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
 
 export async function fetchAvailableDates(nickname: string): Promise<AvailableDatesResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/available-dates`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
 
 export async function fetchSnipers(nickname: string): Promise<SnipersResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/snipers`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
 
 export async function fetchVictimHistory(nickname: string, victimNickname: string): Promise<VictimHistoryResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/victim/${encodeURIComponent(victimNickname)}`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
 
 export async function fetchKilledBy(nickname: string, killerNickname: string): Promise<VictimHistoryResponse> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/killed-by/${encodeURIComponent(killerNickname)}`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
 
@@ -91,12 +92,12 @@ export async function fetchMatchKillDetails(
   matchId: string,
 ): Promise<{ kills: any[]; deaths: any[] }> {
   const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/match/${encodeURIComponent(matchId)}/kill-details`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
 
 export async function fetchGameDataI18n(): Promise<GameDataI18nResponse> {
   const url = `${getApiBase()}/death-note/i18n/game-data`
-  const res = await fetch(url)
+  const res = await apiFetch(url)
   return unwrap(res)
 }
