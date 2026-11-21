@@ -198,6 +198,77 @@ P2029: Parameter limits require this query to be split into multiple queries,
 
 ---
 
+### 1.4 时间与时区
+
+**PUBG API 给的所有时间戳都是 UTC。本项目入库时统一存成「时刻」（UTC 毫秒整数），
+不存日期字符串。**
+
+```
+Match.playedAt                  integer  1794813936000  → 2026-11-16T07:25:36Z
+sniper_match_evidence.playedAt  integer  1781619020000
+nickname_history.lastSeenAt     integer  1794842855000
+tasks.createdAt                 integer  1794844064302
+```
+
+#### 两个必须分清的概念
+
+| 概念 | 例子 | 传输 | 展示 |
+|---|---|---|---|
+| **时刻** instant | `playedAt` / `lastSeenAt` / 日志时间 | ISO 8601（带 Z） | **浏览器时区** |
+| **业务日期** civil date | 「11-19 这天」「比赛目录名」「死亡笔记分组」 | `YYYY-MM-DD` | **原样显示，不转换** |
+
+**为什么业务日期不能由前端算**：后端按配置时区把「11-19」定义成
+`[11-18T16:00Z, 11-19T16:00Z)`。如果前端按浏览器时区重算，UTC 用户会看到
+完全不同的分组。实测该玩家 3461 场对局，**152 个日期里有 130 天的场次数
+在两种口径下不同**（有的 19 场变 1 场，有的 17 场变 32 场）。
+
+#### 唯一的口径来源：`TimeUtil`
+
+```ts
+time.dayKey(date)          // Date → 该时区的 YYYY-MM-DD
+time.dayRange('2026-11-19') // → { gte: 11-18T16:00Z, lt: 11-19T16:00Z }
+time.clockKey(date)        // Date → HH:mm:ss
+time.toIso(date)           // API 输出（UTC）
+```
+
+时区来自 `TZ` 配置（默认 `Asia/Shanghai`）。**所有方法都走
+`Intl.DateTimeFormat({ timeZone })`，不依赖进程时区。**
+
+#### 为什么不能依赖进程时区
+
+`.env` 里有 `TZ=Asia/Shanghai`，但 **dotenv 是运行时加载的，Node 只在启动时
+读一次 TZ** —— 实测服务进程里：
+
+```
+/proc/PID/environ  → 没有 TZ
+new Date()         → GMT+0000
+```
+
+日志时间之所以是对的，是因为它用 `Intl.DateTimeFormat` 而不是 `getHours()`。
+
+**代码里禁止出现**：`getHours()` / `getDate()` / `getMonth()`（后端）。
+
+如果需要新增按天统计，一律用 `TimeUtil.dayKey`。
+
+#### 前端的两类展示
+
+| 场景 | 用什么 |
+|---|---|
+| 任务时间、最后同步时间、榜单的「最近一次」 | `formatDateTime` / `shortDateTime`（浏览器时区） |
+| 后端返回的 `date: 'YYYY-MM-DD'`（如死亡笔记按天分组） | 原样显示，**不要 new Date() 再格式化** |
+| 「按天分组」列表里的条目 | 用 `shortTime`（只给 `HH:mm`），日期由分组标题提供 |
+| 数据同步页（对比磁盘目录） | 固定 `Asia/Shanghai` —— 唯一例外，因为要和目录名对账 |
+
+#### 一个特例：比赛目录名
+
+`pubg-match` 里「数据库每天入库多少场」对比的是**磁盘目录名**，而目录名
+是用**下载当时**的配置时区算出来的 —— 是历史事实。
+
+当前 `TZ=Asia/Shanghai` 时两边完全一致。**如果将来改 TZ**，新下载的比赛会
+进新日期的目录、与历史目录对不上，那时需要重新下载或单独处理这段对比逻辑。
+
+---
+
 ## 2. 模块详解
 
 ### 2.1 PubgModule — 数据域（19 文件 / 6,830 行）
