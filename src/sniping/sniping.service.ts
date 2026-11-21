@@ -393,6 +393,13 @@ export class SnipingService {
    * 走 (targetId, playedAt) 索引，15 万行下约 20~50ms。
    */
   async matchSummaryCount(targetId: number, from?: string, to?: string): Promise<number> {
+    // 这条要拉 2000+ 行（COUNT DISTINCT 的 Prisma 替代写法），实测 176ms。
+    // 它和按场列表是同一个页面的两个请求，翻页时重复调用 —— 加缓存收益很大。
+    // key 不含分页参数，所以翻 10 页也只算一次。
+    const key = `mcnt|${this.time.timezone}|${targetId}|${from || ''}|${to || ''}`;
+    const cached = this.readMatchCache<number>(key);
+    if (cached !== null) return cached;
+
     // from/to 是「用户那边的日期」，按请求时区换算（原写法是 UTC 边界）
     const fromDate = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
     const toDate = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
@@ -400,12 +407,13 @@ export class SnipingService {
     // 改成 findMany({ distinct }) 再取 length。
     //
     // 代价：实测 43.7ms → 176.7ms（拉 2243 行回来）。慢 4 倍，但结果
-    // 完全一致（2243 = 2243），且这条只在榜单统计时跑一次。
+    // 完全一致（2243 = 2243）。有了缓存后只付一次。
     const rows = await this.prisma.client.sniperMatchEvidence.findMany({
       where: { targetId, playedAt: { gte: fromDate, lte: toDate } },
       select: { matchId: true },
       distinct: ['matchId'],
     });
+    await this.setMatchCache(key, rows.length);
     return rows.length;
   }
 
@@ -422,6 +430,12 @@ export class SnipingService {
     });
     if (!target) return [];
     const me = target.userId;
+
+    // 缓存 key 含分页参数（每个 offset/limit 组合一条）。
+    // 无限滚动时相邻页是不同 key，但用户来回切范围 / 重进页面都能命中。
+    const cacheKey = `msum|${this.time.timezone}|${targetId}|${from || ''}|${to || ''}|${offset}|${limit}`;
+    const cached = this.readMatchCache<Array<Record<string, any>>>(cacheKey);
+    if (cached) return cached;
 
     // 按请求时区换算（原写法是 UTC 边界）
     const fromDate = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
@@ -603,7 +617,7 @@ export class SnipingService {
       return new Date(Number(v));
     };
 
-    return raw.map((r) => ({
+    const result = raw.map((r) => ({
       matchId: r.matchId,
       playedAt: toDate(r.playedAt),
       mapName: r.mapName || null,
@@ -624,6 +638,9 @@ export class SnipingService {
       prelimCount: Number(r.prelimN || 0),
       normalCount: Number(r.normalN || 0),
     }));
+
+    await this.setMatchCache(cacheKey, result);
+    return result;
   }
 
   async matchDetail(targetId: number, matchId: string): Promise<Record<string, any> | null> {
@@ -1554,6 +1571,111 @@ export class SnipingService {
   private rangeCache = new Map<string, { at: number; rows: Array<Record<string, any>>; bytes: number }>();
 
   /**
+   * 按场列表（`matchSummaries` + `matchSummaryCount`）的缓存。
+   *
+   * ## 为什么不复用 rangeCache
+   *
+   * rangeCache 存「时间段内的人」，这里存「每场的聚合摘要」。
+   * key 空间和淘汰节奏都不一样 —— 混在一起会让一方的大对象把另一方顶掉。
+   *
+   * ## 容量是动态的
+   *
+   * 固定条数不好使：1 个 target 时开 48 条纯浪费，20 个 target 时 16 条天天被挤。
+   * 所以按「能产生多少种查询组合」推算：
+   *
+   *     entries = BASE × target 数 × 范围组合数
+   *
+   * 范围组合数从「数据覆盖多少天」推 —— 天数越多，用户越可能切
+   * 7 天 / 30 天 / 90 天 / 全部，组合就越多。
+   *
+   * 三层兜底：下限 MIN（别一上来就淘汰）、上限 HARD_MAX（target 爆炸时不吃光内存）、
+   * 外加字节上限（单条可能很大，条数够了字节未必够）。
+   */
+  private readonly MATCH_CACHE_BASE = 2;
+  private readonly MATCH_CACHE_MIN = 8;
+  private readonly MATCH_CACHE_HARD_MAX = 48;
+  private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+  private readonly MATCH_CACHE_TTL_MS = 60_000;
+
+  private matchCache = new Map<string, { at: number; payload: any; bytes: number }>();
+
+  /** 容量推算的输入（target 数 / 数据跨度天数），5 分钟刷新 */
+  private capacityStats: { at: number; targets: number; days: number } | null = null;
+
+  /**
+   * 推算当前该开多大。
+   *
+   *   3 个 target、覆盖 148 天 → 组合 = ceil(148/60) = 3
+   *     entries = 2 × 3 × 3 = 18
+   *   20 个 target、覆盖 900 天 → 组合 = 8（封顶）
+   *     entries = 2 × 20 × 8 = 320 → 被 HARD_MAX 压到 48
+   */
+  private async matchCacheCap(): Promise<{ entries: number; bytes: number }> {
+    const st = await this.getCapacityStats();
+    const variants = Math.min(8, Math.max(2, Math.ceil(st.days / 60)));
+    const raw = this.MATCH_CACHE_BASE * Math.max(1, st.targets) * variants;
+    return {
+      entries: Math.min(this.MATCH_CACHE_HARD_MAX, Math.max(this.MATCH_CACHE_MIN, raw)),
+      bytes: this.MATCH_CACHE_MAX_BYTES,
+    };
+  }
+
+  private async getCapacityStats(): Promise<{ at: number; targets: number; days: number }> {
+    if (this.capacityStats && Date.now() - this.capacityStats.at < 300_000) {
+      return this.capacityStats;
+    }
+    const [targets, agg] = await Promise.all([
+      this.prisma.client.sniperTarget.count(),
+      this.prisma.client.match.aggregate({
+        _min: { playedAt: true },
+        _max: { playedAt: true },
+      }),
+    ]);
+    const days =
+      agg._min.playedAt && agg._max.playedAt
+        ? Math.max(
+            1,
+            Math.ceil((agg._max.playedAt.getTime() - agg._min.playedAt.getTime()) / 86_400_000),
+          )
+        : 1;
+    this.capacityStats = { at: Date.now(), targets, days };
+    return this.capacityStats;
+  }
+
+  /** 写入并按「条数 + 字节」双重上限淘汰最旧 */
+  private async setMatchCache(key: string, payload: any): Promise<void> {
+    const size = estimateSize(payload);
+    this.matchCache.delete(key); // 同 key 先删，避免 size 重复计
+
+    const cap = await this.matchCacheCap();
+    while (this.matchCache.size > 0) {
+      let total = size;
+      for (const v of this.matchCache.values()) total += v.bytes;
+      if (this.matchCache.size < cap.entries && total <= cap.bytes) break;
+
+      let victim: string | null = null;
+      let oldest = Infinity;
+      for (const [k, v] of this.matchCache) {
+        if (v.at < oldest) {
+          oldest = v.at;
+          victim = k;
+        }
+      }
+      if (!victim) break;
+      this.matchCache.delete(victim);
+    }
+
+    this.matchCache.set(key, { at: Date.now(), payload, bytes: size });
+  }
+
+  private readMatchCache<T>(key: string): T | null {
+    const hit = this.matchCache.get(key);
+    if (hit && Date.now() - hit.at < this.MATCH_CACHE_TTL_MS) return hit.payload as T;
+    return null;
+  }
+
+
+  /**
    * 写入榜单查询缓存，带条数与字节双重上限。
    *
    * `at` 同时用于 TTL（60 秒）和淘汰顺序 —— 这里不做「命中即刷新 at」，
@@ -1597,13 +1719,34 @@ export class SnipingService {
   }
 
   /** 供 /pubg/api/memory 读取的内部占用 */
-  memoryStats(): { rangeCacheEntries: number; rangeCacheMB: number; detectors: number } {
+  memoryStats(): {
+    rangeCacheEntries: number;
+    rangeCacheMB: number;
+    detectors: number;
+    matchCacheEntries: number;
+    matchCacheMB: number;
+    matchCacheCap: number;
+  } {
     let bytes = 0;
     for (const v of this.rangeCache.values()) bytes += v.bytes;
+    let mBytes = 0;
+    for (const v of this.matchCache.values()) mBytes += v.bytes;
     return {
       rangeCacheEntries: this.rangeCache.size,
       rangeCacheMB: Math.round((bytes / 1024 / 1024) * 10) / 10,
       detectors: this.detectors.size,
+      matchCacheEntries: this.matchCache.size,
+      matchCacheMB: Math.round((mBytes / 1024 / 1024) * 10) / 10,
+      // 动态算出来的上限（同步近似值，避免 memoryStats 变成 async）
+      matchCacheCap: Math.min(
+        this.MATCH_CACHE_HARD_MAX,
+        Math.max(
+          this.MATCH_CACHE_MIN,
+          this.MATCH_CACHE_BASE *
+            Math.max(1, this.capacityStats?.targets ?? 1) *
+            Math.min(8, Math.max(2, Math.ceil((this.capacityStats?.days ?? 1) / 60))),
+        ),
+      ),
     };
   }
 
