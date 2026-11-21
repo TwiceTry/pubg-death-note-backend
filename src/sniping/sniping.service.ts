@@ -393,8 +393,9 @@ export class SnipingService {
    * 走 (targetId, playedAt) 索引，15 万行下约 20~50ms。
    */
   async matchSummaryCount(targetId: number, from?: string, to?: string): Promise<number> {
-    const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
-    const toDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
+    // from/to 是「用户那边的日期」，按请求时区换算（原写法是 UTC 边界）
+    const fromDate = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
+    const toDate = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
     // 原来是 `COUNT(DISTINCT matchId)`。Prisma 没有 count-distinct，
     // 改成 findMany({ distinct }) 再取 length。
     //
@@ -422,8 +423,9 @@ export class SnipingService {
     if (!target) return [];
     const me = target.userId;
 
-    const fromDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
-    const toDateVal = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
+    // 按请求时区换算（原写法是 UTC 边界）
+    const fromDate = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
+    const toDateVal = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
 
     // ---- 第一步：定位"最近的有接触场次" ----
     // 直接对全表 GROUP BY 会触发两次临时 B-tree（GROUP BY + ORDER BY），15 万行要 550ms。
@@ -1349,7 +1351,10 @@ export class SnipingService {
     to?: string,
     level?: string,
   ): Promise<Array<Record<string, any>>> {
-    const key = `list|${targetId}|${from || ''}|${to || ''}|${level || ''}`;
+    // key 必须带时区：from/to 是「用户那边的日期」，后端按请求时区换算成
+    // UTC 区间。不同时区查询同一对 from/to 会命中不同的比赛集合，
+    // 不带时区会让 A 用户拿到 B 用户的结果。
+    const key = `list|${this.time.timezone}|${targetId}|${from || ''}|${to || ''}|${level || ''}`;
     const hit = this.rangeCache.get(key);
     if (hit && Date.now() - hit.at < 60000) return hit.rows;
 
@@ -1411,8 +1416,9 @@ export class SnipingService {
 
     // ② 只查这批人的 evidence（分批 IN，避免超长列表）
     const tsWhere: any = {};
-    if (from) tsWhere.gte = new Date(`${from}T00:00:00.000Z`);
-    if (to) tsWhere.lte = new Date(`${to}T23:59:59.999Z`);
+    // 按请求时区换算（原写法是 UTC 边界）
+    if (from) tsWhere.gte = this.time.dayBounds(from).start;
+    if (to) tsWhere.lte = this.time.dayBounds(to).end;
 
     const ev: Array<Record<string, any>> = [];
     const CHUNK = 400;
@@ -1643,8 +1649,9 @@ export class SnipingService {
     to?: string,
   ): Promise<Record<string, number>> {
     const out: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
-    const gte = from ? new Date(`${from}T00:00:00.000Z`) : new Date('2000-01-01T00:00:00.000Z');
-    const lte = to ? new Date(`${to}T23:59:59.999Z`) : new Date('2099-12-31T23:59:59.999Z');
+    // 按请求时区换算（原写法是 UTC 边界）
+    const gte = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
+    const lte = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
     // 原来是 `COUNT(DISTINCT e.suspectId) GROUP BY s.level`（evidence JOIN suspects）。
     //
     // Prisma 没有 count-distinct，但 `SniperSuspect` 上有 `evidence` 反向关系，

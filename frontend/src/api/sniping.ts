@@ -1,3 +1,4 @@
+import { apiFetch } from './http'
 // 狙击分析接口。与 death-note 的取数风格保持一致（直接 fetch，不引额外库）。
 
 function getApiBase(): string {
@@ -107,7 +108,7 @@ async function unwrap<T>(res: Response): Promise<T> {
 }
 
 async function get<T>(path: string): Promise<T> {
-  return unwrap<T>(await fetch(getApiBase() + path))
+  return unwrap<T>(await apiFetch(getApiBase() + path))
 }
 
 export function fetchSnipingStatus(nickname: string, params: { from?: string; to?: string } = {}) {

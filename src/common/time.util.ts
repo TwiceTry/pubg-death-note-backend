@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { currentRequestTimezone } from './request-context';
 
 /**
  * 时间口径工具。
@@ -33,9 +34,63 @@ export class TimeUtil {
       config?.get<string>('TZ') ?? process.env.TZ ?? 'Asia/Shanghai';
   }
 
-  /** 当前使用的时区名（IANA） */
+  /**
+   * formatter 缓存。
+   *
+   * `new Intl.DateTimeFormat(...)` 一次约几十微秒——单看不多，但 `dayKey`
+   * 在按天分组时要按「行数」调用（一次重建 3600 场就是几万次）。按
+   * `用途|时区` 缓存后只剩 Map 查找。
+   *
+   * key 里的「用途」不能省：dayKey 和 clockKey 的 options 不同，共用一个
+   * formatter 会输出错格式。
+   */
+  private readonly fmtCache = new Map<string, Intl.DateTimeFormat>();
+
+  private formatter(kind: 'day' | 'clock' | 'offset', tz: string): Intl.DateTimeFormat {
+    const key = `${kind}|${tz}`;
+    let f = this.fmtCache.get(key);
+    if (!f) {
+      const base =
+        kind === 'day'
+          ? { year: 'numeric', month: '2-digit', day: '2-digit' }
+          : kind === 'clock'
+            ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }
+            : {
+                hourCycle: 'h23',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              };
+      f = new Intl.DateTimeFormat(kind === 'offset' ? 'en-US' : 'sv-SE', {
+        timeZone: tz,
+        ...(base as Intl.DateTimeFormatOptions),
+      });
+      // 缓存上限：正常不会有几十个时区，超了直接清空（比 LRU 简单且够用）
+      if (this.fmtCache.size > 64) this.fmtCache.clear();
+      this.fmtCache.set(key, f);
+    }
+    return f;
+  }
+
+  /**
+   * 当前生效的时区。
+   *
+   * 优先级：**请求声明（X-Timezone）** > 服务端 `TZ` 配置。
+   *
+   * 请求级优先是为了让「标题与内容一致」：前端按浏览器时区渲染时刻，
+   * 后端就必须按同一个时区分「哪一天」，否则跨天边界上会出现
+   * 「11 月 19 日的分组里显示 11 月 18 日 16:34」（实测 35.6% 的比赛受影响）。
+   */
+  private currentTz(): string {
+    return currentRequestTimezone() ?? this.tz;
+  }
+
+  /** 当前生效的时区名（IANA）。请求级优先，没有请求上下文时是配置值 */
   get timezone(): string {
-    return this.tz;
+    return this.currentTz();
   }
 
   /**
@@ -44,12 +99,7 @@ export class TimeUtil {
    * 用 `sv-SE` 是因为它的日期格式天然就是 `YYYY-MM-DD`，不用自己拼。
    */
   dayKey(d: Date): string {
-    return new Intl.DateTimeFormat('sv-SE', {
-      timeZone: this.tz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(d);
+    return this.formatter('day', this.currentTz()).format(d);
   }
 
   /**
@@ -69,13 +119,7 @@ export class TimeUtil {
 
   /** 某时刻在该时区下的时刻键（`HH:mm:ss`，用于日志/调试） */
   clockKey(d: Date): string {
-    return new Intl.DateTimeFormat('sv-SE', {
-      timeZone: this.tz,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).format(d);
+    return this.formatter('clock', this.currentTz()).format(d);
   }
 
   /**
@@ -88,6 +132,23 @@ export class TimeUtil {
     const gte = this.zonedDayStart(dateStr);
     const lt = new Date(gte.getTime() + 24 * 60 * 60 * 1000);
     return { gte, lt };
+  }
+
+  /**
+   * 某一天的**闭区间** `[start, end]`，`end` 是当天最后一毫秒（`23:59:59.999`）。
+   *
+   * 专供「下游用的是 `gte` + `lte`」的查询（`findByUserIdAndDateRange`、
+   * `KillEvent.timestamp` 过滤等）。`dayRange` 给的是半开区间 `[gte, lt)`，
+   * 这里把 `lt` 退 1ms，语义等价。
+   *
+   * **为什么必须用它而不是手写 `new Date(date + 'T00:00:00.000Z')`**：
+   * 那是「按 UTC 切天」。而分组名（`dayKey`）是按请求时区算的 ——
+   * `2026-11-17T17:59:10Z` 在上海时区属于 11-18，用 UTC 边界查 11-18 会查不到，
+   * 查 11-17 反而查得到。实测就是「分组标 11-18，比赛出现在 11-17 组」。
+   */
+  dayBounds(dateStr: string): { start: Date; end: Date } {
+    const r = this.dayRange(dateStr);
+    return { start: r.gte, end: new Date(r.lt.getTime() - 1) };
   }
 
   /** API 输出用：统一 ISO 8601（UTC，带 Z）。前端自己决定怎么展示 */
@@ -105,10 +166,11 @@ export class TimeUtil {
    * 一次就收敛，但保留两次让它对其它时区也成立。
    */
   private zonedDayStart(dateStr: string): Date {
+    const tz = this.currentTz();
     const naive = Date.parse(`${dateStr}T00:00:00.000Z`);
     let guess = new Date(naive);
     for (let i = 0; i < 2; i++) {
-      const offset = this.tzOffsetMs(guess);
+      const offset = this.tzOffsetMs(guess, tz);
       const next = new Date(naive - offset);
       if (next.getTime() === guess.getTime()) break;
       guess = next;
@@ -117,17 +179,8 @@ export class TimeUtil {
   }
 
   /** 某时刻下，该时区相对 UTC 的偏移（毫秒）。东八区返回 +28800000 */
-  private tzOffsetMs(d: Date): number {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: this.tz,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).formatToParts(d);
+  private tzOffsetMs(d: Date, tz: string): number {
+    const parts = this.formatter('offset', tz).formatToParts(d);
 
     const g = (type: string): number => {
       const v = parts.find((p) => p.type === type)?.value;

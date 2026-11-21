@@ -199,8 +199,8 @@ export class KillEventService {
    * @returns 击杀事件列表
    */
   async getKillEventsByDate(userId: string, date: string) {
-    const startDateTime = new Date(date + 'T00:00:00.000Z');
-    const endDateTime = new Date(date + 'T23:59:59.999Z');
+    // 按**请求时区**切天（原写法是 UTC 边界，跨天比赛会归错组）
+    const { start: startDateTime, end: endDateTime } = this.time.dayBounds(date);
 
     return this.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
   }
