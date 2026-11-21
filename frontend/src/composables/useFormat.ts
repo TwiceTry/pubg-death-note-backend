@@ -64,23 +64,36 @@ export function useFormat() {
   }
 
   /**
-   * 统一按北京时间显示。
+   * 显示「时刻」—— 按**浏览器时区**。
    *
-   * 不用浏览器默认时区：后端所有日期分组（比赛目录、按天统计、档位区间）
-   * 都是按 Asia/Shanghai 算的，前端跟着用同一个时区，
-   * 才不会出现「某场比赛在 11-13 的目录里，但页面显示 11-12 20:00」。
+   * 时刻是绝对值（后端存 UTC，API 传 ISO 8601），用户应该看到自己所在
+   * 时区的本地时间。
+   *
+   * ⚠️ 但要注意一个必然的观感矛盾：后端的「按天分组」是按**配置时区**
+   * 算的（`TimeUtil`，当前 Asia/Shanghai），而这里按浏览器时区渲染。
+   * 跨天边界上的比赛会出现「11-19 的分组里显示 11-18 20:34」。
+   *
+   * 处理办法是 UI 上把两者分开：**分组标题用后端返回的 date 字段
+   * （原样显示，不转换）**，条目里只显示时刻、不重复显示日期。
+   * 实测该玩家 3461 场里有 35.7% 落在 UTC 16:00 之后，这个矛盾很常见。
    */
   function formatDateTime(dateStr: string): string {
     if (!dateStr) return '-'
-    return new Date(dateStr).toLocaleString('zh-CN', {
-      hour12: false,
-      timeZone: 'Asia/Shanghai',
-    })
+    return new Date(dateStr).toLocaleString('zh-CN', { hour12: false })
   }
 
-  /** Date → YYYY-MM-DD（按北京时间，与后端日期口径一致） */
+  /**
+   * Date → YYYY-MM-DD（**业务日期**，按后端的配置时区）。
+   *
+   * 这不是「时刻的本地化」，而是「后端定义的那一天」——
+   * 必须跟后端 `TimeUtil.dayKey` 用同一个时区，否则前端算出来的日期
+   * 与后端分组对不上。
+   *
+   * ⚠️ 改后端 `TZ` 时必须同步改这里（或改成从配置接口读取）。
+   */
+  const BUSINESS_TZ = 'Asia/Shanghai'
   function toDateStr(date: Date): string {
-    return date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+    return date.toLocaleDateString('sv-SE', { timeZone: BUSINESS_TZ })
   }
 
   /**

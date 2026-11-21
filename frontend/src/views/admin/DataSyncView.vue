@@ -245,9 +245,12 @@ const dayLoading = ref(false)
 /**
  * 比赛时间显示为 MM-DD HH:mm。
  *
- * 显式指定 Asia/Shanghai 而不是用浏览器时区：
- * 后端目录名就是按北京时间分的（extractDateFromMatchData → toLocaleDateString(Asia/Shanghai)），
- * 两边用同一个时区才不会出现「目录 11-13、行内显示 11-12」。
+ * **这里故意用配置时区而不是浏览器时区**：本页是把「磁盘上的目录」
+ * 和「库里的记录」一一对照，目录名是后端 `TimeUtil.dayKey` 按配置时区
+ * 算出来的业务日期。如果行内换成浏览器时区，就会出现
+ * 「目录 11-13、行内显示 11-12」，对不上账。
+ *
+ * 与之相对，其它只展示「时刻」的页面（榜单、任务列表）已经改成浏览器时区。
  */
 function localTime(v: string | null) {
   if (!v) return '—'

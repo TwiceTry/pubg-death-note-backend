@@ -8,6 +8,7 @@ import { PubgApiService } from './pubg-api.service';
 import { PubgUserService } from './pubg-user.service';
 import { MatchDataResult, TelemetryKillEventV2, TelemetryEvent } from './pubg.interfaces';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { readTelemetryFile, writeTelemetryFile } from '../common/telemetry-io';
 import { SnipingService } from '../sniping/sniping.service';
@@ -43,6 +44,7 @@ export class PubgMatchService {
     private sniping: SnipingService,
     private logger: DualOutputLoggerService,
     private analysisRunner: AnalysisRunnerService,
+    private time: TimeUtil,
   ) {
     const gameDataDir = this.configService.get<string>('GAME_DATA_DIR', './game-data');
     this.matchBaseDir = path.join(gameDataDir, 'match-data');
@@ -455,11 +457,10 @@ export class PubgMatchService {
     const allMatches = await this.prisma.client.match.findMany({
       select: { playedAt: true },
     });
-    const BJ_OFFSET_MS = 8 * 60 * 60 * 1000;
     const dbByDate = new Map<string, number>();
     for (const m of allMatches) {
-      // 加 8 小时后取 UTC 日期，等价于「按北京时区分天」
-      const d = new Date(m.playedAt.getTime() + BJ_OFFSET_MS).toISOString().slice(0, 10);
+      // 与 extractDateFromMatchData 同一个来源（TimeUtil.dayKey = 配置时区）
+      const d = this.time.dayKey(m.playedAt);
       dbByDate.set(d, (dbByDate.get(d) ?? 0) + 1);
     }
 
@@ -1118,9 +1119,11 @@ export class PubgMatchService {
     try {
       const createdAt = matchData.data?.attributes?.createdAt;
       if (createdAt) {
-        const tz = this.configService.get<string>('TZ', 'Asia/Shanghai');
-        const date = new Date(createdAt);
-        return date.toLocaleDateString('sv-SE', { timeZone: tz });
+        // 目录名 = 下载时刻按配置时区算出的日期。与「每日入库统计」用同一个
+        // 来源（TimeUtil），保证两边对比时口径一致。
+        //
+        // ⚠️ 目录名是**历史事实**：已落盘的目录不会因改 TZ 而重命名。
+        return this.time.dayKey(new Date(createdAt));
       }
     } catch (error) {
       this.logger.warn(`Failed to extract date from match data:`, error);

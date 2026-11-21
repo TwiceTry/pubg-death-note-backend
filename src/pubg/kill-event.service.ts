@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeathNoteDataResult, KillHistoryResult, SniperStatsResult, DeathNoteDataGroupedResult, MatchGroup } from './pubg-death-note.types';
 import { UserMatchService } from './user-match.service';
+import { TimeUtil } from '../common/time.util';
 
 export interface DayMatchGroup {
   date: string;
@@ -16,6 +17,7 @@ export class KillEventService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly userMatchService: UserMatchService,
+    private readonly time: TimeUtil,
   ) {}
 
   // ============================================================
@@ -382,8 +384,9 @@ export class KillEventService {
     });
     const daySet = new Set<string>();
     for (const m of matches) {
-      // toISOString 就是 UTC，正好是本函数要的口径
-      daySet.add(m.playedAt.toISOString().slice(0, 10));
+      // 按配置时区分天。原来用 toISOString 是 UTC 口径，与其它按天统计不一致
+      // —— 同一场比赛在不同口径下可能落在不同的天（实测 35.7% 受影响）。
+      daySet.add(this.time.dayKey(m.playedAt));
     }
     return [...daySet].sort().reverse();
   }
@@ -510,8 +513,9 @@ export class KillEventService {
     const dayMap = new Map<string, DayMatchGroup>();
 
     matches.forEach(match => {
+      // 按配置时区分天（原来 toISOString 是 UTC）
       const matchDate = match.matchTime
-        ? new Date(match.matchTime).toISOString().split('T')[0]
+        ? this.time.dayKey(new Date(match.matchTime))
         : 'unknown';
 
       if (!dayMap.has(matchDate)) {

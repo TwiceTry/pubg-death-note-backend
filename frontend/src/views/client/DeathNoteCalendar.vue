@@ -86,10 +86,21 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCalendarStore, useSnipingCalendarStore } from '@/stores/calendar'
-import { useFormat } from '@/composables/useFormat'
 import AppButton from '@/components/ui/AppButton.vue'
 
-const { toDateStr } = useFormat()
+/**
+ * 日历格子的日期字符串用**本地日历**。
+ *
+ * 格子里显示的数字（`getDate()`）和传出去的 `dateStr` 必须同一口径，
+ * 否则浏览器时区偏东/偏西时会出现「格子里写 19、点下去查的是 18」。
+ *
+ * 注意：`dateStr` 传给后端后，后端会按**配置时区**解释这一天 ——
+ * 「本地日历」和「业务日历」是两个概念，但都指向「用户点的那一格」。
+ */
+function toDateStr(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
 
 const props = defineProps<{
   availableDates: string[]
