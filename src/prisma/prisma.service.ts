@@ -30,16 +30,60 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     await this.prisma.$connect();
-    // WAL：狙击分析是写密集负载（每场数百次 upsert），默认 journal 模式下每次提交都 fsync，
-    // 单场耗时 ~1s；WAL 下降到 ~100ms 量级。只影响本地 SQLite，不影响业务语义。
-    try {
-      await this.prisma.$executeRawUnsafe('PRAGMA journal_mode=WAL');
-      await this.prisma.$executeRawUnsafe('PRAGMA synchronous=NORMAL');
-      // 默认 5s 太短：批量写时另一条连接等 5 秒就抛错，
-      // 而 Prisma 会把它包成 `Code: N/A / Message: N/A`，完全看不出是锁。
-      await this.prisma.$executeRawUnsafe('PRAGMA busy_timeout=30000');
-    } catch {
-      /* 非 SQLite 或权限受限时忽略 */
+
+    // SQLite PRAGMA 的逐条设置。
+    //
+    // ⚠️ 三点必须注意，这里踩过：
+    //
+    // ① 必须用 `$queryRawUnsafe` 而不是 `$executeRawUnsafe`。
+    //    `PRAGMA journal_mode=WAL` 会返回 `[{journal_mode:'wal'}]`，而
+    //    execute 遇到返回值直接抛 `Execute returned results, which is not
+    //    allowed in SQLite`（错误码 N/A，看不出原因）。
+    //
+    // ② 每条**各自 try**。原来是三条串在一个 try 里，第一条一炸，
+    //    后面两条就全被跳过 —— 实测线上 busy_timeout 一直是默认 5000、
+    //    synchronous 一直是 FULL(2)，而代码里写的是 30000 / NORMAL。
+    //    这解释了之前排查 `database is locked` 时的疑惑。
+    //
+    // ③ 每条都读回校验。SQLite 对某些 PRAGMA 会静默忽略（比如事务中改
+    //    journal_mode），不读回来就不知道到底生效没有。
+    const desired: Array<[string, string]> = [
+      // WAL：狙击分析是写密集（每场数百次 upsert）。默认 journal 模式下
+      // 每次提交都 fsync，单场 ~1s；WAL 降到 ~100ms。
+      ['journal_mode', 'WAL'],
+      // WAL 下 NORMAL 是官方推荐组合：提交不 fsync、checkpoint 时才 fsync。
+      // 崩溃最多丢最后一个事务，不会损坏库。FULL 会让 3600 场重建多 3600 次 fsync。
+      ['synchronous', 'NORMAL'],
+      // 默认 5s 太短：批量写时另一条连接等 5 秒就抛错，而 Prisma 会把它
+      // 包成 `Code: N/A / Message: N/A`，完全看不出是锁。
+      ['busy_timeout', '30000'],
+      // 4MB 就自动 checkpoint，避免 WAL 无限增长（曾涨到 632MB）。
+      ['wal_autocheckpoint', '1000'],
+    ];
+
+    // 读回的值要归一化再比较：`PRAGMA synchronous` 返回的是数字（1 = NORMAL），
+    // 直接拿 "NORMAL" 比会永远不等，变成启动时的假警告。
+    const normalize = (key: string, v: unknown): string => {
+      const s = String(v).toLowerCase();
+      if (key === 'synchronous') {
+        return ({ '0': 'off', '1': 'normal', '2': 'full', '3': 'extra' } as Record<string, string>)[s] ?? s;
+      }
+      return s;
+    };
+
+    for (const [key, value] of desired) {
+      try {
+        await this.prisma.$queryRawUnsafe(`PRAGMA ${key}=${value}`);
+        const back = await this.prisma.$queryRawUnsafe<any[]>(`PRAGMA ${key}`);
+        const actual = Object.values(back?.[0] ?? {})[0];
+        if (normalize(key, actual) !== normalize(key, value)) {
+          // eslint-disable-next-line no-console
+          console.warn(`[prisma] PRAGMA ${key} 未生效：期望 ${value}，实际 ${actual}`);
+        }
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.warn(`[prisma] PRAGMA ${key}=${value} 设置失败：${(e as Error)?.message}`);
+      }
     }
   }
 
