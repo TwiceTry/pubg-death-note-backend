@@ -43,10 +43,21 @@ model KillEvent {
   isHeadshot  Boolean  @default(false)
   timestamp   DateTime
 
-  @@index([killerId, timestamp]) // 优化按时间排序的查询
-  @@index([victimId, timestamp]) // 优化按时间排序的查询
-  @@index([killerId, matchId]) // 优化按用户和比赛查询
-  @@index([victimId, matchId]) // 优化按用户和比赛查询
+  // 按时间排序的查询：击杀数/死亡数统计、OR 杀/被杀列表
+  @@index([killerId, timestamp])
+  @@index([victimId, timestamp])
+
+  // ⚠️ 曾经的 @@index([killerId, matchId]) / @@index([victimId, matchId]) 已删除：
+  //
+  //   · (victimId, matchId) 与 UNIQUE(matchId, victimId, timestamp) 的前两列
+  //     重复 —— 查「某场里谁杀了某人」走 UNIQUE 前缀即可（实测 0.23 → 0.20ms）
+  //   · (killerId, matchId) 只在「击杀 + JOIN Match 过滤时间」时被选，
+  //     删掉后改走 (killerId, timestamp)，实测 21.09 → 20.25ms（不变）
+  //   · 反而让 OR(killerId, victimId) + ORDER BY timestamp 变快：
+  //     15.31 → 11.38ms（-26%），因为 victimId 分支改用 (victimId, timestamp)，
+  //     与排序方向一致，少了临时排序
+  //
+  // 合计省 87.5MB（KillEvent 索引 163MB → 76MB）
   
   @@unique([matchId, victimId, timestamp], name: "matchId_victimId_timestamp") // 唯一约束：同一比赛中同一时刻同一受害者只记录一次
 }

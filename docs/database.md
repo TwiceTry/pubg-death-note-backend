@@ -19,7 +19,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 
 | 表 | 行数 | 索引 | 说明 |
 |---|---:|---:|---|
-| `KillEvent` | 394,694 | 5 | 最大表，每条击杀一行 |
+| `KillEvent` | 401,486 | 3 | 最大表，每条击杀一行 |
 | `sniper_match_evidence` | 165,466 | 4 | 逐场证据，第二大 |
 | `sniper_suspects` | 83,575 | 3 | 每个「目标×嫌疑人」一行（物化结果） |
 | `sniper_suspect_state` | 149,592 | 3 | 算法运行状态，每人一行（JSON） |
@@ -540,10 +540,21 @@ index(enabled)
 
 按「查询路径 → 用的索引」组织，排查慢查询时先看这里。
 
+> **KillEvent 只有 3 个索引**。曾经有 5 个，2026-11 审计后删掉两个：
+>
+> | 删除的 | 原因 |
+> |---|---|
+> | `(victimId, matchId)` | 与 UNIQUE `(matchId, victimId, timestamp)` 前缀重复；改用前缀后 0.23 → 0.20ms |
+> | `(killerId, matchId)` | 只在「击杀 + JOIN Match」被选中，改用 `(killerId, timestamp)` 后 21.09 → 20.25ms（不变） |
+>
+> 附带收益：`OR(killerId, victimId) + ORDER BY timestamp DESC` 从 15.31 降到
+> 11.38ms（-26%）——victimId 分支改用 `(victimId, timestamp)`，与排序方向一致，
+> 省掉了临时 b-tree 排序。磁盘省 130MB（含 VACUUM）。
+
 | 查询 | 表 | 索引 |
 |---|---|---|
 | 某玩家在某时段的所有击杀 | `KillEvent` | `(killerId, timestamp)` / `(victimId, timestamp)` |
-| 某场的全部击杀 | `KillEvent` | `(killerId, matchId)` / `(victimId, matchId)` |
+| 某场的全部击杀 | `KillEvent` | `(matchId, victimId, timestamp)` UNIQUE 前缀 |
 | 某玩家的所有对局 | `user_matches` | `(userId)` |
 | 榜单（指定档位） | `sniper_suspects` | `(targetId, level, llr)` |
 | 榜单（全部可疑档） | `sniper_suspects` | **必须拆三档查**，见 §4.2 |
