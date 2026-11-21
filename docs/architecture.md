@@ -246,6 +246,61 @@ tasks.createdAt                 integer  1794844064302
 没有同源时刻        →  保留（并且优先用 DateTime，不要用字符串）
 ```
 
+#### 请求级时区：`X-Timezone`
+
+前端**每个请求**都带 `X-Timezone: Asia/Shanghai`（来自
+`Intl.DateTimeFormat().resolvedOptions().timeZone`）。
+
+```
+前端 apiFetch（统一注入）
+   ↓  X-Timezone
+timezoneMiddleware（校验 + 归一化，非法值丢弃）
+   ↓  AsyncLocalStorage
+TimeUtil.currentTz() = 请求时区 ?? TZ 配置
+```
+
+**为什么用请求头**：不进浏览器历史、分享链接不会把别人的时区带出去、
+不影响 CDN 缓存键。
+
+**为什么用 AsyncLocalStorage 而不是传参**：`dayKey` 的调用点遍布四个 service，
+传参要一路改签名，漏传一处就静默退回默认时区——这种 bug 不报错，只会让某个
+页面的日期分组和别人不一样。
+
+**校验不用白名单**：`new Intl.DateTimeFormat({ timeZone: raw })` 对非法值抛
+`RangeError`，ICU 就是权威名单。归一化顺带做了（`PRC` → `Asia/Shanghai`）。
+
+**响应头 `X-Timezone-Used`** 会回写实际生效的时区，null 时写 `server-default`。
+
+##### 缓存 key 必须带时区
+
+| 缓存 | 依赖时区 | 处理 |
+|---|---|---|
+| `death-note`（days / dates / range / snipers） | ✅ | key 加 `time.timezone` |
+| `sniping.rangeCache`（from/to 换算成 UTC 区间） | ✅ | key 加 `time.timezone` |
+| `pubg-match.localDetailCache`（按 UTC 目录名查盘） | ❌ | 不改 |
+| `nicknamesCache`（纯昵称） | ❌ | 不改 |
+
+**判断标准只有一个**：这个查询的结果里有没有「按天分好的东西」。
+有就是依赖时区，key 必须带；没有就不用。
+
+漏加的后果实测过：先请求 UTC（150 天）、再请求上海 → 仍返回 150
+（命中了 UTC 的缓存），页面上数字看起来正常但其实是别人的。
+
+##### 日期筛选也要走时区（踩过一次）
+
+分组名用 `dayKey`（时区），但 `?date=` 的实际筛选曾经还在用
+`new Date(date + 'T00:00:00.000Z')`（UTC 切天）。结果：
+
+```
+2026-11-17T17:59:10Z  → 上海时区属于 11-18
+查 ?date=2026-11-18   查不到
+查 ?date=2026-11-17   反而查得到   ← 分组标 11-18，比赛在 11-17
+```
+
+`TimeUtil.dayBounds(dateStr)` 给闭区间（`end` = 次日 00:00 - 1ms，
+匹配下游 `lte`），全项目 9 处都改用它。**新增日期范围查询一律用它**，
+不要手写 `T00:00:00.000Z`。
+
 #### 三种日期，三种口径（别混）
 
 | 用途 | 方法 | 跟 TZ 配置吗 | 例子 |
