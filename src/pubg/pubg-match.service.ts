@@ -533,11 +533,10 @@ export class PubgMatchService {
     // 哪些已入库
     const dbSet = new Set<string>();
     if (ids.length) {
-      const ph = ids.map(() => '?').join(',');
-      const rows = await this.prisma.rawQuery<Array<any>>(
-        `SELECT id FROM "Match" WHERE id IN (${ph})`,
-        ...ids,
-      );
+      const rows = await this.prisma.client.match.findMany({
+        where: { id: { in: ids } },
+        select: { id: true },
+      });
       for (const r of rows) dbSet.add(r.id);
     }
 
@@ -914,14 +913,17 @@ export class PubgMatchService {
     // ⚠️ 必须用数据库里的参赛记录，不能用 getPlayersMatchesBatch——
     // 后者调的是 PUBG API，只返回玩家「最近的 100 场」，
     // 实测只拿到 167 场（实际库里有 3375 场），重建完证据会掉 96%。
-    const userMatchRows = (await this.prisma.rawQuery(
-      // 必须按时间排序：分析是累积的，顺序不同会导致落盘边界不同，
-      // 同一份数据两次重建出来的 LLR 会有微小差异（实测三次结果不一致）。
-      `SELECT DISTINCT um.match_id AS matchId
-         FROM user_matches um
-         JOIN "Match" m ON m.id = um.match_id
-        ORDER BY m.playedAt ASC`,
-    )) as Array<{ matchId: string }>;
+    // 必须按时间排序：分析是累积的，顺序不同会导致落盘边界不同，
+    // 同一份数据两次重建出来的 LLR 会有微小差异（实测三次结果不一致）。
+    //
+    // Prisma 的 distinct 不支持按关联字段排序，所以取回来后在 JS 里排。
+    const userMatchRows = await this.prisma.client.userMatch.findMany({
+      select: { matchId: true, match: { select: { playedAt: true } } },
+      distinct: ['matchId'],
+    });
+    userMatchRows.sort(
+      (a, b) => a.match.playedAt.getTime() - b.match.playedAt.getTime(),
+    );
     const matchIds = userMatchRows.map((r) => r.matchId);
 
     // 只分析有玩家参与的场次：其余场次的 target-absent 分支虽然快，

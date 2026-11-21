@@ -310,14 +310,14 @@ export class UserMatchService {
     // 异步分析模块（analysis_jobs）：当前没有 async 模块时全为空
     const jobBy = new Map<string, { total: number; done: number; failed: number; pending: number }>();
     try {
-      const jobRows = await this.prisma.rawQuery<Array<any>>(
-        `SELECT matchId, status, COUNT(*) AS n FROM analysis_jobs
-         WHERE matchId IN (${ph}) GROUP BY matchId, status`,
-        ...ids,
-      );
+      const jobRows = await this.prisma.client.analysisJob.groupBy({
+        by: ['matchId', 'status'],
+        where: { matchId: { in: ids } },
+        _count: { _all: true },
+      });
       for (const r of jobRows) {
         const cur = jobBy.get(r.matchId) || { total: 0, done: 0, failed: 0, pending: 0 };
-        const n = Number(r.n || 0);
+        const n = Number(r._count?._all ?? 0);
         cur.total += n;
         if (r.status === 'done') cur.done += n;
         else if (r.status === 'failed') cur.failed += n;
