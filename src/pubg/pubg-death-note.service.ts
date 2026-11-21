@@ -444,15 +444,18 @@ export class PubgDeathNoteService {
     if (user?.pubgId) return user.pubgId;
 
     // 2) 昵称历史里的当前昵称（覆盖所有在比赛里出现过的账号）
-    const hist = (await this.prisma.rawQuery(
-      // 排除 AI 怪物（Monster.Bear-1 之类）——它们也在昵称表里，
-      // 名字还重得离谱（"Bear" 对应三个 id），不加过滤会建出无意义的目标
-      `SELECT pubgId FROM nickname_history
-        WHERE nickname = ? AND isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'
-        ORDER BY lastSeenAt DESC LIMIT 1`,
-      n,
-    )) as Array<{ pubgId: string }>;
-    return hist[0]?.pubgId ?? null;
+    // 排除 AI 怪物（Monster.Bear-1 之类）——它们也在昵称表里，
+    // 名字还重得离谱（"Bear" 对应三个 id），不加过滤会建出无意义的目标
+    const hist = await this.prisma.client.nicknameHistory.findFirst({
+      where: {
+        nickname: n,
+        isCurrent: true,
+        pubgId: { not: { startsWith: 'Monster.' } },
+      },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { pubgId: true },
+    });
+    return hist?.pubgId ?? null;
   }
 
   async getUserIdByNickname(nickname: string): Promise<string | null> {

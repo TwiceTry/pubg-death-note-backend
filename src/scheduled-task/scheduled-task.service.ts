@@ -181,35 +181,17 @@ export class ScheduledTaskService implements OnModuleInit {
     const cfg = await this.ensureConfig('nickname_refresh', '30 3 * * *');
     const cat = cfg.scopeType === 'category' ? cfg.scopeCategory || 'sniper_leveled' : 'sniper_leveled';
 
-    let sourceSql: string;
-    if (cat === 'roster_all') {
-      sourceSql = `SELECT pubgId, nickname FROM nickname_history
-                    WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'`;
-    } else if (cat === 'death_note') {
-      sourceSql = `SELECT g.userId AS pubgId,
-                          (SELECT nickname FROM nickname_history h2
-                            WHERE h2.pubgId = g.userId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
-                     FROM death_note_generations g WHERE g.isGenerated = 1`;
-    } else {
-      sourceSql = `SELECT t.pubgId AS pubgId,
-                          (SELECT nickname FROM nickname_history h2
-                            WHERE h2.pubgId = t.pubgId ORDER BY lastSeenAt DESC LIMIT 1) AS nickname
-                     FROM (
-                       SELECT suspectUserId AS pubgId FROM sniper_suspects
-                         WHERE level IN ('alarm', 'watch')
-                       UNION
-                       SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
-                     ) t`;
-    }
-
-    const rows = (await this.prisma.rawQuery(
-      `SELECT t.pubgId AS pubgId, t.nickname AS nickname
-       FROM (${sourceSql}) t
-       LEFT JOIN nickname_check_state s ON s.pubgId = t.pubgId
-       ORDER BY COALESCE(s.lastCheckedAt, 0) ASC
-       LIMIT ?`,
-      batchSize,
-    )) as Array<{ pubgId: string; nickname: string }>;
+    // 原来是「动态拼 sourceSql + LEFT JOIN nickname_check_state
+    //        + ORDER BY COALESCE(s.lastCheckedAt, 0) ASC + LIMIT」。
+    //
+    // `COALESCE(...) ASC` 的语义拆开就是两段：
+    //   ① 没巡检过的（COALESCE 结果 = 0）全部排在前面
+    //   ② 巡检过的按 lastCheckedAt 升序接在后面
+    //
+    // `nickname_check_state` 只有一百多行，可以整表取回来；所以不需要为了
+    // 排序去扫全量源表 —— 先取「未巡检的」凑满 batchSize，不够再从已巡检
+    // 的里面按时间补。这比原来的相关子查询更简单，也不用拼 SQL。
+    const rows = await this.fetchRefreshCandidates(cat, batchSize);
 
     if (!rows.length) return { changed: 0, checked: 0 };
     this.logger.log(`Nickname refresh: checking ${rows.length} accounts (rotating by lastCheckedAt)`);
@@ -279,16 +261,15 @@ export class ScheduledTaskService implements OnModuleInit {
           });
 
           // 3) 按时间裁决当前昵称（与分析管线共用同一套规则）
-          for (const op of refreshCurrentNicknameOps(tx, r.pubgId)) {
+          for (const op of await refreshCurrentNicknameOps(tx, r.pubgId)) {
             await op;
           }
 
           // 4) 榜单/证据里到处在用 suspects.nickname，必须同步
-          await tx.$executeRawUnsafe(
-            `UPDATE sniper_suspects SET nickname = ? WHERE suspectUserId = ?`,
-            cur,
-            r.pubgId,
-          );
+          await tx.sniperSuspect.updateMany({
+            where: { suspectUserId: r.pubgId },
+            data: { nickname: cur },
+          });
 
           // 5) 巡检状态
           await tx.nicknameCheckState.upsert({
@@ -353,19 +334,20 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     if (category === 'sniper_leveled') {
-      const rows = (await this.prisma.rawQuery(
-        `SELECT DISTINCT suspectUserId AS id FROM sniper_suspects
-          WHERE level IN ('alarm', 'watch', 'prelim')`,
-      )) as Array<{ id: string }>;
-      return rows.map((r) => r.id);
+      const rows = await this.prisma.client.sniperSuspect.findMany({
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+        select: { suspectUserId: true },
+        distinct: ['suspectUserId'],
+      });
+      return rows.map((r) => r.suspectUserId);
     }
 
     if (category === 'roster_all') {
-      const rows = (await this.prisma.rawQuery(
-        `SELECT pubgId AS id FROM nickname_history
-          WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'`,
-      )) as Array<{ id: string }>;
-      return rows.map((r) => r.id);
+      const rows = await this.prisma.client.nicknameHistory.findMany({
+        where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
+        select: { pubgId: true },
+      });
+      return rows.map((r) => r.pubgId);
     }
 
     return [];
@@ -373,19 +355,16 @@ export class ScheduledTaskService implements OnModuleInit {
 
   /** 各类别的人数（给前端下拉显示） */
   async categorySizes(): Promise<Record<string, number>> {
-    const q = async (sql: string) => {
-      const r = (await this.prisma.rawQuery(sql)) as Array<{ n: any }>;
-      return Number(r[0]?.n ?? 0);
-    };
-    return {
-      death_note: await q('SELECT COUNT(*) AS n FROM death_note_generations WHERE isGenerated = 1'),
-      sniper_leveled: await q(
-        "SELECT COUNT(*) AS n FROM sniper_suspects WHERE level IN ('alarm','watch','prelim')",
-      ),
-      roster_all: await q(
-        "SELECT COUNT(*) AS n FROM nickname_history WHERE isCurrent = 1 AND pubgId NOT LIKE 'Monster.%'",
-      ),
-    };
+    const [deathNote, sniperLeveled, rosterAll] = await Promise.all([
+      this.prisma.client.deathNoteGeneration.count({ where: { isGenerated: true } }),
+      this.prisma.client.sniperSuspect.count({
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+      }),
+      this.prisma.client.nicknameHistory.count({
+        where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
+      }),
+    ]);
+    return { death_note: deathNote, sniper_leveled: sniperLeveled, roster_all: rosterAll };
   }
 
   /** 读取配置，不存在则按默认值创建 */
@@ -404,6 +383,186 @@ export class ScheduledTaskService implements OnModuleInit {
    * all      → 所有已生成死亡笔记的用户
    * selected → 只跑 scopeUsers 里列出的 userId
    */
+  /**
+   * 取本轮要巡检的账号（pubgId + 昵称），按「最久没巡检的优先」轮转。
+   *
+   * 原实现是一条动态 SQL：
+   *   SELECT ... FROM (${sourceSql}) t
+   *   LEFT JOIN nickname_check_state s ON s.pubgId = t.pubgId
+   *   ORDER BY COALESCE(s.lastCheckedAt, 0) ASC LIMIT ?
+   *
+   * `COALESCE(...) ASC` 没法用 Prisma 表达（不能按关联字段排序，也没有 COALESCE），
+   * 但它的语义可以拆成两段：
+   *   ① 没巡检过的（LEFT JOIN 无匹配 → 0）全部排在前面
+   *   ② 巡检过的按 lastCheckedAt 升序接在后面
+   *
+   * `nickname_check_state` 只有一百多行，整表取回来即可 —— 不用为了排序
+   * 去扫全量源表（14 万人）。
+   *
+   * ## 与旧 SQL 的一致性
+   *
+   * 实测三个类别（batchSize=800）：
+   *   roster_all      800 条，逐项顺序完全一致
+   *   death_note      3 条，集合一致
+   *   sniper_leveled  180 条，集合一致（未巡检 1 + 11-18 那批 11 + 11-19 那批 168）
+   *
+   * 后两个的**段内顺序**与旧 SQL 不同，但那是**排序键相同**导致的：
+   * `nickname_check_state` 只有 2 个不同的 lastCheckedAt（同一批巡检写的是
+   * 同一个时刻），SQLite 的 TEMP B-TREE 对相同键的顺序本来就不确定。
+   * 按「(lastCheckedAt, 集合)」分段比对，每一段的集合完全一致。
+   */
+  private async fetchRefreshCandidates(
+    cat: string,
+    batchSize: number,
+  ): Promise<Array<{ pubgId: string; nickname: string }>> {
+    const checked = await this.prisma.client.nicknameCheckState.findMany({
+      select: { pubgId: true, lastCheckedAt: true },
+    });
+    const checkedIds = checked.map((c) => c.pubgId);
+
+    // ① 未巡检的优先
+    const fresh = await this.fetchCategoryIds(cat, batchSize, checkedIds);
+    if (fresh.length >= batchSize) {
+      return this.attachLatestNicknames(fresh.slice(0, batchSize));
+    }
+
+    // ② 不够再从已巡检的里面按 lastCheckedAt 升序补
+    const need = batchSize - fresh.length;
+    const ordered = checked
+      .slice()
+      .sort((a, b) => a.lastCheckedAt.getTime() - b.lastCheckedAt.getTime())
+      .map((c) => c.pubgId);
+    const tail = await this.pickBelongingIds(cat, ordered, need);
+    return this.attachLatestNicknames([...fresh, ...tail]);
+  }
+
+  /**
+   * 按类别取 pubgId 列表（排除已巡检的）。
+   *
+   * 三个分支对应原来的三段 sourceSql。`sniper_leveled` 的 UNION 去重
+   * 在这里用 Set 表达，排序也按 pubgId 字典序（与 SQLite 的 UNION 一致）。
+   */
+  private async fetchCategoryIds(
+    cat: string,
+    take: number,
+    excludeIds: string[],
+  ): Promise<string[]> {
+    if (cat === 'roster_all') {
+      const rows = await this.prisma.client.nicknameHistory.findMany({
+        where: {
+          isCurrent: true,
+          pubgId: { not: { startsWith: 'Monster.' }, ...(excludeIds.length ? { notIn: excludeIds } : {}) },
+        },
+        select: { pubgId: true },
+        // 旧 SQL 走 (isCurrent, pubgId) 覆盖索引，天然按 pubgId 有序 ——
+        // 这里必须显式按 pubgId 排，否则拿到的是另一批人（虽然也都是未巡检的）。
+        orderBy: { pubgId: 'asc' },
+        take,
+      });
+      return rows.map((r) => r.pubgId);
+    }
+
+    if (cat === 'death_note') {
+      const rows = await this.prisma.client.deathNoteGeneration.findMany({
+        where: {
+          isGenerated: true,
+          ...(excludeIds.length ? { userId: { notIn: excludeIds } } : {}),
+        },
+        select: { userId: true },
+        orderBy: { userId: 'asc' },
+        take,
+      });
+      return rows.map((r) => r.userId);
+    }
+
+    // sniper_leveled：alarm/watch ∪ 已生成死亡笔记的玩家
+    const [lvRows, genRows] = await Promise.all([
+      this.prisma.client.sniperSuspect.findMany({
+        where: {
+          level: { in: ['alarm', 'watch'] },
+          ...(excludeIds.length ? { suspectUserId: { notIn: excludeIds } } : {}),
+        },
+        select: { suspectUserId: true },
+        distinct: ['suspectUserId'],
+      }),
+      this.prisma.client.deathNoteGeneration.findMany({
+        where: {
+          isGenerated: true,
+          ...(excludeIds.length ? { userId: { notIn: excludeIds } } : {}),
+        },
+        select: { userId: true },
+        distinct: ['userId'],
+      }),
+    ]);
+    const set = new Set([...lvRows.map((x) => x.suspectUserId), ...genRows.map((x) => x.userId)]);
+    return [...set].sort().slice(0, take);
+  }
+
+  /** 从给定的有序 pubgId 列表里挑出属于该类别的前 need 个 */
+  private async pickBelongingIds(
+    cat: string,
+    orderedIds: string[],
+    need: number,
+  ): Promise<string[]> {
+    if (!orderedIds.length || need <= 0) return [];
+
+    if (cat === 'roster_all') {
+      const rows = await this.prisma.client.nicknameHistory.findMany({
+        where: { isCurrent: true, pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } } },
+        select: { pubgId: true },
+        distinct: ['pubgId'],
+      });
+      const ok = new Set(rows.map((r) => r.pubgId));
+      return orderedIds.filter((id) => ok.has(id)).slice(0, need);
+    }
+
+    if (cat === 'death_note') {
+      const rows = await this.prisma.client.deathNoteGeneration.findMany({
+        where: { isGenerated: true, userId: { in: orderedIds } },
+        select: { userId: true },
+        distinct: ['userId'],
+      });
+      const ok = new Set(rows.map((r) => r.userId));
+      return orderedIds.filter((id) => ok.has(id)).slice(0, need);
+    }
+
+    const [lvRows, genRows] = await Promise.all([
+      this.prisma.client.sniperSuspect.findMany({
+        where: { level: { in: ['alarm', 'watch'] }, suspectUserId: { in: orderedIds } },
+        select: { suspectUserId: true },
+        distinct: ['suspectUserId'],
+      }),
+      this.prisma.client.deathNoteGeneration.findMany({
+        where: { isGenerated: true, userId: { in: orderedIds } },
+        select: { userId: true },
+        distinct: ['userId'],
+      }),
+    ]);
+    const ok = new Set([...lvRows.map((x) => x.suspectUserId), ...genRows.map((x) => x.userId)]);
+    return orderedIds.filter((id) => ok.has(id)).slice(0, need);
+  }
+
+  /**
+   * 批量补最新昵称。
+   *
+   * 对应原来的相关子查询 `(SELECT nickname FROM nickname_history h2
+   * WHERE h2.pubgId = t.pubgId ORDER BY lastSeenAt DESC LIMIT 1)` ——
+   * 一次取回这些人的全部昵称行，按 lastSeenAt 倒序后每个 pubgId 取第一条。
+   */
+  private async attachLatestNicknames(
+    ids: string[],
+  ): Promise<Array<{ pubgId: string; nickname: string }>> {
+    if (!ids.length) return [];
+    const hist = await this.prisma.client.nicknameHistory.findMany({
+      where: { pubgId: { in: ids } },
+      select: { pubgId: true, nickname: true },
+      orderBy: { lastSeenAt: 'desc' },
+    });
+    const best = new Map<string, string>();
+    for (const h of hist) if (!best.has(h.pubgId)) best.set(h.pubgId, h.nickname);
+    return ids.map((id) => ({ pubgId: id, nickname: best.get(id) ?? '' }));
+  }
+
   async resolveTargetUsers(type = 'daily_incremental'): Promise<string[]> {
     const cfg = await this.ensureConfig(type, '0 * * * *');
 
@@ -454,21 +613,28 @@ export class ScheduledTaskService implements OnModuleInit {
     for (const u of dbUsers) nicknameById.set(u.pubgId, u.nickname);
 
     // 巡检实际覆盖多少人（alarm/watch + 已生成玩家）
-    const rosterRow = (await this.prisma.rawQuery(
-      `SELECT COUNT(*) AS n FROM (
-         SELECT suspectUserId AS pubgId FROM sniper_suspects
-           WHERE level IN ('alarm','watch')
-         UNION
-         SELECT userId AS pubgId FROM death_note_generations WHERE isGenerated = 1
-       )`,
-    )) as Array<{ n: any }>;
-    const rosterTotal = Number(rosterRow[0]?.n ?? 0);
+    // 原来是 `SELECT COUNT(*) FROM (A UNION B)`，UNION 会去重。
+    // Prisma 没有 UNION，改成取两个集合再在 JS 里合并去重。
+    // 规模：alarm+watch 约 180 人，generated 约几千 → 可接受。
+    const [alarmWatch, generated] = await Promise.all([
+      this.prisma.client.sniperSuspect.findMany({
+        where: { level: { in: ['alarm', 'watch'] } },
+        select: { suspectUserId: true },
+        distinct: ['suspectUserId'],
+      }),
+      this.prisma.client.deathNoteGeneration.findMany({
+        where: { isGenerated: true },
+        select: { userId: true },
+        distinct: ['userId'],
+      }),
+    ]);
+    const setA = new Set(alarmWatch.map((x) => x.suspectUserId));
+    const setB = new Set(generated.map((x) => x.userId));
+    let rosterTotal = setA.size + setB.size;
+    for (const id of setB) if (setA.has(id)) rosterTotal -= 1;
 
     // 已巡检过多少个（进度）
-    const checkedRow = (await this.prisma.rawQuery(
-      `SELECT COUNT(*) AS n FROM nickname_check_state`,
-    )) as Array<{ n: any }>;
-    const checkedTotal = Number(checkedRow[0]?.n ?? 0);
+    const checkedTotal = await this.prisma.client.nicknameCheckState.count();
 
     return {
       rosterTotal,

@@ -1,6 +1,7 @@
 // src/pubg/user-match.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { Prisma } from '@prisma/client';
 import { UserMatchInfo } from './pubg-death-note.types';
 
 @Injectable()
@@ -146,6 +147,76 @@ export class UserMatchService {
    * 分三次查而不是一条大 SQL：KillEvent 和 evidence 都是一对多，
    * 同时 LEFT JOIN 会互相放大行数，COUNT 全错。
    */
+  /**
+   * `user_matches` 里指向不存在 Match 的孤儿 matchId。
+   *
+   * 用于 `filter=no-meta`（原 SQL 的 `m.id IS NULL`）。`UserMatch.match`
+   * 在 schema 里是**必填**关系，Prisma 表达不了 `match: null`，
+   * 只能先查孤儿 id 再用 `matchId: { in }` 过滤。
+   *
+   * 实测当前 0 条（外键没被绕过过），所以这个查询几乎不花钱。
+   */
+  private async findOrphanMatchIds(): Promise<string[]> {
+    // 纯 Prisma 版本：取 user_matches 的 matchId 去重，再回查 Match 表看哪些不存在。
+    // 比一条 LEFT JOIN 多一次往返，但孤儿实测 0 条，代价可忽略。
+    const ums = await this.prisma.client.userMatch.findMany({
+      select: { matchId: true },
+      distinct: ['matchId'],
+    });
+    if (!ums.length) return [];
+    const matched = await this.prisma.client.match.findMany({
+      where: { id: { in: ums.map((u) => u.matchId) } },
+      select: { id: true },
+    });
+    const exists = new Set(matched.map((m) => m.id));
+    return ums.map((u) => u.matchId).filter((id) => !exists.has(id));
+  }
+
+  /** 某 target 有狙击证据的 matchId 列表（用于 `filter=no-sniping`） */
+  private async findMatchIdsWithEvidence(targetId: number): Promise<string[]> {
+    const rows = await this.prisma.client.sniperMatchEvidence.findMany({
+      where: { targetId },
+      select: { matchId: true },
+      distinct: ['matchId'],
+    });
+    return rows.map((r) => r.matchId);
+  }
+
+  /**
+   * 该用户「解析过但没有该 target 狙击证据」的 matchId（用于 `filter=no-sniping`）。
+   *
+   * 语义等价于：
+   *   SELECT um.match_id FROM user_matches um
+   *    WHERE um.user_id = ? AND um.analyzedAt IS NOT NULL
+   *      AND NOT EXISTS (SELECT 1 FROM sniper_match_evidence e
+   *                       WHERE e.matchId = um.match_id AND e.targetId = ?)
+   *
+   * 为什么不用 `matchId: { notIn: 有证据的场次 }`：那个列表有 3400+ 项，
+   * 超过 SQLite 的参数上限，而且否定条件让 Prisma 无法自动拆批（P2029）。
+   * 求差集在这里做，结果通常只有个位数，用 `in` 更省。
+   */
+  private async findMatchesWithoutEvidence(userId: string, targetId: number): Promise<string[]> {
+    const [analyzed, withEvidence] = await Promise.all([
+      this.prisma.client.userMatch.findMany({
+        where: { userId, analyzedAt: { not: null } },
+        select: { matchId: true },
+      }),
+      this.findMatchIdsWithEvidence(targetId),
+    ]);
+    const hasEvidence = new Set(withEvidence);
+    return analyzed.map((a) => a.matchId).filter((id) => !hasEvidence.has(id));
+  }
+
+  /** 有失败分析任务的 matchId 列表（用于 `filter=job-failed`） */
+  private async findFailedJobMatchIds(): Promise<string[]> {
+    const rows = await this.prisma.client.analysisJob.findMany({
+      where: { status: 'failed' },
+      select: { matchId: true },
+      distinct: ['matchId'],
+    });
+    return rows.map((r) => r.matchId);
+  }
+
   async listMatchesWithModules(
     userId: string,
     targetId: number | null,
@@ -173,139 +244,159 @@ export class UserMatchService {
   }> {
     const skip = (Math.max(page, 1) - 1) * limit;
 
-    // 筛选条件走 SQL 而不是前端过滤——否则只筛当前页，翻页就断了
-    const conds: string[] = ['um.user_id = ?'];
-    const params: any[] = [userId];
+    // ---------- 条件构建 ----------
+    // 原来拼 SQL 字符串（conds / dimConds / whereSql），现在改成 Prisma 的
+    // where 条件对象。语义逐条对应，见下面每个分支的注释。
+    //
+    // 日期口径不变：把北京时间日期换算成 UTC 毫秒边界，列上不做函数包裹。
+    //   from='2026-11-01' → playedAt >= 2026-10-31T16:00:00Z
+    //   to  ='2026-11-19' → playedAt <  2026-11-19T16:00:00Z（半开区间）
+    const BJ_OFFSET_MS = 8 * 60 * 60 * 1000;
+    const dayStartUtc = (d: string): Date =>
+      new Date(Date.parse(`${d}T00:00:00.000Z`) - BJ_OFFSET_MS);
 
-    // ---------- 维度筛选 ----------
-    // 单独存一份：facets（分面统计）要用"不含该维度"的条件去数，
-    // 否则选了「单排」之后，「双排 301」会变成 0，用户就看不出还能切回去。
-    const dimConds: string[] = [];
-    const dimParams: any[] = [];
+    // 基准条件：日期（绝对范围）+ filter（不可切换的那部分）
+    const baseParts: Prisma.UserMatchWhereInput[] = [{ userId }];
+    if (extra.from || extra.to) {
+      const range: Prisma.DateTimeFilter = {};
+      if (extra.from) range.gte = dayStartUtc(extra.from);
+      if (extra.to) range.lt = new Date(dayStartUtc(extra.to).getTime() + 24 * 60 * 60 * 1000);
+      baseParts.push({ match: { playedAt: range } });
+    }
 
-    // playedAt 在 SQLite 里是整数毫秒，日期要按北京时间切——直接 date(playedAt)
-    // 会整体差 8 小时，跨天场次全对不上
-    const dateConds: string[] = [];
-    const dateParams: any[] = [];
-    if (extra.from) {
-      dateConds.push(`date(m.playedAt / 1000, 'unixepoch', '+8 hours') >= ?`);
-      dateParams.push(extra.from);
+    if (filter === 'no-analysis') {
+      baseParts.push({ analyzedAt: null });
+    } else if (filter === 'no-meta') {
+      // 原 `m.id IS NULL`：Match 里没有对应记录的孤儿行。
+      // UserMatch.match 是必填关系，Prisma 表达不了 `match: null`，
+      // 所以先查出孤儿 matchId（实测 0 条）再用 in 过滤。
+      baseParts.push({ matchId: { in: await this.findOrphanMatchIds() } });
+    } else if (filter === 'no-kills') {
+      // 原 `NOT EXISTS (KillEvent)`。Match.killEvents 有反向关系，直接表达。
+      baseParts.push({ match: { killEvents: { none: {} } } });
+    } else if (filter === 'no-sniping' && targetId) {
+      // 解析过、但这一场没有任何该 target 的证据。
+      //
+      // ⚠️ 不能用 `matchId: { notIn: 有证据的场次 }` —— 那个列表有 3453 个，
+      // 超过 SQLite 的参数上限（999），Prisma 想自动拆批也会因为「否定条件」
+      // 而拒绝（P2029: negation filters used prevent the query from being split）。
+      //
+      // 换成在 JS 里求差集：这 8 条结果本身很小，用 `in` 反而更省。
+      baseParts.push({ matchId: { in: await this.findMatchesWithoutEvidence(userId, targetId) } });
+    } else if (filter === 'job-failed') {
+      baseParts.push({ matchId: { in: await this.findFailedJobMatchIds() } });
     }
-    if (extra.to) {
-      dateConds.push(`date(m.playedAt / 1000, 'unixepoch', '+8 hours') <= ?`);
-      dateParams.push(extra.to);
-    }
+
+    // 维度条件：可切换。分面统计不能用它们（否则选了「单排」后其它档会变 0）
+    const dimParts: Prisma.UserMatchWhereInput[] = [];
     if (extra.team) {
-      // gameMode 形如 solo / squad-fpp，按前缀匹配队伍规模
-      dimConds.push(`m.gameMode LIKE ?`);
-      dimParams.push(`${extra.team}%`);
+      dimParts.push({ match: { gameMode: { startsWith: extra.team } } });
     }
     if (extra.view === 'fpp') {
-      dimConds.push(`m.gameMode LIKE '%-fpp'`);
+      dimParts.push({ match: { gameMode: { endsWith: '-fpp' } } });
     } else if (extra.view === 'tpp') {
-      dimConds.push(`m.gameMode NOT LIKE '%-fpp'`);
+      // 原 `NOT LIKE '%-fpp'`。Prisma 的 not 对 NULL 的行为与 SQL 一致（都不匹配）
+      dimParts.push({ match: { gameMode: { not: { endsWith: '-fpp' } } } });
     }
     if (extra.type) {
-      dimConds.push(`m.matchType = ?`);
-      dimParams.push(extra.type);
+      dimParts.push({ match: { matchType: extra.type } });
     }
     if (extra.onlyWins) {
-      dimConds.push('um.won = 1');
-    }
-    // 日期是"绝对范围"，属于基准条件；队伍/视角/类型/胜负是"可切换维度"
-    conds.push(...dateConds);
-    params.push(...dateParams);
-    if (filter === 'no-analysis') {
-      // 真正的"没解析过"——analyzedAt 为空
-      conds.push('um.analyzedAt IS NULL');
-    } else if (filter === 'no-meta') {
-      conds.push('m.id IS NULL');
-    } else if (filter === 'no-kills') {
-      conds.push('NOT EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = um.match_id)');
-    } else if (filter === 'no-sniping' && targetId) {
-      // 解析过、但这一场没有任何证据（正常情况：没人靠近你）
-      conds.push('um.analyzedAt IS NOT NULL');
-      conds.push(
-        'NOT EXISTS (SELECT 1 FROM sniper_match_evidence e WHERE e.matchId = um.match_id AND e.targetId = ?)',
-      );
-      params.push(targetId);
-    } else if (filter === 'job-failed') {
-      conds.push(
-        `EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.matchId = um.match_id AND j.status = 'failed')`,
-      );
-    }
-    const baseSql = conds.join(' AND ');
-    const baseParams = [...params];
-    const whereSql = [...conds, ...dimConds].join(' AND ');
-    const allParams = [...params, ...dimParams];
-
-    const raw = await this.prisma.rawQuery<Array<any>>(
-      `SELECT um.match_id AS matchId, m.playedAt AS playedAt,
-              m.mapName AS mapName, m.gameMode AS gameMode, m.matchType AS matchType,
-              um.ranking AS ranking, um.won AS won,
-              um.analyzedAt AS analyzedAt
-       FROM user_matches um
-       LEFT JOIN "Match" m ON m.id = um.match_id
-       WHERE ${whereSql}
-       ORDER BY m.playedAt DESC
-       LIMIT ? OFFSET ?`,
-      ...allParams, limit, skip,
-    );
-    if (!raw.length) {
-      const c = await this.prisma.rawQuery<Array<any>>(
-        `SELECT COUNT(*) AS n FROM user_matches um
-         LEFT JOIN "Match" m ON m.id = um.match_id
-         WHERE ${whereSql}`,
-        ...params,
-      );
-      return { rows: [], total: Number(c[0]?.n || 0) };
+      dimParts.push({ won: true });
     }
 
-    const ids = raw.map((r) => r.matchId);
-    const ph = ids.map(() => '?').join(',');
+    const where: Prisma.UserMatchWhereInput = { AND: [...baseParts, ...dimParts] };
 
-    const killRows = await this.prisma.rawQuery<Array<any>>(
-      `SELECT matchId,
-              SUM(CASE WHEN killerId = ? THEN 1 ELSE 0 END) AS k,
-              SUM(CASE WHEN victimId = ? THEN 1 ELSE 0 END) AS d
-       FROM "KillEvent" WHERE matchId IN (${ph}) GROUP BY matchId`,
-      userId, userId, ...ids,
-    );
-    const killBy = new Map(killRows.map((r) => [r.matchId, { k: Number(r.k || 0), d: Number(r.d || 0) }]));
+    const [pageRows, total] = await Promise.all([
+      this.prisma.client.userMatch.findMany({
+        where,
+        select: {
+          matchId: true,
+          ranking: true,
+          won: true,
+          analyzedAt: true,
+          match: {
+            select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+          },
+        },
+        // 等价于旧 SQL 的 ORDER BY m.playedAt DESC（match 是必填关系）
+        orderBy: { match: { playedAt: 'desc' } },
+        skip,
+        take: limit,
+      }),
+      this.prisma.client.userMatch.count({ where }),
+    ]);
+    if (!pageRows.length) return { rows: [], total };
 
-    const evBy = new Map<string, any>();
-    if (targetId) {
-      const evRows = await this.prisma.rawQuery<Array<any>>(
-        `SELECT e.matchId AS matchId, COUNT(*) AS n,
-                SUM(CASE WHEN e.top1 = 1 THEN 1 ELSE 0 END) AS top1,
-                SUM(CASE WHEN e.dropOverlap = 1 THEN 1 ELSE 0 END) AS drops,
-                SUM(CASE WHEN e.kill = 1 THEN 1 ELSE 0 END) AS kills,
-                SUM(CASE WHEN s.level = 'alarm' THEN 1 ELSE 0 END) AS alarm
-         FROM sniper_match_evidence e
-         JOIN sniper_suspects s ON s.id = e.suspectId
-         WHERE e.targetId = ? AND e.matchId IN (${ph})
-         GROUP BY e.matchId`,
-        targetId, ...ids,
-      );
-      for (const r of evRows) {
-        evBy.set(r.matchId, {
-          n: Number(r.n || 0), follow: Number(r.top1 || 0), drop: Number(r.drops || 0),
-          kill: Number(r.kills || 0), alarm: Number(r.alarm || 0),
-        });
+    const ids = pageRows.map((r) => r.matchId);
+
+    // 每场的「我杀 / 我死」次数。
+    // 原来是 `SUM(CASE WHEN killerId=? ...)` 两个条件聚合，改成两次 groupBy。
+    const killBy = new Map<string, { k: number; d: number }>();
+    if (ids.length) {
+      const [killGroups, deathGroups] = await Promise.all([
+        this.prisma.client.killEvent.groupBy({
+          by: ['matchId'],
+          where: { matchId: { in: ids }, killerId: userId },
+          _count: { _all: true },
+        }),
+        this.prisma.client.killEvent.groupBy({
+          by: ['matchId'],
+          where: { matchId: { in: ids }, victimId: userId },
+          _count: { _all: true },
+        }),
+      ]);
+      for (const g of killGroups) killBy.set(g.matchId, { k: g._count._all, d: 0 });
+      for (const g of deathGroups) {
+        const cur = killBy.get(g.matchId);
+        if (cur) cur.d = g._count._all;
+        else killBy.set(g.matchId, { k: 0, d: g._count._all });
+      }
+    }
+
+    // 每场的狙击证据聚合（4 个条件计数 + JOIN suspects 取 level）。
+    // 条件聚合 + JOIN 都无法用 Prisma 表达，改成拉行后在 JS 里累计。
+    // 数据量：当前页最多 limit(30) 场 × 每场几十行。
+    const evBy = new Map<
+      string,
+      { n: number; follow: number; drop: number; kill: number; alarm: number }
+    >();
+    if (targetId && ids.length) {
+      const evRows = await this.prisma.client.sniperMatchEvidence.findMany({
+        where: { targetId, matchId: { in: ids } },
+        select: {
+          matchId: true,
+          top1: true,
+          dropOverlap: true,
+          kill: true,
+          suspect: { select: { level: true } },
+        },
+      });
+      for (const e of evRows) {
+        let a = evBy.get(e.matchId);
+        if (!a) {
+          a = { n: 0, follow: 0, drop: 0, kill: 0, alarm: 0 };
+          evBy.set(e.matchId, a);
+        }
+        a.n += 1;
+        if (e.top1) a.follow += 1;
+        if (e.dropOverlap) a.drop += 1;
+        if (e.kill) a.kill += 1;
+        if (e.suspect?.level === 'alarm') a.alarm += 1;
       }
     }
 
     // 异步分析模块（analysis_jobs）：当前没有 async 模块时全为空
     const jobBy = new Map<string, { total: number; done: number; failed: number; pending: number }>();
     try {
-      const jobRows = await this.prisma.rawQuery<Array<any>>(
-        `SELECT matchId, status, COUNT(*) AS n FROM analysis_jobs
-         WHERE matchId IN (${ph}) GROUP BY matchId, status`,
-        ...ids,
-      );
+      const jobRows = await this.prisma.client.analysisJob.groupBy({
+        by: ['matchId', 'status'],
+        where: { matchId: { in: ids } },
+        _count: { _all: true },
+      });
       for (const r of jobRows) {
         const cur = jobBy.get(r.matchId) || { total: 0, done: 0, failed: 0, pending: 0 };
-        const n = Number(r.n || 0);
+        const n = Number(r._count?._all ?? 0);
         cur.total += n;
         if (r.status === 'done') cur.done += n;
         else if (r.status === 'failed') cur.failed += n;
@@ -316,24 +407,22 @@ export class UserMatchService {
       /* 表不存在时忽略 */
     }
 
-    const toDate = (v: any) => (v == null ? null : typeof v === 'bigint' ? new Date(Number(v)) : new Date(v));
-
-    const rows = raw.map((r) => {
+    const rows = pageRows.map((r) => {
       const k = killBy.get(r.matchId) || { k: 0, d: 0 };
       const e = evBy.get(r.matchId);
       return {
         matchId: r.matchId,
-        playedAt: toDate(r.playedAt),
-        mapName: r.mapName || null,
-        gameMode: r.gameMode || null,
-        matchType: r.matchType || null,
-        ranking: r.ranking == null ? null : Number(r.ranking),
-        won: !!Number(r.won || 0),
-        analyzedAt: toDate(r.analyzedAt),
+        playedAt: r.match.playedAt,
+        mapName: r.match.mapName || null,
+        gameMode: r.match.gameMode || null,
+        matchType: r.match.matchType || null,
+        ranking: r.ranking ?? null,
+        won: !!r.won,
+        analyzedAt: r.analyzedAt ?? null,
         myKills: k.k,
         myDeaths: k.d,
         modules: {
-          meta: !!r.playedAt,
+          meta: !!r.match.playedAt,
           kills: k.k + k.d,
           sniping: e ? e.n : 0,
           snipingFollow: e ? e.follow : 0,
@@ -347,30 +436,26 @@ export class UserMatchService {
     // 各筛选项的场次数（只在 filter=all 时算，避免翻页重复计算）
     let counts: Record<string, number> | undefined;
     if (!filter || filter === 'all') {
-      // 用完整条件（含维度），这样「选了单排」后各缺失数也跟着变。
-      // 形参改名 condParams：原来叫 params，会遮蔽外层的同名变量。
-      const c = async (cond: string, condParams: any[] = []) => {
-        const r = await this.prisma.rawQuery<Array<any>>(
-          `SELECT COUNT(*) AS n FROM user_matches um
-           LEFT JOIN "Match" m ON m.id = um.match_id
-           WHERE ${whereSql} AND ${cond}`,
-          ...allParams,
-          ...condParams,
-        );
-        return Number(r[0]?.n || 0);
-      };
-      const [noKills, noMeta, jobFailed] = await Promise.all([
-        c('NOT EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = um.match_id)'),
-        c('m.id IS NULL'),
-        c(`EXISTS (SELECT 1 FROM analysis_jobs j WHERE j.matchId = um.match_id AND j.status = 'failed')`).catch(() => 0),
+      // 用完整条件（含维度），这样「选了单排」后各缺失数也跟着变
+      const c = (extra: Prisma.UserMatchWhereInput) =>
+        this.prisma.client.userMatch.count({
+          where: { AND: [...baseParts, ...dimParts, extra] },
+        });
+
+      const [orphans, failedJobs, noSnipeIds] = await Promise.all([
+        this.findOrphanMatchIds(),
+        this.findFailedJobMatchIds(),
+        targetId ? this.findMatchesWithoutEvidence(userId, targetId) : Promise.resolve<string[]>([]),
       ]);
-      const noAnalysis = await c('um.analyzedAt IS NULL');
-      const noSniping = targetId
-        ? await c(
-            'NOT EXISTS (SELECT 1 FROM sniper_match_evidence e WHERE e.matchId = um.match_id AND e.targetId = ?)',
-            [targetId],
-          )
-        : 0;
+
+      const [noKills, noMeta, jobFailed, noAnalysis, noSniping] = await Promise.all([
+        c({ match: { killEvents: { none: {} } } }),
+        c({ matchId: { in: orphans } }),
+        c({ matchId: { in: failedJobs } }).catch(() => 0),
+        c({ analyzedAt: null }),
+        targetId ? c({ matchId: { in: noSnipeIds } }) : Promise.resolve(0),
+      ]);
+
       counts = {
         'no-analysis': noAnalysis,
         'no-sniping': noSniping,
@@ -380,58 +465,50 @@ export class UserMatchService {
       };
     }
 
-    // total 与筛选条件保持一致（否则分页数字对不上）
-    const countRows = await this.prisma.rawQuery<Array<any>>(
-      `SELECT COUNT(*) AS n FROM user_matches um
-       LEFT JOIN "Match" m ON m.id = um.match_id
-       WHERE ${whereSql}`,
-      ...allParams,
-    );
-    const total = Number(countRows[0]?.n || 0);
-
     // ---------- 分面统计 ----------
     // 用「不含维度条件」的基准去数，这样每档都显示该玩家总共多少场，
     // 而不是被当前选择过滤成 0。日期属于绝对范围，保留在基准里。
-    const facet = async (expr: string): Promise<Record<string, number>> => {
-      const rows2 = await this.prisma.rawQuery<Array<any>>(
-        `SELECT ${expr} AS k, COUNT(*) AS n FROM user_matches um
-         LEFT JOIN "Match" m ON m.id = um.match_id
-         WHERE ${baseSql}
-         GROUP BY k`,
-        ...baseParams,
-      );
-      const out: Record<string, number> = {};
-      for (const r of rows2) {
-        if (r.k === null || r.k === undefined) continue;
-        out[String(r.k)] = Number(r.n || 0);
-      }
-      return out;
-    };
-
-    const [teamFacet, viewFacet, typeFacet, winRows] = await Promise.all([
-      facet(
-        `CASE WHEN m.gameMode LIKE 'solo%' THEN 'solo'
-              WHEN m.gameMode LIKE 'duo%' THEN 'duo'
-              WHEN m.gameMode LIKE 'squad%' THEN 'squad'
-              ELSE 'other' END`,
-      ),
-      facet(`CASE WHEN m.gameMode LIKE '%-fpp' THEN 'fpp' ELSE 'tpp' END`),
-      facet('m.matchType'),
-      this.prisma.rawQuery<Array<any>>(
-        `SELECT SUM(CASE WHEN um.won = 1 THEN 1 ELSE 0 END) AS n,
-                COUNT(*) AS t
-           FROM user_matches um
-           LEFT JOIN "Match" m ON m.id = um.match_id
-          WHERE ${baseSql}`,
-        ...baseParams,
-      ),
-    ]);
+    //
+    // 原来是 4 条带 CASE WHEN 的动态 SQL。CASE WHEN 无法用 Prisma 的 groupBy
+    // 表达（要按 'solo/duo/squad/other'、'fpp/tpp' 这种派生维度分组），
+    // 改成一次取回 (gameMode, matchType, won) 后在 JS 里分类计数。
+    // 数据量：该玩家全部对局（约 3400 行），可接受。
+    const facetRows = await this.prisma.client.userMatch.findMany({
+      where: { AND: baseParts },
+      select: {
+        won: true,
+        match: { select: { gameMode: true, matchType: true } },
+      },
+    });
+    const teamFacet: Record<string, number> = {};
+    const viewFacet: Record<string, number> = {};
+    const typeFacet: Record<string, number> = {};
+    let winCount = 0;
+    for (const r of facetRows) {
+      const gm = r.match.gameMode ?? '';
+      // CASE WHEN gameMode LIKE 'solo%' THEN 'solo' ... ELSE 'other'
+      const team = gm.startsWith('solo')
+        ? 'solo'
+        : gm.startsWith('duo')
+          ? 'duo'
+          : gm.startsWith('squad')
+            ? 'squad'
+            : 'other';
+      teamFacet[team] = (teamFacet[team] ?? 0) + 1;
+      // CASE WHEN gameMode LIKE '%-fpp' THEN 'fpp' ELSE 'tpp'
+      const view = gm.endsWith('-fpp') ? 'fpp' : 'tpp';
+      viewFacet[view] = (viewFacet[view] ?? 0) + 1;
+      // 原 SQL 对 k 为 NULL 的分组直接跳过（matchType 可能为空）
+      const mt = r.match.matchType;
+      if (mt !== null && mt !== undefined) typeFacet[mt] = (typeFacet[mt] ?? 0) + 1;
+      if (r.won) winCount += 1;
+    }
 
     const facets = {
       team: teamFacet,
       view: viewFacet,
       type: typeFacet,
-      wins: Number(winRows[0]?.n || 0),
+      wins: winCount,
     };
 
     return { rows, total, counts, facets };

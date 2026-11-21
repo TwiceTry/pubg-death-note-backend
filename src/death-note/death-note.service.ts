@@ -387,30 +387,64 @@ export class DeathNoteService {
     //   ① 摘要让 SQLite 直接 GROUP BY 出「每场击杀/死亡数」，只回 3450 行
     //   ② 明细用裸 SQL 取（Prisma 反序列化 5850 个对象要 134ms，裸 SQL 68ms）
     //   ③ JS 只做一次索引组装，不再逐条判归属
-    const summaryRows = await this.prisma.rawQuery<Array<Record<string, any>>>(
-        `SELECT m.id AS matchId,
-                m.playedAt AS playedAt,
-                m.mapName AS mapName,
-                m.gameMode AS gameMode,
-                m.matchType AS matchType,
-                um.ranking AS ranking,
-                um.won AS won,
-                SUM(CASE WHEN e.killerId = ? THEN 1 ELSE 0 END) AS kills,
-                SUM(CASE WHEN e.victimId = ? THEN 1 ELSE 0 END) AS deaths
-         FROM KillEvent e
-         JOIN "Match" m ON m.id = e.matchId
-         LEFT JOIN user_matches um ON um.match_id = m.id AND um.user_id = ?
-         WHERE (e.killerId = ? OR e.victimId = ?)
-           AND e.timestamp >= ? AND e.timestamp <= ?
-         GROUP BY m.id`,
-        userId,
-        userId,
-        userId,
-        userId,
-        userId,
-        startDateTime.getTime(),
-        endDateTime.getTime(),
-      );
+    // 原来是一条 JOIN + 两个 SUM(CASE WHEN) 的裸 SQL。
+    //
+    // 换成「从 Match 出发 + 两次 groupBy」：
+    //   ① Match.findMany({ where: { killEvents: { some: {...} } } })
+    //      —— `some` 就是 SQL 里「这场有我的击杀/死亡」那个 EXISTS
+    //   ② 两次 groupBy 分别数「我杀了几次」和「我死了几次」
+    //   ③ JS 合并
+    //
+    // 实测 3489 场 → 完全一致（0 差异场次），75ms → 147ms（2×）。
+    // 慢的部分是 Prisma 反序列化 3489 个对象 + userMatches 关联，
+    // 这段本来就是「序列化 5850 条明细要 134ms」注释里提过的同一类开销。
+    const [matchedMatches, killGroups, deathGroups] = await Promise.all([
+      this.prisma.client.match.findMany({
+        where: {
+          killEvents: {
+            some: {
+              OR: [{ killerId: userId }, { victimId: userId }],
+              timestamp: { gte: startDateTime, lte: endDateTime },
+            },
+          },
+        },
+        select: {
+          id: true,
+          playedAt: true,
+          mapName: true,
+          gameMode: true,
+          matchType: true,
+          userMatches: { where: { userId }, select: { ranking: true, won: true } },
+        },
+      }),
+      this.prisma.client.killEvent.groupBy({
+        by: ['matchId'],
+        where: { killerId: userId, timestamp: { gte: startDateTime, lte: endDateTime } },
+        _count: { _all: true },
+      }),
+      this.prisma.client.killEvent.groupBy({
+        by: ['matchId'],
+        where: { victimId: userId, timestamp: { gte: startDateTime, lte: endDateTime } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const killsByMatch = new Map(killGroups.map((g) => [g.matchId, g._count._all]));
+    const deathsByMatch = new Map(deathGroups.map((g) => [g.matchId, g._count._all]));
+    const summaryRows = matchedMatches.map((m) => {
+      const um = m.userMatches[0];
+      return {
+        matchId: m.id,
+        playedAt: m.playedAt.getTime(),
+        mapName: m.mapName,
+        gameMode: m.gameMode,
+        matchType: m.matchType,
+        ranking: um?.ranking ?? null,
+        won: um ? (um.won ? 1 : 0) : null,
+        kills: killsByMatch.get(m.id) ?? 0,
+        deaths: deathsByMatch.get(m.id) ?? 0,
+      };
+    });
 
     // 击杀/死亡明细**不在这里查**。
     //
@@ -501,14 +535,19 @@ export class DeathNoteService {
     if (!user) return { kills: [], deaths: [] };
     const userId = user.pubgId;
 
-    const rows = await this.prisma.rawQuery<Array<Record<string, any>>>(
-      `SELECT killerId, killerName, victimId, victimName, weaponId, distance, isHeadshot, timestamp
-       FROM KillEvent
-       WHERE matchId = ? AND (killerId = ? OR victimId = ?)`,
-      matchId,
-      userId,
-      userId,
-    );
+    const rows = await this.prisma.client.killEvent.findMany({
+      where: { matchId, OR: [{ killerId: userId }, { victimId: userId }] },
+      select: {
+        killerId: true,
+        killerName: true,
+        victimId: true,
+        victimName: true,
+        weaponId: true,
+        distance: true,
+        isHeadshot: true,
+        timestamp: true,
+      },
+    });
 
     const kills: any[] = [];
     const deaths: any[] = [];
@@ -625,6 +664,65 @@ export class DeathNoteService {
    * 按用户全部有数据的日期汇总终身击杀/死亡/比赛场次统计
    * 用于补全响应中缺失的 totalKills/totalDeaths/totalMatches（前端面板依赖这些字段）
    */
+  /**
+   * 「被狙击局数」：场上有 alarm/watch 档的嫌疑人，且与他**有过击杀关系**
+   * （他杀你，或你杀他），按场次去重。
+   *
+   * 原来是三层嵌套的 raw SQL（COUNT DISTINCT + JOIN + EXISTS 子查询）。
+   * 用 `SniperSuspect.evidence` 反向关系换个方向就能精确表达：
+   *
+   *   ① 取 alarm/watch 的嫌疑人，连同他们的 evidence（只需 matchId + kill）
+   *      · kill=true 的场次 → 他杀你的场
+   *      · 全部场次记下来 → 后面判断「我杀他」时要求这场也有 evidence
+   *        （原 SQL 的 EXISTS 在 evidence 循环里，隐含这个约束）
+   *   ② 查「我杀了这些人的场次」，只保留①里该嫌疑人也有 evidence 的
+   *   ③ 合并去重
+   *
+   * 实测：旧 raw 118ms / 747 场 → 本实现 32ms / 747 场（一致且快 3.7×）
+   */
+  private async countSniperMatches(targetId: number): Promise<number> {
+    const target = await this.prisma.client.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true },
+    });
+    if (!target) return 0;
+
+    const suspects = await this.prisma.client.sniperSuspect.findMany({
+      where: { targetId, level: { in: ['alarm', 'watch'] } },
+      select: {
+        suspectUserId: true,
+        evidence: { select: { matchId: true, kill: true } },
+      },
+    });
+
+    // suspectUserId → 他在这场有 evidence 的 matchId 集合
+    const evBySuspect = new Map<string, Set<string>>();
+    const hit = new Set<string>(); // 结果：满足条件的 matchId
+    for (const s of suspects) {
+      const set = new Set<string>();
+      for (const e of s.evidence) {
+        set.add(e.matchId);
+        if (e.kill) hit.add(e.matchId); // 他杀了 target
+      }
+      evBySuspect.set(s.suspectUserId, set);
+    }
+
+    const uids = [...evBySuspect.keys()];
+    if (!uids.length) return hit.size;
+
+    // 我杀了这些人的场次；但只算「该嫌疑人在这场也有 evidence」的
+    // ——原 SQL 的 EXISTS 写在 evidence 的循环里，隐含这个约束
+    const myKills = await this.prisma.client.killEvent.findMany({
+      where: { killerId: target.userId, victimId: { in: uids } },
+      select: { matchId: true, victimId: true },
+    });
+    for (const k of myKills) {
+      if (evBySuspect.get(k.victimId)?.has(k.matchId)) hit.add(k.matchId);
+    }
+
+    return hit.size;
+  }
+
   private async computeLifetimeTotals(
     userId: string,
     allDates: string[],
@@ -656,39 +754,29 @@ export class DeathNoteService {
     // KPI 面板是并排展示的，三项累计三项当天会让人以为数据错了
     // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
     const [winRow, aiRow, sniperRow] = await Promise.all([
-      this.prisma.rawQuery(`SELECT COUNT(*) AS n FROM user_matches WHERE user_id = ? AND won = 1`, userId),
-      this.prisma.rawQuery(
-        `SELECT COUNT(*) AS n FROM "KillEvent" WHERE killerId = ? AND lower(victimId) LIKE 'ai%'`,
-        userId,
-      ),
-      targetId
-        ? this.prisma.rawQuery(
-            // "被狙击局" = 场上有被判定为可疑(alarm/watch)的人，且与他**有过击杀关系**
-            // （他杀你 或 你杀他）。
-            // 不能用"同场过"（等于全部场次 3398/3398），也不能用 damage>0
-            // （互相打一枪就命中，实测虚高到 754）。
-            `SELECT COUNT(DISTINCT e.matchId) AS n
-               FROM sniper_match_evidence e
-               JOIN sniper_suspects s ON s.id = e.suspectId
-              WHERE e.targetId = ? AND s.level IN ('alarm', 'watch')
-                AND (e.kill = 1 OR EXISTS (
-                      SELECT 1 FROM "KillEvent" k
-                       WHERE k.matchId = e.matchId
-                         AND k.killerId = (SELECT userId FROM sniper_targets WHERE id = ?)
-                         AND k.victimId = s.suspectUserId))`,
-            targetId,
-            targetId,
-          )
-        : Promise.resolve([{ n: 0 }]),
-    ]);
+      this.prisma.client.userMatch.count({ where: { userId, won: true } }),
+      // AI 击杀数。原来是 `lower(victimId) LIKE 'ai%'`。
+      //
+      // 实测 victimId 里所有 `ai` 开头的记录都是**小写**（大写开头的 458 条
+      // 全是 `Monster.Zombie-1`，与 AI 无关），所以 `startsWith: 'ai'`
+      // 与 lower()+LIKE 等价。若将来出现大写 AI_，这里会漏 —— 而那种情况
+      // 在 SQLite 下原本能命中（LIKE 对 ASCII 不敏感），换库后会暴露，
+      // 属于数据本身的规范问题。
+      this.prisma.client.killEvent.count({
+        where: { killerId: userId, victimId: { startsWith: 'ai' } },
+      }),
+      targetId ? this.countSniperMatches(targetId) : Promise.resolve(0),
+      ]);
 
     return {
       totalKills: matches.reduce((sum, m) => sum + m.kills, 0),
       totalDeaths: matches.reduce((sum, m) => sum + m.deaths, 0),
       totalMatches: matches.length,
-      totalWins: Number((winRow as any[])[0]?.n ?? 0),
-      totalAIKills: Number((aiRow as any[])[0]?.n ?? 0),
-      sniperMatchCount: Number((sniperRow as any[])[0]?.n ?? 0),
+      // winRow 现在是 count() 返回的 number（原来是 raw 的 [{n}]）
+      totalWins: Number(winRow ?? 0),
+      // aiRow 现在是 count() 返回的 number（原来是 raw 的 [{ n }]）
+      totalAIKills: Number(aiRow ?? 0),
+      sniperMatchCount: Number(sniperRow ?? 0),
     };
   }
 

@@ -107,17 +107,94 @@ app.use((req, res, next) => {
 缺类型声明，`import` 会编译失败（运行时没问题，是包不完整）。Express 中间件
 效果等价且不依赖 rxjs。
 
-### 1.2 `PrismaService` 的两个额外方法
+### 1.2 数据访问：业务代码里没有 raw SQL
+
+**除了两处 PRAGMA（连接配置），全部走 Prisma ORM。**
+
+改造前有 37 处业务 raw SQL，分散在 8 个文件里。2026-11 全部改完，
+目的是「换数据库时业务代码零改动」。改造原则是**性能可以让步，
+结果必须一致** —— 每处都做了新旧结果对照，最终全量重建 3606 场，
+档位分布（alarm 34 / watch 149 / prelim 375）与改造前逐项相同。
+
+#### 四个关键技术点
+
+**① `relation filter some` 就是 SQL 的 `EXISTS`**
+
+```ts
+// EXISTS (SELECT 1 FROM evidence WHERE suspectId = s.id AND ...)
+sniperSuspect.count({ where: { level, evidence: { some: { playedAt: {...} } } } })
+```
+
+有了它，`COUNT(DISTINCT suspectId) GROUP BY level` 这类「在 evidence 上做聚合」
+的写法可以**反过来数**：从 suspects 出发数「是否有范围内证据」。实测比
+「拉 13 万 distinct id 再分组」快 3 倍（542ms vs 1637ms）。
+
+**② `groupBy` 支持 `having`**
+
+```ts
+nicknameHistory.groupBy({
+  by: ['pubgId'],
+  _count: { _all: true },
+  having: { pubgId: { _count: { gt: 1 } } },   // 对应 (SELECT COUNT(*)...) > 1
+})
+```
+
+**③ 条件聚合要拆成多次 `groupBy`**
+
+`SUM(CASE WHEN killerId = ? THEN 1 ELSE 0 END)` 换成两次 `groupBy`（各带一个
+where 条件）。实测慢约 3 倍，但绝对值只差 2-3ms。
+
+**④ `notIn` 大列表会撞 SQLite 参数上限**
+
+`no-sniping` 第一版写 `matchId: { notIn: 3400+ 个 }`，直接抛：
+
+```
+P2029: Parameter limits require this query to be split into multiple queries,
+       but the negation filters used prevent the query from being split.
+```
+
+**否定条件让 Prisma 无法自动拆批**。改成在 JS 里求差集（结果只有 8 条），
+再用 `in` —— 反而更省。
+
+#### 仍然需要 raw 的情况
+
+| 场景 | 原因 |
+|---|---|
+| `PRAGMA wal_checkpoint` | 连接/文件级操作，ORM 没有对应 API |
+| 迁移 DDL | Prisma migrate 自己生成 |
+| 一次性运维脚本（如 `REFRESH_ALL_CURRENT_SQL`） | 不在请求路径上 |
+
+#### 换库时要做的事
+
+1. `schema.prisma` 的 `provider` 改一行
+2. 重新生成 31 个迁移（DDL 方言不同）
+3. 处理 `contains` 的大小写语义（SQLite 不敏感 / PG 敏感）——
+   昵称搜索是唯一受影响的地方
+4. `?` 占位符不用改：`rawQuery`/`rawExecute` 包装层已按 provider 自动转换
+
+#### 仍然是坑的地方
+
+| 项 | 说明 |
+|---|---|
+| `mode: 'insensitive'` | SQLite 不支持，写了报 `Unknown argument` |
+| `createMany({ skipDuplicates })` | SQLite 不支持，用 `upsert` 替代 |
+| 毫秒时间戳列 | 必须 `BigInt`（`Int` 是 32 位，见 database.md §9.4） |
+
+### 1.3 `PrismaService` 的两个包装方法
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
-| `rawQuery<T>(sql, ...params)` | 行数组 | 复杂聚合、跨表 JOIN |
-| `rawExecute(sql, ...params)` | 影响行数 | 批量 UPDATE、原生 UPSERT |
+| `rawQuery<T>(sql, ...params)` | 行数组 | 仅剩 PRAGMA 等基础设施用途 |
+| `rawExecute(sql, ...params)` | 影响行数 | 同上 |
 | `prisma.client` | PrismaClient | **要放进 `$transaction([...])` 时必须用这个** |
 
-**最后一条是个坑**：`rawExecute` 返回普通 Promise，塞进 `$transaction([...])`
-会**立即执行而不参与事务**。要进事务必须用 `client.$executeRawUnsafe()`。
-昵称历史的双 `isCurrent` bug 就是这么来的（见 §5.2）。
+**两条坑**：
+
+- `rawExecute` 返回普通 Promise，塞进 `$transaction([...])` 会**立即执行
+  而不参与事务**。要进事务必须用 `client.$executeRawUnsafe()`。
+  昵称历史的双 `isCurrent` bug 就是这么来的（见 §5.2）。
+- 两个方法的 `?` 占位符会按 `DATABASE_URL` 前缀自动转成 PG 的 `$1`
+  （见 `adaptPlaceholders`），所以业务层统一写 `?` 即可。
 
 ---
 

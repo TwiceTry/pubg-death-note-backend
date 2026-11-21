@@ -443,14 +443,25 @@ export class PubgMatchService {
     // 数据库里每天入库多少场（一次聚合，避免逐天查）
     // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
     // 直接用 date(playedAt) 会整体差 8 小时、跨天场次全对不上。
-    const rows = await this.prisma.rawQuery<Array<any>>(
-      // playedAt 在 SQLite 里是整数毫秒，必须先转 unixepoch 再按 UTC+8 取日期
-      `SELECT date(playedAt / 1000, 'unixepoch', '+8 hours') AS d, COUNT(*) AS n
-       FROM "Match" GROUP BY d`,
-    );
-    const dbByDate = new Map<string, number>(
-      rows.map((r) => [String(r.d), Number(r.n || 0)]),
-    );
+    // 数据库里每天入库多少场（一次取回再分组，避免逐天查）
+    //
+    // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
+    // 直接按 UTC 取日期会整体差 8 小时、跨天场次全对不上。
+    //
+    // 原来用 SQLite 专有的
+    //   date(playedAt / 1000, 'unixepoch', '+8 hours')
+    // PostgreSQL 没有这种写法。改成取回 playedAt 后在 JS 里按 UTC+8 分组 ——
+    // Match 表只有几千行，拉回内存比保留方言 SQL 更值得。
+    const allMatches = await this.prisma.client.match.findMany({
+      select: { playedAt: true },
+    });
+    const BJ_OFFSET_MS = 8 * 60 * 60 * 1000;
+    const dbByDate = new Map<string, number>();
+    for (const m of allMatches) {
+      // 加 8 小时后取 UTC 日期，等价于「按北京时区分天」
+      const d = new Date(m.playedAt.getTime() + BJ_OFFSET_MS).toISOString().slice(0, 10);
+      dbByDate.set(d, (dbByDate.get(d) ?? 0) + 1);
+    }
 
     const rows2 = dates.map((date) => {
       // 一次 readdir + stat，同时拿到数量和体积（分两次扫目录会慢一倍）
@@ -522,11 +533,10 @@ export class PubgMatchService {
     // 哪些已入库
     const dbSet = new Set<string>();
     if (ids.length) {
-      const ph = ids.map(() => '?').join(',');
-      const rows = await this.prisma.rawQuery<Array<any>>(
-        `SELECT id FROM "Match" WHERE id IN (${ph})`,
-        ...ids,
-      );
+      const rows = await this.prisma.client.match.findMany({
+        where: { id: { in: ids } },
+        select: { id: true },
+      });
       for (const r of rows) dbSet.add(r.id);
     }
 
@@ -903,14 +913,17 @@ export class PubgMatchService {
     // ⚠️ 必须用数据库里的参赛记录，不能用 getPlayersMatchesBatch——
     // 后者调的是 PUBG API，只返回玩家「最近的 100 场」，
     // 实测只拿到 167 场（实际库里有 3375 场），重建完证据会掉 96%。
-    const userMatchRows = (await this.prisma.rawQuery(
-      // 必须按时间排序：分析是累积的，顺序不同会导致落盘边界不同，
-      // 同一份数据两次重建出来的 LLR 会有微小差异（实测三次结果不一致）。
-      `SELECT DISTINCT um.match_id AS matchId
-         FROM user_matches um
-         JOIN "Match" m ON m.id = um.match_id
-        ORDER BY m.playedAt ASC`,
-    )) as Array<{ matchId: string }>;
+    // 必须按时间排序：分析是累积的，顺序不同会导致落盘边界不同，
+    // 同一份数据两次重建出来的 LLR 会有微小差异（实测三次结果不一致）。
+    //
+    // Prisma 的 distinct 不支持按关联字段排序，所以取回来后在 JS 里排。
+    const userMatchRows = await this.prisma.client.userMatch.findMany({
+      select: { matchId: true, match: { select: { playedAt: true } } },
+      distinct: ['matchId'],
+    });
+    userMatchRows.sort(
+      (a, b) => a.match.playedAt.getTime() - b.match.playedAt.getTime(),
+    );
     const matchIds = userMatchRows.map((r) => r.matchId);
 
     // 只分析有玩家参与的场次：其余场次的 target-absent 分支虽然快，
@@ -1287,23 +1300,22 @@ export class PubgMatchService {
       const ph = batch.map(() => '?').join(',');
       const uph = userIds.map(() => '?').join(',');
       try {
-        const rows = (await this.prisma.rawQuery(
-          `SELECT m.id AS id FROM "Match" m
-            WHERE m.id IN (${ph})
-              AND EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = m.id)
-              AND NOT EXISTS (
-                SELECT 1 FROM user_matches um
-                 WHERE um.match_id = m.id AND um.user_id IN (${uph})
-                   AND um.analyzedAt IS NULL
-              )
-              AND (
-                SELECT COUNT(DISTINCT um2.user_id) FROM user_matches um2
-                 WHERE um2.match_id = m.id AND um2.user_id IN (${uph})
-              ) > 0`,
-          ...batch,
-          ...userIds,
-          ...userIds,
-        )) as Array<{ id: string }>;
+        // 三个子查询都是 Match 上的反向关系：
+        //   EXISTS (KillEvent)                    → killEvents: { some: {} }
+        //   NOT EXISTS (这批人里有未解析的)         → userMatches: { none: {...} }
+        //   COUNT(DISTINCT userId) > 0            → userMatches: { some: {...} }
+        // 后两个落在同一字段上，Prisma 会把它们 AND 起来。
+        const rows = await this.prisma.client.match.findMany({
+          where: {
+            id: { in: batch },
+            killEvents: { some: {} },
+            userMatches: {
+              none: { userId: { in: userIds }, analyzedAt: null },
+              some: { userId: { in: userIds } },
+            },
+          },
+          select: { id: true },
+        });
         for (const r of rows) done.add(r.id);
       } catch (e) {
         this.logger.warn(`findAlreadySyncedForUsers failed: ${(e as Error)?.message ?? e}`);
@@ -1319,16 +1331,17 @@ export class PubgMatchService {
       const batch = matchIds.slice(i, i + CHUNK);
       const ph = batch.map(() => '?').join(',');
       try {
-        const rows = await this.prisma.rawQuery<Array<any>>(
-          `SELECT m.id AS id FROM "Match" m
-           WHERE m.id IN (${ph})
-             AND EXISTS (SELECT 1 FROM "KillEvent" k WHERE k.matchId = m.id)
-             AND NOT EXISTS (
-               SELECT 1 FROM user_matches um
-               WHERE um.match_id = m.id AND um.analyzedAt IS NULL
-             )`,
-          ...batch,
-        );
+        // 原 SQL 的 EXISTS / NOT EXISTS 都能用 Match 上的反向关系表达：
+        //   EXISTS (KillEvent)              → killEvents: { some: {} }
+        //   NOT EXISTS (user_matches 未解析) → userMatches: { none: { analyzedAt: null } }
+        const rows = await this.prisma.client.match.findMany({
+          where: {
+            id: { in: batch },
+            killEvents: { some: {} },
+            userMatches: { none: { analyzedAt: null } },
+          },
+          select: { id: true },
+        });
         for (const r of rows) done.add(r.id);
       } catch (e) {
         this.logger.warn(`findAlreadySynced chunk failed: ${(e as Error)?.message ?? e}`);
