@@ -144,19 +144,6 @@ onUnmounted(() => {
 }
 
 /* ---------- 数字 ---------- */
-.figures {
-  display: flex;
-  gap: var(--s-7);
-  padding-bottom: var(--s-5);
-  border-bottom: 1px solid var(--line);
-}
-
-.fig {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
 
 .fig .k {
   color: var(--text-2);
@@ -185,17 +172,6 @@ onUnmounted(() => {
 }
 
 /* ---------- 区块 ---------- */
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-}
-
-.block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 
 .block-head h2 {
   margin: 0;
@@ -203,19 +179,8 @@ onUnmounted(() => {
   font-weight: var(--w-medium);
   color: var(--text);
 }
-
-.more {
-  color: var(--text-2);
-  font-size: var(--t-xs);
-}
 .more:hover {
   color: var(--text);
-}
-
-.rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
 .rows li {
@@ -229,53 +194,10 @@ onUnmounted(() => {
 .rows li:last-child {
   border-bottom: none;
 }
-
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--text-3);
-}
 .dot.completed {
   background: var(--success);
 }
-.dot.running {
-  background: var(--accent);
-}
 .dot.failed {
   background: var(--danger);
-}
-.dot.cancelled {
-  background: var(--text-3);
-}
-
-.name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--t-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.when {
-  color: var(--text-3);
-  font-size: var(--t-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.pct {
-  width: 40px;
-  text-align: right;
-  color: var(--text-2);
-  font-size: var(--t-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.none {
-  padding: var(--s-5) 0;
-  color: var(--text-3);
-  font-size: var(--t-xs);
 }
 </style>

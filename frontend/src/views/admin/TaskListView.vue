@@ -213,37 +213,8 @@ onUnmounted(() => {
 }
 
 /* ---------- 筛选 ---------- */
-.filters {
-  display: flex;
-  gap: var(--s-1);
-}
 
-.fbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  height: var(--ctl-h-sm);
-  padding: 0 var(--s-2);
-  border: none;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: var(--t-xs);
-  cursor: pointer;
-  transition: background var(--ease), color var(--ease);
-}
 
-.fbtn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.fbtn.on {
-  background: var(--bg-sunken);
-  color: var(--text);
-  font-weight: var(--w-medium);
-}
 
 .fbtn .n {
   color: var(--text-3);
@@ -251,11 +222,6 @@ onUnmounted(() => {
 }
 
 /* ---------- 行 ---------- */
-.rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
 .rows li {
   display: flex;
@@ -268,45 +234,14 @@ onUnmounted(() => {
 .rows li:last-child {
   border-bottom: none;
 }
-
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--text-3);
-}
 .dot.completed {
   background: var(--success);
-}
-.dot.running {
-  background: var(--accent);
 }
 .dot.failed {
   background: var(--danger);
 }
-.dot.cancelled {
-  background: var(--text-3);
-}
-
-.name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--t-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* 进度条嵌在行内：宽 64px，不抢主信息的视线 */
-.prog {
-  flex: none;
-  width: 64px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--bg-sunken);
-  overflow: hidden;
-}
 .prog i {
   display: block;
   height: 100%;
@@ -314,40 +249,5 @@ onUnmounted(() => {
   transition: width 300ms ease;
 }
 
-.when {
-  flex: none;
-  width: 92px;
-  color: var(--text-3);
-  font-size: var(--t-xs);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.dur {
-  flex: none;
-  width: 96px;
-  color: var(--text-3);
-  font-size: var(--t-xs);
-  text-align: right;
-}
-
-.hint {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: var(--t-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---------- 分页 ---------- */
-.pager {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  padding-top: var(--s-3);
-  color: var(--text-3);
-  font-size: var(--t-xs);
-}
 </style>

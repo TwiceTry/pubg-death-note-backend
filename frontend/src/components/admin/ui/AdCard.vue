@@ -42,11 +42,17 @@ withDefaults(
 </script>
 
 <style scoped>
+/*
+ * 无边框卡片：只用「标题 + 间距」分组，不画框。
+ *
+ * 深色边框在浅色页面里会形成一个个盒子，看着像十年前的仪表盘。
+ * Linear / 苹果备忘录的做法是：标题本身就够分组了，
+ * 再加框只是重复表达同一件事。
+ */
 .ad-card {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
 }
 
 .ad-card__head {
@@ -54,8 +60,7 @@ withDefaults(
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
-  min-height: 46px;
-  padding: var(--s-3) var(--s-4);
+  padding-bottom: var(--s-2);
   border-bottom: 1px solid var(--line);
 }
 
@@ -82,7 +87,7 @@ withDefaults(
 }
 
 .ad-card__body {
-  padding: var(--s-4);
+  padding: 0;
 }
 
 .ad-card__body--flush {

@@ -382,21 +382,10 @@ onUnmounted(() => {
   font-size: 13px;
   margin-bottom: 12px;
 }
-.err {
-  background: var(--danger-bg);
-  border: 1px solid #fecaca;
-  color: var(--danger);
-}
 .ok {
   background: #f0fdf4;
   border: 1px solid #a7f3d0;
   color: var(--success);
-}
-
-.sched-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
 }
 .sched-table th {
   text-align: left;
@@ -413,63 +402,16 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
-.main-row:hover {
-  background: var(--bg-subtle);
-}
-.t-name {
-  font-weight: 600;
-  color: var(--text);
-}
-.t-desc {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: var(--text-3);
-  line-height: 1.5;
-}
-.cron {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  background: var(--bg-hover);
-  padding: 2px 7px;
-  border-radius: 4px;
-  color: var(--text);
-}
-.scope-text {
-  color: var(--text);
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.badge {
-  display: inline-block;
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 10px;
-  margin-right: 5px;
-}
 .badge.on {
   background: #f0fdf4;
   color: var(--success);
-}
-.badge.off {
-  background: var(--bg-hover);
-  color: var(--text-2);
 }
 .badge.running {
   background: var(--accent-bg);
   color: #1d4ed8;
 }
-.ops {
-  white-space: nowrap;
-}
 .ops .btn + .btn {
   margin-left: 6px;
-}
-.btn-sm {
-  padding: 4px 11px;
-  font-size: 12px;
 }
 
 /* 编辑区 */
@@ -478,124 +420,21 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--line);
   padding: 16px 14px 18px;
 }
-.edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
 .field label {
   display: block;
   font-size: 12px;
   color: var(--text-2);
   margin-bottom: 6px;
 }
-.cron-line {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.input {
-  width: 190px;
-  padding: 7px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  font-size: 13px;
-  outline: none;
-}
 .input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
-.presets {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.chip {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 4px 11px;
-  font-size: 12px;
-  color: var(--text-2);
-  cursor: pointer;
-}
 .chip:hover {
   border-color: var(--text-3);
 }
-.chip.on {
-  background: var(--text);
-  border-color: var(--text);
-  color: #fff;
-}
-.hint {
-  margin-top: 5px;
-  font-size: 11.5px;
-  color: var(--text-2);
-}
-.radios {
-  display: flex;
-  gap: 18px;
-}
-.radio {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-}
-.user-picker {
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  max-width: 420px;
-}
-.picker-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 11px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-  color: var(--text-2);
-}
-.link {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-}
-.user-list {
-  max-height: 190px;
-  overflow-y: auto;
-  padding: 6px;
-}
-.user-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 7px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-}
 .user-item:hover {
   background: var(--bg-subtle);
-}
-.empty-mini {
-  padding: 12px;
-  text-align: center;
-  color: var(--text-3);
-  font-size: 12px;
-}
-.edit-actions {
-  display: flex;
-  gap: 8px;
 }
 .sk {
   height: 120px;
@@ -614,44 +453,7 @@ onUnmounted(() => {
 }
 
 /* 按类别选择 */
-.cat-picker {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 520px;
-}
-.cat-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
 .cat-item:hover {
   border-color: var(--text-3);
-}
-.cat-item.on {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-.cat-name {
-  color: var(--text);
-  font-weight: 500;
-}
-.cat-size {
-  color: var(--accent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-}
-.cat-hint {
-  color: var(--text-3);
-  font-size: 11.5px;
-  margin-left: auto;
 }
 </style>

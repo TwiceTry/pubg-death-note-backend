@@ -207,19 +207,8 @@ onMounted(load)
   cursor: pointer;
   white-space: nowrap;
 }
-.table-meta {
-  padding: 11px 14px;
-  font-size: 12.5px;
-  color: var(--text-2);
-  border-bottom: 1px solid var(--line);
-}
 .table-meta b {
   color: var(--text);
-}
-.roster {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
 }
 .roster th {
   text-align: left;
@@ -235,48 +224,14 @@ onMounted(load)
   padding: 10px 14px;
   border-bottom: 1px solid #f5f6f8;
 }
-.row:hover {
-  background: var(--bg-subtle);
-}
 .row.changed .nick {
   font-weight: 600;
 }
-.nick {
-  color: var(--text);
-}
 .tag-changed,
-.tag-current {
-  display: inline-block;
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  margin-left: 6px;
-}
-.tag-changed {
-  background: var(--bg)7ed;
-  color: #c2410c;
-  border: 1px solid #fed7aa;
-}
 .tag-current {
   background: #f0fdf4;
   color: var(--success);
   border: 1px solid #a7f3d0;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  color: var(--text-2);
-}
-.dim {
-  color: var(--text-3);
-}
-.link {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 12.5px;
-  cursor: pointer;
-  padding: 0;
 }
 .link:hover {
   text-decoration: underline;
@@ -285,62 +240,8 @@ onMounted(load)
   background: var(--bg-subtle);
   padding: 10px 14px 14px 34px;
 }
-.hist-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.hist-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-}
-.hist-nick {
-  color: var(--text);
-  min-width: 120px;
-}
 .hist-item.current .hist-nick {
   color: var(--text);
   font-weight: 600;
-}
-.hist-time {
-  color: var(--text-3);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-}
-.hist-empty {
-  color: var(--text-3);
-  font-size: 12.5px;
-}
-.empty {
-  text-align: center;
-  color: var(--text-3);
-  padding: 30px !important;
-}
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px;
-  border-top: 1px solid var(--line);
-}
-.pager-text {
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.btn-sm {
-  padding: 4px 12px;
-  font-size: 12px;
-}
-.err {
-  padding: 9px 13px;
-  border-radius: 8px;
-  font-size: 13px;
-  margin-bottom: 12px;
-  background: var(--danger-bg);
-  border: 1px solid #fecaca;
-  color: var(--danger);
 }
 </style>

@@ -307,87 +307,24 @@ onMounted(() => {
 </script>
 <style scoped>
 /* 新建行的输入框与按钮同排 */
-.new-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 4px;
-}
 .new-row input {
   flex: 1;
   max-width: 320px;
 }
 
 /* 操作列 */
-.op-th {
-  text-align: right !important;
-  width: 168px;
-}
-.op-cell {
-  text-align: right;
-  white-space: nowrap;
-}
-.op-btn {
-  background: var(--bg);
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  color: var(--text);
-  font-size: 12px;
-  padding: 3px 9px;
-  margin-left: 5px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
 .op-btn:hover:not(:disabled) {
   border-color: var(--text-3);
   background: var(--bg-subtle);
-}
-.op-btn.danger {
-  color: var(--danger);
-  border-color: #fca5a5;
 }
 .op-btn.danger:hover:not(:disabled) {
   background: var(--danger-bg);
   border-color: #ef4444;
 }
-.op-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.mini-progress-bar {
-  background: var(--text-3);
-}
-.time-cell {
-  white-space: nowrap;
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-
-.ext-link {
-  margin-left: 5px;
-  font-size: 11px;
-  color: var(--text-3);
-  text-decoration: none;
-}
 .ext-link:hover {
   color: var(--accent);
 }
-
-.head-ops {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sel-hint {
-  font-size: 12px;
-  color: var(--accent);
-}
 .cb-th,
-.cb-td {
-  width: 32px;
-  text-align: center;
-  padding-left: 12px !important;
-}
 .cb-th input,
 .cb-td input {
   cursor: pointer;
@@ -395,32 +332,8 @@ onMounted(() => {
   height: 14px;
   accent-color: var(--accent);
 }
-
-.pl-search {
-  width: 150px;
-  font-size: 12.5px;
-  padding: 3px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  color: var(--text);
-}
-.chip-sm {
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  color: var(--text-2);
-  font-size: 12px;
-  padding: 2px 10px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
 .chip-sm:hover {
   border-color: var(--text-3);
-}
-.chip-sm.on {
-  background: var(--text);
-  border-color: var(--text);
-  color: #fff;
 }
 .chip-sm em {
   font-style: normal;
@@ -443,74 +356,23 @@ a.op-btn {
   max-width: 1180px;
 }
 
-.new-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
 .new-row input {
   width: 260px;
-}
-
-.run-tip {
-  color: var(--text-2);
-  font-size: var(--t-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.run-msg {
-  color: var(--text-2);
-  font-size: var(--t-xs);
 }
 .run-msg.error {
   color: var(--danger);
 }
 
-.filters {
-  display: flex;
-  align-items: center;
-  gap: var(--s-1);
-  flex-wrap: wrap;
-}
-
 .filters .spacer {
   flex: 1;
-}
-
-.fbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1);
-  height: var(--ctl-h-sm);
-  padding: 0 var(--s-2);
-  border: none;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: var(--t-xs);
-  cursor: pointer;
-  transition: background var(--ease), color var(--ease);
 }
 .fbtn:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
-.fbtn.on {
-  background: var(--bg-sunken);
-  color: var(--text);
-  font-weight: var(--w-medium);
-}
 .fbtn .n {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
-}
-
-.dn-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
 }
 
 .dn-table thead th {

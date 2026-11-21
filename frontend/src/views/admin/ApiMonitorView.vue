@@ -125,7 +125,7 @@
           v-for="f in reqFilters"
           :key="f.key"
           size="sm"
-          :variant="reqFilter === f.key ? 'primary' : 'default'"
+          :pressed="reqFilter === f.key"
           @click="setReqFilter(f.key)"
         >
           {{ f.label }}
@@ -356,97 +356,12 @@ onUnmounted(() => {
 
 <style scoped>
 /* 只写本页特有的东西：key 卡片内部、配额条、等宽字体 */
-
-.hint {
-  font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-3, var(--text-2));
-}
-.dot {
-  margin: 0 6px;
-  opacity: 0.5;
-}
 .ok {
   color: #15803d;
   font-weight: 600;
 }
-.bad {
-  color: var(--adm-danger, var(--danger));
-  font-weight: 600;
-}
-.alarm {
-  color: var(--adm-danger, var(--danger));
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-}
-.nowrap {
-  white-space: nowrap;
-}
-.muted {
-  color: var(--adm-text-3, var(--text-2));
-}
-.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.empty {
-  padding: var(--adm-space-6, 24px) 0;
-  text-align: center;
-  font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-4, var(--text-3));
-}
 
 /* Key 卡片 */
-.keys {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: var(--adm-space-3, 12px);
-}
-.keycard {
-  padding: var(--adm-space-3, 12px) var(--adm-space-4, 16px);
-  border: var(--adm-border, 1px solid var(--line));
-  border-radius: var(--adm-radius-sm, 6px);
-  background: var(--adm-bg-subtle, var(--bg-subtle));
-}
-.keycard--off {
-  border-color: #fecaca;
-  background: #fef7f7;
-}
-.keycard--cool {
-  border-color: #fde68a;
-  background: var(--bg)df7;
-}
-
-.kc-top {
-  display: flex;
-  align-items: center;
-  gap: var(--adm-space-2, 8px);
-  margin-bottom: 10px;
-}
-.kc-name {
-  font-size: var(--adm-fs-sm, 13px);
-  font-weight: 600;
-  color: var(--adm-text-1, var(--text));
-}
-.kc-token {
-  flex: 1;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  color: var(--adm-text-3, var(--text-2));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quota {
-  margin-bottom: 10px;
-}
-.quota-bar {
-  display: flex;
-  gap: 2px;
-  margin-bottom: 6px;
-}
 .quota-bar i {
   flex: 1;
   height: 5px;
@@ -456,30 +371,9 @@ onUnmounted(() => {
 .quota-bar i.used {
   background: var(--adm-border-color, var(--line));
 }
-.quota-text {
-  font-size: var(--adm-fs-xs, 12px);
-  color: var(--adm-text-3, var(--text-2));
-}
-
-.kc-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: var(--adm-fs-xs, 12px);
-  color: var(--adm-text-3, var(--text-2));
-}
 .kc-stats b {
   color: var(--adm-text-1, var(--text));
   font-weight: 600;
-}
-
-.kc-foot {
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 11.5px;
-  color: var(--adm-text-3, var(--text-2));
 }
 .kc-foot .err {
   color: var(--adm-danger, var(--danger));
@@ -489,53 +383,14 @@ onUnmounted(() => {
 }
 
 /* 请求表的 URL 列 */
-.url {
-  max-width: 380px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--adm-text-3, var(--text-2));
-}
 .row-failed td {
   background: #fef7f7;
 }
 
 /* ---------- 添加 key ---------- */
-.key-add {
-  margin-bottom: 12px;
-}
-.key-form {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-  align-items: center;
-}
-.key-input {
-  flex: 1;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-size: 13px;
-  font-family: inherit;
-}
-.key-input--sm {
-  flex: 0 0 160px;
-}
 .key-input:focus {
   outline: none;
   border-color: var(--accent);
-}
-.key-err {
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--danger);
-}
-.kc-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 4px;
 }
 .kc-actions .danger {
   color: var(--danger);

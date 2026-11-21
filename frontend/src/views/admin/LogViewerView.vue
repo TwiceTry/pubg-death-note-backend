@@ -199,44 +199,6 @@ onMounted(async () => {
 
 <style scoped>
 /* 本页特有：频道选择器、日志面板 */
-
-.dot {
-  margin: 0 6px;
-  opacity: 0.5;
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--adm-space-3, 12px);
-  width: 100%;
-}
-
-.channels {
-  display: flex;
-  gap: 6px;
-}
-.ch-size {
-  font-size: 11px;
-  opacity: 0.75;
-  margin-left: 3px;
-}
-
-.bar {
-  display: flex;
-  align-items: center;
-  gap: var(--adm-space-2, 8px);
-  margin-left: auto;
-}
-
-.field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-2, var(--text-2));
-}
 .field span {
   white-space: nowrap;
 }
@@ -257,30 +219,11 @@ onMounted(async () => {
   border-color: var(--adm-primary, #3b82f6);
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
 }
-.field.grow {
-  flex: 1;
-  min-width: 200px;
-}
 .field.grow input {
   width: 100%;
 }
 
 /* 日志正文：深底等宽，与浅色外壳形成明确分区 */
-.pane {
-  max-height: calc(100vh - 320px);
-  min-height: 320px;
-  overflow: auto;
-  background: #0f1115;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  line-height: 1.7;
-  padding: 10px 0;
-}
-.line {
-  display: flex;
-  gap: 10px;
-  padding: 0 14px;
-}
 .line:hover {
   background: rgba(255, 255, 255, 0.04);
 }
@@ -308,22 +251,7 @@ onMounted(async () => {
 .line.lv-debug .tx {
   color: var(--text-2);
 }
-
-.pane-empty {
-  padding: 60px 0;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-2);
-}
 .pane-empty.bad {
   color: #f87171;
-}
-
-.muted {
-  opacity: 0.8;
-}
-.foot-actions {
-  display: flex;
-  gap: 6px;
 }
 </style>

@@ -2,7 +2,7 @@
   <component
     :is="tag"
     class="ad-btn"
-    :class="[`ad-btn--${variant}`, { 'ad-btn--sm': size === 'sm' }]"
+    :class="[`ad-btn--${variant}`, { 'ad-btn--sm': size === 'sm', 'is-pressed': pressed }]"
     :disabled="disabled || loading"
     :href="href"
     :target="href ? target : undefined"
@@ -33,6 +33,11 @@ const props = withDefaults(
     loading?: boolean
     /** 传了 href 就渲染成 <a>，用于「新标签页打开」 */
     href?: string
+    /**
+     * 「当前选中」态。用于筛选按钮组 —— 它表示的是**选中**，不是**主操作**。
+     * 用 primary（近黑实心）会让一排筛选看起来像一排主按钮。
+     */
+    pressed?: boolean
     target?: string
   }>(),
   { variant: 'default', size: 'md' },
@@ -101,6 +106,13 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
   background: var(--line);
   border-color: var(--line);
   color: var(--text-3);
+}
+
+.ad-btn.is-pressed {
+  background: var(--bg-sunken);
+  border-color: var(--bg-sunken);
+  color: var(--text);
+  font-weight: var(--w-medium);
 }
 
 .ad-btn--danger {
