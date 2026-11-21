@@ -937,7 +937,7 @@ export class SnipingService {
         ),
       );
       // 按时间重算该 id 的当前昵称（两条 SQL，进同一个事务）
-      nicknameOps.push(...refreshCurrentNicknameOps(this.prisma.client, s.userId));
+      nicknameOps.push(...(await refreshCurrentNicknameOps(this.prisma.client, s.userId)));
     }
 
     // 档位变更（只为真正变化的少数人生成写入操作）

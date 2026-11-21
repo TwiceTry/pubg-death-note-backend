@@ -279,7 +279,7 @@ export class ScheduledTaskService implements OnModuleInit {
           });
 
           // 3) 按时间裁决当前昵称（与分析管线共用同一套规则）
-          for (const op of refreshCurrentNicknameOps(tx, r.pubgId)) {
+          for (const op of await refreshCurrentNicknameOps(tx, r.pubgId)) {
             await op;
           }
 

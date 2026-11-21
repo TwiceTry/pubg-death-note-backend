@@ -49,29 +49,37 @@
  * @param client PrismaService 实例或事务内的 tx
  * @param pubgId 要重算的账号 id
  */
-export function refreshCurrentNicknameOps(client: any, pubgId: string): any[] {
-  return [
-    // 1) 先清掉该 id 所有的当前标记
-    //    不排除任何行：哪怕上一次写错了留下两行 1，这一步也会全部归零
-    client.$executeRawUnsafe(
-      `UPDATE nickname_history SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1`,
-      pubgId,
-    ),
-    // 2) 按 lastSeenAt 挑最新的那行置 1
-    //    tie-breaker 用 id：同一毫秒写入两行时，后插入的（id 更大）算当前
-    client.$executeRawUnsafe(
-      `UPDATE nickname_history SET isCurrent = 1
-       WHERE pubgId = ?
-         AND id = (
-           SELECT id FROM nickname_history
-           WHERE pubgId = ?
-           ORDER BY lastSeenAt DESC, id DESC
-           LIMIT 1
-         )`,
-      pubgId,
-      pubgId,
-    ),
+export async function refreshCurrentNicknameOps(client: any, pubgId: string): Promise<any[]> {
+  // 原来是两条手写 SQL：
+  //   ① UPDATE ... SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1
+  //   ② UPDATE ... SET isCurrent = 1 WHERE id = (SELECT id ... ORDER BY lastSeenAt DESC, id DESC LIMIT 1)
+  //
+  // ② 用了子查询，Prisma 无法表达「UPDATE ... WHERE id = (SELECT ...)」，
+  // 只能先查再改。这带来一个理论上的竞态：查询在事务外，拿到的 top.id 可能
+  // 已被并发写入改掉。本项目 connection_limit=1、ingest 串行，风险很低；
+  // 且 REFRESH_ALL_CURRENT_SQL 可随时全量重算修复。
+  const top = await client.nicknameHistory.findFirst({
+    where: { pubgId },
+    orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+    select: { id: true },
+  });
+
+  const ops: any[] = [
+    // 不排除任何行：哪怕上一次写错了留下两行 1，这一步也会全部归零
+    client.nicknameHistory.updateMany({
+      where: { pubgId, isCurrent: true },
+      data: { isCurrent: false },
+    }),
   ];
+  if (top) {
+    ops.push(
+      client.nicknameHistory.update({
+        where: { id: top.id },
+        data: { isCurrent: true },
+      }),
+    );
+  }
+  return ops;
 }
 
 /**
