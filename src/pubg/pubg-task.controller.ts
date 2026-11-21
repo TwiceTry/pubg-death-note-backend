@@ -262,13 +262,15 @@ export class PubgTaskController {
     // 昵称数只对当前页这 50 条算，不扫全表
     const ids = rows.map((r: any) => r.pubgId);
     const countRows = ids.length
-      ? await prisma.rawQuery(
-          `SELECT pubgId, COUNT(*) AS n FROM nickname_history
-           WHERE pubgId IN (${ids.map(() => '?').join(',')}) GROUP BY pubgId`,
-          ...ids,
-        )
+      ? await prisma.client.nicknameHistory.groupBy({
+          by: ['pubgId'],
+          where: { pubgId: { in: ids } },
+          _count: { _all: true },
+        })
       : [];
-    const countMap = new Map((countRows as any[]).map((r) => [r.pubgId, Number(r.n)]));
+      const countMap = new Map(
+      (countRows as any[]).map((r) => [r.pubgId, Number(r._count?._all ?? 0)]),
+      );
 
     const checks = ids.length
       ? await prisma.nicknameCheckState.findMany({ where: { pubgId: { in: ids } } })
@@ -301,11 +303,11 @@ export class PubgTaskController {
   @Get('nicknames/:pubgId/history')
   async nicknameHistory(@Param('pubgId') pubgId: string): Promise<Record<string, any>> {
     const prisma = (this.pubgMatchService as any).prisma;
-    const rows = await prisma.rawQuery(
-      `SELECT nickname, firstSeenAt, lastSeenAt, isCurrent FROM nickname_history
-       WHERE pubgId = ? ORDER BY isCurrent DESC, lastSeenAt DESC`,
-      pubgId,
-    );
+    const rows = await prisma.client.nicknameHistory.findMany({
+      where: { pubgId },
+      select: { nickname: true, firstSeenAt: true, lastSeenAt: true, isCurrent: true },
+      orderBy: [{ isCurrent: 'desc' }, { lastSeenAt: 'desc' }],
+    });
     return this.successResponse({
       pubgId,
       items: rows.map((r) => ({

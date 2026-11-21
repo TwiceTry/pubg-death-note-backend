@@ -284,11 +284,10 @@ export class ScheduledTaskService implements OnModuleInit {
           }
 
           // 4) 榜单/证据里到处在用 suspects.nickname，必须同步
-          await tx.$executeRawUnsafe(
-            `UPDATE sniper_suspects SET nickname = ? WHERE suspectUserId = ?`,
-            cur,
-            r.pubgId,
-          );
+          await tx.sniperSuspect.updateMany({
+            where: { suspectUserId: r.pubgId },
+            data: { nickname: cur },
+          });
 
           // 5) 巡检状态
           await tx.nicknameCheckState.upsert({

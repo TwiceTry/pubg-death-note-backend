@@ -656,7 +656,7 @@ export class DeathNoteService {
     // KPI 面板是并排展示的，三项累计三项当天会让人以为数据错了
     // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
     const [winRow, aiRow, sniperRow] = await Promise.all([
-      this.prisma.rawQuery(`SELECT COUNT(*) AS n FROM user_matches WHERE user_id = ? AND won = 1`, userId),
+      this.prisma.client.userMatch.count({ where: { userId, won: true } }),
       this.prisma.rawQuery(
         `SELECT COUNT(*) AS n FROM "KillEvent" WHERE killerId = ? AND lower(victimId) LIKE 'ai%'`,
         userId,
@@ -686,7 +686,8 @@ export class DeathNoteService {
       totalKills: matches.reduce((sum, m) => sum + m.kills, 0),
       totalDeaths: matches.reduce((sum, m) => sum + m.deaths, 0),
       totalMatches: matches.length,
-      totalWins: Number((winRow as any[])[0]?.n ?? 0),
+      // winRow 现在是 count() 返回的 number（原来是 raw 的 [{n}]）
+      totalWins: Number(winRow ?? 0),
       totalAIKills: Number((aiRow as any[])[0]?.n ?? 0),
       sniperMatchCount: Number((sniperRow as any[])[0]?.n ?? 0),
     };
