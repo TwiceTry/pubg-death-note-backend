@@ -728,6 +728,12 @@ export class SnipingService {
    * （0%:31天 / 0-20%:36天 / 20-40%:45天 / 40-60%:23天 / 60-80%:6天）。
    */
   async dailyRatio(targetId: number): Promise<Array<{ date: string; total: number; alarmMatches: number; watchMatches: number }>> {
+    // 这条要拉该玩家的全部对局（3400+ 行）+ 全部证据，实测 107ms，每次刷新页面都跑。
+    // key 含时区：`dayOf` 用的是 `dayKey`，不同时区分出来的天不一样。
+    const cacheKey = `dratio|${this.time.timezone}|${targetId}`;
+    const cached = this.readMatchCache<Array<{ date: string; total: number; alarmMatches: number; watchMatches: number }>>(cacheKey);
+    if (cached) return cached;
+
     const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
     if (!target) return [];
 
@@ -789,9 +795,12 @@ export class SnipingService {
       if (d) watchByDay.set(d, (watchByDay.get(d) || 0) + 1);
     }
 
-    return [...totalByDay.entries()]
+    const result = [...totalByDay.entries()]
       .map(([date, total]) => ({ date, total, alarmMatches: alarmByDay.get(date) || 0, watchMatches: watchByDay.get(date) || 0 }))
       .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+    await this.setMatchCache(cacheKey, result);
+    return result;
   }
 
   /**
