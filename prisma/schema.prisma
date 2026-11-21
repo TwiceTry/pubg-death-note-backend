@@ -196,7 +196,23 @@ model Task {
   status      String   @default("pending") // pending, running, completed, failed
   progress    Int      @default(0) // 进度百分比 0-100
   heartbeat   DateTime? // 最后心跳时间，用于检测任务是否卡死
-  result      String?  // JSON格式的结果数据
+  /// JSON 字符串。**有意保持 TEXT，不改成 Prisma 的 Json 类型**：
+  ///
+  /// · 各任务类型的结果结构完全不同（实测 7 种类型 7 套字段）：
+  ///     nickname_refresh   { success, message, changed, checked }
+  ///     reparse_user       { success, message, totalMatches, processedMatches, successMatches, failedMatches, userId }
+  ///     sniping_rebuild    { success, message, targets, totalMatches, processed, failed }
+  ///     sync_local_matches { success, message, totalMatches, processedMatches, newMatches, updatedMatches, ... }
+  ///   改成结构化就要么变成十几个可空列，要么用 Json —— 而 SQLite 的 Json
+  ///   底层仍是 TEXT，唯一区别是 Prisma 帮你做 JSON.parse/stringify。
+  ///
+  /// · 收益只有一处：`mapTaskToInfo` 少一行 JSON.parse。
+  ///
+  /// · 代价是 507 行历史数据要做格式校验迁移，且任何一行不合规范就迁移失败。
+  ///
+  /// **读取时一律 try/catch**：一条脏数据不该让整个任务列表 500。
+  /// 见 `TaskService.parseResult()` 与 `PubgDeathNoteService.parseTaskResult()`。
+  result      String?
   error       String?  // 错误信息
   startedAt   DateTime?
   completedAt DateTime?

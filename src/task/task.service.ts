@@ -42,6 +42,26 @@ export class TaskService {
   ) {}
 
   /**
+   * 把库里的 `result`（TEXT，存的是 JSON 字符串）安全地解析出来。
+   *
+   * **为什么要 try/catch**：`result` 是自由 TEXT，任何一处写入塞了非 JSON
+   * （历史上调试时手改过、或者将来某个任务忘了 `JSON.stringify`），
+   * 裸 `JSON.parse` 会让整个任务列表接口 500 —— 而列表页完全无法自我恢复，
+   * 因为获取列表这个动作本身就炸了。
+   *
+   * 一条脏数据不该拖垮整页。解析失败返回 null，前端显示「—」即可。
+   * 实测当前 507 行全是合法 JSON，但这是运气，不是保证。
+   */
+  private parseResult(raw: string | null): any {
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * 将 Prisma Task 对象转换为 TaskInfo
    */
   private mapTaskToInfo(task: any): TaskInfo {
@@ -52,7 +72,7 @@ export class TaskService {
       status: task.status,
       progress: task.progress,
       heartbeat: task.heartbeat,
-      result: task.result ? JSON.parse(task.result) : null,
+      result: this.parseResult(task.result),
       error: task.error,
       startedAt: task.startedAt,
       completedAt: task.completedAt,
