@@ -501,14 +501,19 @@ export class DeathNoteService {
     if (!user) return { kills: [], deaths: [] };
     const userId = user.pubgId;
 
-    const rows = await this.prisma.rawQuery<Array<Record<string, any>>>(
-      `SELECT killerId, killerName, victimId, victimName, weaponId, distance, isHeadshot, timestamp
-       FROM KillEvent
-       WHERE matchId = ? AND (killerId = ? OR victimId = ?)`,
-      matchId,
-      userId,
-      userId,
-    );
+    const rows = await this.prisma.client.killEvent.findMany({
+      where: { matchId, OR: [{ killerId: userId }, { victimId: userId }] },
+      select: {
+        killerId: true,
+        killerName: true,
+        victimId: true,
+        victimName: true,
+        weaponId: true,
+        distance: true,
+        isHeadshot: true,
+        timestamp: true,
+      },
+    });
 
     const kills: any[] = [];
     const deaths: any[] = [];
@@ -716,10 +721,16 @@ export class DeathNoteService {
     // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
     const [winRow, aiRow, sniperRow] = await Promise.all([
       this.prisma.client.userMatch.count({ where: { userId, won: true } }),
-      this.prisma.rawQuery(
-        `SELECT COUNT(*) AS n FROM "KillEvent" WHERE killerId = ? AND lower(victimId) LIKE 'ai%'`,
-        userId,
-      ),
+      // AI 击杀数。原来是 `lower(victimId) LIKE 'ai%'`。
+      //
+      // 实测 victimId 里所有 `ai` 开头的记录都是**小写**（大写开头的 458 条
+      // 全是 `Monster.Zombie-1`，与 AI 无关），所以 `startsWith: 'ai'`
+      // 与 lower()+LIKE 等价。若将来出现大写 AI_，这里会漏 —— 而那种情况
+      // 在 SQLite 下原本能命中（LIKE 对 ASCII 不敏感），换库后会暴露，
+      // 属于数据本身的规范问题。
+      this.prisma.client.killEvent.count({
+        where: { killerId: userId, victimId: { startsWith: 'ai' } },
+      }),
       targetId ? this.countSniperMatches(targetId) : Promise.resolve(0),
       ]);
 
@@ -729,7 +740,8 @@ export class DeathNoteService {
       totalMatches: matches.length,
       // winRow 现在是 count() 返回的 number（原来是 raw 的 [{n}]）
       totalWins: Number(winRow ?? 0),
-      totalAIKills: Number((aiRow as any[])[0]?.n ?? 0),
+      // aiRow 现在是 count() 返回的 number（原来是 raw 的 [{ n }]）
+      totalAIKills: Number(aiRow ?? 0),
       sniperMatchCount: Number(sniperRow ?? 0),
     };
   }
