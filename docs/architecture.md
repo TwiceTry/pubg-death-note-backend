@@ -222,6 +222,30 @@ tasks.createdAt                 integer  1794844064302
 完全不同的分组。实测该玩家 3461 场对局，**152 个日期里有 130 天的场次数
 在两种口径下不同**（有的 19 场变 1 场，有的 17 场变 32 场）。
 
+#### 一条推论：存了时刻，就不要再存日期
+
+`SuspectState` 里曾有三处「日期副本」，2026-11 全部删除：
+
+| 删掉的字段 | 同源的时刻 | 说明 |
+|---|---|---|
+| `dayStats: {"2026-09-22": {...}}` | `matchTimes: Array<{ t: number }>` | key 可从毫秒时刻现算 |
+| `firstCandidateDate` | 事件里的 `at` | ISO 时刻已输出过 |
+| `firstAlarmDate` | 同上 | |
+
+三个都是**只写不读**，而且 `dayStats` 的 key 用的是 `at.slice(0,10)`，
+即 **UTC 日期** —— 与全项目 TZ 口径不一致。一旦有人去读，就会拿到差一天的日期
+（GitHub 那个「贡献图 UTC、streak 用 profile 时区」是同款结构）。
+
+**反例**：`SuspectState.lastSeenAt` 名字同样像日期，但它是**时刻**（ISO 字符串）
+且真的被读（`idle = at - Date.parse(st.lastSeenAt)`），所以保留。
+
+判断规则：
+
+```
+有更精确的同源时刻  →  删日期副本（需要时现算）
+没有同源时刻        →  保留（并且优先用 DateTime，不要用字符串）
+```
+
 #### 唯一的口径来源：`TimeUtil`
 
 ```ts
