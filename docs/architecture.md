@@ -857,10 +857,13 @@ ENV MALLOC_ARENA_MAX=2 \
 | 决策 | 代价 | 收益 |
 |---|---|---|
 | 响应格式统一在 Express 中间件 | 劫持 `res.json` 有点 hack | 54 个接口不用逐个改 |
-| 分析任务落库（`AnalysisJob`） | 多一张表 | 重启可续跑、失败可重试 |
 | 证据表冗余 `targetId` | 多存 16 万次 | 按场聚合省 400ms（免 JOIN 14 万行） |
 | 状态快照写文件而不是库 | 文件与库可能不同步 | 20MB blob 不进 SQLite |
 | 同步跳过已完成的场次 | 判据复杂（两种模式） | 全量重跑从 2h44m 降到 43min |
+| **`Task.result` 保持 TEXT，不换 JSON 类型** | 读取处要自己 `JSON.parse` | 507 行历史数据免迁移；SQLite 的 JSON 底层仍是 TEXT |
+| **`scheduled_task_configs.nextRun` 删掉，改现算** | 每次查询多算一次 cron | 停机 / 改 cron / 停用三种情况下不会显示错误时间 |
+| **整条异步分析链路删除**（见 5.4） | 将来要异步得重写 | 少一张空表 + 4 个接口 + 1 个页面 + 340 行队列代码 |
+| **两张 API 请求记录表删除**（见 5.5） | 请求历史不再持久化 | 两张从不读写的表消失；重启即清空反而符合调试用途 |
 
 ### 5.2 踩过的坑
 
@@ -914,6 +917,108 @@ WHERE targetId = ? AND level = 'alarm' ORDER BY llr DESC   × 3
 ```
 
 **修法**：不筛 `isGenerated`，所有 `death_note_generations` 里的玩家都参与。
+
+### 5.4 删掉的「异步分析」链路（一整条空转的代码）
+
+**现象**：`analysis_jobs` 表从建表到现在**一直是 0 行**，而配套的东西全都存在：
+表、内存队列、30 秒补捞、心跳清扫、重试、4 个管理端接口、1 个页面。
+
+**根因**：
+
+```ts
+// analysis-runner.service.ts
+if (a.mode === 'async') {
+  await this.enqueue(a, ctx)      // 只有 async 模块才写 analysis_jobs
+  continue
+}
+// 全项目唯一的 analyzer：sniping.analyzer.ts
+readonly mode = 'sync' as const;   // ← 所以 enqueue 从未被调用
+```
+
+**判据**：进程启动时那句「恢复 N 个中断的异步任务」一次都没打印过。
+
+**删除范围**：
+
+| 层 | 内容 |
+|---|---|
+| 表 | `analysis_jobs`（迁移 `DROP TABLE`） |
+| 后端 | `analysis.controller.ts`（4 接口）、`analysis-runner.service.ts` 342 → 113 行 |
+| 写读点 | `user-match` 的 `jobBy` 统计、`asyncJobs` 字段、`filter=job-failed` |
+| 前端 | `JobMonitorView.vue`、任务页的「分析队列」tab、概览页入口、玩家详情的「异步模块」列 |
+
+**保留**：`SnipingAnalyzer`（`mode = 'sync'`）、`runAll()` 的顺序执行、
+`MATCH_ANALYZERS` 这个 DI token。启动日志确认 `[分析管线] 已注册 1 个模块：10.sniping`。
+
+**为什么删而不是留开关**：将来真要异步，那些参数（`MAX_ASYNC_CONCURRENCY=1`）
+是当年被 SQLite 的 P1008 逼出来的，不是设计出来的。留着等于把错误的历史决策固化。
+
+### 5.5 删掉的两张 API 请求记录表
+
+| 表 | 原行数 | 为什么是死的 |
+|---|---:|---|
+| `api_request_logs` | 1 | 设计是「每类型只留最后时间」做限流，但实际限流用内存池，**全项目零引用** |
+| `api_request_details` | 41 | 早期每条请求落库，后来改成内存环形缓冲（容量 500），三个读接口全读内存，**既不读也不写这张表** |
+
+`ApiRequestDetailService`（内存 ring buffer）**保留** —— 它是 API 监控页
+「最近请求」的数据源，只是不再持久化。请求历史本来就是调试用的，
+进程重启清空反而合理（不该有几十万行陈年日志）。
+
+### 5.6 一个由批量替换引入的回归（值得记）
+
+把 11 处 `fetch` 统一换成带时区头的 `apiFetch` 时，`scheduledFetch` 也被换了。
+但 `admin.ts` 里本来就有一个**同名**的本地 `apiFetch`（负责拼 `API_BASE` 和 admin token）：
+
+```
+GET /api/v1/pubg/api/v1/admin/scheduled/tasks   → 404
+                ↑ 双前缀
+```
+
+后果：定时任务页**整个加载不出来**。而 tsc 全绿、编译通过、契约测试没覆盖这个页面，
+直到截图才发现整页是空的。
+
+**教训**：机械替换时，先搜一遍「目标名字是否已存在于目标文件」。
+
+### 5.7 管理端 Task 的类型约束
+
+`Task.type` 是自由 `String`（SQLite 没有 enum），原来是注释在维护类型清单，
+而注释**已经和实际脱节**：写的 `death_note_daily_incremental`，代码里实际叫
+`death_note_incremental_update`，另有 3 种类型注释里根本没提。
+
+现在权威清单在 `src/task/task.types.ts` 的 `TASK_TYPES`：
+
+```ts
+export const TASK_TYPES = [...] as const
+export type TaskType = (typeof TASK_TYPES)[number]
+```
+
+收窄两处签名，**覆盖率是完整的**：
+
+```
+createTask(type: TaskType)
+TaskDecoratorOptions.type: TaskType     ← @ExecutableTask 全部经过这里
+```
+
+全项目 `prisma.task.create` 只有 1 处（在 `createTask` 内部），所以没有遗漏的写入口。
+
+### 5.8 Task 的 30 天清理
+
+`tasks` 表 5 天 560 行，其中 265 行是每小时的增量更新任务 → 一年约 8760 行。
+
+`TaskService.purgeOldTasks(retentionDays = 30)`：
+
+```ts
+where: {
+  status: { in: ['completed', 'failed', 'cancelled'] },   // running/pending 一律不动
+  OR: [
+    { completedAt: { lt: cutoff } },
+    { completedAt: null, updatedAt: { lt: cutoff } },     // 被取消的没有 completedAt
+  ],
+}
+```
+
+接入 `AppBootstrapService`：**启动时一次 + 每 6 小时一次**（`timer.unref()` 不阻止退出）。
+
+只在启动时清不够——服务连续跑几周，中间产生的任务会一直堆着。
 
 ---
 

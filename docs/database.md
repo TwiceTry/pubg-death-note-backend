@@ -57,11 +57,10 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 │                 └── SniperIngestRun         │
 └─────────────────────────────────────────────┘
 ┌─ 任务调度域 ────────────────────────────────┐
-│  Task · AnalysisJob · ScheduledTaskConfig   │
+│  Task · ScheduledTaskConfig                 │
 └─────────────────────────────────────────────┘
 ┌─ 监控域 ────────────────────────────────────┐
-│  ApiRequestLog · ApiRequestDetail · ApiStats│
-│  Season                                     │
+│  ApiStats · Season                          │
 └─────────────────────────────────────────────┘
 ```
 
@@ -421,22 +420,27 @@ heartbeat   最后心跳，用于检测卡死
 result / error   JSON 字符串
 ```
 
-`type` 决定前端怎么渲染：`death_note_generate` / `sync_local_matches` / `rebuild_sniping` …
+`type` 的**权威清单**是 `src/task/task.types.ts` 的 `TASK_TYPES`（10 种），
+`createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
+写错在编译期就会报错。
 
-### 5.2 `AnalysisJob` — 分析管线队列
+> 历史教训：本字段的注释曾写 `death_note_daily_incremental`，
+> 而代码里实际是 `death_note_incremental_update`，另有 3 种类型注释没提。
 
-```
-matchId + analyzer   联合唯一
-status   pending | running | done | failed
-payload  轻量上下文（JSON）
-attempts / lastError
-```
+### 5.2 ~~`AnalysisJob`~~ — 已删除
 
-**唯一约束的意义**：同一场 + 同一分析模块只排一次队，
-重复触发不会产生重复任务（幂等）。
+这张表配套一套「异步分析队列」：内存队列 + 30 秒补捞 + 心跳清扫 + 重试。
+但全项目唯一的 analyzer 是 `mode = 'sync'`，只有 async 模块才会写这张表。
 
-**和 `Task` 的区别**：`Task` 是用户触发的大任务（一个任务含几千场），
-`AnalysisJob` 是内部细粒度工作项（一场 × 一个模块）。
+**从建表到删除，它一直是 0 行。**
+
+已删除的东西：表本身、`analysis.controller.ts`（4 个接口）、
+`AnalysisRunnerService` 的队列部分（342 → 113 行）、
+`user-match` 的 `asyncJobs` 统计、前端的「分析队列」页面。
+
+**保留**：`SnipingAnalyzer`（`mode = 'sync'`）与 `runAll()` 的顺序执行。
+
+详见 `architecture.md §5.4`。
 
 ### 5.3 `ScheduledTaskConfig`
 
@@ -455,30 +459,31 @@ scopeUsers     JSON 数组（userId）
 
 ## 6. 监控域
 
-### 6.1 `ApiRequestLog` — 限流计时
+### 6.1 ~~`ApiRequestLog`~~ / ~~`ApiRequestDetail`~~ — 已删除
 
-只有 3 列：`requestType`（unique）、`lastRequest`。用来做「同一接口多久内不重复请求」。
+两张表都已删除：
 
-### 6.2 `ApiRequestDetail` — 请求明细
+- `ApiRequestLog`（1 行）：设计是「每类型只留最后时间」做限流，
+  但实际限流用内存池，**全项目零引用**。
+- `ApiRequestDetail`（41 行）：早期每条请求落库，后来改成内存环形缓冲
+  （容量 500），三个读接口全读内存，**既不读也不写这张表**。
 
-```
-requestTime · url · method · tokenUsed（脱敏）· responseTime · success
-error · responseData · endpoint（player|match|telemetry|season）
-```
+**保留**：`ApiRequestDetailService`（纯内存 ring buffer）——
+它是 API 监控页「最近请求」的数据源，只是不再持久化。
+请求历史本来就是调试用的，重启清空反而合理。
 
-**只保留最近 500 条**（环形缓冲，内存优先，定期批量落库）。
-长期归档在 `logs/api-YYYY-MM-DD.log`（JSONL）。
+详见 `architecture.md §5.5`。
 
-### 6.3 `ApiStats` — 累计统计
+### 6.2 `ApiStats` — 累计统计
 
 ```
 endpoint（unique）· totalRequests / successCount / failureCount / rateLimitCount
 totalResponseTime / avgResponseTime · lastRequestAt
 ```
 
-内存累加 + 每 30 秒批量 upsert。**重启后不丢**（区别于 `ApiRequestDetail`）。
+内存累加 + 每 30 秒批量 upsert。**重启后不丢**（这是它区别于纯内存缓冲的地方）。
 
-### 6.4 `Season`
+### 6.3 `Season`
 
 几乎不用。PUBG 赛季信息，一个月刷一次，防止赛季切换后 API 请求带错 season id。
 
@@ -530,7 +535,6 @@ index(enabled)
 | 4 | **`isCurrent` 标志位** | 改昵称要维护两行一致性 | 名册页从 1.1 秒 → 13 ms |
 | 5 | **`NicknameCheckState` 独立表** | 多一张表 | 避免给 13 万行历史表加冗余列 |
 | 6 | **`KillEvent` 唯一约束** | 写入变慢 | 同步可任意重跑（幂等） |
-| 7 | **`AnalysisJob` 唯一约束** | 无法为同一场排两个同类任务 | 重复触发不产生重复工作 |
 | 8 | **明细不单独存快照** | 查询要 JOIN | `KillEvent` 已经是最细粒度，再存一份纯冗余 |
 | 9 | **API Key 存库但 env 的不存** | 两处配置来源 | 运行时能增删，同时不破坏既有部署方式 |
 
