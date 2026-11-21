@@ -912,7 +912,14 @@ export class PubgMatchService {
     );
 
     // ⚠️ 必须用数据库里的参赛记录，不能用 getPlayersMatchesBatch——
-    // 后者调的是 PUBG API，只返回玩家「最近的 100 场」，
+    // 后者调的是 PUBG API，`players/{id}` 的 `matches` 关系**只含最近 14 天**
+    // （官方原文：The `matches` relationship contains the last 14 days of
+    // matches. There is no limit to the number of matches returned.）
+    //
+    // 注意：**没有场次数量上限**，只有 14 天的时间窗口。所以活跃玩家的
+    // 列表可以很长（实测某玩家 14 天内 434 场）。之前这里写「最近的 100 场」
+    // 是把「14 天」误记成了「100 场」。
+    //
     // 实测只拿到 167 场（实际库里有 3375 场），重建完证据会掉 96%。
     // 必须按时间排序：分析是累积的，顺序不同会导致落盘边界不同，
     // 同一份数据两次重建出来的 LLR 会有微小差异（实测三次结果不一致）。
