@@ -52,6 +52,21 @@ export class TimeUtil {
     }).format(d);
   }
 
+  /**
+   * 某时刻的 **UTC 日期**（`YYYY-MM-DD`），与 `TZ` 配置**无关**。
+   *
+   * 专供「归档布局」这类**物理事实**使用 —— 目前只有比赛/遥测的磁盘目录名。
+   *
+   * 为什么不复用 `dayKey`：
+   *   `dayKey` 是「业务日期」，跟着 `TZ` 配置走，改了 TZ 结果会变。
+   *   而目录名一旦落盘就是既成事实，跟着配置漂移会让新旧目录对不上，
+   *   也会让「忘了当初是什么口径」变成真问题。
+   *   UTC 是唯一不需要记忆的口径。
+   */
+  utcDayKey(d: Date): string {
+    return d.toISOString().slice(0, 10);
+  }
+
   /** 某时刻在该时区下的时刻键（`HH:mm:ss`，用于日志/调试） */
   clockKey(d: Date): string {
     return new Intl.DateTimeFormat('sv-SE', {
