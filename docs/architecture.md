@@ -1,9 +1,18 @@
-# 后端架构与业务流程
+# 后端架构（跨端）
 
 > NestJS + Prisma + SQLite。
 >
-> `docs/api.md` 写的是「每个接口怎么调」，本文写的是「这些接口背后怎么运转」：
-> 模块怎么分、数据从哪来、一次同步/一次分析具体做了什么。
+> **本文是跨端的**：分层、模块树、横切机制（时区 / 缓存 / 响应包装）。
+> 各端的业务细节已拆到独立文档：
+>
+> | 想知道 | 看 |
+> |---|---|
+> | 客户端读到的数据怎么来的 | `client/backend.md` |
+> | 管理端任务怎么跑 | `admin/backend.md` |
+> | 接口怎么调 | `client/api.md` / `admin/api.md` |
+> | 表长什么样 | `client/data.md` / `admin/data.md` / `database.md` |
+> | 共用协议（鉴权/分页/时区） | `conventions.md` |
+> | 踩过的坑 | `lessons.md`（可迁移）/ 本文 §5（本项目） |
 
 ---
 
@@ -478,29 +487,22 @@ analyzers/sniping.analyzer.ts   目前唯一的分析器
 ### 2.4 TaskModule — 任务状态机
 
 `Task` 表记录用户可见的长任务（一个任务含几千场）。
-
-```
-createTask → setTaskRunning → updateProgress（0-100）→ setTaskCompleted / Failed
-                                  ↑
-                             updateHeartbeat   （检测卡死）
-```
-
-**`cleanupStaleTasks`**：心跳超过 `STALE_TIMEOUT_MS` 的任务会被标记失败，
-避免「任务永远 running、页面一直转圈」。
+状态机、心跳检测、并发限制、30 天清理的完整说明见
+**`admin/backend.md §2`**。
 
 ### 2.5 ScheduledTaskModule — 定时任务
 
-`onModuleInit` 时读 `scheduled_task_configs`，按 cron 注册定时器。
-
-两种类型：`daily_incremental`（每日增量同步）、`nickname_refresh`（昵称巡检）。
-
-**scopeType 三层**：`all` / `category` / `selected`。日常只跑
-`sniper_leveled`（7 个有档位的玩家），`roster_all`（3,310 个账号）
-全量一轮要几小时。
+按 cron 注册定时器，两种任务（`daily_incremental` / `nickname_refresh`），
+scopeType 三层（`all` / `category` / `selected`）。
+完整说明见 **`admin/backend.md §4`**。
 
 ---
 
 ## 3. 核心业务流程
+
+> 本节讲**数据从磁盘/API 到库**的链路（两部分共用）。
+> 「客户端怎么读这些数据」见 `client/backend.md`，
+> 「管理端怎么触发这些链路」见 `admin/backend.md`。
 
 ### 3.1 数据从哪来
 
@@ -587,7 +589,7 @@ SQLite 是单写者，多一个写事务就多一次抢锁（实测拆开后
 
 **状态为什么要按场加载**：`detector.state.suspects` 里只装本场同场者
 （约 46~100 人），算完写回并清空。原来是把 21.5 万人全量反序列化再序列化，
-峰值 RSS 1.3GB；现在稳定在 400MB 左右。详见 `docs/database.md` §4.5。
+峰值 RSS 1.3GB；现在稳定在 400MB 左右。详见 `client/data.md` §3.5。
 
 **为什么证据全量保留**：`p0Top1` 和 `dropBaseRate` 是 LLR 的零假设基线，
 存下来才能**复算**——算法改进时可以重新跑出新的 llr，而不必重新采集遥测。
@@ -1050,7 +1052,13 @@ where: {
 
 ## 7. 这份文档没覆盖的
 
-- **PUBG API 的具体协议**：字段名、shard 规则等，看 `docs/api.md` 不涉及，
-  实现细节在 `pubg-api.service.ts` 的注释里
-- **算法推导**：LLR / SPRT / Beta 先验的数学依据，在 `core/` 各文件的头部注释
-- **部署与运维**：备份、重建流程在 `docs/database.md` §9
+| 主题 | 在哪 |
+|---|---|
+| 接口的入参出参 | `client/api.md` / `admin/api.md` |
+| 客户端业务链路、LLR 算法 | `client/backend.md` |
+| 管理端任务状态机、定时任务 | `admin/backend.md` |
+| 各表的结构与字段语义 | `client/data.md` / `admin/data.md` / `database.md` |
+| 鉴权 / 分页 / 时区 / 响应格式 | `conventions.md` |
+| PUBG API 的协议细节 | `pubg-api.service.ts` 的注释 |
+| SPRT / Beta 先验的推导 | `core/` 各文件头部注释 |
+| 部署与运维 | `database.md §5` |

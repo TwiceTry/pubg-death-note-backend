@@ -1,0 +1,107 @@
+# 管理端总览
+
+> 需要 `x-admin-token`。入口 `/admin/*`。
+
+---
+
+## 一、和客户端的本质区别
+
+| | 客户端 | 管理端 |
+|---|---|---|
+| 动作 | **读**缓存好的结果 | **写**：触发任务、改配置、管 key |
+| 耗时 | 毫秒级 | 一次操作几分钟到几十分钟 |
+| 形态 | 请求-响应 | **创建任务 → 后台跑 → 轮询进度** |
+| 缓存 | 全部有 60s | 多数直查 |
+
+**关键认知**：管理端每个写操作都是一个**长任务**，不是一次 HTTP 调用。
+所以有了 `Task` 表、状态机、心跳、并发限制、取消机制。
+
+---
+
+## 二、九个页面
+
+| 页面 | 作用 |
+|---|---|
+| `OverviewView` | KPI 概览（玩家数、对局数、分析覆盖） |
+| `DeathNoteManageView` | 玩家管理（生成 / 增量 / 删除） |
+| `PlayerDetailView` | 玩家对局详情（平铺表格 + 重解析） |
+| `DataSyncView` | 数据同步（本地扫描、重解析、重建） |
+| `RosterView` | 名册（3,310 个账号 + 昵称历史） |
+| `ScheduledTaskView` | 定时任务（cron、作用范围、下次执行） |
+| `TaskListView` | 任务列表（状态、进度、结果） |
+| `ApiMonitorView` | API Key 池 + 请求明细 + 端点统计 |
+| `LogViewerView` | 日志查看（4 个频道） |
+
+详见 `frontend.md`。
+
+---
+
+## 三、32 个接口
+
+| 分组 | 数量 | 说明 |
+|---|---:|---|
+| 任务与玩家 | 22 | 概览、玩家 CRUD、生成/增量/重建、重解析、任务查询 |
+| 数据同步 | 1 | 本地数据总览与明细 |
+| 定时任务 | 4 | 配置列表、更新、立即执行 |
+| API 监控 | 8 | Key 增删启停、内存诊断、请求明细、端点统计 |
+| 日志 | 2 | 频道列表、读取 |
+
+> 曾经还有 4 个「分析队列」接口，已随异步分析链路一起删除。
+
+详见 `api.md`。
+
+---
+
+## 四、四层关系
+
+```
+页面（9）
+   ↓
+接口（32）              AdminAuthGuard 拦住 /admin/* 和 /pubg/tasks/*
+   ↓ @ExecutableTask
+任务（Task 表）          一次操作 = 一行，含进度/心跳/结果
+   ↓
+数据（Match / KillEvent / Sniper* / DeathNote*）
+```
+
+详见 `backend.md`。
+
+---
+
+## 五、这一端的三个关键设计
+
+**① 任务不是请求**
+
+```
+POST /pubg/tasks/death-note/generate/:nickname
+→ 建 Task(pending)，立即返回 taskId
+→ 后台跑，页面轮询 GET /pubg/tasks/:id
+```
+
+HTTP 等不了几十分钟。
+
+**② 三个兜底防「永远 running」**
+
+| 机制 | 触发 |
+|---|---|
+| 心跳超时 5 分钟 | 进程崩了 |
+| pending 超时 | 建完任务还没开始就崩了 |
+| 30 天清理 | 历史任务堆积 |
+
+**③ 派生值不落库**
+
+`scheduled_task_configs.nextRun` 已删除——它是 `f(cron, enabled, now)`
+的纯函数，停机/改 cron/停用三种情况下库里的值都会错。改成查询时现算。
+
+---
+
+## 六、文件
+
+```
+admin/
+├── README.md       ← 你在这里
+├── frontend.md     9 个页面的设计与交互
+├── api.md          32 个接口 + 枚举速查
+├── backend.md      任务状态机、定时任务、数据同步
+└── data.md         Task / ScheduledTaskConfig / ApiStats / ApiKey
+```

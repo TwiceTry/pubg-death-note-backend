@@ -1,0 +1,85 @@
+# 文档索引
+
+> 这个项目有两端：**客户端**（`/n/:nickname` 之类，公开）和
+> **管理端**（`/admin/*`，需 token）。两端的页面、接口、业务逻辑、数据
+> 职责差别很大，所以文档按端分开。
+
+---
+
+## 按问题找文档
+
+| 我想知道 | 看这里 |
+|---|---|
+| 两端怎么共用一个后端 | `architecture.md` |
+| 时区怎么处理（最容易出错的地方） | `conventions.md §3` + `architecture.md §1.4` |
+| 接口的鉴权 / 响应格式 / 分页规则 | `conventions.md` |
+| 客户端某个页面怎么做 | `client/frontend.md` |
+| 客户端某个接口返回什么 | `client/api.md` |
+| 死亡笔记 / 狙击分析是怎么算出来的 | `client/backend.md` |
+| 客户端用到的表长什么样 | `client/data.md` |
+| 管理端某个页面怎么做 | `admin/frontend.md` |
+| 管理端某个接口返回什么 | `admin/api.md` |
+| 任务状态机 / 定时任务 / 数据同步怎么跑 | `admin/backend.md` |
+| `Task` / `ScheduledTaskConfig` / `ApiStats` 长什么样 | `admin/data.md` |
+| 数据库整体有多少表、怎么分域 | `database.md` |
+| 踩过哪些坑、有什么经验 | `lessons.md` |
+
+---
+
+## 目录结构
+
+```
+docs/
+├── README.md            ← 你在这里
+├── conventions.md       两端共用：鉴权 / 响应 / 分页 / 错误码 / 时区 / 前端调用
+├── architecture.md      跨端：分层、模块树、横切机制（时区、缓存、响应包装）
+├── database.md          跨端：数据库整体结构、分域、迁移、运维
+├── lessons.md           可迁移的工程经验（换一个项目也成立）
+│
+├── client/              ── 客户端 ──
+│   ├── README.md            总览：5 个页面 / 18 个接口 / 业务链路
+│   ├── frontend.md          页面设计
+│   ├── api.md               接口
+│   ├── backend.md           生成链路：同步 → 分析 → 狙击 → 死亡笔记
+│   └── data.md              对局域 / 狙击域的表
+│
+└── admin/               ── 管理端 ──
+    ├── README.md            总览：9 个页面 / 32 个接口 / 四层关系
+    ├── frontend.md          页面设计
+    ├── api.md               接口
+    ├── backend.md           任务状态机 / 定时任务 / 数据同步
+    └── data.md              Task / ScheduledTaskConfig / ApiStats / ApiKey
+```
+
+---
+
+## 两端的边界
+
+| 维度 | 客户端 | 管理端 |
+|---|---|---|
+| 入口 | `/n/:nickname`、`/sniping/:nickname` | `/admin/*` |
+| 鉴权 | 无 | `x-admin-token` |
+| 用户 | 自己或别人的公开数据 | 管理员 |
+| 接口数 | 18 | 32 |
+| 页面数 | 5 | 9 |
+| 核心动作 | **读**（看笔记、看嫌疑人） | **写**（触发任务、改配置、管 key） |
+| 缓存 | 全部有 60s 缓存 | 多数直查 |
+
+**共享的部分**（不属于任何一端）：
+
+- 数据库（同一套表，`Match` / `KillEvent` / `Sniper*` 两端都读）
+- 时区管道（`X-Timezone` → ALS → `TimeUtil`）
+- 响应包装中间件
+- 缓存容器（但 key 各自独立）
+
+---
+
+## 维护约定
+
+1. **改接口必须同步改文档** —— `client/api.md` 或 `admin/api.md`
+2. **新增跨端规则**（新的请求头、新的响应字段约定）→ 进 `conventions.md`
+3. **踩了坑** → 先判断属于哪层：
+   - 换项目也成立 → `lessons.md`
+   - 本项目的设计权衡 → `architecture.md §5`（或对应端的 `backend.md`）
+4. **删功能时** → 在对应文档里留一行「已删除 + 为什么」，
+   不要直接抹掉（否则下一个人会重新实现一遍）

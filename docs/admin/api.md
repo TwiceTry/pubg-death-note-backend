@@ -1,0 +1,834 @@
+# 管理端接口
+
+> 前缀 `/api/v1`，全部需要 `x-admin-token`（🔒）。
+> 通用规则（鉴权、响应格式、分页、错误码、时区）见 `../conventions.md`。
+> 管理端的页面设计与后端业务逻辑见 `frontend.md` / `backend.md`。
+
+---
+
+## 1. 任务与玩家 🔒
+
+前缀 `/pubg/tasks`。**这一组是管理端主力接口**，共 23 个。
+
+### 1.1 概览统计
+
+```
+GET /pubg/tasks/overview
+```
+
+管理端首页的 4 个 KPI。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "players": 2,
+  "matches": 221,
+  "targets": 2,
+  "levels": { "alarm": 2, "watch": 1, "prelim": 4 },
+  "runningTasks": 0
+}
+```
+
+### 1.2 死亡笔记列表
+
+```
+GET /pubg/tasks/death-note/list
+```
+
+**响应**
+
+```json
+{
+  "success": true,
+  "total": 2,
+  "items": [
+    {
+      "nickname": "andySOSOS",
+      "userId": "account.0593fc...",
+      "isGenerated": true,
+      "createdAt": "...",
+      "matchCount": 1495,
+      "lastSyncedAt": "..."
+    }
+  ]
+}
+```
+
+### 1.3 新建玩家（不拉数据）
+
+```
+POST /pubg/tasks/death-note/:nickname/init
+```
+
+**只建 generation 记录，不消耗比赛 API**。
+
+昵称解析三级降级：
+
+```
+① users 表（已生成过的玩家）
+      ↓ 未命中
+② nickname_history（所有同场过的账号）
+      ↓ 未命中
+③ PUBG API 反查 1 次，成功则写入 users 表
+```
+
+| 参数 | 位置 | 类型 | 必填 |
+|---|---|---|---|
+| `nickname` | path | string | 是 |
+
+**响应**
+
+```json
+{ "success": true, "userId": "account.0593fc...", "nickname": "andySOSOS", "source": "api" }
+```
+
+`source` 为 `local` 或 `api`。
+
+**错误**
+
+| 情况 | 返回 |
+|---|---|
+| 昵称已存在且已生成 | 400 `「xxx」已生成死亡笔记，请直接做增量更新` |
+| 本地无、API 也查不到 | 400 `「xxx」在本地的玩家记录里没有，PUBG API 也查不到...` |
+
+### 1.4 生成死亡笔记（走 API 全量拉取）
+
+```
+POST /pubg/tasks/death-note/generate/:nickname
+```
+
+从 PUBG API 拉取该玩家的全部对局。**消耗大量 API 配额**（每场约 2 次请求）。
+
+### 1.5 增量更新
+
+```
+POST /pubg/tasks/death-note/incremental/:nickname
+```
+
+只拉最近的对局（约 100 场）。
+
+### 1.6 强制重新生成
+
+```
+POST /pubg/tasks/death-note/force-generate/:nickname
+```
+
+忽略已有记录，重新全量拉取。
+
+> ⚠️ 管理端「拉取」按钮已移除，此接口保留但前端不再调用。
+
+### 1.7 删除玩家
+
+```
+DELETE /pubg/tasks/death-note/:nickname
+```
+
+**响应**
+
+```json
+{ "success": true, "deleted": { "generation": 1, "userMatches": 1495, "targets": 1 } }
+```
+
+### 1.8 同步本地数据
+
+```
+POST /pubg/tasks/sync-local-matches
+```
+
+读取 `game-data` 目录下的本地文件，入库并跑分析。**零 API 消耗**。
+
+**请求体**（可选）
+
+```json
+{ "userIds": ["account.0593fc..."] }
+```
+
+- 传 `userIds`：只处理这些玩家，会建 `userMatch` 并跑分析
+- 不传：处理全部本地文件，**只写 Match/KillEvent，不建玩家关联**
+
+**响应**
+
+```json
+{ "success": true, "taskId": "cmwk4ixj...", "message": "同步任务已创建" }
+```
+
+### 1.9 重建狙击分析
+
+```
+POST /pubg/tasks/rebuild-sniping
+```
+
+清空算法状态，对全部已入库场次重跑分析（约 40 分钟 / 1500 场）。
+
+### 1.10 重解析单场遥测
+
+```
+POST /pubg/tasks/telemetry/reparse/match/:matchId
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `matchId` | path | string | 是 | 对局 id |
+| `forceRefresh` | query | `1` | 否 | 传 `1` 时重新下载遥测文件 |
+
+### 1.11 重解析某玩家全部对局
+
+```
+POST /pubg/tasks/reparse/user/:userId
+```
+
+### 1.12 全局重解析
+
+```
+POST /pubg/tasks/reparse/all
+```
+
+⚠️ 极慢，慎用。
+
+### 1.13 本地数据总览
+
+```
+GET /pubg/tasks/local-matches
+```
+
+数据页的主题数据。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "items": [ { "date": "2026-11-17", "count": 14, "files": 14, "inDb": 14, "telemetry": 14, "bytes": 26123456 } ],
+  "totalDates": 153,
+  "totalFiles": 3881,
+  "totalInDb": 3881,
+  "totalTelemetry": 3881,
+  "totalBytes": 7483920192,
+  "missingDb": 0,
+  "missingTelemetry": 0,
+  "range": { "from": "2026-06-16", "to": "2026-11-17" }
+}
+```
+
+### 1.14 某天本地数据明细
+
+```
+GET /pubg/tasks/local-matches/:date
+```
+
+| 参数 | 位置 | 类型 | 必填 |
+|---|---|---|---|
+| `date` | path | string | 是（`YYYY-MM-DD`） |
+
+### 1.15 名册分页
+
+```
+GET /pubg/tasks/nicknames
+```
+
+| 参数 | 位置 | 类型 | 默认 | 说明 |
+|---|---|---|---|---|
+| `page` | query | number | 1 | 页码 |
+| `limit` | query | number | 50 | 每页条数 |
+| `search` | query | string | — | 昵称模糊搜索 |
+| `changedOnly` | query | `true` | — | 只看改过名的 |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "items": [
+    {
+      "pubgId": "account.003620e3...",
+      "nickname": "Toujours-Cheng",
+      "namesCount": 1,
+      "lastSeenAt": "2026-11-17T13:05:35.000Z",
+      "lastCheckedAt": null,
+      "changeCount": 0
+    }
+  ],
+  "total": 2410,
+  "page": 1,
+  "pageSize": 50,
+  "totalPages": 49,
+  "ms": 3
+}
+```
+
+### 1.16 某人昵称历史
+
+```
+GET /pubg/tasks/nicknames/:pubgId/history
+```
+
+| 参数 | 位置 | 类型 | 必填 |
+|---|---|---|---|
+| `pubgId` | path | string | 是 |
+
+### 1.17 任务列表
+
+```
+GET /pubg/tasks/list
+```
+
+| 参数 | 位置 | 类型 | 默认 | 说明 |
+|---|---|---|---|---|
+| `page` | query | number | 1 | 页码 |
+| `limit` | query | number | 20 | 每页条数 |
+| `status` | query | string | — | `pending` / `running` / `completed` / `failed` / `cancelled` |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "items": [
+    {
+      "id": "cmwk4ixj...",
+      "type": "death_note_incremental_update",
+      "status": "completed",
+      "progress": 100,
+      "createdAt": "...",
+      "completedAt": "...",
+      "message": "..."
+    }
+  ],
+  "total": 42,
+  "page": 1,
+  "pageSize": 20,
+  "totalPages": 3,
+  "counts": { "pending": 0, "running": 0, "completed": 40, "failed": 2 }
+}
+```
+
+### 1.18 单个任务
+
+```
+GET /pubg/tasks/:taskId
+```
+
+### 1.19 最新任务
+
+```
+GET /pubg/tasks/latest
+```
+
+### 1.20 某用户的任务
+
+```
+GET /pubg/tasks/user/:userId
+GET /pubg/tasks/user/:userId/latest
+```
+
+### 1.21 按昵称查最新任务状态
+
+```
+GET /pubg/tasks/users/nickname/:nickname/task-status
+```
+
+前端轮询用，比 `/user/:userId/latest` 方便（不需要先知道 userId）。
+
+### 1.22 某玩家对局列表（管理端）
+
+```
+GET /pubg/tasks/player/:nickname/matches
+```
+
+玩家详情页的表格数据。
+
+| 参数 | 位置 | 类型 | 默认 | 说明 |
+|---|---|---|---|---|
+| `nickname` | path | string | — | 必填 |
+| `page` | query | number | 1 | 页码 |
+| `limit` | query | number | 50 | 每页条数 |
+| `filter` | query | string | `all` | `all` / `unparsed` / `no_sniper` / ... |
+| `from` | query | string | — | 日期起 |
+| `to` | query | string | — | 日期止 |
+| `team` | query | string | — | `solo` / `duo` / `squad` |
+| `view` | query | string | — | `tpp` / `fpp` |
+| `onlyWin` | query | `1` | — | 只看吃鸡 |
+
+---
+
+## 2. 数据同步与解析 🔒
+
+（上述 3.8 / 3.10 / 3.11 / 3.12 / 3.13 / 3.14 已覆盖主要接口，本节说明关联关系）
+
+数据页的操作与接口对应：
+
+| 页面按钮 | 接口 |
+|---|---|
+| 同步本地比赛数据 | `POST /pubg/tasks/sync-local-matches` |
+| 重解析单场 | `POST /pubg/tasks/telemetry/reparse/match/:matchId` |
+| 重解析全部 | `POST /pubg/tasks/reparse/all` |
+| 重建狙击分析 | `POST /pubg/tasks/rebuild-sniping` |
+
+---
+
+## 3. 定时任务 🔒
+
+前缀 `/admin/scheduled`。
+
+### 3.1 配置列表
+
+```
+GET /admin/scheduled/tasks
+```
+
+**响应**
+
+```json
+{
+  "rosterTotal": 5,
+  "checkedTotal": 0,
+  "refreshBatchSize": 800,
+  "categories": { "death_note": 2, "sniper_leveled": 7, "roster_all": 3310 },
+  "configs": [
+    {
+      "type": "daily_incremental",
+      "cron": "0 * * * *",
+      "enabled": true,
+      "scopeType": "all",
+      "scopeUsers": [],
+      "lastRunAt": "2026-11-17T23:00:00.000Z",
+      "lastStatus": "success"
+    }
+  ]
+}
+```
+
+支持的 `type`：
+
+| type | 说明 |
+|---|---|
+| `daily_incremental` | 增量更新（对已生成死亡笔记的玩家） |
+| `nickname_refresh` | 昵称巡检（检查名册里的昵称是否变更） |
+
+### 3.2 更新配置
+
+```
+PUT /admin/scheduled/tasks/:type
+```
+
+**请求体**
+
+```json
+{
+  "cron": "0 * * * *",
+  "enabled": true,
+  "scopeType": "all",
+  "scopeUsers": ["account.0593fc..."]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `cron` | string | 标准 5 段 cron（分 时 日 月 周） |
+| `enabled` | boolean | 是否启用 |
+| `scopeType` | `all` \| `selected` | 全部玩家 / 指定玩家 |
+| `scopeUsers` | string[] | `scopeType=selected` 时的 userId 列表 |
+
+### 3.3 立即执行
+
+```
+POST /admin/scheduled/tasks/:type/run
+```
+
+### 3.4 立即执行日增量（旧接口）
+
+```
+POST /admin/scheduled/daily-incremental/run
+```
+
+> 保留兼容，新代码建议用 5.3。
+
+---
+
+## 4. API 监控 🔒
+
+前缀 `/pubg/api`。
+
+### 4.1 Key 状态
+
+```
+GET /pubg/api/keys
+```
+
+**响应**
+
+```json
+{
+  "success": true,
+  "total": 1,
+  "available": 1,
+  "items": [
+    {
+      "index": 0,
+      "keyId": "env:0",
+      "source": "env",
+      "label": null,
+      "masked": "eyJ0eXAi...",
+      "disabled": false,
+      "disabledReason": null,
+      "cooldownMs": 0,
+      "usedInWindow": 3,
+      "quotaPerMinute": 10,
+      "remaining": 7,
+      "stats": {
+        "total": 16, "ok": 16, "fail": 0, "limited": 0, "authFail": 0,
+        "lastUsedAt": 1763442298000,
+        "lastError": null
+      }
+    }
+  ]
+}
+```
+
+> Key 状态全在内存，**重启即重置**（配额窗口、冷却、错误计数）。
+> 配额按最近 60 秒滑窗计算。
+>
+> 列表字段是 `items`（旧版叫 `keys`）。每项始终返回**脱敏值**
+> （`masked` = 前 8 位 + `...`），token 原文永远不出后端。
+>
+> **`keyId` 是稳定标识**（`env:N` / `db:N`），停用和删除要用它而不是 `index`
+> —— 删掉中间一个 key 时后面的 `index` 会全部变化。`source` 区分来源：
+> `env` 的由部署配置决定（重启就会出现），只能停用不能删除；`manual`
+> 是管理端添加的，可以删。
+
+### 4.1.1 添加 API Key
+
+```
+POST /pubg/api/keys
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `token` | body | string | 是 | PUBG API Key（`eyJ` 开头的 JWT） |
+| `label` | body | string | 否 | 备注，便于区分多个 key |
+
+**响应**
+
+```json
+{ "success": true, "data": { "id": 3, "message": "已添加" } }
+```
+
+> **写库 + 立刻生效**：key 马上进内存池参与轮换，不用重启。
+> 接口只做「`eyJ` 开头且长度 ≥ 20」的形式检查，真正的有效性由第一次
+> 请求反映在 `stats.fail` / `stats.authFail` 里。
+
+**错误**：400（token 为空或格式不对）、401（缺 admin token）。
+
+### 4.1.2 启用 / 停用 API Key
+
+```
+PATCH /pubg/api/keys/:id
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `id` | path | number | 是 | 数据库主键（`keyId` 里 `db:` 后面那部分） |
+| `enabled` | body | boolean | 是 | `true` 启用 / `false` 停用 |
+
+**响应**
+
+```json
+{ "success": true, "data": { "id": 3, "enabled": false } }
+```
+
+> 停用**不删统计**：保留 `total` / `fail` / `limited` 便于判断这个 key
+> 是不是被限流或封了。停用期间不参与 `acquire()` 轮换。
+
+### 4.1.3 删除 API Key
+
+```
+DELETE /pubg/api/keys/:id
+```
+
+**响应**
+
+```json
+{ "success": true, "data": { "id": 3, "deleted": true } }
+```
+
+> 只能删 `manual` 来源的。`env` 的 key 不落库，删了也会在下次重启时回来，
+> 接口层直接返回 404（库里查不到）。
+
+### 4.1.4 内存诊断
+
+```
+GET /pubg/api/memory
+```
+
+排查内存问题时看这个 —— RSS 受 GC 与操作系统归还策略影响，看不出到底
+是谁占的，这里直接给 V8 堆与缓存的真实占用。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "process": {
+      "rss": 197.2,
+      "heapTotal": 108.4,
+      "heapUsed": 69.2,
+      "external": 7.2,
+      "arrayBuffers": 3.7
+    },
+    "cache": {
+      "entries": 16,
+      "bytesMB": 18.3,
+      "maxEntries": 16,
+      "maxBytesMB": 32
+    },
+    "sniping": {
+      "rangeCacheEntries": 16,
+      "rangeCacheMB": 8.7,
+      "detectors": 2
+    },
+    "limits": { "detectors": 8, "rangeCache": 16 },
+    "uptimeSec": 812
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `rss` | 进程常驻内存（含未归还给系统的部分） |
+| `heapUsed` | V8 堆实际使用 —— **排查泄漏主要看这个** |
+| `external` / `arrayBuffers` | Buffer / TypedArray 占的堆外内存 |
+| `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
+| `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
+| `sniping.rangeCacheEntries` | 榜单查询缓存条数（上限 16） |
+| `sniping.rangeCacheMB` | 榜单查询缓存估算体积（上限 32MB） |
+| `sniping.detectors` | 常驻的算法检测器实例数（上限 8） |
+
+> 单位都是 MB（保留一位小数）。
+
+### 4.2 最近请求明细
+
+```
+GET /pubg/api/requests
+```
+
+**明细只存内存**（最近 500 条环形缓冲），不写数据库。
+
+| 参数 | 位置 | 类型 | 默认 | 说明 |
+|---|---|---|---|---|
+| `limit` | query | number | 200 | 条数 |
+| `endpoint` | query | string | — | `player` / `match` / `telemetry` |
+| `failed` | query | `1` | — | 只看失败 |
+
+**响应**
+
+```json
+{
+  "capacity": 500,
+  "size": 128,
+  "memoryBytes": 61440,
+  "items": [
+    {
+      "id": 128,
+      "requestTime": "2026-11-18T07:00:16.954Z",
+      "url": "https://api.pubg.com/shards/steam/players",
+      "method": "GET",
+      "tokenUsed": "eyJ0eXAi...",
+      "responseTime": 430,
+      "success": true,
+      "endpoint": "player",
+      "error": null
+    }
+  ]
+}
+```
+
+> 长期归档见 `/pubg/admin/logs` 的 `api` 频道（JSONL 格式，落文件）。
+
+### 4.3 端点累计统计
+
+```
+GET /pubg/api/stats
+```
+
+| 参数 | 位置 | 类型 | 说明 |
+|---|---|---|---|
+| `endpoint` | query | string | 只查某个端点 |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "items": [
+    { "endpoint": "player", "totalRequests": 16, "successCount": 16, "failureCount": 0,
+      "rateLimitCount": 0, "avgResponseTime": 430 }
+  ]
+}
+```
+
+> 内存累加 + 每 30 秒批量 upsert 到 `api_stats` 表，重启后保留。
+
+---
+
+## 5. 日志查看 🔒
+
+前缀 `/pubg/admin/logs`。
+
+日志按频道分文件，路径 `logs/<channel>-YYYY-MM-DD.log`。
+
+| 频道 | 文件 | 格式 | 内容 |
+|---|---|---|---|
+| `app` | `app-*.log` | 文本 | 常规流程 |
+| `error` | `error-*.log` | 文本 | 仅错误 |
+| `api` | `api-*.log` | **JSONL** | PUBG API 请求明细 |
+| `task` | `task-*.log` | 文本 | 任务生命周期 |
+
+### 5.1 频道列表
+
+```
+GET /pubg/admin/logs/channels
+```
+
+**响应**
+
+```json
+{
+  "success": true,
+  "channels": [
+    { "channel": "app", "label": "应用", "desc": "常规流程",
+      "format": "text", "dates": ["2026-11-18", "2026-11-17"],
+      "totalBytes": 8598323, "latest": "2026-11-18" }
+  ]
+}
+```
+
+### 5.2 读取日志
+
+```
+GET /pubg/admin/logs/read
+```
+
+| 参数 | 位置 | 类型 | 默认 | 说明 |
+|---|---|---|---|---|
+| `channel` | query | string | **必填** | `app` / `error` / `api` / `task` |
+| `date` | query | string | 最新 | `YYYY-MM-DD` |
+| `limit` | query | number | 500 | 返回行数 |
+| `offset` | query | number | 0 | 从末尾往前的偏移（翻页用） |
+| `q` | query | string | — | 关键字过滤（大小写不敏感） |
+
+**响应**
+
+```json
+{
+  "channel": "api",
+  "date": "2026-11-18",
+  "size": 17408,
+  "format": "jsonl",
+  "total": 128,
+  "totalBeforeFilter": 128,
+  "start": 0,
+  "end": 60,
+  "hasMore": true,
+  "lines": ["{\"t\":\"2026-11-18T07:00:16\",\"endpoint\":\"player\",...}"]
+}
+```
+
+**安全**：`channel` 走白名单，`?channel=../../etc/passwd` 返回 400。
+
+**限制**：单文件读上限 10MB，超出返回 413（依赖日志轮转）。
+
+---
+
+---
+
+## 附录 · 接口索引
+
+共 32 个，全部需要 `x-admin-token`（🔒）。
+
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/pubg/tasks/overview` | 管理端 KPI |
+| GET | `/pubg/tasks/death-note/list` | 死亡笔记列表 |
+| POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家 |
+| POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成 |
+| POST | `/pubg/tasks/death-note/incremental/:nickname` | 增量更新 |
+| POST | `/pubg/tasks/death-note/force-generate/:nickname` | 强制重生成 |
+| DELETE | `/pubg/tasks/death-note/:nickname` | 删除玩家 |
+| POST | `/pubg/tasks/sync-local-matches` | 同步本地数据 |
+| POST | `/pubg/tasks/rebuild-sniping` | 重建狙击分析 |
+| POST | `/pubg/tasks/telemetry/reparse/match/:matchId` | 重解析单场 |
+| POST | `/pubg/tasks/reparse/user/:userId` | 重解析玩家 |
+| POST | `/pubg/tasks/reparse/all` | 全局重解析 |
+| GET | `/pubg/tasks/local-matches` | 本地数据总览 |
+| GET | `/pubg/tasks/local-matches/:date` | 某天明细 |
+| GET | `/pubg/tasks/nicknames` | 名册分页 |
+| GET | `/pubg/tasks/nicknames/:pubgId/history` | 昵称历史 |
+| GET | `/pubg/tasks/list` | 任务列表 |
+| GET | `/pubg/tasks/latest` | 最新任务 |
+| GET | `/pubg/tasks/:taskId` | 单个任务 |
+| GET | `/pubg/tasks/user/:userId` | 用户任务 |
+| GET | `/pubg/tasks/user/:userId/latest` | 用户最新任务 |
+| GET | `/pubg/tasks/users/nickname/:nickname/task-status` | 按昵称查任务 |
+| GET | `/pubg/tasks/player/:nickname/matches` | 玩家对局列表 |
+| GET | `/admin/scheduled/tasks` | 定时配置 |
+| PUT | `/admin/scheduled/tasks/:type` | 更新配置 |
+| POST | `/admin/scheduled/tasks/:type/run` | 立即执行 |
+| POST | `/admin/scheduled/daily-incremental/run` | 执行日增量 |
+| GET | `/pubg/api/keys` | Key 状态 |
+| POST | `/pubg/api/keys` | 添加 Key |
+| PATCH | `/pubg/api/keys/:id` | 启用 / 停用 |
+| DELETE | `/pubg/api/keys/:id` | 删除 Key |
+| GET | `/pubg/api/requests` | 请求明细 |
+| GET | `/pubg/api/memory` | 内存诊断 |
+| GET | `/pubg/api/stats` | 端点统计 |
+| GET | `/pubg/admin/logs/channels` | 日志频道 |
+| GET | `/pubg/admin/logs/read` | 读取日志 |
+
+---
+
+## 附录 · 枚举值
+
+### 任务状态 status
+
+| 值 | 说明 |
+|---|---|
+| `pending` | 已创建，等待执行 |
+| `running` | 执行中 |
+| `completed` | 成功 |
+| `failed` | 失败 |
+| `cancelled` | 被取消 |
+
+### 任务类型 type
+
+**权威清单是 `src/task/task.types.ts` 的 `TASK_TYPES`**，
+`createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
+写错在编译期就报错。共 10 种：
+
+| 值 | 说明 | 触发方 |
+|---|---|---|
+| `sync_local_matches` | 把磁盘上的比赛文件入库 | 管理端按钮 |
+| `reparse_match` | 重解析单场（遥测 → 击杀 + 分析） | 管理端按钮 |
+| `reparse_user` | 重解析某玩家全部对局 | 管理端按钮 |
+| `reparse_all` | 重解析全部（全量重建） | 管理端按钮 |
+| `sniping_rebuild` | 重建狙击分析 | 管理端按钮 |
+| `nickname_refresh` | 昵称巡检 | 定时任务 |
+| `death_note_generate` | 生成死亡笔记 | 管理端按钮 |
+| `death_note_force_generate` | 强制重生成 | 管理端按钮 |
+| `death_note_incremental_update` | 增量更新 | 定时任务（每小时） |
+| `death_note_resume` | 续跑中断的生成 | 启动时自动 |
+
+> 历史教训：这份表曾经写成 `rebuild_sniping` / `reparse_telemetry`
+> （前者顺序反了，后者根本不存在），还漏了 4 种。按那份表去查历史任务，一条都查不到。
+
+### API endpoint
+
+| 值 | 说明 |
+|---|---|
+| `player` | 按昵称查玩家 |
+| `match` | 拉取对局详情 |
+| `telemetry` | 拉取遥测文件 |
+| `season` | 赛季列表 |
