@@ -1,6 +1,7 @@
 // src/task/task.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TaskType } from './task.types';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TASK } from '../constants';
 
@@ -66,7 +67,7 @@ export class TaskService {
    * @param userId 关联的用户ID（可选）
    * @returns 任务ID
    */
-  async createTask(type: string, userId?: string): Promise<string> {
+  async createTask(type: TaskType, userId?: string): Promise<string> {
     const task = await this.prisma.task.create({
       data: {
         type,
@@ -310,6 +311,41 @@ export class TaskService {
    * @param message 完成消息
    * @param data 业务数据（JSON 格式，可包含 matchCount 等）
    */
+  /**
+   * 删除过期的历史任务记录。
+   *
+   * ## 为什么要清
+   *
+   * `tasks` 会一直长：实测 5 天 560 行，其中 265 行是每小时的
+   * `death_note_incremental_update`。按这个速度一年 4 万行 —— 单表本身
+   * 不慢，但管理端「任务列表」的分页 COUNT 和类型筛都会越来越贵。
+   *
+   * ## 只删「已经结束」的
+   *
+   * `running` / `pending` 一律不动 —— 它们可能是正在跑的任务，
+   * 也可能是卡死的（那种由 `cleanupStaleTasks` 先改成 failed，下次再清）。
+   *
+   * 时间基准用 `COALESCE(completedAt, updatedAt)`：
+   *   · 正常结束的看 `completedAt`
+   *   · 被取消/异常终止可能没有 `completedAt`，退到 `updatedAt`
+   *
+   * @param retentionDays 保留天数，默认 30
+   * @returns 删除行数
+   */
+  async purgeOldTasks(retentionDays = 30): Promise<number> {
+    const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
+    const r = await this.prisma.task.deleteMany({
+      where: {
+        status: { in: [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED] },
+        OR: [{ completedAt: { lt: cutoff } }, { completedAt: null, updatedAt: { lt: cutoff } }],
+      },
+    });
+    if (r.count > 0) {
+      this.logger.log(`Purged ${r.count} task records older than ${retentionDays} days`);
+    }
+    return r.count;
+  }
+
   async completeTaskWithData(taskId: string, message: string, data: Record<string, any>): Promise<void> {
     await this.setTaskResult(taskId, {
       success: true,

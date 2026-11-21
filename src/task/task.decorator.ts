@@ -25,6 +25,7 @@
  */
 import { AsyncLocalStorage } from 'async_hooks';
 import { TaskService, TaskResult } from './task.service';
+import { TaskType } from './task.types';
 import { cache } from '../common/cache.utils';
 
 // ============================================================
@@ -69,7 +70,7 @@ export interface TaskContext {
  */
 export interface TaskDecoratorOptions {
   /** 任务类型标识，用于区分不同任务 */
-  type: string;
+  type: TaskType;
 
   /**
    * 从方法参数中提取 userId 的函数
@@ -186,7 +187,7 @@ export function getCurrentTaskContext(): TaskContext | undefined {
  *
  * 失败/取消的任务不走这里：已写入的部分由 TTL 兜底（见 CACHE_TTL_SECONDS）。
  */
-function invalidateCachesAfterTask(type: string): void {
+function invalidateCachesAfterTask(type: TaskType): void {
   // 只有「狙击重建」会重算 suspects/evidence，与死亡笔记的查询结果无关；
   // 其余任务都可能改了 Match / KillEvent / user_matches。
   if (type === 'sniping_rebuild') return;

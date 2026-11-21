@@ -20,8 +20,10 @@ export class AppBootstrapService implements OnModuleInit {
 
   async onModuleInit() {
     await this.cleanupStaleTasks();
+    await this.purgeOldTasks();
     await this.resumeIncompleteTasks();
     this.startCacheSweeper();
+    this.startTaskPurger();
   }
 
   /**
@@ -41,6 +43,33 @@ export class AppBootstrapService implements OnModuleInit {
         );
       }
     }, 60000);
+    timer.unref?.();
+  }
+
+  /**
+   * 删掉 30 天前的历史任务记录。
+   *
+   * `death_note_incremental_update` 每小时一条 —— 一年 8760 行；加上各种
+   * 重解析，`tasks` 会持续膨胀，管理端的分页 COUNT 和类型筛选都越来越贵。
+   */
+  private async purgeOldTasks(): Promise<void> {
+    try {
+      await this.taskService.purgeOldTasks(30);
+    } catch (e) {
+      this.logger.warn?.(
+        `Purge old tasks failed: ${(e as Error)?.message ?? e}`,
+        'Bootstrap',
+      );
+    }
+  }
+
+  /**
+   * 每 6 小时清一次旧任务。
+   *
+   * 只在启动时清不够：服务连续跑几周，中间产生的增量更新任务就一直堆着。
+   */
+  private startTaskPurger(): void {
+    const timer = setInterval(() => void this.purgeOldTasks(), 6 * 60 * 60 * 1000);
     timer.unref?.();
   }
 
