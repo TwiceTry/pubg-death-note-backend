@@ -1,6 +1,7 @@
 // src/pubg/user-match.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TimeUtil } from '../common/time.util';
 import { Prisma } from '@prisma/client';
 import { UserMatchInfo } from './pubg-death-note.types';
 
@@ -8,6 +9,7 @@ import { UserMatchInfo } from './pubg-death-note.types';
 export class UserMatchService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly time: TimeUtil,
   ) {}
 
   // ============================================================
@@ -93,8 +95,10 @@ export class UserMatchService {
     return [...new Set(
       matchDates
         .filter(m => winMatchIds.includes(m.id) && m.playedAt)
-        .map(m => new Date(m.playedAt!).toISOString().split('T')[0])
-    )].sort((a, b) => b.localeCompare(a));
+        // 按配置时区分天。原来用 toISOString().split('T')[0] 是 UTC 口径，
+        // 与「日期筛选」的 +8 口径不一致 —— 同一场比赛可能落在不同的天。
+        .map(m => this.time.dayKey(new Date(m.playedAt!)))
+        )].sort((a, b) => b.localeCompare(a));
   }
 
   // ============================================================
@@ -248,19 +252,16 @@ export class UserMatchService {
     // 原来拼 SQL 字符串（conds / dimConds / whereSql），现在改成 Prisma 的
     // where 条件对象。语义逐条对应，见下面每个分支的注释。
     //
-    // 日期口径不变：把北京时间日期换算成 UTC 毫秒边界，列上不做函数包裹。
-    //   from='2026-11-01' → playedAt >= 2026-10-31T16:00:00Z
-    //   to  ='2026-11-19' → playedAt <  2026-11-19T16:00:00Z（半开区间）
-    const BJ_OFFSET_MS = 8 * 60 * 60 * 1000;
-    const dayStartUtc = (d: string): Date =>
-      new Date(Date.parse(`${d}T00:00:00.000Z`) - BJ_OFFSET_MS);
-
     // 基准条件：日期（绝对范围）+ filter（不可切换的那部分）
     const baseParts: Prisma.UserMatchWhereInput[] = [{ userId }];
     if (extra.from || extra.to) {
       const range: Prisma.DateTimeFilter = {};
-      if (extra.from) range.gte = dayStartUtc(extra.from);
-      if (extra.to) range.lt = new Date(dayStartUtc(extra.to).getTime() + 24 * 60 * 60 * 1000);
+      // dayRange 给出该时区 [当天 00:00, 次日 00:00) 的 UTC 区间（半开），
+      // 列上不做函数包裹，索引能用上。
+      //   from='2026-11-01'（Asia/Shanghai）→ playedAt >= 2026-10-31T16:00:00Z
+      //   to  ='2026-11-19'（Asia/Shanghai）→ playedAt <  2026-11-19T16:00:00Z
+      if (extra.from) range.gte = this.time.dayRange(extra.from).gte;
+      if (extra.to) range.lt = this.time.dayRange(extra.to).lt;
       baseParts.push({ match: { playedAt: range } });
     }
 

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { dirname, join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
+import { TimeUtil } from '../common/time.util';
 import { OnlineDetector } from './core/online';
 import { loadSuspectStates, buildSaveSuspectStatesOps, buildSaveDetectorStatsOp, loadDetectorStats, isMatchIngested, markMatchIngested, clearSuspectStates, clearIngested } from './suspect-state.store';
 import type { SuspectSnapshot, OnlineState } from './core/online';
@@ -152,7 +153,10 @@ export class SnipingService {
 
   private readonly detectors = new Map<number, OnlineDetector>();
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly time: TimeUtil,
+  ) {
     // 每 60s 清理一次空闲缓存。为什么必须做：
     // 增量任务跑完 27 场后 RSS 从 158MB 涨到 1281MB，其中 249MB 是检测器持有的
     // 算法状态（解压后 238MB JSON），另 870MB 是 V8 已回收但未归还 OS 的堆。
@@ -723,7 +727,8 @@ export class SnipingService {
       rows.map((r) => {
         const v = r.playedAt;
         const d = typeof v === 'bigint' ? new Date(Number(v)) : new Date(v);
-        return [r.id, d.toISOString().slice(0, 10)];
+        // 按配置时区分天（原来 toISOString 是 UTC）
+        return [r.id, this.time.dayKey(d)];
       }),
     );
     const totalByDay = new Map<string, number>();
