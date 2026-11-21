@@ -343,12 +343,8 @@ export interface SuspectState {
   turnFollow: number;
 
   /**
-   * 改动 9：逐日统计（用于时间趋势控制 / 留一天法）。
-   * 一天 = UTC 日期。n = 当日参与定向性统计的场次，k = 其中"全场最关注"的次数，
-   * psum = 当日各场零假设概率之和（用于还原 Poisson-二项）。
+   * 被判"无异常"并归零的次数（体现"反复接触但每次都清白"）
    */
-  dayStats: Record<string, { n: number; k: number; psum: number }>;
-  /** 被判"无异常"并归零的次数（体现"反复接触但每次都清白"） */
   rejections?: number;
 
   /** 当前时段计数 */
@@ -359,10 +355,16 @@ export interface SuspectState {
 
   firstSeenAt: string | null;
   lastSeenAt: string | null;
+  /**
+   * 第一次成为候选时的**场次序号**（`state.processed`）。
+   *
+   * 这里刻意**不存日期**：曾有一对 `firstCandidateDate` / `firstAlarmDate`
+   * 把 `at`（ISO 时刻）另存一份，但从未被读取。需要日期时从 `matchTimes`
+   * 的时刻现算即可 —— 存日期等于把时刻降级成一个精度更低、还会过期的副本。
+   */
   firstCandidateAt: number | null;
-  firstCandidateDate: string | null;
+  /** 第一次进 alarm 档时的**场次序号** */
   firstAlarmAt: number | null;
-  firstAlarmDate: string | null;
 }
 
 export interface OnlineState {
@@ -831,7 +833,6 @@ export class OnlineDetector {
           towardSum: 0,
           towardN: 0,
           turnFollow: 0,
-          dayStats: {},
           sessionId: s.sessionId,
           sessionMatches: 0,
           sessionContacts: 0,
@@ -839,9 +840,7 @@ export class OnlineDetector {
           firstSeenAt: at,
           lastSeenAt: at,
           firstCandidateAt: null,
-          firstCandidateDate: null,
           firstAlarmAt: null,
-          firstAlarmDate: null,
         };
       if (!existed) s.suspects[pid] = st;
 
@@ -929,12 +928,12 @@ export class OnlineDetector {
         st.dropHitList.push(c?.dropOverlap ? 1 : 0);
         if (sig.top1) st.top1Count += 1;
 
-        // 改动 9：逐日累计
-        const day = at ? at.slice(0, 10) : 'unknown';
-        const ds = st.dayStats[day] || (st.dayStats[day] = { n: 0, k: 0, psum: 0 });
-        ds.n += 1;
-        ds.psum += p0Top1(sig.neighbours);
-        if (sig.top1) ds.k += 1;
+        // 注意：这里曾经有一段「逐日累计」（dayStats[at.slice(0,10)]），
+        // 已删除。原因：
+        //   · 从未被读取（只写不读）
+        //   · key 用 `at.slice(0,10)` 是 **UTC 日期**，与项目其它分天（TZ 配置）
+        //     口径不一致，将来谁去读就会拿到差一天的日期
+        //   · 需要「哪天」时从 matchTimes 的毫秒时刻现算即可
         if (sig.lagRatio !== null) {
           st.lagRatioSum += sig.lagRatio;
           st.lagRatioN += 1;
@@ -990,7 +989,6 @@ export class OnlineDetector {
         st.sessionContacts >= VERDICT_RULES.CONTACT_MATCHES
       ) {
         st.firstCandidateAt = s.processed;
-        st.firstCandidateDate = at;
         events.push({
           type: 'candidate',
           userId: pid,
@@ -1023,7 +1021,6 @@ export class OnlineDetector {
         const rankAlarm = st.specMatches >= s.spec.minMatches && st.specP < s.spec.alpha;
         if (st.firstAlarmAt === null && (jointAlarm || rankAlarm) && lagOk) {
           st.firstAlarmAt = s.processed;
-          st.firstAlarmDate = at;
           events.push({
             type: 'alarm',
             userId: pid,
