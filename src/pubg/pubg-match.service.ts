@@ -443,24 +443,24 @@ export class PubgMatchService {
       .reverse();
 
     // 数据库里每天入库多少场（一次聚合，避免逐天查）
-    // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
-    // 直接用 date(playedAt) 会整体差 8 小时、跨天场次全对不上。
-    // 数据库里每天入库多少场（一次取回再分组，避免逐天查）
+    // 数据库里每天入库多少场（一次取回再分组，避免逐天查）。
     //
-    // playedAt 存的是 UTC，而目录名是下载时的**本地**日期（UTC+8），
-    // 直接按 UTC 取日期会整体差 8 小时、跨天场次全对不上。
+    // 这一段是「磁盘上每天有多少个文件」vs「库里每天入库多少场」的对账，
+    // 两边必须同口径。现在都用 **UTC 日期**（与目录名一致，且与 TZ 配置无关）：
+    //   · 目录名 → extractDateFromMatchData → time.utcDayKey(createdAt)
+    //   · 这里   → time.utcDayKey(playedAt)
     //
-    // 原来用 SQLite 专有的
+    // 历史包袱：最早用过 SQLite 专有的
     //   date(playedAt / 1000, 'unixepoch', '+8 hours')
-    // PostgreSQL 没有这种写法。改成取回 playedAt 后在 JS 里按 UTC+8 分组 ——
+    // 后来改成 JS 里按 UTC+8 分组，再后来统一到 TimeUtil。现在固定 UTC。
+    //
     // Match 表只有几千行，拉回内存比保留方言 SQL 更值得。
     const allMatches = await this.prisma.client.match.findMany({
       select: { playedAt: true },
     });
     const dbByDate = new Map<string, number>();
     for (const m of allMatches) {
-      // 与 extractDateFromMatchData 同一个来源（TimeUtil.dayKey = 配置时区）
-      const d = this.time.dayKey(m.playedAt);
+      const d = this.time.utcDayKey(m.playedAt);
       dbByDate.set(d, (dbByDate.get(d) ?? 0) + 1);
     }
 
@@ -1119,11 +1119,16 @@ export class PubgMatchService {
     try {
       const createdAt = matchData.data?.attributes?.createdAt;
       if (createdAt) {
-        // 目录名 = 下载时刻按配置时区算出的日期。与「每日入库统计」用同一个
-        // 来源（TimeUtil），保证两边对比时口径一致。
+        // 目录名用 **UTC 日期**，与 `TZ` 配置无关。
         //
-        // ⚠️ 目录名是**历史事实**：已落盘的目录不会因改 TZ 而重命名。
-        return this.time.dayKey(new Date(createdAt));
+        // 曾经用的是「按 TZ 配置的日期」（原 `configService.get('TZ')`，
+        // 后来统一到 `TimeUtil.dayKey`）。问题在于：目录名一旦落盘就是
+        // 物理事实，而 TZ 是可变配置 —— 改了 TZ，新下载的进新日期目录，
+        // 历史目录不会重命名，两边永久对不上；而且「当初用的什么口径」
+        // 会变成需要记住的隐性知识。
+        //
+        // UTC 是唯一不需要记忆的口径：任何机器、任何 TZ 配置下算出来都一样。
+        return this.time.utcDayKey(new Date(createdAt));
       }
     } catch (error) {
       this.logger.warn(`Failed to extract date from match data:`, error);
