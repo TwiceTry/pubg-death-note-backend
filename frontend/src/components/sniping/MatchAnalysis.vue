@@ -142,7 +142,12 @@
                     <div class="p-left">
                       <span class="p-name">{{ s.nickname }}</span>
                       <LevelTag :level="s.level" size="sm" />
-                      <span class="p-meta" v-if="s.specMatches">累计同场 {{ s.specMatches }} 次</span>
+                      <!-- 必须用 matches（总同场次数），不是 specMatches（其中有贴近的）。
+                           两者差的是「同场但从没靠近过」的场次，用错会与详情页
+                           「同场 2 场（1 场贴近过）」自相矛盾。 -->
+                      <span class="p-meta" v-if="s.matches ?? s.specMatches">
+                        累计同场 {{ s.matches ?? s.specMatches }} 次
+                      </span>
                     </div>
 
                     <div class="p-marks">
