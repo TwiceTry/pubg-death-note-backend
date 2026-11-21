@@ -1,11 +1,7 @@
 <template>
-  <div class="tab-panel active">
-    <div class="page-head">
-      <div>
-        <h2>数据</h2>
-        
-      </div>
-    </div>
+  <div class="page">
+    <AdPageHead title="数据" />
+
 
     <!-- 同步本地数据 -->
     <div class="card">
@@ -154,6 +150,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useI18nStore } from '@/stores/i18n'
 import {

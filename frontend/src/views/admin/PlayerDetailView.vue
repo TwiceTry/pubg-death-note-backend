@@ -1,31 +1,34 @@
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
+    <AdPageHead :title="nickname">
+      <template #sub>
         <router-link to="/admin/players" class="back">← 玩家</router-link>
-        <h2>{{ nickname }}</h2>
-        <p class="page-sub" v-if="meta">
-          {{ meta.total.toLocaleString() }} 场对局 · 狙击分析
-          <b :class="meta.hasSnipingTarget ? 'ok' : 'off'">{{ meta.hasSnipingTarget ? '已建立' : '未建立' }}</b>
-          · 死亡笔记
-          <b :class="meta.isGenerated ? 'ok' : 'off'">{{ meta.isGenerated ? '已生成' : '未生成' }}</b>
-        </p>
-      </div>
-      <div class="head-actions">
-        <a
-          class="btn btn-secondary"
+        <template v-if="meta">
+          <span class="sep">·</span>
+          {{ meta.total.toLocaleString() }} 场
+          <span class="sep">·</span>
+          狙击
+          <b :class="meta.hasSnipingTarget ? 'ok' : 'off'">
+            {{ meta.hasSnipingTarget ? '已建立' : '未建立' }}
+          </b>
+          <span class="sep">·</span>
+          笔记
+          <b :class="meta.isGenerated ? 'ok' : 'off'">
+            {{ meta.isGenerated ? '已生成' : '未生成' }}
+          </b>
+        </template>
+      </template>
+      <template #actions>
+        <AdButton
+          size="sm"
           :href="`/n/${encodeURIComponent(nickname)}`"
           target="_blank"
-          rel="noopener"
-          title="在新标签页打开用户端死亡笔记"
         >
-          用户端预览 ↗
-        </a>
-        <button class="btn btn-secondary" :disabled="loading" @click="reload">
-          {{ loading ? '刷新中…' : '刷新' }}
-        </button>
-      </div>
-    </div>
+          用户端 ↗
+        </AdButton>
+        <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
+      </template>
+    </AdPageHead>
 
     <!-- 筛选：直接回答"哪几场漏了解析" -->
     <div class="filters">
@@ -199,6 +202,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
 import { useRoute } from 'vue-router'
 import { fetchPlayerMatches, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
 import { useFormat } from '@/composables/useFormat'
@@ -774,5 +779,27 @@ td.mod {
 .head-actions a.btn {
   text-decoration: none;
   display: inline-block;
+}
+
+/* 返回链接与状态分隔 */
+.back {
+  margin-right: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--t-xs);
+}
+.back:hover {
+  color: var(--text);
+}
+.sep {
+  margin: 0 var(--s-1);
+  color: var(--text-3);
+}
+.page-head b.ok {
+  color: var(--success);
+  font-weight: var(--w-normal);
+}
+.page-head b.off {
+  color: var(--text-3);
+  font-weight: var(--w-normal);
 }
 </style>

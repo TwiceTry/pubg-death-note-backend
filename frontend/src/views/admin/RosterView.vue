@@ -1,11 +1,8 @@
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>玩家名册</h2>
-        <p class="page-sub">改过名的保留全部历史昵称</p>
-      </div>
-      <div class="head-ops">
+    <AdPageHead title="玩家名册" desc="改过名的保留全部历史昵称">
+      <template #actions>
+        <div class="head-ops">
         <input
           v-model="search"
           class="search"
@@ -16,14 +13,15 @@
           <input v-model="changedOnly" type="checkbox" @change="reload" />
           只看改过名的
         </label>
-        <button class="btn" @click="reload">搜索</button>
-      </div>
-    </div>
+        <AdButton size="sm" @click="reload">搜索</AdButton>
+        </div>
+        </template>
+        </AdPageHead>
 
-    <div v-if="error" class="err">{{ error }}</div>
+        <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
-    <div class="card">
-      <div class="table-meta">
+        <div>
+        <div class="table-meta">
         共 <b>{{ total.toLocaleString() }}</b> 个 id
         <span v-if="loading" class="dim">查询中…</span>
       </div>
@@ -96,6 +94,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdBanner from '@/components/admin/ui/AdBanner.vue'
 import { fetchNicknameHistory, fetchRoster, type RosterRow } from '@/api/admin'
 
 const rows = ref<RosterRow[]>([])
