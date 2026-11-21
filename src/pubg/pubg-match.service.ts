@@ -957,6 +957,32 @@ export class PubgMatchService {
     await this.invalidateDeathNoteCache();
     this.logger.log(`[重建] 完成：${processed}/${matchIds.length} 场，失败 ${failed}`);
 
+    // 重建是写密集操作（3600 场 × 每场几十行 UPSERT），WAL 会涨到几百 MB。
+    // 这里顺手截断，理由有三个，按重要性排：
+    //   ① 备份安全：WAL 非空时只 copy dev.db 会丢掉未合并的修改
+    //   ② 磁盘：实测重建后 WAL 399MB，截断即归零
+    //   ③ 启动：下次启动要重放 WAL，399MB 要几秒
+    //
+    // 用 PASSIVE 再 TRUNCATE：PASSIVE 不阻塞任何读者，能合多少合多少；
+    // TRUNCATE 才真正把文件截到 0，但它可能因为其他连接正在读而 busy。
+    // 两者都失败也不影响重建结果（数据已经提交），所以只 warning。
+    try {
+      await this.prisma.rawQuery('PRAGMA wal_checkpoint(PASSIVE)');
+      const r = await this.prisma.rawQuery<
+        Array<{ busy: number; log: number; checkpointed: number }>
+      >('PRAGMA wal_checkpoint(TRUNCATE)');
+      const st = r?.[0];
+      if (st && Number(st.busy) === 0) {
+        this.logger.log(`[重建] WAL 已截断（合并 ${Number(st.checkpointed)} 帧）`);
+      } else {
+        this.logger.warn(
+          `[重建] WAL 截断被占用（busy=${Number(st?.busy ?? -1)}），数据已提交，可稍后手动 checkpoint`,
+        );
+      }
+    } catch (e) {
+      this.logger.warn(`[重建] WAL checkpoint 失败（不影响结果）：${(e as Error)?.message}`);
+    }
+
     return { targets: reset.targets, totalMatches: matchIds.length, processed, failed };
   }
 

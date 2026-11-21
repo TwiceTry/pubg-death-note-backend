@@ -636,6 +636,38 @@ curl -X POST localhost:3000/api/v1/pubg/tasks/rebuild-sniping \
   -H "x-admin-token: $ADMIN_API_TOKEN"
 ```
 
+### 9.3.1 重建后的 WAL checkpoint
+
+`rebuildSnipingAnalysis()` 收尾会自动执行：
+
+```ts
+PRAGMA wal_checkpoint(PASSIVE);    // 不阻塞读者，能合多少合多少
+PRAGMA wal_checkpoint(TRUNCATE);   // 真正把文件截到 0
+```
+
+**为什么需要**：重建是写密集操作（3600 场 × 每场几十行 UPSERT），
+WAL 会涨到几百 MB（实测 399MB）。截断后归零，三个收益按重要性排：
+
+| 收益 | 说明 |
+|---|---|
+| **备份安全** | WAL 非空时只 `cp dev.db` 会丢掉未合并的修改 |
+| 磁盘 | 399MB → 0 |
+| 启动 | 下次启动不用重放 399MB 的 WAL |
+
+**为什么 PASSIVE + TRUNCATE 两步**：PASSIVE 不阻塞任何读者（能合多少合多少）；
+TRUNCATE 才把文件截到 0，但它可能因为其他连接正在读而 `busy`。
+两步都失败也不影响重建结果（数据已提交），只记 warning。
+
+**手动做同样的事**：
+
+```bash
+sqlite3 prisma/dev.db "PRAGMA wal_checkpoint(TRUNCATE)"
+```
+
+**⚠️ 绝对不能 `rm dev.db-wal`** —— 那里有还没合并进主库的修改，删了就丢了。
+
+实测（6000 次更新后）：WAL 22.3MB → checkpoint → 0MB，耗时 163ms。
+
 ### 9.4 时间戳列的类型规则
 
 **这个坑踩了三次**，症状都一样但每次都要重新排查：
