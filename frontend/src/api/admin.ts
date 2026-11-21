@@ -73,78 +73,6 @@ export async function fetchOverview(): Promise<{ success: boolean } & OverviewSt
   return pick(await res.json())
 }
 
-// ==================== 分析队列 ====================
-
-const ANALYSIS_BASE = '/api/v1/admin/analysis'
-
-async function analysisFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await apiFetch(`${ANALYSIS_BASE}${url}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-token': adminToken,
-      ...options.headers,
-    },
-  })
-  if (res.status === 401) {
-    throw new Error('鉴权失败，请检查 Admin Token')
-  }
-  return res
-}
-
-export interface AnalysisJob {
-  id: string
-  matchId: string
-  analyzer: string
-  status: 'pending' | 'running' | 'done' | 'failed'
-  attempts: number
-  lastError: string | null
-  startedAt: string | null
-  finishedAt: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export interface AnalysisStats {
-  counts: { pending: number; running: number; done: number; failed: number }
-  total: number
-  queue: { pending: number; running: number }
-  analyzers: Array<{ name: string; order: number; enabled: boolean; mode: string }>
-  byAnalyzer: Array<{ analyzer: string; status: string; count: number }>
-}
-
-export async function fetchAnalysisStats(): Promise<AnalysisStats> {
-  const res = await analysisFetch('/stats')
-  return pick(await res.json())
-}
-
-export async function fetchAnalysisJobs(
-  params: { status?: string; page?: number; limit?: number } = {},
-): Promise<{
-  items: AnalysisJob[]
-  total: number
-  page: number
-  pageSize: number
-  totalPages: number
-}> {
-  const qs = new URLSearchParams()
-  if (params.status && params.status !== 'all') qs.set('status', params.status)
-  if (params.page) qs.set('page', String(params.page))
-  if (params.limit) qs.set('limit', String(params.limit))
-  const res = await analysisFetch(`/jobs?${qs.toString()}`)
-  return pick(await res.json())
-}
-
-export async function retryAnalysisJob(id: string): Promise<{ success: boolean; message: string }> {
-  const res = await analysisFetch(`/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
-  return pick(await res.json())
-}
-
-export async function retryAllFailedJobs(): Promise<{ success: boolean; count: number; message: string }> {
-  const res = await analysisFetch('/retry-failed', { method: 'POST' })
-  return pick(await res.json())
-}
-
 export async function rebuildSnipingAnalysis(): Promise<{ taskId: string; message?: string }> {
   const res = await apiFetch('/tasks/rebuild-sniping', { method: 'POST' })
   const d = await res.json()
@@ -529,7 +457,6 @@ export interface PlayerMatchRow {
     snipingDrop: number
     snipingKill: number
     snipingAlarm: number
-    asyncJobs: { total: number; done: number; failed: number; pending: number } | null
   }
 }
 

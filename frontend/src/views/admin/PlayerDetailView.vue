@@ -119,7 +119,6 @@
             <th class="mod">元数据</th>
             <th class="mod">击杀事件</th>
             <th class="mod">狙击分析</th>
-            <th class="mod">异步模块</th>
             <th class="op-th">操作</th>
           </tr>
         </thead>
@@ -174,17 +173,6 @@
                 {{ r.modules.sniping > 0 ? r.modules.sniping : '—' }}
               </span>
               <span v-if="r.modules.snipingAlarm > 0" class="alarm-tip">高危 {{ r.modules.snipingAlarm }}</span>
-            </td>
-            <td class="mod">
-              <span v-if="!r.modules.asyncJobs" class="badge none">—</span>
-              <span
-                v-else
-                class="badge"
-                :class="r.modules.asyncJobs.failed > 0 ? 'warn' : 'has'"
-                :title="`共 ${r.modules.asyncJobs.total} 个：完成 ${r.modules.asyncJobs.done} / 失败 ${r.modules.asyncJobs.failed} / 待处理 ${r.modules.asyncJobs.pending}`"
-              >
-                {{ r.modules.asyncJobs.done }}/{{ r.modules.asyncJobs.total }}
-              </span>
             </td>
             <td class="op-cell">
               <button
@@ -276,7 +264,6 @@ const filters = [
   { key: 'no-sniping', label: '无狙击证据' },
   { key: 'no-kills', label: '无击杀记录' },
   { key: 'no-meta', label: '无比赛元数据' },
-  { key: 'job-failed', label: '异步任务失败' },
 ]
 
 const meta = ref<{

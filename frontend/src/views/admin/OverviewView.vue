@@ -72,13 +72,6 @@
               <em>把磁盘上的比赛文件入库</em>
             </span>
           </router-link>
-          <router-link to="/admin/jobs" class="action">
-            <span class="a-icon">⇄</span>
-            <span class="a-text">
-              <b>分析队列</b>
-              <em>查看异步分析进度、重试失败</em>
-            </span>
-          </router-link>
         </div>
       </section>
     </div>

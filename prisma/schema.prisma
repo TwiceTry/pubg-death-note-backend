@@ -318,31 +318,6 @@ model SniperMatchEvidence {
   @@map("sniper_match_evidence")
 }
 
-// 档位变更历史（可审计：谁在第几场被升级/降级）
-// 昵称历史：pubgId 是身份锚点（改名不变），记录每个昵称的使用区间。
-// 改变名的目的是可追溯——改名后旧证据仍然挂在同一个 suspect 上，
-// 但昵称会被覆盖，没有这张表就永远不知道"这个人以前叫什么"。
-// 异步分析任务队列（落库，进程重启后可续跑）。
-// 只存轻量上下文：matchId / analyzer / payload(JSON)，不存遥测。
-model AnalysisJob {
-  id         String    @id @default(cuid())
-  matchId    String
-  analyzer   String
-  status     String    @default("pending") // pending | running | done | failed
-  payload    String?
-  attempts   Int       @default(0)
-  lastError  String?
-  startedAt  DateTime?
-  finishedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-
-  // 同一场 + 同一模块只排一次：重复解析不会产生重复任务
-  @@unique([matchId, analyzer])
-  @@index([status, createdAt])
-  @@map("analysis_jobs")
-}
-
 model NicknameHistory {
   id          Int      @id @default(autoincrement())
   pubgId      String

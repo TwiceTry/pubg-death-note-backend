@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from '../sniping/sniping.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
-import { AnalysisController } from './analysis.controller';
 import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
 import { MATCH_ANALYZERS } from './analyzer.interface';
 
@@ -23,7 +22,6 @@ import { MATCH_ANALYZERS } from './analyzer.interface';
  */
 @Module({
   imports: [PrismaModule, SnipingModule],
-  controllers: [AnalysisController],
   providers: [
     SnipingAnalyzer,
     {

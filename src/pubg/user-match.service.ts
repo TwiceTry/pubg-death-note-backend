@@ -211,16 +211,6 @@ export class UserMatchService {
     return analyzed.map((a) => a.matchId).filter((id) => !hasEvidence.has(id));
   }
 
-  /** 有失败分析任务的 matchId 列表（用于 `filter=job-failed`） */
-  private async findFailedJobMatchIds(): Promise<string[]> {
-    const rows = await this.prisma.client.analysisJob.findMany({
-      where: { status: 'failed' },
-      select: { matchId: true },
-      distinct: ['matchId'],
-    });
-    return rows.map((r) => r.matchId);
-  }
-
   async listMatchesWithModules(
     userId: string,
     targetId: number | null,
@@ -284,8 +274,6 @@ export class UserMatchService {
       //
       // 换成在 JS 里求差集：这 8 条结果本身很小，用 `in` 反而更省。
       baseParts.push({ matchId: { in: await this.findMatchesWithoutEvidence(userId, targetId) } });
-    } else if (filter === 'job-failed') {
-      baseParts.push({ matchId: { in: await this.findFailedJobMatchIds() } });
     }
 
     // 维度条件：可切换。分面统计不能用它们（否则选了「单排」后其它档会变 0）
@@ -387,27 +375,6 @@ export class UserMatchService {
       }
     }
 
-    // 异步分析模块（analysis_jobs）：当前没有 async 模块时全为空
-    const jobBy = new Map<string, { total: number; done: number; failed: number; pending: number }>();
-    try {
-      const jobRows = await this.prisma.client.analysisJob.groupBy({
-        by: ['matchId', 'status'],
-        where: { matchId: { in: ids } },
-        _count: { _all: true },
-      });
-      for (const r of jobRows) {
-        const cur = jobBy.get(r.matchId) || { total: 0, done: 0, failed: 0, pending: 0 };
-        const n = Number(r._count?._all ?? 0);
-        cur.total += n;
-        if (r.status === 'done') cur.done += n;
-        else if (r.status === 'failed') cur.failed += n;
-        else cur.pending += n;
-        jobBy.set(r.matchId, cur);
-      }
-    } catch {
-      /* 表不存在时忽略 */
-    }
-
     const rows = pageRows.map((r) => {
       const k = killBy.get(r.matchId) || { k: 0, d: 0 };
       const e = evBy.get(r.matchId);
@@ -430,7 +397,6 @@ export class UserMatchService {
           snipingDrop: e ? e.drop : 0,
           snipingKill: e ? e.kill : 0,
           snipingAlarm: e ? e.alarm : 0,
-          asyncJobs: jobBy.get(r.matchId) || null,
         },
       };
     });
@@ -443,16 +409,14 @@ export class UserMatchService {
           where: { AND: [...baseParts, ...dimParts, extra] },
         });
 
-      const [orphans, failedJobs, noSnipeIds] = await Promise.all([
+      const [orphans, noSnipeIds] = await Promise.all([
         this.findOrphanMatchIds(),
-        this.findFailedJobMatchIds(),
         targetId ? this.findMatchesWithoutEvidence(userId, targetId) : Promise.resolve<string[]>([]),
       ]);
 
-      const [noKills, noMeta, jobFailed, noAnalysis, noSniping] = await Promise.all([
+      const [noKills, noMeta, noAnalysis, noSniping] = await Promise.all([
         c({ match: { killEvents: { none: {} } } }),
         c({ matchId: { in: orphans } }),
-        c({ matchId: { in: failedJobs } }).catch(() => 0),
         c({ analyzedAt: null }),
         targetId ? c({ matchId: { in: noSnipeIds } }) : Promise.resolve(0),
       ]);
@@ -462,7 +426,6 @@ export class UserMatchService {
         'no-sniping': noSniping,
         'no-kills': noKills,
         'no-meta': noMeta,
-        'job-failed': jobFailed,
       };
     }
 

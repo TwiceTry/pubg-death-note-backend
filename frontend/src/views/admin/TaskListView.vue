@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>任务</h2>
-        <p class="page-sub">你触发的长任务，以及系统内部的异步分析作业</p>
+        <p class="page-sub">你触发的长任务（重建、重解析、增量更新）及其执行结果</p>
       </div>
       <button v-if="tab === 'sync'" class="btn btn-secondary" :disabled="store.loading" @click="refresh">
         {{ store.loading ? '刷新中…' : '刷新' }}
@@ -13,10 +13,8 @@
     <!-- 两类任务的语义不同：同步任务是你点的，分析队列是系统自动排的 -->
     <div class="seg">
       <button class="seg-btn" :class="{ on: tab === 'sync' }" @click="setTab('sync')">同步任务</button>
-      <button class="seg-btn" :class="{ on: tab === 'jobs' }" @click="setTab('jobs')">分析队列</button>
     </div>
 
-    <JobMonitorView v-if="tab === 'jobs'" embedded />
 
     <!-- 状态筛选：1363 条历史失败会把正常任务淹掉 -->
     <div v-if="tab === 'sync'" class="status-filter">
@@ -104,10 +102,9 @@ import { onMounted, onUnmounted, computed, watch, ref } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useFormat } from '@/composables/useFormat'
 import type { Task } from '@/api/types'
-import JobMonitorView from './JobMonitorView.vue'
 
 const store = useAdminStore()
-const tab = ref<'sync' | 'jobs'>('sync')
+const tab = ref<'sync'>('sync')
 const status = ref('all')
 const counts = ref<Record<string, number>>({})
 
@@ -130,7 +127,7 @@ function matchIdOf(t: Task): string {
   }
 }
 
-function setTab(t: 'sync' | 'jobs') {
+function setTab(t: 'sync') {
   tab.value = t
 }
 

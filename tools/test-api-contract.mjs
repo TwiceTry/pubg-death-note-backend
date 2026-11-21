@@ -34,10 +34,6 @@ const CASES = [
   { name: '名册 search=不存在', path: '/pubg/tasks/nicknames?search=zzqqxxvv', admin: true, expectEmpty: true },
   { name: '名册 changedOnly=true', path: '/pubg/tasks/nicknames?changedOnly=true', admin: true },
 
-  { name: '分析队列 默认', path: '/admin/analysis/jobs', admin: true },
-  { name: '分析队列 limit=5', path: '/admin/analysis/jobs?limit=5', admin: true },
-  { name: '分析队列 status=done', path: '/admin/analysis/jobs?status=done', admin: true },
-  { name: '分析队列 status=zzz', path: '/admin/analysis/jobs?status=zzz', admin: true },
 
   { name: '玩家对局 默认', path: '/pubg/tasks/player/andySOSOS/matches', admin: true },
   { name: '玩家对局 limit=2', path: '/pubg/tasks/player/andySOSOS/matches?limit=2', admin: true },
