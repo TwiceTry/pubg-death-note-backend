@@ -1089,3 +1089,112 @@ where: {
 | PUBG API 的协议细节 | `pubg-api.service.ts` 的注释 |
 | SPRT / Beta 先验的推导 | `core/` 各文件头部注释 |
 | 部署与运维 | `database.md §5` |
+
+---
+
+## 8. 工具链版本与待跟进
+
+### 8.1 现状（2026-11）
+
+| 工具 | 版本 | 说明 |
+|---|---|---|
+| Node | 24.18 | — |
+| NestJS | 11.1 | 12 已有，性能提升不明显，暂不升 |
+| Prisma | **7.10** | driver adapter，见 §4.4.1 |
+| better-sqlite3 | 13.2 | Prisma adapter 的底层驱动 |
+| Vite | **8.3** | 构建 4.77s → 0.91s |
+| Vue | 3.5 | — |
+| TypeScript | **5.9** | 前后端同版本，**暂不升 7**，见 8.2 |
+
+### 8.2 TypeScript 7：后端能用，前端不能（2026-11 实测）
+
+**TS 7.0（2026-07）把编译器重写成 Go**，`typescript` 包结构变成：
+
+```
+lib/tsc.js          609 字节的 launcher（process.execve 到 Go 二进制）
+lib/version.cjs     只导出 { version, versionMajorMinor }
+@typescript/typescript-linux-x64/lib/tsc
+                    23MB 静态链接 Go 可执行文件（stripped）
+```
+
+**后端可以升**（实测 0 错误，产物可用，服务正常启动）：
+
+| | TS 5.9 | TS 7.0 |
+|---|---:|---:|
+| `tsc --noEmit` | 2.82s | **0.40s**（7×） |
+| `tsc`（含 emit） | 2.8s | 0.86s |
+
+需要改 5 处：
+
+```
+① baseUrl 被移除          → 删掉（本项目未用 paths 别名）
+② moduleResolution: node 被移除 → 改 "bundler"
+③ useUnknownInCatchVariables 默认变了 → 显式 false（18 个 catch 报错）
+④ rootDir 推断变了         → 产物从 dist/ 变 dist/src/，必须显式 "./src"
+⑤ this 推断更严格          → 装饰器里 this.taskService 报错，显式标注 this: TaskHost
+```
+
+**前端不能升**——`vue-tsc` 的整个架构依赖「读 TS 源码正则替换」：
+
+```js
+// @volar/typescript/lib/quickstart/runTsc.js
+let tsc = fs.readFileSync(tscPath, 'utf8')
+tsc = replace(tsc, /function createProgram\(.+\) {/,
+  `var createProgram = require(proxyApiPath).proxyCreateProgram(`)
+```
+
+TS 7 的 `tsc.js` 是 ELF 字节，正则匹配不到。`@volar/typescript` 的 peer 也明确写着
+`"typescript": "<7"`。
+
+### 8.3 跟进项：`@vue/content-mapper`
+
+**TS 7.1（2026-10-20 beta，11-24 stable）换了方案**：不再让外部工具劫持 tsc，
+而是让 tsc 自己去加载框架的 mapper。
+
+```json
+{ "contentMappers": [{ "package": "@vue/content-mapper", "extensions": [".vue"] }] }
+```
+
+```bash
+tsc --noEmit --runExternalCode      # 显式允许执行 mapper
+```
+
+**2026-11-22 实测**（`typescript@7.1.0-beta` + `@vue/content-mapper@4.0.0-alpha.3`）：
+
+| 方案 | 错误数 | 耗时 |
+|---|---:|---:|
+| `vue-tsc` + TS 5.9 | 0 | 5.61s |
+| `tsc` + TS 7.1 + content mapper | **47（全误报）** | **2.11s** |
+
+速度 2.6×，且**确实在检查 `.vue`**（能报出组件 props 类型错误）。但 alpha 版对
+`VNodeProps & AllowedComponentProps & ComponentCustomProps` 处理不完整，误报集中在：
+
+```
+37 个  'onClick' does not exist      ← 事件监听
+ 6 个  'title' does not exist        ← HTML 透传属性
+ 4 个  自定义 props（desc / nickname / onQueryDone）
+```
+
+**结论：路径已通，等 mapper 从 alpha 到 stable。**
+
+切换条件（三条都满足才动）：
+
+1. `@vue/content-mapper` 发布 `4.0.0` stable
+2. 在本项目上误报降到 0
+3. TS 7.1 stable 的 `rootDir` / `this` / catch 变量行为确认稳定
+
+**在那之前，前端留在 TS 5.9**，后端也不单独升 —— 避免前后端 TS 版本分裂带来的
+认知负担（收益只有 2.4s）。
+
+### 8.4 顺带记录的两个事实
+
+**① `typescript` 的实际版本会漂**
+
+`package.json` 写的是 `^5.7.3`，实际装的是 5.9.3。`^` 允许 minor 漂移，
+所以「我们用的是 5.7」这种说法不可靠 —— 要用 `npm ls typescript` 看实际值。
+
+**② `useUnknownInCatchVariables` 现在是 false**
+
+因为没开 `strict`，所以 `catch (e) { e.message }` 一直在靠隐式 `any` 工作。
+如果哪天开 `strict`，会一次性爆出 18 处 —— TS 7 只是提前把这件事暴露了。
+
