@@ -5,9 +5,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+/// Prisma 7 用 driver adapter，连接串在 `PrismaService` 里传给
+/// `PrismaBetterSqlite3({ url })`，schema 里不再需要 `url`。
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
 }
 
 // 比赛表：只要下载过一次，就永久存着，无需重复下载

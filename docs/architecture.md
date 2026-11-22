@@ -88,7 +88,8 @@ Controller      HTTP 入参校验、调用 service、返回业务数据
 Service         业务逻辑、事务边界、缓存
                  可以互相依赖（PubgModule 里 19 个 service）
      ↓
-PrismaService   数据访问。除了常规 ORM，还封装了 rawQuery / rawExecute
+PrismaService   数据访问（Prisma 7 + better-sqlite3 adapter）。
+                除了常规 ORM，还封装了 rawQuery / rawExecute
 ```
 
 ### 1.1 响应格式统一在中间件
@@ -740,16 +741,42 @@ logs/task-*.log              任务日志
 ### 4.4.1 SQLite 连接与 PRAGMA
 
 ```ts
-new PrismaClient({
-  datasourceUrl: `${DATABASE_URL}?connection_limit=1`,   // 强制单连接
-  transactionOptions: { maxWait: 15000, timeout: 60000 },
-});
+const adapter = new PrismaBetterSqlite3({ url });
+new PrismaClient({ adapter, transactionOptions: { maxWait: 15000, timeout: 60000 } });
 ```
 
-**为什么强制单连接**：
+**Prisma 7 用 driver adapter**（升级自 5.22，2026-11）：
 
-- `PRAGMA` 是**每连接**的，连接池里只有被设置到的那条生效
-- SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争
+查询直接走 better-sqlite3 的 native binding，不再经过 Rust query engine。
+
+实测（608MB 库）：
+
+| 查询 | 5.22（Rust） | 7.10（adapter） | 提升 |
+|---|---:|---:|---:|
+| `match.count()` | 1.90ms | 0.45ms | 4.2× |
+| `userMatch.findMany(3700行)` | 13.5ms | 4.5ms | 3.0× |
+| `killEvent.groupBy` | 61.5ms | 47.4ms | 1.3× |
+| 40 万行 `count()` | 22.6ms | 22.6ms | 持平 |
+
+接口层冷启动实测：死亡笔记首页 516→222ms、可用日期 347→100ms。
+
+代价：冷启动 +90ms、常驻内存 +45MB（client 变纯 JS、要加载 native binding）。
+
+**不再需要 `connection_limit=1`** —— better-sqlite3 本身就是单连接同步 API，
+「PRAGMA 只对池里某条连接生效」这个问题从根上消失。
+
+**相对路径的基准变了**（踩过）：
+
+```
+DATABASE_URL=file:./dev.db 里的 ./ 
+  Prisma 5（Rust）      → 相对 prisma/ 目录
+  better-sqlite3        → 相对进程 cwd
+```
+
+直接传会打开项目根目录下不存在的 dev.db，报
+`DriverAdapterError: TableDoesNotExist`（错误信息完全没提路径）。
+`PrismaService` 里用 `resolveFileUrl()` 统一转绝对路径（按 `prisma/` 算），
+`.env` 不用改。
 
 **PRAGMA 设置本身踩过两个坑**（2026-11 修复）：
 
@@ -1062,3 +1089,112 @@ where: {
 | PUBG API 的协议细节 | `pubg-api.service.ts` 的注释 |
 | SPRT / Beta 先验的推导 | `core/` 各文件头部注释 |
 | 部署与运维 | `database.md §5` |
+
+---
+
+## 8. 工具链版本与待跟进
+
+### 8.1 现状（2026-11）
+
+| 工具 | 版本 | 说明 |
+|---|---|---|
+| Node | 24.18 | — |
+| NestJS | 11.1 | 12 已有，性能提升不明显，暂不升 |
+| Prisma | **7.10** | driver adapter，见 §4.4.1 |
+| better-sqlite3 | 13.2 | Prisma adapter 的底层驱动 |
+| Vite | **8.3** | 构建 4.77s → 0.91s |
+| Vue | 3.5 | — |
+| TypeScript | **5.9** | 前后端同版本，**暂不升 7**，见 8.2 |
+
+### 8.2 TypeScript 7：后端能用，前端不能（2026-11 实测）
+
+**TS 7.0（2026-07）把编译器重写成 Go**，`typescript` 包结构变成：
+
+```
+lib/tsc.js          609 字节的 launcher（process.execve 到 Go 二进制）
+lib/version.cjs     只导出 { version, versionMajorMinor }
+@typescript/typescript-linux-x64/lib/tsc
+                    23MB 静态链接 Go 可执行文件（stripped）
+```
+
+**后端可以升**（实测 0 错误，产物可用，服务正常启动）：
+
+| | TS 5.9 | TS 7.0 |
+|---|---:|---:|
+| `tsc --noEmit` | 2.82s | **0.40s**（7×） |
+| `tsc`（含 emit） | 2.8s | 0.86s |
+
+需要改 5 处：
+
+```
+① baseUrl 被移除          → 删掉（本项目未用 paths 别名）
+② moduleResolution: node 被移除 → 改 "bundler"
+③ useUnknownInCatchVariables 默认变了 → 显式 false（18 个 catch 报错）
+④ rootDir 推断变了         → 产物从 dist/ 变 dist/src/，必须显式 "./src"
+⑤ this 推断更严格          → 装饰器里 this.taskService 报错，显式标注 this: TaskHost
+```
+
+**前端不能升**——`vue-tsc` 的整个架构依赖「读 TS 源码正则替换」：
+
+```js
+// @volar/typescript/lib/quickstart/runTsc.js
+let tsc = fs.readFileSync(tscPath, 'utf8')
+tsc = replace(tsc, /function createProgram\(.+\) {/,
+  `var createProgram = require(proxyApiPath).proxyCreateProgram(`)
+```
+
+TS 7 的 `tsc.js` 是 ELF 字节，正则匹配不到。`@volar/typescript` 的 peer 也明确写着
+`"typescript": "<7"`。
+
+### 8.3 跟进项：`@vue/content-mapper`
+
+**TS 7.1（2026-10-20 beta，11-24 stable）换了方案**：不再让外部工具劫持 tsc，
+而是让 tsc 自己去加载框架的 mapper。
+
+```json
+{ "contentMappers": [{ "package": "@vue/content-mapper", "extensions": [".vue"] }] }
+```
+
+```bash
+tsc --noEmit --runExternalCode      # 显式允许执行 mapper
+```
+
+**2026-11-22 实测**（`typescript@7.1.0-beta` + `@vue/content-mapper@4.0.0-alpha.3`）：
+
+| 方案 | 错误数 | 耗时 |
+|---|---:|---:|
+| `vue-tsc` + TS 5.9 | 0 | 5.61s |
+| `tsc` + TS 7.1 + content mapper | **47（全误报）** | **2.11s** |
+
+速度 2.6×，且**确实在检查 `.vue`**（能报出组件 props 类型错误）。但 alpha 版对
+`VNodeProps & AllowedComponentProps & ComponentCustomProps` 处理不完整，误报集中在：
+
+```
+37 个  'onClick' does not exist      ← 事件监听
+ 6 个  'title' does not exist        ← HTML 透传属性
+ 4 个  自定义 props（desc / nickname / onQueryDone）
+```
+
+**结论：路径已通，等 mapper 从 alpha 到 stable。**
+
+切换条件（三条都满足才动）：
+
+1. `@vue/content-mapper` 发布 `4.0.0` stable
+2. 在本项目上误报降到 0
+3. TS 7.1 stable 的 `rootDir` / `this` / catch 变量行为确认稳定
+
+**在那之前，前端留在 TS 5.9**，后端也不单独升 —— 避免前后端 TS 版本分裂带来的
+认知负担（收益只有 2.4s）。
+
+### 8.4 顺带记录的两个事实
+
+**① `typescript` 的实际版本会漂**
+
+`package.json` 写的是 `^5.7.3`，实际装的是 5.9.3。`^` 允许 minor 漂移，
+所以「我们用的是 5.7」这种说法不可靠 —— 要用 `npm ls typescript` 看实际值。
+
+**② `useUnknownInCatchVariables` 现在是 false**
+
+因为没开 `strict`，所以 `catch (e) { e.message }` 一直在靠隐式 `any` 工作。
+如果哪天开 `strict`，会一次性爆出 18 处 —— TS 7 只是提前把这件事暴露了。
+

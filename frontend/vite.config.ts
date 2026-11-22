@@ -2,15 +2,19 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { resolve } from 'path';
 
+// Vite 8 的原生 config loader 不再提供 `__dirname`（CJS 变量）。
+// `import.meta.dirname` 是 ESM 标准，Node 20.11+ / Vite 8 都支持。
+const rootDir = import.meta.dirname;
+
 export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src'),
+      '@': resolve(rootDir, 'src'),
     },
   },
   build: {
-    outDir: resolve(__dirname, '../public'),
+    outDir: resolve(rootDir, '../public'),
     emptyOutDir: true,
   },
   server: {
