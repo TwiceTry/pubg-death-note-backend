@@ -88,7 +88,8 @@ Controller      HTTP 入参校验、调用 service、返回业务数据
 Service         业务逻辑、事务边界、缓存
                  可以互相依赖（PubgModule 里 19 个 service）
      ↓
-PrismaService   数据访问。除了常规 ORM，还封装了 rawQuery / rawExecute
+PrismaService   数据访问（Prisma 7 + better-sqlite3 adapter）。
+                除了常规 ORM，还封装了 rawQuery / rawExecute
 ```
 
 ### 1.1 响应格式统一在中间件
@@ -740,16 +741,42 @@ logs/task-*.log              任务日志
 ### 4.4.1 SQLite 连接与 PRAGMA
 
 ```ts
-new PrismaClient({
-  datasourceUrl: `${DATABASE_URL}?connection_limit=1`,   // 强制单连接
-  transactionOptions: { maxWait: 15000, timeout: 60000 },
-});
+const adapter = new PrismaBetterSqlite3({ url });
+new PrismaClient({ adapter, transactionOptions: { maxWait: 15000, timeout: 60000 } });
 ```
 
-**为什么强制单连接**：
+**Prisma 7 用 driver adapter**（升级自 5.22，2026-11）：
 
-- `PRAGMA` 是**每连接**的，连接池里只有被设置到的那条生效
-- SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争
+查询直接走 better-sqlite3 的 native binding，不再经过 Rust query engine。
+
+实测（608MB 库）：
+
+| 查询 | 5.22（Rust） | 7.10（adapter） | 提升 |
+|---|---:|---:|---:|
+| `match.count()` | 1.90ms | 0.45ms | 4.2× |
+| `userMatch.findMany(3700行)` | 13.5ms | 4.5ms | 3.0× |
+| `killEvent.groupBy` | 61.5ms | 47.4ms | 1.3× |
+| 40 万行 `count()` | 22.6ms | 22.6ms | 持平 |
+
+接口层冷启动实测：死亡笔记首页 516→222ms、可用日期 347→100ms。
+
+代价：冷启动 +90ms、常驻内存 +45MB（client 变纯 JS、要加载 native binding）。
+
+**不再需要 `connection_limit=1`** —— better-sqlite3 本身就是单连接同步 API，
+「PRAGMA 只对池里某条连接生效」这个问题从根上消失。
+
+**相对路径的基准变了**（踩过）：
+
+```
+DATABASE_URL=file:./dev.db 里的 ./ 
+  Prisma 5（Rust）      → 相对 prisma/ 目录
+  better-sqlite3        → 相对进程 cwd
+```
+
+直接传会打开项目根目录下不存在的 dev.db，报
+`DriverAdapterError: TableDoesNotExist`（错误信息完全没提路径）。
+`PrismaService` 里用 `resolveFileUrl()` 统一转绝对路径（按 `prisma/` 算），
+`.env` 不用改。
 
 **PRAGMA 设置本身踩过两个坑**（2026-11 修复）：
 

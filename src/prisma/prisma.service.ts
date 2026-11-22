@@ -1,29 +1,52 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+import { isAbsolute, resolve } from 'path';
 
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly prisma: PrismaClient;
 
   constructor() {
-    // SQLite 是单写者：重解析时"击杀事件事务"与狙击分析写入会互相排队，
-    // 默认 5s 事务超时在批量重解析下会被打满（实测达 15s）。
-    // 这里把交互式事务的超时/等待放宽，避免整批任务因单场超时而失败。
+    // Prisma 7 用 driver adapter：查询直接走 better-sqlite3 的 native
+    // binding，省掉 Rust 引擎那一层。
     //
-    // 另外强制 **单连接**（connection_limit=1）：
-    //   · PRAGMA 是每连接的，连接池里只有被设置到的那条生效 ——
-    //     实测池内连接仍是 busy_timeout=5000 / synchronous=FULL(2)，
-    //     而代码里设的是 NORMAL(1)；
-    //   · SQLite 本身就是单写者，多连接带不来并发收益，只增加锁竞争；
-    //   · 直接后果是批量重解析时间歇抛 `$queryRawUnsafe ... Code: N/A`，
-    //     失败阶段还随机漂移（ensureTarget / detector 都有），
-    //     因为报错来自"等锁超时"而不是某条具体 SQL。
-    const base = process.env.DATABASE_URL || 'file:./dev.db';
-    const sep = base.includes('?') ? '&' : '?';
-    const url = base.includes('connection_limit=') ? base : `${base}${sep}connection_limit=1`;
+    // 实测（608MB 库，同一批查询）：
+    //   match.count()                1.90ms → 0.45ms   (4.2×)
+    //   userMatch.findMany(3700行)   13.5ms → 4.5ms    (3.0×)
+    //   killEvent.groupBy            61.5ms → 47.4ms   (1.3×)
+    //   40 万行 count                 22.6ms → 22.6ms  (持平，瓶颈在 SQL 本身)
+    //
+    // 代价：冷启动 +90ms（client 是纯 JS，代码量大；better-sqlite3 要加载
+    // native binding）、常驻内存 +45MB。对长跑服务，查询收益远大于此。
+    //
+    // ## 不再需要 connection_limit=1
+    //
+    // 旧版必须强制单连接，因为 PRAGMA 是每连接的，连接池里只有被设置到
+    // 的那条生效。现在 better-sqlite3 本身就是**单连接同步 API**，
+    // 池不存在了，这个问题从根上消失。
+    //
+    // ## 事务超时
+    //
+    // better-sqlite3 是同步的，不存在「等锁超时」那种模糊报错。
+    // 但批量重解析时事务可能跑很久，仍把超时放宽（测到过单场 15s）。
+    // ## 相对路径的基准变了（Prisma 5 → 7 的坑）
+    //
+    // `DATABASE_URL=file:./dev.db` 里的 `./`：
+    //   · Prisma 5（Rust 引擎）相对于 **schema 文件所在目录**（prisma/）
+    //   · better-sqlite3（adapter）相对于 **进程 cwd**
+    //
+    // 直接传进去会打开项目根目录下的 dev.db（不存在），报
+    // `DriverAdapterError: TableDoesNotExist` —— 错误信息完全没提路径。
+    //
+    // 统一解析成绝对路径：相对路径按 prisma/ 目录算（保持旧语义），
+    // 这样 .env 里的 `file:./dev.db` 不用改。
+    const raw = process.env.DATABASE_URL || 'file:./dev.db';
+    const url = raw.startsWith('file:') ? resolveFileUrl(raw) : raw;
+    const adapter = new PrismaBetterSqlite3({ url });
 
     this.prisma = new PrismaClient({
-      datasourceUrl: url,
+      adapter,
       transactionOptions: { maxWait: 15000, timeout: 60000 },
     });
   }
@@ -218,4 +241,19 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get $transaction() {
     return this.prisma.$transaction.bind(this.prisma);
   }
+}
+/**
+ * 把 `file:./xxx.db` 解析成绝对路径。
+ *
+ * Prisma 5（Rust 引擎）的相对基准是 **schema 所在目录**（`prisma/`），
+ * 而 better-sqlite3（adapter）是 **进程 cwd**。直接传进去会打开项目根目录
+ * 下的 dev.db（不存在），报 `DriverAdapterError: TableDoesNotExist` ——
+ * 错误信息里完全没提路径，非常难查。
+ *
+ * 这里保持旧语义（按 prisma/ 算），`.env` 和运维脚本都不用改。
+ */
+function resolveFileUrl(raw: string): string {
+  const p = raw.slice('file:'.length);
+  if (!p || isAbsolute(p)) return raw;
+  return `file:${resolve(process.cwd(), 'prisma', p)}`;
 }
