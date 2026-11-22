@@ -1,11 +1,7 @@
 <template>
-  <div class="tab-panel active">
-    <div class="page-head">
-      <div>
-        <h2>数据</h2>
-        <p class="page-sub">本地比赛文件入库、遥测重解析</p>
-      </div>
-    </div>
+  <div class="page">
+    <AdPageHead title="数据" />
+
 
     <!-- 同步本地数据 -->
     <div class="card">
@@ -16,7 +12,7 @@
         <!-- 一行式：说明在左、按钮在右。原来是竖排三段
              （标题 / 说明 / 按钮各占一行），一张只放一个按钮的卡片撑到 120px 高。 -->
         <div class="sync-row">
-          <p class="desc">从 game-data 目录读取本地比赛数据，同步到数据库（Match、UserMatch、KillEvent）</p>
+          
           <button class="btn btn-primary" :disabled="syncRunning" @click="doSync">开始同步</button>
         </div>
         <ProgressBar :percent="syncProgress" :visible="syncRunning" />
@@ -154,6 +150,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useI18nStore } from '@/stores/i18n'
 import {
@@ -387,14 +384,14 @@ async function doReparseAll() {
 /* ---------- 本地文件按天列表 ---------- */
 .summary {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .summary b.ok {
-  color: #047857;
+  color: var(--success);
   margin-left: 6px;
 }
 .summary b.warn {
-  color: #b91c1c;
+  color: var(--danger);
   margin-left: 6px;
 }
 .day-list {
@@ -406,7 +403,7 @@ async function doReparseAll() {
   align-items: center;
   gap: 12px;
   padding: 7px 2px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--bg-hover);
   font-size: 12.5px;
 }
 .day-row:last-child {
@@ -414,25 +411,25 @@ async function doReparseAll() {
 }
 .day-row .day {
   width: 96px;
-  color: #111827;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .day-row .cnt {
-  color: #374151;
+  color: var(--text);
   width: 60px;
 }
 .day-row .tel {
-  color: #9ca3af;
+  color: var(--text-3);
   font-size: 11.5px;
 }
 .day-row .spacer {
   flex: 1;
 }
 .day-row .db.ok {
-  color: #047857;
+  color: var(--success);
 }
 .day-row .db.miss {
-  color: #b91c1c;
+  color: var(--danger);
   font-weight: 600;
 }
 .sk-day {
@@ -441,7 +438,7 @@ async function doReparseAll() {
 .sk-bar {
   height: 11px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #f1f2f4 25%, #e6e8eb 37%, #f1f2f4 63%);
+  background: linear-gradient(90deg, var(--line) 25%, #e6e8eb 37%, var(--line) 63%);
   background-size: 400% 100%;
   animation: sk-shimmer 1.4s ease infinite;
 }
@@ -456,26 +453,26 @@ async function doReparseAll() {
   transition: background 0.12s;
 }
 .day-row:hover {
-  background: #fafbfc;
+  background: var(--bg-subtle);
 }
 .day-row.open {
-  background: #fafbfc;
+  background: var(--bg-subtle);
   border-bottom-color: transparent;
 }
 .day-row .chev {
   width: 12px;
-  color: #9ca3af;
+  color: var(--text-3);
   font-size: 10px;
   flex: none;
 }
 .day-detail {
   padding: 2px 0 8px 20px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--bg-hover);
 }
 .dd-hint {
   padding: 8px 2px;
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .file-row {
   display: flex;
@@ -483,23 +480,23 @@ async function doReparseAll() {
   gap: 12px;
   padding: 5px 2px;
   font-size: 12px;
-  color: #4b5563;
+  color: var(--text-2);
 }
 .file-row .mid {
   width: 74px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #111827;
+  color: var(--text);
 }
 .file-row .map {
   width: 74px;
 }
 .file-row .mode {
   width: 64px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .file-row .size {
   width: 62px;
-  color: #9ca3af;
+  color: var(--text-3);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -509,12 +506,12 @@ async function doReparseAll() {
 
 .file-row .when {
   width: 86px;
-  color: #6b7280;
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .file-row .players {
   width: 52px;
-  color: #6b7280;
+  color: var(--text-2);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -536,7 +533,7 @@ async function doReparseAll() {
 .stat b {
   font-size: 17px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .stat b.small {
@@ -547,11 +544,11 @@ async function doReparseAll() {
   color: #059669;
 }
 .stat b.warn {
-  color: #dc2626;
+  color: var(--danger);
 }
 .stat span {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 
 /* ---------- 筛选条 ---------- */
@@ -562,7 +559,7 @@ async function doReparseAll() {
   gap: 10px 14px;
   padding: 10px 14px;
   margin-bottom: 12px;
-  background: #fafbfc;
+  background: var(--bg-subtle);
   border: 1px solid #eceff3;
   border-radius: 10px;
   font-size: 12.5px;
@@ -571,7 +568,7 @@ async function doReparseAll() {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .dimbar .dim > span {
   white-space: nowrap;
@@ -580,34 +577,34 @@ async function doReparseAll() {
   width: 130px;
   font-size: 12.5px;
   padding: 3px 7px;
-  border: 1px solid #dfe3e8;
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #fff;
-  color: #111827;
+  background: var(--bg);
+  color: var(--text);
 }
 .dimbar .dim em {
   font-style: normal;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .dimbar .switch {
   cursor: pointer;
 }
 .dimbar .switch input {
-  accent-color: #2563eb;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .day-search {
   width: 170px;
   font-size: 12.5px;
   padding: 3px 8px;
-  border: 1px solid #dfe3e8;
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  color: #111827;
+  color: var(--text);
 }
 .dimbar .btn-link {
   background: none;
   border: none;
-  color: #2563eb;
+  color: var(--accent);
   font-size: 12.5px;
   cursor: pointer;
   padding: 0;
@@ -616,12 +613,12 @@ async function doReparseAll() {
   text-decoration: underline;
 }
 .dim-note {
-  color: #2563eb;
+  color: var(--accent);
   margin-left: auto;
 }
 .day-row .size {
   font-size: 11.5px;
-  color: #9ca3af;
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
   min-width: 56px;
 }

@@ -1,0 +1,173 @@
+/* ============================================================
+   管理端排版基线
+   ------------------------------------------------------------
+   只做三件事：字体、文档流、滚动条。
+   任何「看起来像组件」的规则都不该出现在这里 —— 那是 ui/Adm*.vue 的职责。
+   ============================================================ */
+
+.admin {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: var(--t-sm);
+  line-height: var(--lh);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+
+  /* 数字用等宽，表格里的数字才能对齐（Linear 的核心细节之一） */
+  font-variant-numeric: tabular-nums;
+}
+
+.admin h1,
+.admin h2,
+.admin h3,
+.admin h4,
+.admin p {
+  margin: 0;
+  font-weight: var(--w-normal);
+}
+
+.admin h1 {
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.015em;
+}
+
+.admin h2 {
+  font-size: var(--t-md);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+}
+
+.admin h3 {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
+}
+
+.admin a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.admin code,
+.admin .mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 滚动条：细、无轨道色，不抢视线 */
+.admin ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.admin ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.admin ::-webkit-scrollbar-thumb {
+  background: #d4d4d4;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+.admin ::-webkit-scrollbar-thumb:hover {
+  background: #a3a3a3;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+/* 尊重系统的「减少动效」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .admin *,
+  .admin *::before,
+  .admin *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- 兼容：旧页面的 .page-head / .page-sub ----------
+   有 4 个页面还在用这套结构（PlayerDetail / DataSync / DeathNoteManage / Roster）。
+   它们的标题以前靠已废弃的 admin.css 给样式，现在统一在这里给一次，
+   这样不用改 4 个文件的模板就能获得一致的字号字重。
+
+   新页面用 AdPageHead（组件自带样式），不依赖这里。
+   等全部迁移完，这条可以删。 */
+.admin .page-head h2 {
+  font-size: var(--t-lg);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.admin .page-sub {
+  margin-top: var(--s-1);
+  font-size: var(--t-xs);
+  color: var(--text-2);
+}
+
+/* ---------- 表单控件 ----------
+   管理端以前一直借客户端 client.css 的 input 样式（黑底橙边，深色主题）。
+   现在两端隔离了，这里给出管理端自己的：白底、细边框、紧凑高度。 */
+.admin input:not([type='checkbox']):not([type='radio']),
+.admin select,
+.admin textarea {
+  height: var(--ctl-h);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--t-sm);
+  transition: border-color var(--ease);
+}
+
+.admin textarea {
+  height: auto;
+  padding: var(--s-2);
+  line-height: var(--lh);
+  resize: vertical;
+}
+
+.admin input::placeholder,
+.admin textarea::placeholder {
+  color: var(--text-3);
+}
+
+.admin input:not([type='checkbox']):not([type='radio']):focus,
+.admin select:focus,
+.admin textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.admin input:disabled,
+.admin select:disabled,
+.admin textarea:disabled {
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
+/* 复选框/单选框：跟随强调色，尺寸统一 */
+.admin input[type='checkbox'],
+.admin input[type='radio'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.admin select {
+  cursor: pointer;
+}

@@ -1,31 +1,34 @@
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
+    <AdPageHead :title="nickname">
+      <template #sub>
         <router-link to="/admin/players" class="back">← 玩家</router-link>
-        <h2>{{ nickname }}</h2>
-        <p class="page-sub" v-if="meta">
-          {{ meta.total.toLocaleString() }} 场对局 · 狙击分析
-          <b :class="meta.hasSnipingTarget ? 'ok' : 'off'">{{ meta.hasSnipingTarget ? '已建立' : '未建立' }}</b>
-          · 死亡笔记
-          <b :class="meta.isGenerated ? 'ok' : 'off'">{{ meta.isGenerated ? '已生成' : '未生成' }}</b>
-        </p>
-      </div>
-      <div class="head-actions">
-        <a
-          class="btn btn-secondary"
+        <template v-if="meta">
+          <span class="sep">·</span>
+          {{ meta.total.toLocaleString() }} 场
+          <span class="sep">·</span>
+          狙击
+          <b :class="meta.hasSnipingTarget ? 'ok' : 'off'">
+            {{ meta.hasSnipingTarget ? '已建立' : '未建立' }}
+          </b>
+          <span class="sep">·</span>
+          笔记
+          <b :class="meta.isGenerated ? 'ok' : 'off'">
+            {{ meta.isGenerated ? '已生成' : '未生成' }}
+          </b>
+        </template>
+      </template>
+      <template #actions>
+        <AdButton
+          size="sm"
           :href="`/n/${encodeURIComponent(nickname)}`"
           target="_blank"
-          rel="noopener"
-          title="在新标签页打开用户端死亡笔记"
         >
-          用户端预览 ↗
-        </a>
-        <button class="btn btn-secondary" :disabled="loading" @click="reload">
-          {{ loading ? '刷新中…' : '刷新' }}
-        </button>
-      </div>
-    </div>
+          用户端 ↗
+        </AdButton>
+        <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
+      </template>
+    </AdPageHead>
 
     <!-- 筛选：直接回答"哪几场漏了解析" -->
     <div class="filters">
@@ -199,6 +202,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
 import { useRoute } from 'vue-router'
 import { fetchPlayerMatches, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
 import { useFormat } from '@/composables/useFormat'
@@ -381,92 +386,58 @@ watch(() => route.params.nickname, () => {
 <style scoped>
 .back {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-2);
   text-decoration: none;
 }
 .back:hover {
-  color: #111827;
+  color: var(--text);
 }
 .page-head h2 {
   margin: 6px 0 0;
 }
 .page-sub b.ok {
-  color: #047857;
+  color: var(--success);
 }
 .page-sub b.off {
-  color: #b91c1c;
+  color: var(--danger);
 }
 
 /* ---------- 图例 ---------- */
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  margin-bottom: 14px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  font-size: 13px;
-  color: #6b7280;
-}
-.lg-title {
-  color: #374151;
-  font-weight: 500;
-}
-.lg-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 .lg-item.dim {
   margin-left: auto;
-  color: #9ca3af;
-}
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #d1d5db;
+  color: var(--text-3);
 }
 .dot.ok {
   background: #10b981;
 }
 
 /* ---------- 表格 ---------- */
-.table-wrap {
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  overflow: hidden;
-}
 table {
   width: 100%;
   border-collapse: collapse;
 }
 thead th {
-  background: #fafbfc;
+  background: var(--bg-subtle);
   font-size: 13px;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--text-2);
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 tbody td {
   padding: 10px 12px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--bg-hover);
   font-size: 14px;
-  color: #374151;
+  color: var(--text);
   vertical-align: middle;
 }
 tbody tr:last-child td {
   border-bottom: none;
 }
 tbody tr:hover td {
-  background: #fafbfc;
+  background: var(--bg-subtle);
 }
 th.num,
 td.num {
@@ -479,148 +450,40 @@ td.mod {
   width: 76px;
   white-space: nowrap;
 }
-.time {
-  color: #6b7280;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.map {
-  color: #111827;
-}
-.mode {
-  margin-left: 6px;
-  font-size: 12px;
-  color: #9ca3af;
-}
-.win {
-  color: #b45309;
-  font-weight: 600;
-}
 .kd b.k {
-  color: #047857;
+  color: var(--success);
 }
 .kd b.d {
-  color: #b91c1c;
+  color: var(--danger);
 }
 .na {
-  color: #d1d5db;
-}
-.badge {
-  display: inline-block;
-  min-width: 26px;
-  padding: 1px 7px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  color: var(--line-strong);
 }
 .badge.has {
-  background: #ecfdf5;
-  color: #047857;
-}
-.badge.warn {
-  background: #fef2f2;
-  color: #b91c1c;
-  font-weight: 600;
+  background: #f0fdf4;
+  color: var(--success);
 }
 .badge.none {
-  color: #d1d5db;
-}
-.alarm-tip {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: #b91c1c;
+  color: var(--line-strong);
 }
 
 /* ---------- 骨架 / 空态 ---------- */
-.sk-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sk-row {
-  padding: 14px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-}
-.sk-bar {
-  height: 11px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #f1f2f4 25%, #e6e8eb 37%, #f1f2f4 63%);
-  background-size: 400% 100%;
-  animation: sk-shimmer 1.4s ease infinite;
-}
 @keyframes sk-shimmer {
   0% { background-position: 100% 50%; }
   100% { background-position: 0 50%; }
 }
-.empty {
-  padding: 54px 20px;
-  text-align: center;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-}
-.empty-title {
-  font-size: 14px;
-  color: #374151;
-}
-.empty-sub {
-  margin-top: 5px;
-  font-size: 13px;
-  color: #9ca3af;
-}
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 14px;
-  border-top: 1px solid #f3f4f6;
-}
-.page-info {
-  font-size: 13px;
-  color: #6b7280;
-}
 
 /* 筛选条 */
-.filters {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  margin-bottom: 14px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-}
 .filters .spacer {
   flex: 1;
 }
 .filters .hint {
   font-size: 12px;
-  color: #9ca3af;
-}
-.chip {
-  background: transparent;
-  border: 1px solid #e5e7eb;
-  border-radius: 20px;
-  color: #4b5563;
-  font-size: 13px;
-  padding: 3px 11px;
-  cursor: pointer;
-  transition: all 0.15s;
+  color: var(--text-3);
 }
 .chip:hover {
-  border-color: #9ca3af;
-  background: #fafbfc;
-}
-.chip.on {
-  background: #111827;
-  border-color: #111827;
-  color: #fff;
+  border-color: var(--text-3);
+  background: var(--bg-subtle);
 }
 .chip em {
   font-style: normal;
@@ -630,94 +493,26 @@ td.mod {
 }
 
 /* 操作列 */
-.op-th {
-  text-align: right !important;
-  width: 82px;
-}
-.op-cell {
-  text-align: right;
-  white-space: nowrap;
-}
-.op-btn {
-  background: #fff;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  color: #374151;
-  font-size: 12px;
-  padding: 2px 8px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
 .op-btn:hover:not(:disabled) {
-  border-color: #2563eb;
-  color: #2563eb;
-  background: #eff6ff;
-}
-.op-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.arcade-tag {
-  margin-left: 5px;
-  font-size: 12px;
-  color: #6b7280;
-  background: #f3f4f6;
-  border-radius: 3px;
-  padding: 0 4px;
-  vertical-align: 1px;
-}
-.badge.skip {
-  background: #f3f4f6;
-  color: #9ca3af;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
 }
 
 /* 对局类型标签 */
-.type-tag {
-  display: inline-block;
-  font-size: 12px;
-  padding: 0 5px;
-  margin-left: 5px;
-  border-radius: 3px;
-  border: 1px solid #e5e7eb;
-  color: #6b7280;
-  white-space: nowrap;
-  vertical-align: 1px;
-}
 .type-tag.competitive {
   color: #b45309;
   border-color: #fcd34d;
-  background: #fffbeb;
-}
-.type-tag.event {
-  color: #0369a1;
-  border-color: #bae6fd;
-  background: #f0f9ff;
+  background: var(--bg)beb;
 }
 .type-tag.arcade,
-.type-tag.muted {
-  color: #6b7280;
-  border-style: dashed;
-}
 
 /* 维度筛选条 */
-.dimbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-  padding: 10px 14px;
-  margin-bottom: 12px;
-  background: #fafbfc;
-  border: 1px solid #eceff3;
-  border-radius: 10px;
-  font-size: 13px;
-}
 .dimbar .dim {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #6b7280;
+  color: var(--text-2);
 }
 .dimbar .dim > span {
   white-space: nowrap;
@@ -726,10 +521,10 @@ td.mod {
 .dimbar select {
   font-size: 13px;
   padding: 3px 7px;
-  border: 1px solid #dfe3e8;
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #fff;
-  color: #111827;
+  background: var(--bg);
+  color: var(--text);
 }
 .dimbar input[type='date'] {
   width: 132px;
@@ -740,20 +535,20 @@ td.mod {
 }
 .dimbar .dim em {
   font-style: normal;
-  color: #9ca3af;
+  color: var(--text-3);
 }
 .dimbar .switch {
   gap: 5px;
   cursor: pointer;
 }
 .dimbar .switch input {
-  accent-color: #2563eb;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .dimbar .btn-link {
   background: none;
   border: none;
-  color: #2563eb;
+  color: var(--accent);
   font-size: 13px;
   cursor: pointer;
   padding: 0;
@@ -761,18 +556,30 @@ td.mod {
 .dimbar .btn-link:hover {
   text-decoration: underline;
 }
-.dim-note {
-  color: #2563eb;
-  margin-left: auto;
-}
-
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .head-actions a.btn {
   text-decoration: none;
   display: inline-block;
+}
+
+/* 返回链接与状态分隔 */
+.back {
+  margin-right: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--t-xs);
+}
+.back:hover {
+  color: var(--text);
+}
+.sep {
+  margin: 0 var(--s-1);
+  color: var(--text-3);
+}
+.page-head b.ok {
+  color: var(--success);
+  font-weight: var(--w-normal);
+}
+.page-head b.off {
+  color: var(--text-3);
+  font-weight: var(--w-normal);
 }
 </style>

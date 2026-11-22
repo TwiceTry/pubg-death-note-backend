@@ -29,8 +29,8 @@ defineProps<{ title?: string; sub?: string }>()
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--adm-space-4, 16px);
-  margin-bottom: var(--adm-space-5, 20px);
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
 }
 
 .ad-page-head__main {
@@ -39,23 +39,23 @@ defineProps<{ title?: string; sub?: string }>()
 
 .ad-page-head__title {
   margin: 0 0 4px;
-  font-size: var(--adm-fs-xl, 18px);
+  font-size: var(--t-lg);
   font-weight: 600;
-  color: var(--adm-text-1, #111827);
+  color: var(--text);
   line-height: 1.35;
 }
 
 .ad-page-head__sub {
   margin: 0;
-  font-size: var(--adm-fs-sm, 13px);
-  color: var(--adm-text-3, #6b7280);
+  font-size: var(--t-sm);
+  color: var(--text-3);
   line-height: 1.6;
 }
 
 .ad-page-head__actions {
   display: flex;
   align-items: center;
-  gap: var(--adm-space-2, 8px);
+  gap: var(--s-2);
   flex-shrink: 0;
 }
 </style>

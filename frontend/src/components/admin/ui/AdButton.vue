@@ -2,7 +2,7 @@
   <component
     :is="tag"
     class="ad-btn"
-    :class="[`ad-btn--${variant}`, { 'ad-btn--sm': size === 'sm' }]"
+    :class="[`ad-btn--${variant}`, { 'ad-btn--sm': size === 'sm', 'is-pressed': pressed }]"
     :disabled="disabled || loading"
     :href="href"
     :target="href ? target : undefined"
@@ -33,6 +33,11 @@ const props = withDefaults(
     loading?: boolean
     /** 传了 href 就渲染成 <a>，用于「新标签页打开」 */
     href?: string
+    /**
+     * 「当前选中」态。用于筛选按钮组 —— 它表示的是**选中**，不是**主操作**。
+     * 用 primary（近黑实心）会让一排筛选看起来像一排主按钮。
+     */
+    pressed?: boolean
     target?: string
   }>(),
   { variant: 'default', size: 'md' },
@@ -47,14 +52,14 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: var(--adm-ctl-h, 34px);
-  padding: 0 var(--adm-space-4, 16px);
-  border: var(--adm-border, 1px solid #e5e7eb);
-  border-radius: var(--adm-radius-sm, 6px);
-  background: var(--adm-bg-card, #fff);
-  color: var(--adm-text-1, #111827);
+  height: var(--ctl-h);
+  padding: 0 var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
   font-family: inherit;
-  font-size: var(--adm-fs-md, 14px);
+  font-size: var(--t-md);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -64,7 +69,7 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
 }
 
 .ad-btn:hover:not(:disabled) {
-  background: var(--adm-bg-subtle, #fafbfc);
+  background: var(--bg-subtle);
   border-color: #d1d5db;
 }
 
@@ -74,25 +79,45 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
 }
 
 .ad-btn--sm {
-  height: var(--adm-ctl-h-sm, 28px);
+  height: var(--ctl-h-sm);
   padding: 0 10px;
-  font-size: var(--adm-fs-xs, 12px);
+  font-size: var(--t-xs);
 }
 
+/*
+ * 主按钮用近黑而不是蓝。
+ *
+ * 蓝色实心按钮在浅色界面里是最抢眼的东西，而「执行」「保存」这类动作
+ * 在管理端每天要点几十次 —— 它不该是页面的视觉中心。
+ * 近黑（--text）既明确是「主要动作」，又不会和链接、选中态（--accent）抢。
+ */
 .ad-btn--primary {
-  background: var(--adm-primary, #3b82f6);
-  border-color: var(--adm-primary, #3b82f6);
+  background: var(--text);
+  border-color: var(--text);
   color: #fff;
 }
 
 .ad-btn--primary:hover:not(:disabled) {
-  background: var(--adm-primary-hover, #2f74e0);
-  border-color: var(--adm-primary-hover, #2f74e0);
+  background: #000;
+  border-color: #000;
+}
+
+.ad-btn--primary:disabled {
+  background: var(--line);
+  border-color: var(--line);
+  color: var(--text-3);
+}
+
+.ad-btn.is-pressed {
+  background: var(--bg-sunken);
+  border-color: var(--bg-sunken);
+  color: var(--text);
+  font-weight: var(--w-medium);
 }
 
 .ad-btn--danger {
   border-color: #fecaca;
-  color: var(--adm-danger, #dc2626);
+  color: var(--danger);
 }
 
 .ad-btn--danger:hover:not(:disabled) {
@@ -103,11 +128,11 @@ const tag = computed(() => (props.href ? 'a' : 'button'))
 .ad-btn--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--adm-text-3, #6b7280);
+  color: var(--text-3);
 }
 
 .ad-btn--ghost:hover:not(:disabled) {
-  background: var(--adm-bg-hover, #f3f4f6);
+  background: var(--bg-hover);
   border-color: transparent;
 }
 

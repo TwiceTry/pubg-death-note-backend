@@ -1,99 +1,58 @@
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>任务</h2>
-        <p class="page-sub">你触发的长任务（重建、重解析、增量更新）及其执行结果</p>
-      </div>
-      <button v-if="tab === 'sync'" class="btn btn-secondary" :disabled="store.loading" @click="refresh">
-        {{ store.loading ? '刷新中…' : '刷新' }}
-      </button>
-    </div>
+    <AdPageHead title="任务">
+      <template #actions>
+        <AdButton size="sm" :loading="store.loading" @click="refresh">刷新</AdButton>
+      </template>
+    </AdPageHead>
 
-    <!-- 两类任务的语义不同：同步任务是你点的，分析队列是系统自动排的 -->
-    <div class="seg">
-      <button class="seg-btn" :class="{ on: tab === 'sync' }" @click="setTab('sync')">同步任务</button>
-    </div>
-
-
-    <!-- 状态筛选：1363 条历史失败会把正常任务淹掉 -->
-    <div v-if="tab === 'sync'" class="status-filter">
+    <!-- 状态筛选：历史失败会淹掉正常任务，所以需要快筛 -->
+    <div class="filters">
       <button
         v-for="f in statusFilters"
         :key="f.key"
-        class="sf-btn"
+        class="fbtn"
         :class="{ on: status === f.key }"
         @click="setStatus(f.key)"
       >
         {{ f.label }}
-        <em v-if="counts[f.key] != null">{{ counts[f.key] }}</em>
+        <span v-if="counts[f.key] != null" class="n">{{ counts[f.key] }}</span>
       </button>
     </div>
 
-    <!-- 加载骨架 -->
-    <div v-if="tab === 'sync' && store.loading && !store.tasks.length" class="task-list">
-      <div v-for="i in 3" :key="i" class="task-card sk-card">
-        <div class="sk sk-bar" style="width: 30%"></div>
-        <div class="sk sk-bar" style="width: 60%; margin-top: 10px"></div>
-      </div>
-    </div>
+    <AdEmpty
+      v-if="!store.tasks.length"
+      :state="store.loading ? 'loading' : 'empty'"
+      text="还没有任务记录"
+      hint="在「数据」或「玩家」页触发一次"
+    />
 
-    <div v-else-if="tab === 'sync' && !store.tasks.length" class="empty">
-      <div class="empty-icon">📋</div>
-      <div class="empty-title">还没有任务记录</div>
-      <div class="empty-sub">去「数据同步」或「死亡笔记」页触发一次任务</div>
-    </div>
+    <template v-else>
+      <ul class="rows">
+        <li v-for="task in store.tasks" :key="task.id">
+          <span class="dot" :class="task.status" aria-hidden="true" />
+          <span class="name">{{ formatTaskType(task.type) }}</span>
 
-    <div v-else-if="tab === 'sync'" class="task-list">
-      <div v-for="task in store.tasks" :key="task.id" class="task-card" :class="task.status">
-        <div class="tc-main">
-          <div class="tc-top">
-            <span class="tc-dot" :class="task.status"></span>
-            <span class="tc-name">{{ formatTaskType(task.type) }}</span>
-            <span v-if="task.status !== 'completed'" class="status" :class="task.status">
-              <span v-if="task.status === 'running'" class="pulse"></span>
-              {{ statusText(task.status) }}
-            </span>
-            <span class="tc-pct" v-if="task.status === 'running'">{{ task.progress }}%</span>
-          </div>
+          <!-- 进行中：进度条嵌在行里，而不是单独一张卡 -->
+          <span v-if="task.status === 'running'" class="prog" :title="task.progress + '%'">
+            <i :style="{ width: Math.max(task.progress, 2) + '%' }" />
+          </span>
 
-          <!-- 只有进行中的任务才需要进度条；已完成的画一条绿线纯属重复 -->
-          <div class="bar" v-if="task.status === 'running' || task.status === 'pending' || task.status === 'failed'">
-            <div class="bar-fill" :class="task.status" :style="{ width: Math.max(task.progress, 2) + '%' }"></div>
-          </div>
+          <span class="when" :title="task.createdAt">{{ shortTs(task.createdAt) }}</span>
+          <span class="dur">{{ durationText(task) }}</span>
+          <span class="hint">{{ resultHint(task) }}</span>
+          <AdTag :tone="statusTone(task.status)">{{ statusText(task.status) }}</AdTag>
+        </li>
+      </ul>
 
-          <div class="tc-meta">
-            <span>{{ shortTs(task.createdAt) }}</span>
-            <span class="dot">·</span>
-            <span>{{ durationText(task) }}</span>
-            <template v-if="matchIdOf(task)">
-              <span class="dot">·</span>
-              <span class="mid" :title="matchIdOf(task)">{{ matchIdOf(task).slice(0, 8) }}</span>
-            </template>
-            <template v-if="resultHint(task)">
-              <span class="dot">·</span>
-              <span class="hint">{{ resultHint(task) }}</span>
-            </template>
-          </div>
-        </div>
-      </div>
-
-      <div class="pagination" v-if="store.taskTotalPages > 1">
-        <button class="btn btn-secondary" :disabled="store.taskPage <= 1" @click="changePage(-1)">
-          上一页
-        </button>
-        <span class="page-info">
-          第 {{ store.taskPage }} / {{ store.taskTotalPages }} 页 · 共 {{ store.taskTotal }} 条
-        </span>
-        <button
-          class="btn btn-secondary"
-          :disabled="store.taskPage >= store.taskTotalPages"
-          @click="changePage(1)"
-        >
+      <div v-if="store.taskTotalPages > 1" class="pager">
+        <AdButton size="sm" :disabled="store.taskPage <= 1" @click="changePage(-1)">上一页</AdButton>
+        <span>{{ store.taskPage }} / {{ store.taskTotalPages }} · {{ store.taskTotal }} 条</span>
+        <AdButton size="sm" :disabled="store.taskPage >= store.taskTotalPages" @click="changePage(1)">
           下一页
-        </button>
+        </AdButton>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -102,9 +61,12 @@ import { onMounted, onUnmounted, computed, watch, ref } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useFormat } from '@/composables/useFormat'
 import type { Task } from '@/api/types'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
 
 const store = useAdminStore()
-const tab = ref<'sync'>('sync')
 const status = ref('all')
 const counts = ref<Record<string, number>>({})
 
@@ -115,21 +77,6 @@ const statusFilters = [
   { key: 'failed', label: '失败' },
 ]
 
-/** 从 result 里取 matchId（单场重解析任务才有） */
-function matchIdOf(t: Task): string {
-  const r = (t as any).result
-  if (!r) return ''
-  try {
-    const o = typeof r === 'string' ? JSON.parse(r) : r
-    return typeof o?.matchId === 'string' ? o.matchId : ''
-  } catch {
-    return ''
-  }
-}
-
-function setTab(t: 'sync') {
-  tab.value = t
-}
 
 function setStatus(k: string) {
   status.value = k
@@ -158,6 +105,15 @@ function shortTs(v: string) {
 function statusText(s: string) {
   return STATUS_TEXT[s] || s
 }
+
+const STATUS_TONE: Record<string, 'ok' | 'bad' | 'warn' | 'info' | 'muted'> = {
+  completed: 'ok',
+  failed: 'bad',
+  running: 'info',
+  pending: 'warn',
+  cancelled: 'muted',
+}
+const statusTone = (s: string) => STATUS_TONE[s] || 'muted'
 
 /** 耗时：已完成看总时长，进行中看到现在为止 */
 function durationText(t: Task) {
@@ -252,302 +208,46 @@ onUnmounted(() => {
 .page {
   display: flex;
   flex-direction: column;
-  /* 顶栏 + 内边距 + 底部留白：让列表自己滚，整页不滚 */
-  max-height: calc(100vh - 128px);
-}
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.page-head h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: #111827;
-}
-.page-sub {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: #6b7280;
+  gap: var(--s-4);
+  max-width: 1180px;
 }
 
-/* ---------- 任务卡 ---------- */
-.task-list {
-  display: flex;
-  flex-direction: column;
-  /* 8px 太紧，卡片像一条条横条；页面里其他卡片间距是 14px */
-  gap: 12px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-.task-card {
-  background: #fff;
-  border: 1px solid #e3e5e9;
-  border-radius: 10px;
-  padding: 9px 14px;
-  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-.task-card:hover {
-  border-color: #d1d5db;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-.task-card.running {
-  border-left: 3px solid #3b82f6;
-}
-.task-card.failed {
-  border-left: 3px solid #ef4444;
-}
-.tc-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.tc-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: #d1d5db;
-}
-.tc-dot.completed {
-  background: #10b981;
-}
-.tc-dot.running {
-  background: #3b82f6;
-  animation: pulse 1.2s ease-in-out infinite;
-}
-.tc-dot.failed {
-  background: #ef4444;
-}
-.tc-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: #111827;
-}
-.tc-pct {
-  margin-left: auto;
-  font-size: 12.5px;
-  color: #6b7280;
+/* ---------- 筛选 ---------- */
+
+
+
+.fbtn .n {
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.tc-pct.done {
-  color: #059669;
-}
 
-.status {
-  display: inline-flex;
+/* ---------- 行 ---------- */
+
+.rows li {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  padding: 1px 8px;
-  border-radius: 20px;
-  font-weight: 500;
-}
-.status.pending {
-  background: #f3f4f6;
-  color: #4b5563;
-}
-.status.running {
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-.status.completed {
-  background: #ecfdf5;
-  color: #047857;
-}
-.status.failed {
-  background: #fef2f2;
-  color: #b91c1c;
-}
-.status.cancelled {
-  background: #f3f4f6;
-  color: #6b7280;
-}
-.pulse {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #3b82f6;
-  animation: pulse 1.2s ease-in-out infinite;
-}
-@keyframes pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(0.8); }
+  gap: var(--s-3);
+  height: var(--row-h);
+  border-bottom: 1px solid var(--line);
 }
 
-/* ---------- 进度条 ---------- */
-.bar {
-  margin-top: 7px;
-  height: 4px;
-  background: #f3f4f6;
-  border-radius: 2px;
-  overflow: hidden;
+.rows li:last-child {
+  border-bottom: none;
 }
-.bar-fill {
+.dot.completed {
+  background: var(--success);
+}
+.dot.failed {
+  background: var(--danger);
+}
+
+/* 进度条嵌在行内：宽 64px，不抢主信息的视线 */
+.prog i {
+  display: block;
   height: 100%;
-  border-radius: 2px;
-  background: #9ca3af;
-  transition: width 0.4s ease;
-}
-.bar-fill.running {
-  background: linear-gradient(90deg, #3b82f6, #60a5fa);
-}
-.bar-fill.completed {
-  background: #10b981;
-}
-.bar-fill.failed {
-  background: #ef4444;
-}
-
-.tc-meta {
-  margin-top: 5px;
-  font-size: 12px;
-  color: #9ca3af;
-}
-.tc-meta .dot {
-  margin: 0 6px;
-  color: #d1d5db;
-}
-.tc-meta .hint {
-  color: #6b7280;
-}
-
-/* ---------- 空态 ---------- */
-.empty {
-  padding: 56px 20px;
-  text-align: center;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-}
-.empty-icon {
-  font-size: 26px;
-  opacity: 0.5;
-  margin-bottom: 10px;
-}
-.empty-title {
-  font-size: 14px;
-  color: #374151;
-  margin-bottom: 5px;
-}
-.empty-sub {
-  font-size: 12.5px;
-  color: #9ca3af;
-}
-
-/* ---------- 骨架 ---------- */
-.sk-card {
-  padding: 16px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-}
-.sk-bar {
-  height: 12px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #f1f2f4 25%, #e6e8eb 37%, #f1f2f4 63%);
-  background-size: 400% 100%;
-  animation: sk-shimmer 1.4s ease infinite;
-}
-@keyframes sk-shimmer {
-  0% { background-position: 100% 50%; }
-  100% { background-position: 0 50%; }
+  background: var(--accent);
+  transition: width 300ms ease;
 }
 
 /* ---------- 分页 ---------- */
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px 0 4px;
-}
-.page-info {
-  font-size: 12.5px;
-  color: #6b7280;
-}
-
-.seg {
-  display: inline-flex;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 2px;
-  background: #fff;
-  margin-bottom: 14px;
-}
-.seg-btn {
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: #6b7280;
-  font-size: 12.5px;
-  padding: 5px 14px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.seg-btn.on {
-  background: #111827;
-  color: #fff;
-}
-
-/* 细滚动条，避免默认白条在浅色里突兀 */
-.task-list::-webkit-scrollbar,
-.jobs::-webkit-scrollbar,
-.day-list::-webkit-scrollbar {
-  width: 8px;
-}
-.task-list::-webkit-scrollbar-thumb,
-.jobs::-webkit-scrollbar-thumb,
-.day-list::-webkit-scrollbar-thumb {
-  background: #e5e7eb;
-  border-radius: 4px;
-}
-.task-list::-webkit-scrollbar-thumb:hover,
-.jobs::-webkit-scrollbar-thumb:hover,
-.day-list::-webkit-scrollbar-thumb:hover {
-  background: #d1d5db;
-}
-
-/* 状态筛选 */
-.status-filter {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.sf-btn {
-  background: transparent;
-  border: 1px solid #e5e7eb;
-  border-radius: 20px;
-  color: #4b5563;
-  font-size: 12px;
-  padding: 3px 12px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.sf-btn:hover {
-  border-color: #9ca3af;
-  background: #fafbfc;
-}
-.sf-btn.on {
-  background: #111827;
-  border-color: #111827;
-  color: #fff;
-}
-.sf-btn em {
-  font-style: normal;
-  margin-left: 5px;
-  opacity: 0.6;
-}
-.tc-meta .mid {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #6b7280;
-  font-size: 11.5px;
-}
 </style>

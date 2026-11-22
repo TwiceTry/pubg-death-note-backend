@@ -1,13 +1,8 @@
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>玩家名册</h2>
-        <p class="page-sub">
-          accountId 与昵称的对应关系；改过名的会保留全部历史昵称
-        </p>
-      </div>
-      <div class="head-ops">
+    <AdPageHead title="玩家名册" desc="改过名的保留全部历史昵称">
+      <template #actions>
+        <div class="head-ops">
         <input
           v-model="search"
           class="search"
@@ -18,14 +13,15 @@
           <input v-model="changedOnly" type="checkbox" @change="reload" />
           只看改过名的
         </label>
-        <button class="btn" @click="reload">搜索</button>
-      </div>
-    </div>
+        <AdButton size="sm" @click="reload">搜索</AdButton>
+        </div>
+        </template>
+        </AdPageHead>
 
-    <div v-if="error" class="err">{{ error }}</div>
+        <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
-    <div class="card">
-      <div class="table-meta">
+        <div>
+        <div class="table-meta">
         共 <b>{{ total.toLocaleString() }}</b> 个 id
         <span v-if="loading" class="dim">查询中…</span>
       </div>
@@ -98,6 +94,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdBanner from '@/components/admin/ui/AdBanner.vue'
 import { fetchNicknameHistory, fetchRoster, type RosterRow } from '@/api/admin'
 
 const rows = ref<RosterRow[]>([])
@@ -190,13 +189,13 @@ onMounted(load)
 .search {
   width: 200px;
   padding: 7px 11px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   font-size: 13px;
   outline: none;
 }
 .search:focus {
-  border-color: #2563eb;
+  border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 .toggle {
@@ -204,144 +203,45 @@ onMounted(load)
   align-items: center;
   gap: 5px;
   font-size: 12.5px;
-  color: #4b5563;
+  color: var(--text-2);
   cursor: pointer;
   white-space: nowrap;
 }
-.table-meta {
-  padding: 11px 14px;
-  font-size: 12.5px;
-  color: #6b7280;
-  border-bottom: 1px solid #f1f2f4;
-}
 .table-meta b {
-  color: #111827;
-}
-.roster {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
+  color: var(--text);
 }
 .roster th {
   text-align: left;
   font-weight: 500;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-2);
   padding: 9px 14px;
-  background: #fafbfc;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 .roster td {
   padding: 10px 14px;
   border-bottom: 1px solid #f5f6f8;
 }
-.row:hover {
-  background: #fafbfc;
-}
 .row.changed .nick {
   font-weight: 600;
 }
-.nick {
-  color: #111827;
-}
 .tag-changed,
 .tag-current {
-  display: inline-block;
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  margin-left: 6px;
-}
-.tag-changed {
-  background: #fff7ed;
-  color: #c2410c;
-  border: 1px solid #fed7aa;
-}
-.tag-current {
-  background: #ecfdf5;
-  color: #047857;
+  background: #f0fdf4;
+  color: var(--success);
   border: 1px solid #a7f3d0;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  color: #4b5563;
-}
-.dim {
-  color: #9ca3af;
-}
-.link {
-  background: none;
-  border: none;
-  color: #2563eb;
-  font-size: 12.5px;
-  cursor: pointer;
-  padding: 0;
 }
 .link:hover {
   text-decoration: underline;
 }
 .hist-row td {
-  background: #fafbfc;
+  background: var(--bg-subtle);
   padding: 10px 14px 14px 34px;
 }
-.hist-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.hist-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-}
-.hist-nick {
-  color: #374151;
-  min-width: 120px;
-}
 .hist-item.current .hist-nick {
-  color: #111827;
+  color: var(--text);
   font-weight: 600;
-}
-.hist-time {
-  color: #9ca3af;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-}
-.hist-empty {
-  color: #9ca3af;
-  font-size: 12.5px;
-}
-.empty {
-  text-align: center;
-  color: #9ca3af;
-  padding: 30px !important;
-}
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px;
-  border-top: 1px solid #f1f2f4;
-}
-.pager-text {
-  font-size: 12.5px;
-  color: #6b7280;
-}
-.btn-sm {
-  padding: 4px 12px;
-  font-size: 12px;
-}
-.err {
-  padding: 9px 13px;
-  border-radius: 8px;
-  font-size: 13px;
-  margin-bottom: 12px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
 }
 </style>

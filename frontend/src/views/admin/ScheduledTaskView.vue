@@ -1,21 +1,17 @@
 <template>
   <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>定时任务</h2>
-        <p class="page-sub">执行计划、启停与作用范围，改完立即生效（不需要重启）</p>
-      </div>
-      <button class="btn" :disabled="loading" @click="load">刷新</button>
-    </div>
+    <AdPageHead title="定时任务">
+      <template #actions>
+        <AdButton size="sm" :loading="loading" @click="load">刷新</AdButton>
+      </template>
+    </AdPageHead>
 
-    <div v-if="error" class="err">{{ error }}</div>
-    <div v-if="notice" class="ok">{{ notice }}</div>
+    <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
+    <AdBanner v-if="notice" tone="info">{{ notice }}</AdBanner>
 
-    <div v-if="loading && !configs.length" class="card">
-      <div class="sk"></div>
-    </div>
+    <AdEmpty v-if="loading && !configs.length" state="loading" />
 
-    <div v-else class="card">
+    <div v-else class="tbl">
       <table class="sched-table">
         <thead>
           <tr>
@@ -43,34 +39,24 @@
                 <div class="scope-text">{{ scopeLabel(c) }}</div>
                 <div class="t-desc" v-if="scopeCount(c) > 0">
                   {{ scopeCount(c).toLocaleString() }} 人
-                  <template v-if="c.type === 'nickname_refresh'">
-                    ≈ {{ Math.round((scopeCount(c) / 10) * 7 / 60) }} 分钟
-                    {{
-                      scopeCount(c) > refreshBatchSize
-                        ? '· 分 ' + Math.ceil(scopeCount(c) / refreshBatchSize) + ' 轮'
-                        : '· 一次跑完'
-                    }}
-                  </template>
                 </div>
               </td>
               <td class="mono">{{ c.lastRun ? shortTs(c.lastRun) : '从未' }}</td>
               <td class="mono">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
               <td>
-                <span class="badge" :class="c.enabled ? 'on' : 'off'">
-                  {{ c.enabled ? '启用' : '停用' }}
-                </span>
-                <span v-if="c.running" class="badge running">运行中</span>
+                <AdTag :tone="c.enabled ? 'ok' : 'muted'">{{ c.enabled ? '启用' : '停用' }}</AdTag>
+                <AdTag v-if="c.running" tone="info">运行中</AdTag>
               </td>
               <td class="ops">
-                <button class="btn btn-sm" @click="toggleEdit(c)">
+                <AdButton size="sm" @click="toggleEdit(c)">
                   {{ editing === c.type ? '收起' : '配置' }}
-                </button>
-                <button class="btn btn-sm btn-primary" :disabled="c.running" @click="runNow(c)">
-                  立即执行
-                </button>
-                <button class="btn btn-sm" @click="toggleEnabled(c)">
+                </AdButton>
+                <AdButton size="sm" variant="primary" :disabled="c.running" @click="runNow(c)">
+                  执行
+                </AdButton>
+                <AdButton size="sm" @click="toggleEnabled(c)">
                   {{ c.enabled ? '停用' : '启用' }}
-                </button>
+                </AdButton>
               </td>
             </tr>
 
@@ -149,9 +135,7 @@
                   </div>
 
                   <div class="edit-actions">
-                    <button class="btn btn-primary" :disabled="saving" @click="save(c)">
-                      {{ saving ? '保存中…' : '保存' }}
-                    </button>
+                    <AdButton variant="primary" :loading="saving" @click="save(c)">保存</AdButton>
                     <button class="btn" @click="editing = ''">取消</button>
                   </div>
                 </div>
@@ -166,6 +150,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
+import AdBanner from '@/components/admin/ui/AdBanner.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
 import {
   fetchScheduledTasks,
   runScheduledTask,
@@ -393,225 +382,64 @@ onUnmounted(() => {
   font-size: 13px;
   margin-bottom: 12px;
 }
-.err {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
-}
 .ok {
-  background: #ecfdf5;
+  background: #f0fdf4;
   border: 1px solid #a7f3d0;
-  color: #047857;
-}
-
-.sched-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
+  color: var(--success);
 }
 .sched-table th {
   text-align: left;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--text-2);
   font-size: 12px;
   padding: 10px 12px;
-  border-bottom: 1px solid #e5e7eb;
-  background: #fafbfc;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-subtle);
   white-space: nowrap;
 }
 .sched-table td {
   padding: 12px;
-  border-bottom: 1px solid #f1f2f4;
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
-.main-row:hover {
-  background: #fafbfc;
-}
-.t-name {
-  font-weight: 600;
-  color: #111827;
-}
-.t-desc {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: #9ca3af;
-  line-height: 1.5;
-}
-.cron {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  background: #f3f4f6;
-  padding: 2px 7px;
-  border-radius: 4px;
-  color: #374151;
-}
-.scope-text {
-  color: #374151;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  color: #4b5563;
-}
-.badge {
-  display: inline-block;
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 10px;
-  margin-right: 5px;
-}
 .badge.on {
-  background: #ecfdf5;
-  color: #047857;
-}
-.badge.off {
-  background: #f3f4f6;
-  color: #6b7280;
+  background: #f0fdf4;
+  color: var(--success);
 }
 .badge.running {
-  background: #eff6ff;
+  background: var(--accent-bg);
   color: #1d4ed8;
-}
-.ops {
-  white-space: nowrap;
 }
 .ops .btn + .btn {
   margin-left: 6px;
 }
-.btn-sm {
-  padding: 4px 11px;
-  font-size: 12px;
-}
 
 /* 编辑区 */
 .edit-row td {
-  background: #fafbfc;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
   padding: 16px 14px 18px;
-}
-.edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 .field label {
   display: block;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-2);
   margin-bottom: 6px;
 }
-.cron-line {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.input {
-  width: 190px;
-  padding: 7px 10px;
-  border: 1px solid #d1d5db;
-  border-radius: 7px;
-  font-size: 13px;
-  outline: none;
-}
 .input:focus {
-  border-color: #2563eb;
+  border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
-.presets {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.chip {
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  padding: 4px 11px;
-  font-size: 12px;
-  color: #4b5563;
-  cursor: pointer;
-}
 .chip:hover {
-  border-color: #9ca3af;
-}
-.chip.on {
-  background: #111827;
-  border-color: #111827;
-  color: #fff;
-}
-.hint {
-  margin-top: 5px;
-  font-size: 11.5px;
-  color: #6b7280;
-}
-.radios {
-  display: flex;
-  gap: 18px;
-}
-.radio {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: #374151;
-  cursor: pointer;
-}
-.user-picker {
-  margin-top: 10px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #fff;
-  max-width: 420px;
-}
-.picker-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 11px;
-  border-bottom: 1px solid #f1f2f4;
-  font-size: 12px;
-  color: #6b7280;
-}
-.link {
-  background: none;
-  border: none;
-  color: #2563eb;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-}
-.user-list {
-  max-height: 190px;
-  overflow-y: auto;
-  padding: 6px;
-}
-.user-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 7px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
+  border-color: var(--text-3);
 }
 .user-item:hover {
-  background: #f9fafb;
-}
-.empty-mini {
-  padding: 12px;
-  text-align: center;
-  color: #9ca3af;
-  font-size: 12px;
-}
-.edit-actions {
-  display: flex;
-  gap: 8px;
+  background: var(--bg-subtle);
 }
 .sk {
   height: 120px;
   border-radius: 8px;
-  background: linear-gradient(90deg, #f3f4f6 25%, #eceef1 37%, #f3f4f6 63%);
+  background: linear-gradient(90deg, var(--bg-hover) 25%, #eceef1 37%, var(--bg-hover) 63%);
   background-size: 400% 100%;
   animation: shimmer 1.3s infinite;
 }
@@ -625,44 +453,7 @@ onUnmounted(() => {
 }
 
 /* 按类别选择 */
-.cat-picker {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 520px;
-}
-.cat-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 7px 11px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
 .cat-item:hover {
-  border-color: #9ca3af;
-}
-.cat-item.on {
-  border-color: #2563eb;
-  background: #eff6ff;
-}
-.cat-name {
-  color: #111827;
-  font-weight: 500;
-}
-.cat-size {
-  color: #2563eb;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-}
-.cat-hint {
-  color: #9ca3af;
-  font-size: 11.5px;
-  margin-left: auto;
+  border-color: var(--text-3);
 }
 </style>

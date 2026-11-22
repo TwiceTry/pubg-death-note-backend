@@ -21,23 +21,23 @@ withDefaults(defineProps<{ tone?: 'ok' | 'bad' | 'warn' | 'info' | 'muted' }>(),
   display: inline-block;
   padding: 1px 7px;
   border-radius: 4px;
-  font-size: var(--adm-fs-xs, 12px);
+  font-size: var(--t-xs);
   line-height: 1.7;
   white-space: nowrap;
 }
 
 .ad-tag--ok {
-  background: var(--adm-success-bg, #dcfce7);
+  background: #f0fdf4;
   color: #15803d;
 }
 
 .ad-tag--bad {
-  background: var(--adm-danger-bg, #fee2e2);
+  background: var(--danger-bg);
   color: #b91c1c;
 }
 
 .ad-tag--warn {
-  background: var(--adm-warn-bg, #fef3c7);
+  background: var(--warn-bg);
   color: #b45309;
 }
 
@@ -47,7 +47,7 @@ withDefaults(defineProps<{ tone?: 'ok' | 'bad' | 'warn' | 'info' | 'muted' }>(),
 }
 
 .ad-tag--muted {
-  background: var(--adm-bg-hover, #f3f4f6);
-  color: var(--adm-text-3, #6b7280);
+  background: var(--bg-hover);
+  color: var(--text-3);
 }
 </style>

@@ -1,68 +1,47 @@
 <template>
-  <div class="tab-panel active">
-    <div class="page-head">
-      <div>
-        <h2>玩家</h2>
-        <p class="page-sub">
-          新建玩家，或对已有玩家执行增量更新 / 同步本地数据 / 删除
-        </p>
-      </div>
+  <div class="page">
+    <AdPageHead title="玩家">
+      <template #actions>
+        <AdButton size="sm" @click="store.loadDeathNoteRecords()">刷新</AdButton>
+      </template>
+    </AdPageHead>
+
+    <!-- 新建：一个输入框 + 一个按钮，不需要标题（动作自明） -->
+    <div class="new-row">
+      <input v-model="nickname" placeholder="输入 PUBG 昵称" @keyup.enter="doInit" />
+      <AdButton variant="primary" :disabled="!nickname.trim()" @click="doInit">新建</AdButton>
+      <span v-if="running" class="run-tip">{{ progress }}%</span>
+      <span v-if="message" class="run-msg" :class="resultClass">{{ message }}</span>
+    </div>
+    <ProgressBar :percent="progress" :visible="running" />
+
+    <!-- 筛选 -->
+    <div class="filters">
+      <input v-model="search" class="pl-search" placeholder="搜索昵称" />
+      <button
+        v-for="f in statusFilters"
+        :key="f.key"
+        class="fbtn"
+        :class="{ on: status === f.key }"
+        @click="status = f.key"
+      >
+        {{ f.label }}
+        <span v-if="f.count !== undefined" class="n">{{ f.count }}</span>
+      </button>
+      <span class="spacer" />
+      <template v-if="selected.length">
+        <span class="sel-hint">已选 {{ selected.length }}</span>
+        <AdButton size="sm" :disabled="running" @click="syncSelected">同步本地数据</AdButton>
+      </template>
     </div>
 
-    <!-- 新建：输入框只负责新生成，其他操作都在列表行上 -->
-    <div class="card">
-      <div class="card-header">
-        <h3>新建死亡笔记</h3>
-      </div>
-      <div class="card-body">
-        <div class="new-row">
-          <input
-            type="text"
-            v-model="nickname"
-            placeholder="输入 PUBG 昵称"
-            @keyup.enter="doInit"
-          />
-          <button class="btn btn-primary" :disabled="!nickname.trim()" @click="doInit">
-            新建
-          </button>
-        </div>
-        <ProgressBar :percent="progress" :visible="running" />
-        <div class="result-box" :class="resultClass" v-if="message">{{ message }}</div>
-      </div>
-    </div>
-
-    <!-- 已生成列表 -->
-    <div class="card">
-      <div class="card-header">
-        <h3>已生成死亡笔记列表</h3>
-        <div class="head-ops">
-          <input v-model="search" class="pl-search" placeholder="搜索昵称" />
-          <button
-            v-for="f in statusFilters"
-            :key="f.key"
-            class="chip-sm"
-            :class="{ on: status === f.key }"
-            @click="status = f.key"
-          >
-            {{ f.label }}
-            <em v-if="f.count !== undefined">{{ f.count }}</em>
-          </button>
-          <span v-if="selected.length" class="sel-hint">已选 {{ selected.length }} 人</span>
-          <button
-            v-if="selected.length"
-            class="btn btn-primary btn-sm"
-            :disabled="running"
-            @click="syncSelected"
-          >
-            同步本地数据
-          </button>
-          <button class="btn btn-sm" @click="store.loadDeathNoteRecords()">刷新</button>
-        </div>
-      </div>
-      <div class="card-body">
-        <div class="empty-state" v-if="!store.deathNoteRecords.length">暂无死亡笔记记录</div>
-        <div class="empty-state" v-else-if="!filteredRecords.length">没有符合条件的玩家</div>
-        <table class="death-note-table" v-else-if="filteredRecords.length">
+    <AdEmpty
+      v-if="!store.deathNoteRecords.length"
+      text="还没有玩家"
+      hint="在上面输入昵称新建"
+    />
+    <AdEmpty v-else-if="!filteredRecords.length" text="没有符合条件的玩家" />
+    <table v-else class="dn-table">
           <thead>
             <tr>
               <th class="cb-th">
@@ -149,9 +128,7 @@
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
-    </div>
+    </table>
   </div>
 </template>
 
@@ -162,6 +139,9 @@ import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
 import { incrementalUpdate, deleteDeathNote, initDeathNotePlayer, syncLocalMatchesForUsers } from '@/api/admin'
 import ProgressBar from '@/components/ProgressBar.vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
 
 const store = useAdminStore()
 const { progress, running, result, error, start } = useTaskPolling()
@@ -327,120 +307,33 @@ onMounted(() => {
 </script>
 <style scoped>
 /* 新建行的输入框与按钮同排 */
-.new-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 4px;
-}
 .new-row input {
   flex: 1;
   max-width: 320px;
 }
 
 /* 操作列 */
-.op-th {
-  text-align: right !important;
-  width: 168px;
-}
-.op-cell {
-  text-align: right;
-  white-space: nowrap;
-}
-.op-btn {
-  background: #fff;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  color: #374151;
-  font-size: 12px;
-  padding: 3px 9px;
-  margin-left: 5px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
 .op-btn:hover:not(:disabled) {
-  border-color: #9ca3af;
-  background: #f9fafb;
-}
-.op-btn.danger {
-  color: #b91c1c;
-  border-color: #fca5a5;
+  border-color: var(--text-3);
+  background: var(--bg-subtle);
 }
 .op-btn.danger:hover:not(:disabled) {
-  background: #fef2f2;
+  background: var(--danger-bg);
   border-color: #ef4444;
 }
-.op-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.mini-progress-bar {
-  background: #9ca3af;
-}
-.time-cell {
-  white-space: nowrap;
-  color: #6b7280;
-  font-size: 12.5px;
-}
-
-.ext-link {
-  margin-left: 5px;
-  font-size: 11px;
-  color: #9ca3af;
-  text-decoration: none;
-}
 .ext-link:hover {
-  color: #2563eb;
-}
-
-.head-ops {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sel-hint {
-  font-size: 12px;
-  color: #2563eb;
+  color: var(--accent);
 }
 .cb-th,
-.cb-td {
-  width: 32px;
-  text-align: center;
-  padding-left: 12px !important;
-}
 .cb-th input,
 .cb-td input {
   cursor: pointer;
   width: 14px;
   height: 14px;
-  accent-color: #2563eb;
-}
-
-.pl-search {
-  width: 150px;
-  font-size: 12.5px;
-  padding: 3px 8px;
-  border: 1px solid #dfe3e8;
-  border-radius: 6px;
-  color: #111827;
-}
-.chip-sm {
-  background: transparent;
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  color: #4b5563;
-  font-size: 12px;
-  padding: 2px 10px;
-  cursor: pointer;
-  transition: all 0.15s;
+  accent-color: var(--accent);
 }
 .chip-sm:hover {
-  border-color: #9ca3af;
-}
-.chip-sm.on {
-  background: #111827;
-  border-color: #111827;
-  color: #fff;
+  border-color: var(--text-3);
 }
 .chip-sm em {
   font-style: normal;
@@ -453,5 +346,59 @@ a.op-btn {
   display: inline-block;
   text-decoration: none;
   line-height: 1.6;
+}
+
+/* ---------- 新版结构 ---------- */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  max-width: 1180px;
+}
+
+.new-row input {
+  width: 260px;
+}
+.run-msg.error {
+  color: var(--danger);
+}
+
+.filters .spacer {
+  flex: 1;
+}
+.fbtn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.fbtn .n {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.dn-table thead th {
+  padding: var(--s-2) var(--s-3);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--t-xs);
+  font-weight: var(--w-normal);
+  text-align: left;
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.dn-table tbody td {
+  padding: var(--s-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dn-table tbody tr:last-child td {
+  border-bottom: none;
 }
 </style>

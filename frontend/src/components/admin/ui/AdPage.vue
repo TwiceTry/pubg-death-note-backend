@@ -18,7 +18,7 @@
 .ad-page {
   display: flex;
   flex-direction: column;
-  gap: var(--adm-space-5, 20px);
+  gap: var(--s-5);
   min-width: 0;
 }
 </style>
