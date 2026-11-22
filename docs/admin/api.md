@@ -23,13 +23,91 @@ GET /pubg/tasks/overview
 ```json
 {
   "success": true,
-  "players": 2,
-  "matches": 221,
-  "targets": 2,
-  "levels": { "alarm": 2, "watch": 1, "prelim": 4 },
-  "runningTasks": 0
+  "data": {
+    "players": 3,
+    "matches": 4106,
+    "targets": 3,
+    "levels": {
+      "alarm":  { "rows": 34,  "accounts": 33  },
+      "watch":  { "rows": 150, "accounts": 150 },
+      "prelim": { "rows": 375, "accounts": 368 }
+    },
+    "runningTasks": 0
+  }
 }
 ```
+
+> **每个档位为什么有两个数**
+>
+> `sniper_suspects` 的唯一键是 `(targetId, suspectUserId)` —— 同一个账号在
+> 不同 target 下是两条独立记录。所以：
+>
+> - `rows` = **判定记录数**（同一人在多个 target 下算多条）
+> - `accounts` = **不同账号数**（去重后的真实人数）
+>
+> 界面上人数是主数字，条数放副标题。只显示一个数会让管理员误解
+> （alarm 34 条其实是 33 个人）。
+
+### 1.1.1 嫌疑人下钻（跨 target）
+
+```
+GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
+```
+
+`level` 省略或 `all` 时返回三个档位的全部。**每行带 `targetNickname`** ——
+这个列表是跨 target 的汇总，不标明归属就没法回答「为什么是他」。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": 957713,
+        "targetId": 1,
+        "targetNickname": "andySOSOS",
+        "suspectUserId": "account.b1a0753c...",
+        "nickname": "l-m_twist",
+        "level": "alarm",
+        "llr": 157.9,
+        "matches": 138,
+        "kills": 29,
+        "farKills": 10,
+        "lastSeenAt": "2026-11-21T03:55:43.000Z"
+      }
+    ],
+    "page": 1,
+    "pageSize": 50,
+    "total": 34,
+    "totalAccounts": 33
+  }
+}
+```
+
+### 1.1.2 单个玩家的嫌疑人名单
+
+```
+GET /pubg/tasks/player/:nickname/suspects?level=alarm&limit=20
+```
+
+与 1.1.1 的区别：那个是**跨 target 汇总**，这个是**单个玩家视角**。
+
+```json
+{
+  "success": true,
+  "data": {
+    "nickname": "andySOSOS",
+    "targetId": 1,
+    "items": [ { "id": 1, "nickname": "...", "level": "alarm", "llr": 157.9, "matches": 138, "kills": 29 } ],
+    "total": 533
+  }
+}
+```
+
+> `total` 是真实总数（单独 `count()`），不是 `items.length` ——
+> `items` 被 `limit` 截断过。
 
 ### 1.2 死亡笔记列表
 

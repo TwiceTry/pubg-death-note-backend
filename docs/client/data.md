@@ -211,6 +211,36 @@ kills / farKills / outOfZoneKills / suicideAfterTargets / logoutAfterTargets / d
 firstSeenAt / lastSeenAt
 ```
 
+#### 唯一键里为什么必须有 `targetId`
+
+**嫌疑人不是全局实体，而是「(目标玩家, 嫌疑人) 这一对关系」。**
+
+同一个账号在 A 的名单里可能是「高度可疑」（针对 A 有 138 场同场、29 次击杀），
+在 B 的名单里可能只是「轻度」（证据完全不同）。两行记录、两套证据、
+两个档位，**互不影响**。
+
+```
+andySOSOS ──┬─ l-m_twist   (alarm,  138 场同场)
+            └─ vghbj       (alarm,   93 场同场)
+
+vghbj     ──┬─ andySOSOS   (alarm,   93 场同场)   ← 他本人也是别人的嫌疑人
+            └─ ...
+```
+
+实测：3 个 target 共 146,173 条记录，只对应 142,862 个不同账号 ——
+3,311 个账号同时是多个 target 的嫌疑人。
+
+**这个语义贯穿三层**：
+
+| 层 | 体现 |
+|---|---|
+| 表 | `@@unique([targetId, suspectUserId])` |
+| 查询 | 客户端所有接口走 `nickname/:nickname/...` → 先取 targetId |
+| 管理端 | 概览 KPI 分「人 / 条」两个数；下钻列表每行标「属于哪个玩家」 |
+
+> 曾经管理端只显示 `count({ where: { level } })` 一个数字（34），
+> 既没说是人还是条，也无法回答「这 34 条属于谁」。
+
 **索引的坑**（踩过两次）：
 
 ```sql
