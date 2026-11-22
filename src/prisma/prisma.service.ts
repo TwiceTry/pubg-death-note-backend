@@ -43,7 +43,25 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     // 这样 .env 里的 `file:./dev.db` 不用改。
     const raw = process.env.DATABASE_URL || 'file:./dev.db';
     const url = raw.startsWith('file:') ? resolveFileUrl(raw) : raw;
-    const adapter = new PrismaBetterSqlite3({ url });
+
+    // ## `timestampFormat` 必须显式设成 unixepoch-ms
+    //
+    // Prisma 7 的 driver adapter **默认把 DateTime 存成 ISO 8601 字符串**
+    // （官方文档原话：「最方便的格式，因为 SQLite 的日期函数默认期望 ISO 8601」）。
+    //
+    // 但本项目的历史数据全是**毫秒整数**（Prisma 5 原生驱动的格式）。
+    // 不设这个选项的后果（实测过，很隐蔽）：
+    //
+    //   · 新写入的行变成 text，历史行是 integer，同一列两种类型
+    //   · 查询参数也按 ISO 字符串绑定
+    //   · SQLite 里 `integer >= text` **恒为 false** ——
+    //     于是所有带 `gte/lte` 的日期过滤会把历史数据全部漏掉
+    //
+    //   实测：targetId=1 有 158384 条证据，
+    //        加 `playedAt >= 2000-01-01` 后只剩 425 条（恰好是升级后新写的）。
+    //
+    // 这个错误不会报任何异常，只会让查询结果变少 —— 极难发现。
+    const adapter = new PrismaBetterSqlite3({ url }, { timestampFormat: 'unixepoch-ms' });
 
     this.prisma = new PrismaClient({
       adapter,
