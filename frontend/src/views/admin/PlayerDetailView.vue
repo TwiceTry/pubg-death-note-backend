@@ -26,6 +26,30 @@
       </template>
     </AdPageHead>
 
+    <!--
+      嫌疑人：**这个玩家专属的名单**。
+      数据按 target 隔离（唯一键 targetId + suspectUserId），
+      所以同一个人在这里可能是高度可疑、在别人的名单里是中度 —— 互不影响。
+      紧凑成一条，不抢对局表格的位置。
+    -->
+    <section v-if="suspectPreview.length" class="sus-strip">
+      <span class="sus-label">嫌疑人</span>
+      <span class="sus-items">
+        <button
+          v-for="s in suspectPreview"
+          :key="s.id"
+          type="button"
+          class="sus-chip"
+          :class="s.level"
+          :title="`${s.matches} 同场 · ${s.kills} 击杀 · LLR ${Math.round(s.llr)}`"
+          @click="openSuspects"
+        >
+          {{ s.nickname }}
+        </button>
+      </span>
+      <AdButton size="sm" @click="openSuspects">全部 {{ suspectTotal }}</AdButton>
+    </section>
+
     <AdCard :body-padding="false">
       <!-- 一级筛选：快捷（全部 / 未解析 / 无证据…），计数直接标在页签上 -->
       <template #head>
@@ -196,6 +220,23 @@
         </span>
       </template>
     </AdCard>
+    <!-- 完整嫌疑人名单 -->
+    <AdDrawer
+      :open="suspectsOpen"
+      :title="`${nickname} 的嫌疑人`"
+      :sub="suspectSub"
+      @close="suspectsOpen = false"
+    >
+      <AdEmpty v-if="!allSuspects.length" text="这个人还没有狙击分析结果" />
+      <ul v-else class="sus-list">
+        <li v-for="s in allSuspects" :key="s.id">
+          <span class="sus-name">{{ s.nickname }}</span>
+          <span class="sus-meta mono">{{ s.matches }} 同场 · {{ s.kills }} 击杀 · LLR {{ Math.round(s.llr) }}</span>
+          <AdTag :tone="levelTone(s.level)">{{ levelText(s.level) }}</AdTag>
+        </li>
+      </ul>
+    </AdDrawer>
+
   </AdPage>
 </template>
 
@@ -211,7 +252,8 @@ import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
 import AdTable from '@/components/admin/ui/AdTable.vue'
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
 import AdBanner from '@/components/admin/ui/AdBanner.vue'
-import { fetchPlayerMatches, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
+import AdDrawer from '@/components/admin/ui/AdDrawer.vue'
+import { fetchPlayerMatches, fetchPlayerSuspects, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
 import { useQueryFilters } from '@/composables/useQueryFilters'
 import { toast } from '@/composables/useAdminToast'
 import { conflictHint, errorText } from '@/api/errors'
@@ -436,7 +478,48 @@ async function rowReparse(matchId: string) {
   }
 }
 
-onMounted(reload)
+// ── 嫌疑人（这个玩家专属）──────────────────────────
+/**
+ * 名单按 target 隔离：同一个人在这里可能高度可疑、在别人的名单里是中度。
+ * 接口 `/tasks/player/:nickname/suspects` 内部就是按 targetId 查的。
+ */
+const suspectPreview = ref<{ id: number; nickname: string; level: string; matches: number; kills: number; llr: number }[]>([])
+const allSuspects = ref<typeof suspectPreview.value>([])
+const suspectTotal = ref(0)
+const suspectsOpen = ref(false)
+
+const LEVEL_TEXT: Record<string, string> = { alarm: '高度', watch: '中度', prelim: '轻度', normal: '普通' }
+const LEVEL_TONE: Record<string, 'bad' | 'warn' | 'info' | 'muted'> = {
+  alarm: 'bad', watch: 'warn', prelim: 'info', normal: 'muted',
+}
+const levelText = (lv: string) => LEVEL_TEXT[lv] ?? lv
+const levelTone = (lv: string) => LEVEL_TONE[lv] ?? 'muted'
+
+const suspectSub = computed(() => {
+  if (!suspectTotal.value) return ''
+  const alarm = allSuspects.value.filter((x) => x.level === 'alarm').length
+  return alarm ? `${suspectTotal.value} 个 · 其中 ${alarm} 个高度可疑` : `${suspectTotal.value} 个`
+})
+
+async function loadSuspects() {
+  const r = await fetchPlayerSuspects(nickname.value, { limit: 200 }).catch(() => null)
+  if (!r?.success) return
+  const items = (r.items || []) as typeof allSuspects.value
+  allSuspects.value = items
+  suspectTotal.value = r.total ?? items.length
+  suspectPreview.value = items.slice(0, 5)   // 已按 llr 降序
+}
+
+function openSuspects() {
+  suspectsOpen.value = true
+}
+
+
+onMounted(async () => {
+  await reload()
+  // 嫌疑人与对局列表无关（不同接口），并行加载不阻塞表格
+  void loadSuspects()
+})
 watch(
   () => route.params.nickname,
   () => {
@@ -605,5 +688,96 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
+}
+
+/* ---------- 嫌疑人条 ---------- */
+.sus-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.sus-label {
+  flex: none;
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.sus-items {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sus-chip {
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: var(--t-xs);
+  padding: 2px 9px;
+  cursor: pointer;
+  transition: border-color var(--ease), color var(--ease);
+}
+
+.sus-chip:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+
+.sus-chip.alarm {
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  color: var(--bad);
+}
+
+.sus-chip.watch {
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--warn);
+}
+
+/* ---------- 抽屉里的完整名单 ---------- */
+.sus-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sus-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.sus-list li:last-child {
+  border-bottom: none;
+}
+
+.sus-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sus-meta {
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 </style>

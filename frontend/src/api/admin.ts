@@ -95,16 +95,80 @@ export async function cancelTask(taskId: string): Promise<{ task: Task }> {
 
 // ==================== 概览 ====================
 
+/** 一个档位的两个数：判定记录数 vs 不同账号数（唯一键是 target+suspect，会重复计数） */
+export interface LevelCount {
+  /** 判定记录数（同一账号在多个 target 下算多条） */
+  rows: number
+  /** 不同账号数（去重后的真实人数） */
+  accounts: number
+}
+
 export interface OverviewStats {
   players: number
   matches: number
   targets: number
-  levels: { alarm: number; watch: number; prelim: number }
+  levels: { alarm: LevelCount; watch: LevelCount; prelim: LevelCount }
   runningTasks: number
+}
+
+/** 嫌疑人下钻列表的一行 */
+export interface SuspectRow {
+  id: number
+  targetId: number
+  /** 这个嫌疑人属于哪个被分析的玩家 */
+  targetNickname: string
+  suspectUserId: string
+  nickname: string
+  level: string
+  llr: number
+  matches: number
+  kills: number
+  farKills: number
+  lastSeenAt: string | null
+}
+
+export interface SuspectListResult {
+  items: SuspectRow[]
+  page: number
+  pageSize: number
+  total: number
+  /** 跨档位的不同账号总数 */
+  totalAccounts: number
 }
 
 export async function fetchOverview(): Promise<{ success: boolean } & OverviewStats> {
   const res = await apiFetch('/tasks/overview')
+  return pick(await res.json())
+}
+
+/** 某个玩家自己的嫌疑人名单（按 target 隔离，与其它玩家互不影响） */
+export async function fetchPlayerSuspects(
+  nickname: string,
+  params: { level?: string; limit?: number } = {},
+): Promise<{ success: boolean; nickname: string; targetId: number | null; items: any[]; total: number }> {
+  const q = new URLSearchParams()
+  if (params.level) q.set('level', params.level)
+  if (params.limit) q.set('limit', String(params.limit))
+  const res = await apiFetch(`/tasks/player/${encodeURIComponent(nickname)}/suspects?${q.toString()}`)
+  return pick(await res.json())
+}
+
+/**
+ * 跨 target 的嫌疑人列表（管理端下钻用）。
+ *
+ * 每行带 `targetNickname` —— 不标明归属的话，「这个账号为什么被判定」
+ * 就没有答案，因为同一账号在不同 target 下是两条独立记录。
+ */
+export async function fetchSuspects(params: {
+  level?: string
+  page?: number
+  limit?: number
+} = {}): Promise<{ success: boolean } & SuspectListResult> {
+  const q = new URLSearchParams()
+  if (params.level) q.set('level', params.level)
+  if (params.page) q.set('page', String(params.page))
+  if (params.limit) q.set('limit', String(params.limit))
+  const res = await apiFetch(`/tasks/suspects?${q.toString()}`)
   return pick(await res.json())
 }
 

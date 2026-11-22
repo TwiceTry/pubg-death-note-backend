@@ -17,6 +17,7 @@ import { PubgMatchService } from './pubg-match.service';
 import { PubgDeathNoteService } from './pubg-death-note.service';
 import { PubgUserService } from './pubg-user.service';
 import { UserMatchService } from './user-match.service';
+import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
@@ -36,6 +37,7 @@ export class PubgTaskController {
     private readonly pubgUserService: PubgUserService,
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
+      private readonly snipingService: SnipingService,
     private readonly logger: DualOutputLoggerService,
   ) {}
 
@@ -383,25 +385,175 @@ export class PubgTaskController {
    * 分开查要 5 个请求，管理后台首屏没必要这么碎。
    */
   @Get('overview')
-  async overview(): Promise<Record<string, any>> {
-    const prisma = (this.pubgMatchService as any).prisma;
-    const [players, matches, targets, alarm, watch, prelim, runningTasks] = await Promise.all([
-      prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
-      prisma.match.count(),
-      prisma.sniperTarget.count(),
-      prisma.sniperSuspect.count({ where: { level: 'alarm' } }),
-      prisma.sniperSuspect.count({ where: { level: 'watch' } }),
-      prisma.sniperSuspect.count({ where: { level: 'prelim' } }),
-      prisma.task.count({ where: { status: { in: ['pending', 'running'] } } }),
-    ]);
-    return this.successResponse({
-      players,
-      matches,
-      targets,
-      levels: { alarm, watch, prelim },
-      runningTasks,
-    });
-  }
+    async overview(): Promise<Record<string, any>> {
+      const prisma = (this.pubgMatchService as any).prisma;
+
+      const [players, matches, targets, runningTasks] = await Promise.all([
+        prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
+        prisma.match.count(),
+        prisma.sniperTarget.count(),
+        prisma.task.count({ where: { status: { in: ['pending', 'running'] } } }),
+      ]);
+
+      // ## 为什么每个档位要返回两个数
+      //
+      // `sniper_suspects` 的唯一键是 `(targetId, suspectUserId)` —— 同一个人
+      // 在不同 target 下是两条记录。所以 `count()` 数的是**判定记录数**，
+      // 不是**人数**：
+      //
+      //     实测 alarm  34 行 / 33 个账号
+      //          watch 150 行 / 150 个账号
+      //          prelim 375 行 / 368 个账号
+      //
+      // 「高度可疑 34」到底在说什么？界面上必须交代清楚，否则管理员会
+      // 把记录数当人数（target 越多偏差越大）。
+      const levels = await this.countSuspectLevels(prisma);
+
+      return this.successResponse({
+        players,
+        matches,
+        targets,
+        levels,
+        runningTasks,
+      });
+    }
+
+    /**
+     * 每个档位的「判定记录数」与「不同账号数」。
+     *
+     * 一条 raw SQL 拿全部（三次 count + 三次 distinct count 要 6 次往返）。
+     */
+    private async countSuspectLevels(prisma: any): Promise<Record<string, { rows: number; accounts: number }>> {
+      // 注意：这里是 `PrismaService`（包装层），raw 方法叫 `rawQuery`，不是 `$queryRawUnsafe`
+      const rows: Array<{ level: string; rows: number; accounts: number }> = await prisma.rawQuery(`
+        SELECT level,
+               COUNT(*)                        AS rows,
+               COUNT(DISTINCT suspectUserId)   AS accounts
+        FROM sniper_suspects
+        WHERE level IN ('alarm', 'watch', 'prelim')
+        GROUP BY level
+      `);
+
+      const out: Record<string, { rows: number; accounts: number }> = {
+        alarm: { rows: 0, accounts: 0 },
+        watch: { rows: 0, accounts: 0 },
+        prelim: { rows: 0, accounts: 0 },
+      };
+      for (const r of rows) {
+        out[r.level] = { rows: Number(r.rows), accounts: Number(r.accounts) };
+      }
+      return out;
+    }
+
+    /**
+     * 某个玩家（target）自己的嫌疑人名单。
+     *
+     * 与 `listSuspects` 的区别：那个是**跨 target 的汇总**（管理端概览下钻用），
+     * 这个是**单个玩家视角**——「针对他，都有谁可疑」。
+     *
+     * 数据本来就是按 target 隔离的（唯一键 `(targetId, suspectUserId)`），
+     * 所以同一个账号在两个玩家的名单里会是两条独立记录、可能档位不同。
+     */
+    @Get('player/:nickname/suspects')
+    async playerSuspects(
+      @Param('nickname') nickname: string,
+      @Query('level') level?: string,
+      @Query('limit') limit = '20',
+    ): Promise<Record<string, any>> {
+      const target = await this.snipingService.findTargetByNickname(nickname);
+      if (!target) {
+        return this.successResponse({ nickname, targetId: null, items: [], total: 0 });
+      }
+      const prisma = (this.pubgMatchService as any).prisma;
+      const where = level && level !== 'all'
+        ? { targetId: target.id, level }
+        : { targetId: target.id, level: { in: ['alarm', 'watch', 'prelim'] } };
+
+      const [rows, total] = await Promise.all([
+        this.snipingService.board(target.id, {
+          level: level && level !== 'all' ? level : undefined,
+          limit: Math.min(200, Math.max(1, Number(limit) || 20)),
+          sort: 'llr',
+        }),
+        // `board` 返回的是截断后的数组，不能用它的 length 当总数
+        prisma.sniperSuspect.count({ where }),
+      ]);
+
+      return this.successResponse({
+        nickname: target.nickname,
+        targetId: target.id,
+        items: rows,
+        total,
+      });
+    }
+
+    /**
+     * 嫌疑人下钻列表。
+     *
+     * 每行都带 `targetNickname` —— 因为这个列表是**跨 target** 的汇总，
+     * 不标明归属的话，「某个账号为什么是高度可疑」就没有答案。
+     */
+    @Get('suspects')
+    async listSuspects(
+      @Query('level') level?: string,
+      @Query('page') page = '1',
+      @Query('limit') limit = '50',
+    ): Promise<Record<string, any>> {
+      const prisma = (this.pubgMatchService as any).prisma;
+      const p = Math.max(1, Number(page) || 1);
+      const l = Math.min(200, Math.max(1, Number(limit) || 50));
+
+      const where = level && level !== 'all'
+        ? { level }
+        : { level: { in: ['alarm', 'watch', 'prelim'] } };
+
+      const [rows, total, accounts] = await Promise.all([
+        prisma.sniperSuspect.findMany({
+          where,
+          orderBy: [{ level: 'asc' }, { llr: 'desc' }],
+          skip: (p - 1) * l,
+          take: l,
+          select: {
+            id: true,
+            targetId: true,
+            suspectUserId: true,
+            nickname: true,
+            level: true,
+            llr: true,
+            matches: true,
+            kills: true,
+            farKills: true,
+            lastSeenAt: true,
+            target: { select: { nickname: true } },
+          },
+        }),
+        prisma.sniperSuspect.count({ where }),
+        prisma.rawQuery(
+          `SELECT COUNT(DISTINCT suspectUserId) n FROM sniper_suspects
+           WHERE level IN ('alarm', 'watch', 'prelim')`,
+        ),
+      ]);
+
+      return this.successResponse({
+        items: rows.map((r: any) => ({
+          id: r.id,
+          targetId: r.targetId,
+          targetNickname: r.target?.nickname ?? '',
+          suspectUserId: r.suspectUserId,
+          nickname: r.nickname,
+          level: r.level,
+          llr: Number(r.llr ?? 0),
+          matches: r.matches,
+          kills: r.kills,
+          farKills: r.farKills,
+          lastSeenAt: r.lastSeenAt,
+        })),
+        page: p,
+        pageSize: l,
+        total,
+        totalAccounts: Number(accounts?.[0]?.n ?? 0),
+      });
+    }
 
   @Get('list')
   async getAllTasks(

@@ -1,5 +1,12 @@
 <template>
-  <div class="ad-stat" :class="[`ad-stat--${tone}`, { 'ad-stat--lg': size === 'lg' }]">
+    <div
+      class="ad-stat"
+      :class="[`ad-stat--${tone}`, { 'ad-stat--lg': size === 'lg', 'ad-stat--clickable': clickable }]"
+      :role="clickable ? 'button' : undefined"
+      :tabindex="clickable ? 0 : undefined"
+      @click="clickable && $emit('click')"
+      @keydown.enter="clickable && $emit('click')"
+    >
     <span class="ad-stat__label">{{ label }}</span>
     <span class="ad-stat__value">
       <slot>{{ value ?? '—' }}</slot>
@@ -28,9 +35,13 @@ withDefaults(
     /** 数字语气：默认墨紫；danger 异常；live 进行中；ok 正常 */
     tone?: 'default' | 'danger' | 'live' | 'ok'
     size?: 'md' | 'lg'
+    /** 可点击（用于下钻）—— 会加 hover 反馈与键盘可达性 */
+    clickable?: boolean
   }>(),
   { tone: 'default', size: 'md' },
 )
+
+defineEmits<{ click: [] }>()
 </script>
 
 <style scoped>
@@ -66,6 +77,23 @@ withDefaults(
   font-size: var(--t-xs);
   color: var(--ink-3);
   line-height: 1.4;
+}
+
+.ad-stat--clickable {
+  cursor: pointer;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+  transition: background var(--ease);
+}
+
+.ad-stat--clickable:hover {
+  background: var(--hover);
+}
+
+.ad-stat--clickable:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
 }
 
 .ad-stat--danger .ad-stat__value {
