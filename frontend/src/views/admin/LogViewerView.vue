@@ -1,61 +1,58 @@
 <template>
   <AdPage>
-    <AdPageHead>
-      <template #title>日志</template>
+    <AdPageHead eyebrow="Tools" title="日志">
       <template #sub>
         按频道分文件，只读白名单频道
-        <span class="dot">·</span>
+        <span class="ad-sep">·</span>
         默认显示最后 {{ pageSize }} 行
       </template>
       <template #actions>
-        <AdButton :loading="loading" @click="reload">
-          {{ loading ? '读取中' : '刷新' }}
-        </AdButton>
+        <AdButton :loading="loading" @click="reload">{{ loading ? '读取中' : '刷新' }}</AdButton>
       </template>
     </AdPageHead>
 
     <AdCard :body-padding="false">
       <!-- 频道与筛选合在卡片头部，避免三条独立横条 -->
-      <template #head>
-        <div class="toolbar">
-          <div class="channels">
-            <AdButton
-              v-for="c in channels"
-              :key="c.channel"
-              size="sm"
-              :variant="channel === c.channel ? 'primary' : 'default'"
-              @click="pickChannel(c.channel)"
-            >
-              {{ c.label }}
-              <span class="ch-size">{{ fmtBytes(c.totalBytes) }}</span>
-            </AdButton>
-          </div>
-
-          <div class="bar">
-            <label class="field">
-              <span>日期</span>
-              <select v-model="date" @change="reload">
-                <option v-for="d in currentDates" :key="d" :value="d">{{ d }}</option>
-              </select>
-            </label>
-
-            <label class="field grow">
-              <span>搜索</span>
-              <input
-                v-model="keyword"
-                type="text"
-                placeholder="关键字过滤（大小写不敏感）"
-                @keyup.enter="reload"
-              />
-            </label>
-
-            <AdButton size="sm" @click="reload">查询</AdButton>
-            <AdButton v-if="keyword" size="sm" variant="ghost" @click="clearKeyword">清除</AdButton>
-          </div>
+      <div class="toolbar">
+        <div class="channels">
+          <AdButton
+            v-for="c in channels"
+            :key="c.channel"
+            size="sm"
+            :pressed="q.channel === c.channel"
+            @click="pickChannel(c.channel)"
+          >
+            {{ c.label }}
+            <span class="ch-size">{{ fmtBytes(c.totalBytes) }}</span>
+          </AdButton>
         </div>
-      </template>
 
-      <div class="pane" ref="paneEl">
+        <span class="ad-toolbar__spacer" />
+
+        <label class="field">
+          <span class="field__label">日期</span>
+          <select v-model="q.date" @change="reload">
+            <option v-for="d in currentDates" :key="d" :value="d">{{ d }}</option>
+          </select>
+        </label>
+
+        <label class="field grow">
+          <span class="field__label">搜索</span>
+          <input
+            v-model="keywordInput"
+            type="text"
+            placeholder="关键字过滤（大小写不敏感）"
+            @keyup.enter="reload"
+          />
+        </label>
+
+        <AdButton size="sm" @click="reload">查询</AdButton>
+        <AdButton v-if="q.q || keywordInput" size="sm" variant="ghost" @click="clearKeyword">
+          清除
+        </AdButton>
+      </div>
+
+      <div ref="paneEl" class="pane">
         <div v-if="error" class="pane-empty bad">{{ error }}</div>
         <div v-else-if="!lines.length" class="pane-empty">这一天没有 {{ currentLabel }} 日志</div>
         <template v-else>
@@ -69,12 +66,14 @@
       <template #foot>
         <span>
           共 {{ total }} 行
-          <span v-if="filteredTotal !== total" class="muted">· 原始 {{ filteredTotal }} 行</span>
-          <span class="muted">· 当前 {{ startLine + 1 }}–{{ startLine + lines.length }}</span>
+          <span v-if="filteredTotal !== total" class="ad-muted">· 原始 {{ filteredTotal }} 行</span>
+          <span class="ad-muted">· 当前 {{ startLine + 1 }}–{{ startLine + lines.length }}</span>
         </span>
         <span class="foot-actions">
           <AdButton v-if="hasMore" size="sm" :disabled="loading" @click="loadMore">加载更早</AdButton>
-          <AdButton v-if="loadedPages > 0" size="sm" :disabled="loading" @click="reload">回到最新</AdButton>
+          <AdButton v-if="loadedPages > 0" size="sm" :disabled="loading" @click="reload">
+            回到最新
+          </AdButton>
         </span>
       </template>
     </AdCard>
@@ -82,17 +81,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { fetchLogChannels, readLog, type LogChannel } from '@/api/admin'
 import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
 import AdCard from '@/components/admin/ui/AdCard.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
+import { useQueryFilters } from '@/composables/useQueryFilters'
+import { errorText } from '@/api/errors'
 
 const channels = ref<LogChannel[]>([])
-const channel = ref('app')
-const date = ref('')
-const keyword = ref('')
+
+/**
+ * 看哪个频道、哪一天、搜什么 —— 进 URL。
+ * 日志页最典型的用法就是「把这一行日志的链接发给别人」。
+ */
+const q = useQueryFilters({ channel: 'app', date: '', q: '' })
+/** 搜索框本地态：回车/查询才生效，避免每敲一个字就打一次后端（日志文件可能几十 MB） */
+const keywordInput = ref(q.q)
 
 const lines = ref<string[]>([])
 const total = ref(0)
@@ -107,34 +113,36 @@ const paneEl = ref<HTMLElement | null>(null)
 
 const pageSize = 500
 
-const currentChannel = computed(() => channels.value.find((c) => c.channel === channel.value))
+const currentChannel = computed(() => channels.value.find((c) => c.channel === q.channel))
 const currentDates = computed(() => currentChannel.value?.dates ?? [])
-const currentLabel = computed(() => currentChannel.value?.label ?? channel.value)
+const currentLabel = computed(() => currentChannel.value?.label ?? q.channel)
 
 async function loadChannels() {
   try {
     channels.value = await fetchLogChannels()
     const app = channels.value.find((c) => c.channel === 'app' && c.dates.length)
     const any = channels.value.find((c) => c.dates.length)
-    if (app) channel.value = 'app'
-    else if (any) channel.value = any.channel
-    date.value = currentDates.value[0] ?? ''
-  } catch (e: any) {
-    error.value = e?.message || '读取频道列表失败'
+    // URL 里指定的频道优先（分享链接/刷新还能落在同一个频道）
+    if (!channels.value.some((c) => c.channel === q.channel)) {
+      q.channel = app ? 'app' : (any?.channel ?? '')
+    }
+    if (!q.date) q.date = currentDates.value[0] ?? ''
+  } catch (e) {
+    error.value = errorText(e)
   }
 }
 
 async function read(offset: number, append = false) {
-  if (!channel.value) return
+  if (!q.channel) return
   loading.value = true
   error.value = ''
   try {
     const r = await readLog({
-      channel: channel.value,
-      date: date.value || undefined,
+      channel: q.channel,
+      date: q.date || undefined,
       limit: pageSize,
       offset,
-      q: keyword.value || undefined,
+      q: q.q || undefined,
     })
     total.value = r.total
     filteredTotal.value = r.totalBeforeFilter
@@ -148,8 +156,8 @@ async function read(offset: number, append = false) {
         if (paneEl.value) paneEl.value.scrollTop = paneEl.value.scrollHeight
       })
     }
-  } catch (e: any) {
-    error.value = e?.message || '读取日志失败'
+  } catch (e) {
+    error.value = errorText(e)
     if (!append) lines.value = []
   } finally {
     loading.value = false
@@ -157,7 +165,11 @@ async function read(offset: number, append = false) {
 }
 
 function reload() {
-  void read(0, false)
+  const next = keywordInput.value.trim()
+  const same = next === q.q
+  q.q = next
+  // 条件没变时 watcher 不会触发，这里补一次
+  if (same) void read(0, false)
 }
 
 function loadMore() {
@@ -165,15 +177,17 @@ function loadMore() {
 }
 
 function pickChannel(ch: string) {
-  channel.value = ch
-  date.value = currentDates.value[0] ?? ''
-  keyword.value = ''
-  reload()
+  const ch0 = channels.value.find((c) => c.channel === ch)
+  q.channel = ch
+  q.q = ''
+  keywordInput.value = ''
+  // 换频道后旧日期可能不存在，回落到该频道最新一天
+  q.date = ch0?.dates?.[0] ?? ''
 }
 
 function clearKeyword() {
-  keyword.value = ''
-  reload()
+  q.q = ''
+  keywordInput.value = ''
 }
 
 function lineClass(l: string) {
@@ -195,63 +209,128 @@ onMounted(async () => {
   await loadChannels()
   reload()
 })
+
+// 后退/前进 或地址栏改了条件
+watch(
+  () => [q.channel, q.date, q.q].join('|'),
+  (v, old) => {
+    if (v === old) return
+    reload()
+  },
+)
 </script>
 
 <style scoped>
-/* 本页特有：频道选择器、日志面板 */
-.field span {
-  white-space: nowrap;
-}
-.field select,
-.field input {
-  height: var(--adm-ctl-h-sm, 28px);
-  padding: 0 8px;
-  border: var(--adm-border, 1px solid var(--line));
-  border-radius: var(--adm-radius-sm, 6px);
-  background: var(--bg);
-  color: var(--adm-text-1, var(--text));
-  font-family: inherit;
-  font-size: var(--adm-fs-sm, 13px);
-  outline: none;
-}
-.field select:focus,
-.field input:focus {
-  border-color: var(--adm-primary, #3b82f6);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
-}
-.field.grow input {
-  width: 100%;
+/* ---------- 工具条 ---------- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
 }
 
-/* 日志正文：深底等宽，与浅色外壳形成明确分区 */
-.line:hover {
-  background: rgba(255, 255, 255, 0.04);
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
 }
+
+.ch-size {
+  color: var(--ink-3);
+  font-size: var(--t-micro);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.field__label {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.toolbar .field select,
+.toolbar .field input {
+  height: var(--ctl-h-sm);
+  font-size: var(--t-xs);
+}
+
+.toolbar .field.grow input {
+  width: 240px;
+}
+
+/* ---------- 日志正文：夜色等宽，与浅色外壳形成明确分区 ---------- */
+.pane {
+  max-height: 58vh;
+  overflow: auto;
+  background: var(--night);
+  padding: var(--s-3) 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.line {
+  display: flex;
+  gap: var(--s-3);
+  padding: 0 var(--s-4);
+}
+
+.line:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
 .ln {
-  flex: 0 0 48px;
+  flex: 0 0 52px;
   text-align: right;
-  color: var(--text-2);
+  color: var(--ink-inverse-3);
   user-select: none;
 }
+
 .tx {
   flex: 1;
+  min-width: 0;
   white-space: pre-wrap;
   word-break: break-all;
-  color: #c8ced8;
+  color: var(--ink-inverse-2);
 }
+
 .line.lv-error .tx {
-  color: #f87171;
+  color: #ff9db1;
 }
 .line.lv-warn .tx {
-  color: #fbbf24;
+  color: #f3cd7a;
 }
 .line.lv-task .tx {
-  color: #60a5fa;
+  color: var(--lime);
 }
 .line.lv-debug .tx {
-  color: var(--text-2);
+  color: var(--ink-inverse-3);
 }
+
+.pane-empty {
+  padding: var(--s-6) var(--s-4);
+  color: var(--ink-inverse-2);
+}
+
 .pane-empty.bad {
-  color: #f87171;
+  color: #ff9db1;
+}
+
+.foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 </style>

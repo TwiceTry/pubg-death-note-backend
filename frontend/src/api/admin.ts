@@ -1,5 +1,7 @@
 import { apiFetch as baseFetch } from './http'
+import { ApiError } from './errors'
 import type {
+  Task,
   TaskListResponse,
   TaskStatusResponse,
   CreateTaskResponse,
@@ -52,10 +54,43 @@ async function apiFetch(url: string, options: RequestInit = {}): Promise<Respons
   })
 
   if (res.status === 401) {
-    throw new Error('鉴权失败，请检查 Admin Token')
+    throw new ApiError('鉴权失败，请检查 Admin Token', { status: 401, code: 'UNAUTHORIZED' })
+  }
+
+  // 非 2xx 一律抛错。原来只处理 401，409 之类会被当成成功往下走，
+  // 前端只能靠 `if (!r.success)` 兜 —— 而漏掉一处就会显示「已开始」但其实没开始。
+  if (!res.ok) {
+    const body: any = await res.json().catch(() => null)
+    // 后端两种形态都要兼容：{code,message} 与 {success:false,data:{code,message}}
+    const payload = body?.code ? body : (body?.data ?? {})
+    throw new ApiError(payload?.message || body?.message || `${res.status} ${res.statusText}`, {
+      status: res.status,
+      code: payload?.code ?? 'HTTP_ERROR',
+      detail: payload?.detail ?? null,
+    })
   }
 
   return res
+}
+
+// ==================== 任务中心 ====================
+
+/**
+ * 未结束的任务（pending + running）。
+ *
+ * 管理端的每个写操作都是长任务（同步 40 分钟、重建 20 分钟），
+ * 而原来只有「按 taskId 查单个」这一个接口 —— 页面一卸载，那个
+ * setInterval 就没了，进度永远看不回来。有了它，任务中心可以跨页面常驻。
+ */
+export async function fetchActiveTasks(): Promise<{ items: Task[]; count: number }> {
+  const res = await apiFetch('/tasks/active')
+  return pick(await res.json())
+}
+
+/** 取消任务（协作式：库里立刻 cancelled，执行侧在下一个检查点停） */
+export async function cancelTask(taskId: string): Promise<{ task: Task }> {
+  const res = await apiFetch(`/tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST' })
+  return pick(await res.json())
 }
 
 // ==================== 概览 ====================
@@ -355,7 +390,18 @@ async function scheduledFetch(url: string, options: RequestInit = {}): Promise<R
       ...options.headers,
     },
   })
-  if (res.status === 401) throw new Error('鉴权失败，请检查 Admin Token')
+  if (res.status === 401) {
+    throw new ApiError('鉴权失败，请检查 Admin Token', { status: 401, code: 'UNAUTHORIZED' })
+  }
+  if (!res.ok) {
+    const body: any = await res.json().catch(() => null)
+    const payload = body?.code ? body : (body?.data ?? {})
+    throw new ApiError(payload?.message || body?.message || `${res.status} ${res.statusText}`, {
+      status: res.status,
+      code: payload?.code ?? 'HTTP_ERROR',
+      detail: payload?.detail ?? null,
+    })
+  }
   return res
 }
 

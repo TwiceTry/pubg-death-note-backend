@@ -727,7 +727,10 @@ export class PubgMatchService {
         this.logger.warn(`Failed to sync match ${matchId}: ${error.message}`);
       } finally {
         processedMatches++;
-        await getCurrentTaskContext()?.updateProgress(Math.round((processedMatches / totalMatches) * 100));
+        await getCurrentTaskContext()?.updateProgress(
+          Math.round((processedMatches / totalMatches) * 100),
+          { phase: '同步比赛文件', done: processedMatches, total: totalMatches },
+        );
 
         if (processedMatches % 10 === 0) {
           await new Promise(resolve => setTimeout(resolve, 50));
@@ -962,7 +965,11 @@ export class PubgMatchService {
         }
         const ctx = getCurrentTaskContext();
         if (ctx && processed % 5 === 0) {
-          await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100));
+          await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100), {
+            phase: '重建狙击分析',
+            done: processed,
+            total: matchIds.length,
+          });
         }
         if (processed % 500 === 0) {
           await this.sniping.flushAllStates().catch(() => undefined);
@@ -1490,7 +1497,10 @@ export class PubgMatchService {
       }
 
       processedMatches++;
-      await getCurrentTaskContext()?.updateProgress(Math.round((processedMatches / totalMatches) * 100));
+      await getCurrentTaskContext()?.updateProgress(
+        Math.round((processedMatches / totalMatches) * 100),
+        { phase: '重解析遥测', done: processedMatches, total: totalMatches },
+      );
     }
 
     return { totalMatches, processedMatches, successMatches, failedMatches };

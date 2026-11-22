@@ -48,8 +48,13 @@ export interface TaskContext {
   /**
    * 更新任务进度
    * @param progress 进度百分比，范围 0-100
+   * @param detail 可选阶段明细：`{ phase: '解析比赛', done: 120, total: 3917 }`。
+   *               只让前端能回答「在做什么 / 到第几个」，不进库。
    */
-  updateProgress: (progress: number) => Promise<void>;
+  updateProgress: (
+    progress: number,
+    detail?: { phase: string; done?: number; total?: number },
+  ) => Promise<void>;
 
   /**
    * AbortSignal 实例
@@ -244,8 +249,11 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
       // 构建任务上下文
       const context: TaskContext = {
         taskId,
-        updateProgress: async (progress: number) => {
-          await taskService.setTaskRunning(taskId, progress);
+        updateProgress: async (progress, detail) => {
+          // 用 updateProgress 而不是 setTaskRunning：状态已经在 executeTask 里
+          // 置成 running 了，这里再写一次状态是多余的 UPDATE，
+          // 但会额外触发一次 cancelled 检查（保留在 updateProgress 内部）。
+          await taskService.updateProgress(taskId, progress, detail);
         },
         signal: abortController.signal,
         checkCancelled: () => {

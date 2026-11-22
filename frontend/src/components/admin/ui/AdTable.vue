@@ -36,8 +36,9 @@
  *   ① 声明式：:columns 给表头，行内容用默认插槽（<tr>）
  *   ② 手写表头：不给 columns，用 #head 插槽
  *
- * 原来各页面自己写 thead th / tbody td 的 padding 与字号，
- * 表头有 11.5px/600 的、也有 13px/500 的，行高从 32 到 40 不等。
+ * 表头是 Sentry 的微标签：10px / 600 / 0.08em 字距 / 灰字 / 浅底。
+ * 它比正文小两档，所以扫列时先看到数据、再回头找列名 —— 这正是
+ * 密集表格需要的顺序（反过来会变成一排小标题压着数据）。
  */
 withDefaults(
   defineProps<{
@@ -60,27 +61,31 @@ withDefaults(
 .ad-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--t-md);
+  font-size: var(--t-sm);
 }
 
 .ad-table :deep(th) {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 10px 12px;
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--line);
-  color: var(--text-3);
-  font-size: var(--t-sm);
-  font-weight: 500;
+  height: 34px;
+  padding: 0 var(--s-3);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--ink-3);
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
   text-align: left;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .ad-table :deep(td) {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--bg-hover);
-  color: var(--text-2);
+  height: var(--row-h);
+  padding: 6px var(--s-3);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--ink);
   vertical-align: middle;
 }
 
@@ -89,7 +94,7 @@ withDefaults(
 }
 
 .ad-table :deep(tbody tr:hover td) {
-  background: var(--bg-subtle);
+  background: var(--surface-2);
 }
 
 .ad-table :deep(.ad-table__cell--num) {
@@ -97,10 +102,18 @@ withDefaults(
   font-variant-numeric: tabular-nums;
 }
 
+/* 行内次要信息：同一格里的第二行 */
+.ad-table :deep(.ad-table__sub) {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
 .ad-table__empty {
-  padding: 32px 0;
+  padding: var(--s-8) var(--s-4);
   text-align: center;
   font-size: var(--t-sm);
-  color: var(--text-3);
+  color: var(--ink-3);
 }
 </style>

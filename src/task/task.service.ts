@@ -5,6 +5,7 @@ import { TaskType } from './task.types';
 import { safeJsonParse } from '../common/safe-json';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TASK } from '../constants';
+import { taskProgress, TaskProgressDetail } from './task-progress.registry';
 
 export enum TaskStatus {
   PENDING = 'pending',
@@ -132,6 +133,11 @@ export class TaskService {
       where: { id: taskId },
       data: updateData,
     });
+
+    // 终态之后阶段明细就没意义了，立刻释放
+    if (status === TaskStatus.COMPLETED || status === TaskStatus.FAILED || status === TaskStatus.CANCELLED) {
+      taskProgress.clear(taskId);
+    }
   }
 
   /**
@@ -178,17 +184,30 @@ export class TaskService {
   }
 
   /**
-   * 更新任务进度
-   * @param taskId 任务ID
-   * @param progress 进度值
+   * 更新任务进度。
+   *
+   * @param detail 可选阶段明细（`phase` + `done/total`）。只写进程内注册表，
+   *               不进库 —— 它只在一秒内有意义，落库只会变成垃圾数据。
+   *               见 `task-progress.registry.ts` 的取舍说明。
    */
-  async updateProgress(taskId: string, progress: number): Promise<void> {
+  async updateProgress(
+    taskId: string,
+    progress: number,
+    detail?: { phase: string; done?: number; total?: number },
+  ): Promise<void> {
     if (await this.isTaskCancelled(taskId)) return;
+
+    if (detail) taskProgress.set(taskId, detail.phase, detail.done, detail.total);
 
     await this.prisma.task.update({
       where: { id: taskId },
       data: { progress },
     });
+  }
+
+  /** 取某个任务的阶段明细（进程内，重启后为空） */
+  getProgressDetail(taskId: string): TaskProgressDetail | null {
+    return taskProgress.get(taskId);
   }
 
   /**
@@ -205,23 +224,27 @@ export class TaskService {
   }
 
   /**
-   * 获取用户正在运行的任务
-   * @param userId 用户ID
-   * @returns 运行中的任务信息
+   * 获取用户「未结束」的任务（pending 或 running）。
+   *
+   * **必须包含 pending**：装饰器是 `createTask(PENDING)` → `setTaskRunning`，
+   * 两步之间有一个真实的时间窗（要建对象、注入上下文）。只查 RUNNING 时，
+   * 在这个窗口里双击「增量」会创建出两个任务，随后两个都跑，
+   * 同一批比赛被解析两遍。
    */
   async getRunningTask(userId: string): Promise<TaskInfo | null> {
     const task = await this.prisma.task.findFirst({
       where: {
         userId,
-        status: TaskStatus.RUNNING,
+        status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] },
       },
+      orderBy: { createdAt: 'desc' },
     });
 
     return task ? this.mapTaskToInfo(task) : null;
   }
 
   /**
-   * 取消用户所有正在运行的任务
+   * 取消用户所有未结束的任务
    * @param userId 用户ID
    * @returns 取消的任务数量
    */
@@ -229,7 +252,7 @@ export class TaskService {
     const result = await this.prisma.task.updateMany({
       where: {
         userId,
-        status: TaskStatus.RUNNING,
+        status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] },
       },
       data: {
         status: TaskStatus.CANCELLED,
@@ -237,6 +260,77 @@ export class TaskService {
       },
     });
     return result.count;
+  }
+
+  /**
+   * 所有未结束的任务（管理端「进行中任务」入口）。
+   *
+   * 前端原来只能拿着自己的 taskId 每秒轮询 `/tasks/:id`，一旦离开页面
+   * 那个 setInterval 就被销毁 —— 40 分钟的同步切个页就再也看不到进度。
+   * 有了这个接口，任务中心可以跨页面常驻。
+   *
+   * 附带进程内的阶段明细（`phase / done / total`），以及「心跳是否已经陈旧」，
+   * 让前端能区分「在跑」和「卡住但还没到超时阈值」。
+   */
+  async getActiveTasks(): Promise<Array<TaskInfo & {
+    phase?: string;
+    done?: number;
+    total?: number;
+    elapsedMs: number;
+    heartbeatAgeMs: number | null;
+  }>> {
+    const tasks = await this.prisma.task.findMany({
+      where: { status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] } },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+    });
+
+    const now = Date.now();
+    return tasks.map((task) => {
+      const info = this.mapTaskToInfo(task);
+      const detail = taskProgress.get(task.id);
+      const startedAt = task.startedAt ?? task.createdAt;
+      const heartbeat = task.heartbeat ? new Date(task.heartbeat).getTime() : null;
+      return {
+        ...info,
+        phase: detail?.phase,
+        done: detail?.done,
+        total: detail?.total,
+        elapsedMs: Math.max(0, now - new Date(startedAt).getTime()),
+        heartbeatAgeMs: heartbeat === null ? null : Math.max(0, now - heartbeat),
+      };
+    });
+  }
+
+  /**
+   * 请求取消一个任务。
+   *
+   * 只是把库里状态改成 `cancelled`，真正的停止由执行侧完成：
+   *   · 装饰器每秒轮询一次 `isTaskCancelled` → `AbortController.abort()`
+   *   · 业务循环里 `getCurrentTaskContext().checkCancelled()` 抛 AbortError
+   *   · `executeTask` 捕获后看到已是 cancelled，就不再写结果
+   *
+   * 因此取消是**协作式**的：正在跑的那一场会跑完，下一场开始前停下。
+   */
+  async requestCancel(taskId: string): Promise<
+    | { ok: true; task: TaskInfo }
+    | { ok: false; reason: 'not_found' | 'already_finished'; task?: TaskInfo }
+  > {
+    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+    if (!task) return { ok: false, reason: 'not_found' };
+
+    const info = this.mapTaskToInfo(task);
+    if (task.status !== TaskStatus.PENDING && task.status !== TaskStatus.RUNNING) {
+      return { ok: false, reason: 'already_finished', task: info };
+    }
+
+    const updated = await this.prisma.task.update({
+      where: { id: taskId },
+      data: { status: TaskStatus.CANCELLED, completedAt: new Date() },
+    });
+    taskProgress.clear(taskId);
+    this.logger.task(`Task ${taskId} cancelled by admin request`);
+    return { ok: true, task: this.mapTaskToInfo(updated) };
   }
 
   /**
@@ -376,6 +470,10 @@ export class TaskService {
    * @param result 结果数据
    */
   async setTaskResult(taskId: string, result: TaskResult): Promise<void> {
+    // 成功路径直接改库（不走 updateTaskStatus，要整块写 result），
+    // 阶段明细得在这里单独释放，否则会一直留到进程重启。
+    taskProgress.clear(taskId);
+
     if (result.success) {
       await this.prisma.task.update({
         where: { id: taskId },

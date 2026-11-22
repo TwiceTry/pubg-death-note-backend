@@ -17,8 +17,8 @@
  * 刻意不做「可关闭」：能关的提示 90% 会被关掉然后忘掉。
  * 状态消失时提示自然消失（比如配好 token 后警告条就不在了）。
  *
- * 视觉上用左侧 2px 竖条承载语气，而不是整块浅色底 —— 浅色底在
- * 密集的表格页面里会显得很重。
+ * 视觉上由左侧 3px 竖条承载语气 + 极浅底色，而不是整块饱和色：
+ * 密集表格页里饱和色块会变成视觉噪音。
  */
 withDefaults(defineProps<{ tone?: 'info' | 'warn' | 'error' }>(), { tone: 'info' })
 </script>
@@ -26,53 +26,66 @@ withDefaults(defineProps<{ tone?: 'info' | 'warn' | 'error' }>(), { tone: 'info'
 <style scoped>
 .ad-banner {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--s-3);
   padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--line);
+  border: 1px solid var(--hairline);
   border-radius: var(--r);
-  background: var(--bg);
+  background: var(--surface);
   font-size: var(--t-sm);
   line-height: var(--lh);
 }
 
 .bar {
   flex: none;
-  width: 2px;
-  align-self: stretch;
-  border-radius: 1px;
-  background: var(--text-3);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ink-3);
 }
 
 .body {
   flex: 1;
   min-width: 0;
-  color: var(--text-2);
+  align-self: center;
+  color: var(--ink-2);
 }
 
 .act {
   flex: none;
+  align-self: center;
+}
+
+/* info：用紫色而不是蓝 —— 系统里唯一的蓝留给焦点环 */
+.ad-banner.info {
+  border-color: #ddd6f6;
+  background: var(--violet-wash);
+}
+.ad-banner.info .bar {
+  background: var(--violet);
+}
+.ad-banner.info .body {
+  color: var(--violet-deep);
 }
 
 .ad-banner.warn {
-  border-color: #f5e3c0;
-  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  background: var(--warn-wash);
 }
 .ad-banner.warn .bar {
   background: var(--warn);
 }
 .ad-banner.warn .body {
-  color: #7c4a03;
+  color: #7a5208;
 }
 
 .ad-banner.error {
-  border-color: #f0c9c9;
-  background: var(--danger-bg);
+  border-color: var(--bad-line);
+  background: var(--bad-wash);
 }
 .ad-banner.error .bar {
-  background: var(--danger);
+  background: var(--bad);
 }
 .ad-banner.error .body {
-  color: #991b1b;
+  color: #a02a40;
 }
 </style>

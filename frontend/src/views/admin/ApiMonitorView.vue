@@ -1,29 +1,30 @@
 <template>
   <AdPage>
-    <AdPageHead sub="">
-      <template #title>PUBG API</template>
+    <AdPageHead eyebrow="Tools" title="PUBG API">
       <template #sub>
         <b :class="available > 0 ? 'ok' : 'bad'">{{ available }} / {{ total }}</b>
-        个 Key 可用 · 每个 {{ quotaPerMinute }} 次/分钟
-        <span class="dot">·</span>
-        请求明细只存内存（最近 {{ bufferCapacity }} 条），归档在 logs/api-*.log
+        个 Key 可用
+        <span class="ad-sep">·</span>
+        每个 {{ quotaPerMinute }} 次/分钟
+        <span class="ad-sep">·</span>
+        明细只存内存（最近 {{ bufferCapacity }} 条），归档在 logs/api-*.log
       </template>
       <template #actions>
-        <AdButton :loading="loading" @click="loadAll">
-          {{ loading ? '刷新中' : '刷新' }}
-        </AdButton>
+        <AdButton :loading="loading" @click="loadAll">{{ loading ? '刷新中' : '刷新' }}</AdButton>
       </template>
     </AdPageHead>
 
-    <AdCard title="Key 状态">
+    <AdCard title="Key 状态" eyebrow="Keys">
       <template #actions>
-        <span class="hint">配额按最近 60 秒滑窗计算，5 秒自动刷新</span>
+        <span class="ad-hint">配额按最近 60 秒滑窗计算 · 5 秒自动刷新</span>
       </template>
+
       <!-- 添加 key：折叠式，不占常驻空间（日常只是看状态） -->
       <div class="key-add">
         <AdButton size="sm" @click="showAddForm = !showAddForm">
           {{ showAddForm ? '取消' : '+ 添加 API Key' }}
         </AdButton>
+
         <div v-if="showAddForm" class="key-form">
           <input
             v-model="newToken"
@@ -36,76 +37,77 @@
             {{ adding ? '添加中…' : '确认添加' }}
           </AdButton>
         </div>
+
         <p v-if="addError" class="key-err">{{ addError }}</p>
       </div>
 
       <div class="keys">
-        <div
+        <article
           v-for="k in keys"
           :key="k.index"
           class="keycard"
-          :class="{ 'keycard--off': k.disabled, 'keycard--cool': k.cooldownMs > 0 }"
+          :class="{ 'keycard--off': k.disabled }"
         >
-          <div class="kc-top">
+          <header class="kc-top">
             <span class="kc-name">{{ k.label || `#${k.index}` }}</span>
-            <span class="kc-token">{{ k.masked }}</span>
+            <span class="kc-token mono" :title="k.masked">{{ k.masked }}</span>
             <!-- env 的 key 由部署配置决定，标出来免得用户以为能删 -->
             <AdTag v-if="k.source === 'env'" tone="info">环境变量</AdTag>
             <AdTag v-if="k.disabled" tone="bad">已禁用</AdTag>
-            <AdTag v-else-if="k.cooldownMs > 0" tone="warn">
+            <AdTag v-else-if="k.cooldownMs > 0" tone="warn" dot>
               冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s
             </AdTag>
-            <AdTag v-else tone="ok">可用</AdTag>
+            <AdTag v-else tone="ok" dot>可用</AdTag>
+
+            <span class="ad-toolbar__spacer" />
             <span class="kc-actions">
-              <AdButton
-                v-if="k.keyId"
-                size="sm"
-                variant="ghost"
-                @click="toggleKey(k)"
-              >
+              <AdButton v-if="k.keyId" size="sm" variant="ghost" @click="toggleKey(k)">
                 {{ k.disabled ? '启用' : '停用' }}
               </AdButton>
               <AdButton
                 v-if="k.source === 'manual' && k.keyId"
                 size="sm"
-                variant="ghost"
-                class="danger"
+                variant="danger"
                 @click="removeKey(k)"
               >
                 删除
               </AdButton>
             </span>
-          </div>
+          </header>
 
           <div class="quota">
             <div class="quota-bar">
-              <i v-for="i in k.quotaPerMinute" :key="i" :class="{ used: i > k.remaining }"></i>
+              <i v-for="i in k.quotaPerMinute" :key="i" :class="{ used: i > k.remaining }" />
             </div>
-            <span class="quota-text">{{ k.remaining }} / {{ k.quotaPerMinute }} 剩余</span>
+            <span class="quota-text mono">{{ k.remaining }} / {{ k.quotaPerMinute }}</span>
           </div>
 
           <div class="kc-stats">
             <span>成功 <b>{{ k.stats.ok }}</b></span>
             <span>失败 <b>{{ k.stats.fail }}</b></span>
             <span :class="{ alarm: k.stats.limited > 0 }">429 <b>{{ k.stats.limited }}</b></span>
-            <span v-if="k.stats.authFail > 0" class="alarm">鉴权失败 <b>{{ k.stats.authFail }}</b></span>
+            <span v-if="k.stats.authFail > 0" class="alarm">
+              鉴权失败 <b>{{ k.stats.authFail }}</b>
+            </span>
+            <span class="ad-toolbar__spacer" />
+            <span v-if="k.stats.lastUsedAt" class="ad-hint">
+              上次使用 {{ timeOf(k.stats.lastUsedAt) }}
+            </span>
+            <span v-else class="ad-hint">尚未使用</span>
           </div>
 
-          <div class="kc-foot">
-            <span v-if="k.stats.lastUsedAt">上次使用 {{ timeOf(k.stats.lastUsedAt) }}</span>
-            <span v-else>尚未使用</span>
-            <span v-if="k.stats.lastError" class="err" :title="k.stats.lastError">
-              {{ k.stats.lastError }}
-            </span>
-          </div>
-        </div>
+          <p v-if="k.stats.lastError" class="kc-err mono" :title="k.stats.lastError">
+            {{ k.stats.lastError }}
+          </p>
+        </article>
+
         <div v-if="!keys.length" class="empty">没有配置 API Key</div>
       </div>
     </AdCard>
 
-    <AdCard title="端点累计" :body-padding="false">
+    <AdCard title="端点累计" eyebrow="Endpoints" :body-padding="false">
       <template #actions>
-        <span class="hint">每 30 秒批量落库，重启后保留</span>
+        <span class="ad-hint">每 30 秒批量落库，重启后保留</span>
       </template>
       <AdTable :columns="statColumns" :empty="!stats.length" empty-text="还没有请求">
         <tr v-for="s in stats" :key="s.endpoint">
@@ -114,30 +116,31 @@
           <td class="num ok">{{ s.successCount }}</td>
           <td class="num" :class="{ alarm: s.failureCount > 0 }">{{ s.failureCount }}</td>
           <td class="num" :class="{ alarm: s.rateLimitCount > 0 }">{{ s.rateLimitCount }}</td>
-          <td class="num">{{ Math.round(s.avgResponseTime || 0) }}ms</td>
+          <td class="num">{{ Math.round(s.avgResponseTime || 0) }} ms</td>
         </tr>
       </AdTable>
     </AdCard>
 
-    <AdCard title="最近请求" :body-padding="false">
+    <AdCard title="最近请求" eyebrow="Requests" :body-padding="false">
       <template #actions>
-        <AdButton
-          v-for="f in reqFilters"
-          :key="f.key"
-          size="sm"
-          :pressed="reqFilter === f.key"
-          @click="setReqFilter(f.key)"
-        >
-          {{ f.label }}
-        </AdButton>
+        <AdFilterTabs
+          :model-value="reqFilter"
+          :items="reqFilters"
+          @update:model-value="setReqFilter"
+        />
       </template>
 
-      <AdTable :columns="reqColumns" :empty="!requests.length" empty-text="还没有请求" max-height="460px">
+      <AdTable
+        :columns="reqColumns"
+        :empty="!requests.length"
+        empty-text="还没有请求"
+        max-height="460px"
+      >
         <tr v-for="r in requests" :key="r.id" :class="{ 'row-failed': !r.success }">
           <td class="mono nowrap">{{ timeOf(new Date(r.requestTime).getTime()) }}</td>
           <td class="mono">{{ r.endpoint }}</td>
           <td class="mono muted">{{ r.tokenUsed }}</td>
-          <td class="num">{{ r.responseTime }}ms</td>
+          <td class="num">{{ r.responseTime }} ms</td>
           <td>
             <AdTag v-if="r.success" tone="ok">OK</AdTag>
             <AdTag v-else tone="bad">ERR</AdTag>
@@ -148,6 +151,7 @@
 
       <template #foot>
         <span>缓冲 {{ bufferSize }} / {{ bufferCapacity }} 条 · 约 {{ fmtBytes(bufferMemory) }}</span>
+        <span>重启后明细清空，长期归档见 logs/api-*.log</span>
       </template>
     </AdCard>
   </AdPage>
@@ -171,6 +175,10 @@ import AdCard from '@/components/admin/ui/AdCard.vue'
 import AdTable from '@/components/admin/ui/AdTable.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
 import AdTag from '@/components/admin/ui/AdTag.vue'
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
+import { confirmDialog } from '@/composables/useConfirm'
+import { toast } from '@/composables/useAdminToast'
+import { errorText } from '@/api/errors'
 
 const keys = ref<ApiKeySnapshot[]>([])
 
@@ -195,8 +203,9 @@ async function submitKey() {
     newLabel.value = ''
     showAddForm.value = false
     await loadKeys()
-  } catch (e: any) {
-    addError.value = e.message || '添加失败'
+    toast.ok('已添加，立即生效')
+  } catch (e) {
+    addError.value = errorText(e)
   } finally {
     adding.value = false
   }
@@ -209,8 +218,10 @@ async function toggleKey(k: ApiKeySnapshot) {
   try {
     await updateApiKey(id, k.disabled)
     await loadKeys()
-  } catch (e: any) {
-    addError.value = e.message || '操作失败'
+    // 停用保留统计：明确说一句，免得用户以为删了
+    toast.ok(k.disabled ? '已启用' : '已停用（统计保留，可随时启用）')
+  } catch (e) {
+    toast.bad(errorText(e))
   }
 }
 
@@ -218,14 +229,24 @@ async function removeKey(k: ApiKeySnapshot) {
   if (!k.keyId) return
   const id = Number(k.keyId.split(':')[1])
   if (!Number.isFinite(id)) return
-  if (!confirm(`确定删除「${k.label || k.masked}」？`)) return
+  const ok = await confirmDialog({
+    title: `删除 Key「${k.label || k.masked}」？`,
+    message:
+      '删除会连同这个 key 的累计统计一起丢掉。\n' +
+      '如果你只是想让它暂时不参与轮询，用「停用」——统计会保留。',
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await deleteApiKey(id)
     await loadKeys()
-  } catch (e: any) {
-    addError.value = e.message || '删除失败'
+    toast.ok('已删除')
+  } catch (e) {
+    toast.bad(errorText(e))
   }
 }
+
 const stats = ref<any[]>([])
 const requests = ref<ApiRequestRow[]>([])
 const bufferCapacity = ref(500)
@@ -233,30 +254,30 @@ const bufferSize = ref(0)
 const bufferMemory = ref(0)
 const loading = ref(false)
 
-const reqFilter = ref<'all' | 'failed' | 'match' | 'player' | 'telemetry'>('all')
+const reqFilter = ref('all')
 const reqFilters = [
   { key: 'all', label: '全部' },
   { key: 'failed', label: '失败' },
   { key: 'match', label: '对局' },
   { key: 'player', label: '玩家' },
   { key: 'telemetry', label: '遥测' },
-] as const
+]
 
 const statColumns = [
   { key: 'endpoint', label: '端点' },
-  { key: 'total', label: '请求', align: 'right' as const },
-  { key: 'ok', label: '成功', align: 'right' as const },
-  { key: 'fail', label: '失败', align: 'right' as const },
-  { key: 'limited', label: '429', align: 'right' as const },
-  { key: 'avg', label: '平均耗时', align: 'right' as const },
+  { key: 'total', label: '请求', align: 'right' as const, width: '92px' },
+  { key: 'ok', label: '成功', align: 'right' as const, width: '92px' },
+  { key: 'fail', label: '失败', align: 'right' as const, width: '92px' },
+  { key: 'limited', label: '429', align: 'right' as const, width: '80px' },
+  { key: 'avg', label: '平均耗时', align: 'right' as const, width: '110px' },
 ]
 
 const reqColumns = [
-  { key: 'time', label: '时间' },
-  { key: 'endpoint', label: '端点' },
-  { key: 'key', label: 'Key' },
-  { key: 'cost', label: '耗时', align: 'right' as const },
-  { key: 'result', label: '结果' },
+  { key: 'time', label: '时间', width: '96px' },
+  { key: 'endpoint', label: '端点', width: '110px' },
+  { key: 'key', label: 'Key', width: '150px' },
+  { key: 'cost', label: '耗时', align: 'right' as const, width: '90px' },
+  { key: 'result', label: '结果', width: '76px' },
   { key: 'url', label: 'URL' },
 ]
 
@@ -309,7 +330,7 @@ async function loadAll() {
   }
 }
 
-function setReqFilter(k: typeof reqFilter.value) {
+function setReqFilter(k: string) {
   reqFilter.value = k
   void loadRequests()
 }
@@ -355,44 +376,191 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 只写本页特有的东西：key 卡片内部、配额条、等宽字体 */
 .ok {
-  color: #15803d;
-  font-weight: 600;
+  color: var(--ok);
+  font-weight: var(--w-semi);
+}
+.bad {
+  color: var(--bad);
 }
 
-/* Key 卡片 */
+/* ---------- 添加 key ---------- */
+.key-add {
+  display: flex;
+  flex-direction: column;
+  /* 不加这行，"+ 添加 API Key" 会被拉成 1100px 的通栏按钮 */
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+
+.key-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px dashed var(--hairline-cool);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+
+.key-input {
+  flex: 1 1 320px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+}
+
+.key-input--sm {
+  flex: 0 1 180px;
+  font-family: var(--font-ui);
+}
+
+.key-err {
+  color: var(--bad);
+  font-size: var(--t-xs);
+}
+
+/* ---------- Key 卡片 ---------- */
+.keys {
+  display: grid;
+  /* auto-fit（不是 auto-fill）：只有一个 key 时卡片铺满整行，
+     auto-fill 会保留空轨道，右边白留一大块 */
+  grid-template-columns: repeat(auto-fit, minmax(360px, 520px));
+  gap: var(--s-3);
+}
+
+.keycard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+.keycard--off {
+  background: var(--surface-2);
+  border-style: dashed;
+}
+
+.kc-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.kc-name {
+  color: var(--ink);
+  font-weight: var(--w-semi);
+}
+
+.kc-token {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+  max-width: 180px;
+}
+
+.kc-actions {
+  display: flex;
+  gap: var(--s-1);
+}
+
+/* 配额：一格 = 一次请求，比一条进度条更能表达「还剩几次」 */
+.quota {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.quota-bar {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+}
+
 .quota-bar i {
   flex: 1;
-  height: 5px;
+  height: 6px;
   border-radius: 2px;
-  background: #34d399;
+  background: var(--violet);
 }
+
 .quota-bar i.used {
-  background: var(--adm-border-color, var(--line));
+  background: var(--surface-3);
 }
+
+.quota-text {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--t-micro);
+}
+
+.kc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
 .kc-stats b {
-  color: var(--adm-text-1, var(--text));
-  font-weight: 600;
+  color: var(--ink);
+  font-weight: var(--w-medium);
 }
-.kc-foot .err {
-  color: var(--adm-danger, var(--danger));
+
+.alarm,
+.alarm b {
+  color: var(--bad);
+}
+
+.kc-err {
+  color: var(--bad);
+  font-size: var(--t-micro);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 请求表的 URL 列 */
-.row-failed td {
-  background: #fef7f7;
+.empty {
+  padding: var(--s-6);
+  text-align: center;
+  font-size: var(--t-sm);
+  color: var(--ink-3);
 }
 
-/* ---------- 添加 key ---------- */
-.key-input:focus {
-  outline: none;
-  border-color: var(--accent);
+/* ---------- 表格单元 ---------- */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.kc-actions .danger {
-  color: var(--danger);
+
+.muted {
+  color: var(--ink-3);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.url {
+  max-width: 380px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+}
+
+.row-failed td {
+  background: var(--bad-wash);
 }
 </style>

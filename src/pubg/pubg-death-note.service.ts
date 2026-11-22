@@ -621,7 +621,11 @@ export class PubgDeathNoteService {
 
         // 计算并更新进度百分比
         const progress = totalMatches > 0 ? Math.round((processedCount / totalMatches) * 100) : 100;
-        await this.updateProgress(taskId, progress);
+        await this.updateProgress(taskId, progress, {
+          phase: '生成死亡笔记',
+          done: processedCount,
+          total: totalMatches,
+        });
 
         // 定期保存进度（用于断点续传）
         if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
@@ -753,12 +757,18 @@ export class PubgDeathNoteService {
 
   /**
    * 更新任务进度
+   *
+   * @param detail 阶段明细（`解析比赛 120/3917`），只进进程内注册表，不落库
    */
-  private async updateProgress(taskId: string | undefined, progress: number): Promise<void> {
+  private async updateProgress(
+    taskId: string | undefined,
+    progress: number,
+    detail?: { phase: string; done?: number; total?: number },
+  ): Promise<void> {
     if (!taskId) return;
 
     try {
-      await this.taskService.updateProgress(taskId, progress);
+      await this.taskService.updateProgress(taskId, progress, detail);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       this.logger.error(`Error updating task progress for ${taskId}: ${errorMessage}`);

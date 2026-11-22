@@ -8,7 +8,7 @@
 
 ## 1. 任务与玩家 🔒
 
-前缀 `/pubg/tasks`。**这一组是管理端主力接口**，共 23 个。
+前缀 `/pubg/tasks`。**这一组是管理端主力接口**，共 25 个。
 
 ### 1.1 概览统计
 
@@ -57,6 +57,11 @@ GET /pubg/tasks/death-note/list
 ```
 
 ### 1.3 新建玩家（不拉数据）
+
+> **失败会返回 400**（不是 200 + `success:false`）。`code = INIT_FAILED`，
+> `message` 是具体原因（昵称在本地库解析不到 / 已存在）。
+> 前端因此不需要同时判断 `res.ok` 和 `body.success`。
+
 
 ```
 POST /pubg/tasks/death-note/:nickname/init
@@ -310,6 +315,27 @@ GET /pubg/tasks/list
 GET /pubg/tasks/:taskId
 ```
 
+**响应**（`data.task`，只列与状态轮询相关的字段）
+
+```json
+{
+  "id": "cmwk4ixj...",
+  "type": "sync_local_matches",
+  "status": "running",
+  "progress": 42,
+  "phase": "同步比赛文件",
+  "done": 1645,
+  "total": 3917,
+  "elapsedMs": 734000,
+  "heartbeatAgeMs": 2100,
+  "error": null,
+  "result": null
+}
+```
+
+`phase` / `done` / `total` **不落库**，来自进程内的进度表（见 `backend.md §5`）：
+只在 pending/running 时有值，进程重启后为空（此时任务本身也会被判失败）。
+
 ### 1.19 最新任务
 
 ```
@@ -350,6 +376,93 @@ GET /pubg/tasks/player/:nickname/matches
 | `team` | query | string | — | `solo` / `duo` / `squad` |
 | `view` | query | string | — | `tpp` / `fpp` |
 | `onlyWin` | query | `1` | — | 只看吃鸡 |
+
+### 1.23 进行中任务（任务中心）
+
+```
+GET /pubg/tasks/active
+```
+
+未结束的任务（`pending` + `running`），管理端左下角「任务中心」用。
+
+**为什么需要它**：原来前端只能拿着自己的 `taskId` 每秒轮询 `/tasks/:id`，
+组件一卸载那个定时器就没了 —— 40 分钟的同步切个页就再也看不到进度，
+也看不到结果。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "count": 1,
+    "items": [
+      {
+        "id": "cmwk4ixj...",
+        "type": "sync_local_matches",
+        "status": "running",
+        "progress": 42,
+        "phase": "同步比赛文件",
+        "done": 1645,
+        "total": 3917,
+        "elapsedMs": 734000,
+        "heartbeatAgeMs": 2100,
+        "createdAt": "...",
+        "startedAt": "..."
+      }
+    ]
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `elapsedMs` | 从 startedAt（没有则 createdAt）到现在 |
+| `heartbeatAgeMs` | 距最后一次心跳多久；`> 60000` 说明可能卡住（后端 5 分钟才判失败） |
+| `phase` / `done` / `total` | 阶段与计数，进程内易失 |
+
+> 路由注册顺序：`active` **必须**写在 `:taskId` 之前，否则会被当成
+> `taskId=active` 查库然后 404。
+
+### 1.24 取消任务
+
+```
+POST /pubg/tasks/:taskId/cancel
+```
+
+**协作式取消**：库里状态立刻变 `cancelled`，执行侧在下一个检查点停下：
+
+```
+POST cancel
+  → tasks.status = cancelled（立即）
+  → 装饰器每秒轮询 isTaskCancelled → AbortController.abort()
+  → 业务循环 checkCancelled() 抛 AbortError
+  → executeTask 看到 cancelled，跳过写结果
+```
+
+所以「取消成功」= **已受理**，不保证当前这一场立刻中断。已经写入的数据不回滚。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "message": "已取消，执行侧会在下一个检查点停止",
+    "task": { "id": "...", "status": "cancelled", "completedAt": "..." }
+  }
+}
+```
+
+**错误**
+
+| 状态 | code | 含义 |
+|---|---|---|
+| 404 | `TASK_NOT_FOUND` | 任务不存在 |
+| 409 | `TASK_ALREADY_FINISHED` | 已经是终态（完成/失败/已取消） |
+
+> 幂等性：重复取消不会报 500，第二次会得到 409 + 当前状态，
+> 前端据此把「取消」按钮收起即可。
 
 ---
 
@@ -428,14 +541,33 @@ PUT /admin/scheduled/tasks/:type
 |---|---|---|
 | `cron` | string | 标准 5 段 cron（分 时 日 月 周） |
 | `enabled` | boolean | 是否启用 |
-| `scopeType` | `all` \| `selected` | 全部玩家 / 指定玩家 |
+| `scopeType` | `all` \| `category` \| `selected` | 全部 / 按类别 / 指定玩家 |
+| `scopeCategory` | `death_note` \| `sniper_leveled` \| `roster_all` | `scopeType=category` 时必填 |
 | `scopeUsers` | string[] | `scopeType=selected` 时的 userId 列表 |
+
+**错误**
+
+| 状态 | code | 触发 |
+|---|---|---|
+| 400 | `INVALID_CONFIG` | cron 语法不合法，或 scopeType / scopeCategory 不在枚举内 |
+
+> 原来是 **HTTP 200 + `success:false`**。前端必须同时判 `res.ok` 和 `body.success`，
+> 漏一处就会出现「提示已保存、但数据没变」。现在失败就是失败的状态码。
 
 ### 3.3 立即执行
 
 ```
 POST /admin/scheduled/tasks/:type/run
 ```
+
+**错误**
+
+| 状态 | code | 含义 |
+|---|---|---|
+| 409 | `TASK_RUNNING` | 同名任务正在跑，本次触发被忽略（`message` 里带原因） |
+
+> 「已有任务在跑」不是失败，是冲突：前端应该提示「等它跑完」，
+> 而不是弹一个红色的「操作失败」。
 
 ### 3.4 立即执行日增量（旧接口）
 
@@ -746,7 +878,7 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 接口索引
 
-共 32 个，全部需要 `x-admin-token`（🔒）。
+共 34 个，全部需要 `x-admin-token`（🔒）。
 
 
 | 方法 | 路径 | 用途 |
@@ -768,6 +900,8 @@ GET /pubg/admin/logs/read
 | GET | `/pubg/tasks/nicknames` | 名册分页 |
 | GET | `/pubg/tasks/nicknames/:pubgId/history` | 昵称历史 |
 | GET | `/pubg/tasks/list` | 任务列表 |
+| GET | `/pubg/tasks/active` | 进行中任务（任务中心） |
+| POST | `/pubg/tasks/:taskId/cancel` | 取消任务 |
 | GET | `/pubg/tasks/latest` | 最新任务 |
 | GET | `/pubg/tasks/:taskId` | 单个任务 |
 | GET | `/pubg/tasks/user/:userId` | 用户任务 |

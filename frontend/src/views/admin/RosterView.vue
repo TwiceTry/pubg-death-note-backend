@@ -1,112 +1,151 @@
 <template>
-  <div class="page">
-    <AdPageHead title="玩家名册" desc="改过名的保留全部历史昵称">
+  <AdPage>
+    <AdPageHead
+      eyebrow="Tools"
+      title="名册"
+      :sub="`共 ${total.toLocaleString()} 个账号 id · 改过名的保留全部历史昵称`"
+    >
       <template #actions>
-        <div class="head-ops">
-        <input
-          v-model="search"
-          class="search"
-          placeholder="搜索昵称或 id"
-          @keyup.enter="reload"
-        />
-        <label class="toggle">
-          <input v-model="changedOnly" type="checkbox" @change="reload" />
-          只看改过名的
-        </label>
-        <AdButton size="sm" @click="reload">搜索</AdButton>
+        <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
+      </template>
+    </AdPageHead>
+
+    <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
+
+    <AdCard :body-padding="false">
+      <template #head>
+        <div class="ad-toolbar">
+          <input
+            v-model="searchInput"
+            class="search"
+            placeholder="搜索昵称或 id"
+            @keyup.enter="reload"
+          />
+          <label class="switch">
+            <input v-model="changedOnly" type="checkbox" @change="applySearch" />
+            <span>只看改过名的</span>
+          </label>
+          <AdButton size="sm" @click="reload">查询</AdButton>
+          <span class="ad-toolbar__spacer" />
+          <span v-if="loading" class="ad-hint">查询中…</span>
+          <span v-else class="ad-hint">第 {{ page }} / {{ totalPages }} 页</span>
         </div>
-        </template>
-        </AdPageHead>
+      </template>
 
-        <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
+      <AdEmpty
+        v-if="!rows.length"
+        :state="loading ? 'loading' : 'empty'"
+        text="没有匹配的玩家"
+        hint="换个昵称片段或 id 片段再试"
+      />
 
-        <div>
-        <div class="table-meta">
-        共 <b>{{ total.toLocaleString() }}</b> 个 id
-        <span v-if="loading" class="dim">查询中…</span>
-      </div>
-
-      <table class="roster">
-        <thead>
+      <AdTable v-else :empty="false">
+        <template #head>
           <tr>
             <th style="width: 34%">昵称</th>
-            <th style="width: 30%">accountId</th>
-            <th style="width: 9%">昵称数</th>
+            <th style="width: 28%">accountId</th>
+            <th style="width: 9%; text-align: right">昵称数</th>
             <th style="width: 12%">最近出场</th>
-            <th style="width: 9%">上次巡检</th>
-            <th>操作</th>
+            <th style="width: 12%">上次巡检</th>
+            <th style="text-align: right">操作</th>
           </tr>
-        </thead>
-        <tbody>
-          <template v-for="r in rows" :key="r.pubgId">
-            <tr class="row" :class="{ changed: r.namesCount > 1 }">
-              <td>
-                <span class="nick">{{ r.nickname }}</span>
-                <span v-if="r.namesCount > 1" class="tag-changed">改过名</span>
-              </td>
-              <td class="mono" :title="r.pubgId">{{ short(r.pubgId) }}</td>
-              <td>{{ r.namesCount }}</td>
-              <td class="mono">{{ fmt(r.lastSeenAt) }}</td>
-              <td class="mono dim">{{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}</td>
-              <td>
-                <button v-if="r.namesCount > 1" class="link" @click="toggleHistory(r.pubgId)">
-                  {{ openId === r.pubgId ? '收起' : '看历史' }}
-                </button>
-                <span v-else class="dim">—</span>
-              </td>
-            </tr>
-            <tr v-if="openId === r.pubgId" class="hist-row">
-              <td colspan="6">
-                <div v-if="historyLoading" class="hist-empty">加载中…</div>
-                <div v-else class="hist-list">
-                  <div
-                    v-for="(h, i) in history"
-                    :key="h.nickname"
-                    class="hist-item"
-                    :class="{ current: i === 0 }"
-                  >
-                    <span class="hist-nick">{{ h.nickname }}</span>
-                    <span v-if="i === 0" class="tag-current">当前</span>
-                    <span class="hist-time">
-                      {{ fmt(h.firstSeenAt) }} → {{ fmt(h.lastSeenAt) }}
-                    </span>
-                  </div>
-                </div>
-              </td>
-            </tr>
-          </template>
-          <tr v-if="!loading && !rows.length">
-            <td colspan="6" class="empty">没有匹配的玩家</td>
-          </tr>
-        </tbody>
-      </table>
+        </template>
 
-      <div class="pager">
-        <button class="btn btn-sm" :disabled="page <= 1" @click="go(page - 1)">上一页</button>
-        <span class="pager-text">{{ page }} / {{ totalPages }}</span>
-        <button class="btn btn-sm" :disabled="page >= totalPages" @click="go(page + 1)">
-          下一页
-        </button>
-      </div>
-    </div>
-  </div>
+        <template v-for="r in rows" :key="r.pubgId">
+          <tr>
+            <td>
+              <span class="nick" :class="{ changed: r.namesCount > 1 }">{{ r.nickname }}</span>
+              <AdTag v-if="r.namesCount > 1" tone="info" class="tag">改过名</AdTag>
+            </td>
+            <td class="mono dim" :title="r.pubgId">{{ short(r.pubgId) }}</td>
+            <td class="num">{{ r.namesCount }}</td>
+            <td class="mono">{{ fmt(r.lastSeenAt) }}</td>
+            <td class="mono dim">{{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}</td>
+            <td class="op">
+              <AdButton
+                v-if="r.namesCount > 1"
+                size="sm"
+                variant="ghost"
+                @click="toggleHistory(r.pubgId)"
+              >
+                {{ openId === r.pubgId ? '收起' : '看历史' }}
+              </AdButton>
+              <span v-else class="ad-muted">—</span>
+            </td>
+          </tr>
+
+          <tr v-if="openId === r.pubgId" class="hist-row">
+            <td colspan="6">
+              <div v-if="historyLoading" class="hist-empty">加载中…</div>
+              <ul v-else class="hist-list">
+                <li
+                  v-for="(h, i) in history"
+                  :key="h.nickname"
+                  class="hist-item"
+                  :class="{ current: i === 0 }"
+                >
+                  <span class="hist-nick">{{ h.nickname }}</span>
+                  <AdTag v-if="i === 0" tone="ok">当前</AdTag>
+                  <span class="hist-time mono">{{ fmt(h.firstSeenAt) }} → {{ fmt(h.lastSeenAt) }}</span>
+                </li>
+              </ul>
+            </td>
+          </tr>
+        </template>
+      </AdTable>
+
+      <template #foot>
+        <span>按 isCurrent 取当前昵称，不做时间排序子查询</span>
+        <span class="pager">
+          <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)">上一页</AdButton>
+          <span class="mono">{{ page }} / {{ totalPages }}</span>
+          <AdButton size="sm" :disabled="page >= totalPages" @click="go(page + 1)">下一页</AdButton>
+        </span>
+      </template>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
 import AdBanner from '@/components/admin/ui/AdBanner.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdTable from '@/components/admin/ui/AdTable.vue'
 import { fetchNicknameHistory, fetchRoster, type RosterRow } from '@/api/admin'
+import { useQueryFilters } from '@/composables/useQueryFilters'
+import { errorText } from '@/api/errors'
 
 const rows = ref<RosterRow[]>([])
 const total = ref(0)
-const page = ref(1)
 const limit = 50
-const search = ref('')
-const changedOnly = ref(false)
 const loading = ref(false)
 const error = ref('')
+
+/**
+ * 搜什么、只看改过名的、第几页 —— 全部进 URL。
+ * 名册是「查人」的工具页，链接能分享 = 能把「我看的是这一屏」直接发给同事。
+ */
+const q = useQueryFilters({ search: '', changed: '', page: '1' })
+/**
+ * 输入框用本地态，只有「查询/回车」才写进 URL。
+ * 名册是 13 万行的查询，不能每敲一个字就查一次（防抖也还是嫌吵）。
+ */
+const searchInput = ref(q.search)
+const page = computed(() => Math.max(Number(q.page) || 1, 1))
+const changedOnly = computed({
+  get: () => q.changed === '1',
+  set: (v: boolean) => {
+    q.changed = v ? '1' : ''
+  },
+})
+
+/** 请求序号：翻页快时旧响应可能后到，会覆盖新页的数据 */
+let reqSeq = 0
 
 const openId = ref('')
 const history = ref<Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }>>([])
@@ -127,33 +166,46 @@ function fmt(iso: string | null) {
 }
 
 async function load() {
+  const seq = ++reqSeq
   loading.value = true
   error.value = ''
   try {
     const d = await fetchRoster({
       page: page.value,
       limit,
-      search: search.value.trim(),
+      search: q.search.trim(),
       changedOnly: changedOnly.value,
     })
+    if (seq !== reqSeq) return
     rows.value = d.items || []
     total.value = d.total || 0
-  } catch (e: any) {
-    error.value = e?.message || '加载失败'
+  } catch (e) {
+    if (seq !== reqSeq) return
+    error.value = errorText(e)
+    rows.value = []
   } finally {
-    loading.value = false
+    if (seq === reqSeq) loading.value = false
   }
 }
 
+/** 复选框/回车这类「改了条件」的动作：把输入框内容同步进 URL，取数交给 watcher */
+function applySearch() {
+  q.search = searchInput.value.trim()
+}
+
 function reload() {
-  page.value = 1
+  const next = searchInput.value.trim()
+  const same = next === q.search && q.page === '1'
+  q.search = next
+  q.page = '1'
   openId.value = ''
-  load()
+  // 状态没变（同一条件重复点查询）时 watcher 不会触发，这里补一次
+  if (same) load()
 }
 
 function go(p: number) {
   if (p < 1 || p > totalPages.value) return
-  page.value = p
+  q.page = String(p)
   openId.value = ''
   load()
 }
@@ -177,71 +229,102 @@ async function toggleHistory(id: string) {
 }
 
 onMounted(load)
+
+// 后退/前进 或地址栏改了搜索词、页码 → 跟着重新查
+watch(
+  () => [q.search, q.changed, q.page].join('|'),
+  (v, old) => {
+    if (v === old) return
+    openId.value = ''
+    load()
+  },
+)
 </script>
 
 <style scoped>
-.head-ops {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
 .search {
-  width: 200px;
-  padding: 7px 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  font-size: 13px;
-  outline: none;
+  width: 220px;
 }
-.search:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-}
-.toggle {
+
+.switch {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--text-2);
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
   cursor: pointer;
   white-space: nowrap;
 }
-.table-meta b {
-  color: var(--text);
+
+.nick {
+  color: var(--ink);
 }
-.roster th {
-  text-align: left;
-  font-weight: 500;
-  font-size: 12px;
-  color: var(--text-2);
-  padding: 9px 14px;
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
+.nick.changed {
+  font-weight: var(--w-semi);
 }
-.roster td {
-  padding: 10px 14px;
-  border-bottom: 1px solid #f5f6f8;
+
+.tag {
+  margin-left: var(--s-2);
 }
-.row.changed .nick {
-  font-weight: 600;
+
+.dim {
+  color: var(--ink-2);
 }
-.tag-changed,
-.tag-current {
-  background: #f0fdf4;
-  color: var(--success);
-  border: 1px solid #a7f3d0;
+
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.link:hover {
-  text-decoration: underline;
+
+td.op {
+  text-align: right;
 }
+
+/* ---------- 展开的昵称历史 ---------- */
 .hist-row td {
-  background: var(--bg-subtle);
-  padding: 10px 14px 14px 34px;
+  background: var(--surface-2);
+  padding: var(--s-3) var(--s-4) var(--s-4) 40px;
 }
+
+.hist-empty {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.hist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.hist-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.hist-nick {
+  color: var(--ink-2);
+}
+
 .hist-item.current .hist-nick {
-  color: var(--text);
-  font-weight: 600;
+  color: var(--ink);
+  font-weight: var(--w-semi);
+}
+
+.hist-time {
+  margin-left: auto;
+  color: var(--ink-3);
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 </style>

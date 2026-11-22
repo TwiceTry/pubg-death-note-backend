@@ -4,34 +4,34 @@
  *
  * ## 设计取舍
  *
- * **① 浅色侧边栏，不是深色**
+ * **① 深色侧边栏，浅色内容区**
  *
- * 旧版侧边栏是 `#111827`（近黑），和白色内容区形成硬切。
- * 那套深色还带来一整组额外配色（`--adm-side-*` 四个变量），每个都要维护。
+ * Sentry 的招牌结构就是「夜色导航 + 白画布」：
+ *   · 侧边栏是 #150f23（夜色），不是纯黑，和白色内容区之间有紫调过渡
+ *   · 导航项选中的线索是左侧 2px 青柠竖条 —— 全屏唯一的青柠，
+ *     所以在任何页面上一眼就能找到「我在哪」
  *
- * 现在侧边栏和内容区同底色，靠一条 1px 右边框分隔 —— 苹果备忘录、
- * Linear 的侧边栏都是这样：**它是页面的一部分，不是另一个区域**。
+ * 之前试过浅色侧边栏（靠 1px 右边框分隔），干净但丢失了品牌识别：
+ * 管理端和普通后台长得一样。深色侧边栏反而是最省成本的身份标记。
  *
  * **② 不用图标**
  *
- * 旧版用 Unicode 符号（◱ ◉ ▤ ☰ ◷ ≡ ⇄ ▦）当图标。问题是：
- *   · 不同字体下粗细和基线都不同，看起来像拼凑的
- *   · 无法统一尺寸和对齐
- *   · 8 个符号里有一半表意不清（◱ 是概览？▤ 是数据？）
- *
- * 与其画 8 个 SVG（每个都要维护），不如不用图标 —— 导航项都是两字词，
- * 文字本身就是最好的图标。侧边栏因此也更窄（208px vs 220px）。
+ * 导航项都是两字词，文字本身就是最好的图标。8 个 Unicode 符号
+ * （◱ ◉ ▤ ☰）在不同字体下粗细和基线都不同，看起来像拼凑的。
  *
  * **③ 导航分组**
  *
- * 8 项平铺会让「每天用的」和「偶尔查的」混在一起。分成两组：
- *   主流程（概览 / 玩家 / 任务）
- *   工具（数据 / 名册 / 定时 / API / 日志）
+ * 分两组：主流程（概览 / 玩家 / 任务）与工具（数据 / 名册 / 定时 / API / 日志）。
+ * 组名用大写眉标 —— 它只是路标，不该和导航项抢字号。
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18nStore } from '@/stores/i18n'
+import { useTasksStore } from '@/stores/tasks'
 import { setAdminToken, getAdminToken } from '@/api/admin'
+import AdActivityBar from '@/components/admin/ui/AdActivityBar.vue'
+import AdConfirm from '@/components/admin/ui/AdConfirm.vue'
+import AdToaster from '@/components/admin/ui/AdToaster.vue'
 import '@/styles/admin-tokens.css'
 import '@/styles/admin-base.css'
 
@@ -44,9 +44,9 @@ const saved = ref(false)
 
 const groups = [
   {
-    label: '',
+    label: '主流程',
     items: [
-      { to: '/admin', label: '概览', name: 'admin' },
+      { to: '/admin', label: '概览', name: 'admin-overview' },
       { to: '/admin/players', label: '玩家', name: 'admin-players' },
       { to: '/admin/tasks', label: '任务', name: 'admin-tasks' },
     ],
@@ -65,7 +65,9 @@ const groups = [
 
 /** 概览是 /admin 本身，用路径精确匹配；其余按路由名 */
 const activeName = computed(() => {
-  if (route.path === '/admin' || route.path === '/admin/') return 'admin'
+  if (route.path === '/admin' || route.path === '/admin/') return 'admin-overview'
+  // 玩家详情挂在玩家列表下面，导航项应该保持高亮
+  if (route.name === 'admin-player-detail') return 'admin-players'
   return route.name as string
 })
 
@@ -76,23 +78,34 @@ function saveToken() {
 }
 
 const i18nStore = useI18nStore()
+const tasks = useTasksStore()
 
 onMounted(() => {
   void i18nStore.load()
   const t = getAdminToken()
   if (t) token.value = t
   if (!t) showToken.value = true
+  // 全站唯一的任务轮询器：跨页面常驻，左下角活动条 + 完成通知都靠它
+  tasks.start()
 })
+
+onUnmounted(() => tasks.stop())
 </script>
 
 <template>
   <div class="admin">
     <aside class="nav">
-      <div class="brand">PUBG 死亡笔记</div>
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true" />
+        <span class="brand__text">
+          <span class="brand__name">PUBG 死亡笔记</span>
+          <span class="brand__sub">Admin Console</span>
+        </span>
+      </div>
 
       <nav>
         <div v-for="(g, gi) in groups" :key="gi" class="nav-group">
-          <div v-if="g.label" class="group-label">{{ g.label }}</div>
+          <div class="group-label">{{ g.label }}</div>
           <router-link
             v-for="item in g.items"
             :key="item.to"
@@ -109,7 +122,8 @@ onMounted(() => {
       <div class="foot">
         <button class="conn" :class="{ ok: !!token }" @click="showToken = !showToken">
           <span class="dot" aria-hidden="true" />
-          {{ token ? '已连接' : '未连接' }}
+          <span>{{ token ? '已连接' : '未连接' }}</span>
+          <span class="conn__hint">{{ showToken ? '收起' : 'Token' }}</span>
         </button>
 
         <div v-if="showToken" class="token-box">
@@ -118,13 +132,16 @@ onMounted(() => {
             :type="reveal ? 'text' : 'password'"
             placeholder="Admin Token"
             aria-label="Admin Token"
+            spellcheck="false"
             @change="saveToken"
             @keyup.enter="saveToken"
           />
-          <button class="link" @click="reveal = !reveal">
-            {{ reveal ? '隐藏' : '显示' }}
-          </button>
-          <span v-if="saved" class="saved">已保存</span>
+          <div class="token-actions">
+            <button class="link" type="button" @click="reveal = !reveal">
+              {{ reveal ? '隐藏' : '显示' }}
+            </button>
+            <span v-if="saved" class="saved">已保存</span>
+          </div>
         </div>
       </div>
     </aside>
@@ -137,6 +154,11 @@ onMounted(() => {
         <router-view />
       </div>
     </main>
+
+    <!-- 全局反馈层：任务活动条（持续性状态）+ toast（一次性事件）+ 确认框 -->
+    <AdActivityBar />
+    <AdToaster />
+    <AdConfirm />
   </div>
 </template>
 
@@ -144,29 +166,57 @@ onMounted(() => {
 .admin {
   display: flex;
   min-height: 100vh;
-  background: var(--bg);
+  background: var(--canvas);
 }
 
-/* ---------- 侧边栏：与内容区同色，靠右边框分隔 ---------- */
+/* ---------- 侧边栏：夜色 ---------- */
 .nav {
   position: sticky;
   top: 0;
   display: flex;
   flex-direction: column;
+  flex: none;
   width: var(--nav-w);
   height: 100vh;
-  padding: var(--s-4) var(--s-3);
-  border-right: 1px solid var(--line);
-  background: var(--bg);
-  flex: none;
+  padding: var(--s-4) var(--s-3) var(--s-3);
+  background: var(--night);
 }
 
 .brand {
-  padding: 0 var(--s-2) var(--s-5);
-  font-size: var(--t-xs);
-  font-weight: var(--w-medium);
-  color: var(--text-3);
-  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px var(--s-2) var(--s-6);
+}
+
+/* 招牌色只在这里出现一次：一枚 10px 的青柠方块 */
+.brand__mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--lime);
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand__name {
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--ink-inverse);
+  line-height: 1.3;
+}
+
+.brand__sub {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-inverse-3);
 }
 
 nav {
@@ -174,6 +224,8 @@ nav {
   display: flex;
   flex-direction: column;
   gap: var(--s-5);
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .nav-group {
@@ -184,19 +236,21 @@ nav {
 
 .group-label {
   padding: 0 var(--s-2) var(--s-2);
-  font-size: 11px;
-  color: var(--text-3);
-  letter-spacing: 0.04em;
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-inverse-3);
 }
 
-/* 导航项：只有 hover 底色和 active 的深色文字，没有竖条、没有图标 */
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
-  height: 30px;
+  height: 32px;
   padding: 0 var(--s-2);
-  border-radius: var(--r);
-  color: var(--text-2);
+  border-radius: var(--r-sm);
+  color: var(--ink-inverse-2);
   font-size: var(--t-sm);
   transition:
     background var(--ease),
@@ -204,20 +258,32 @@ nav {
 }
 
 .nav-item:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-inverse);
 }
 
 .nav-item.on {
-  background: var(--bg-sunken);
-  color: var(--text);
-  font-weight: var(--w-medium);
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ink-inverse);
+  font-weight: var(--w-semi);
+}
+
+/* 选中竖条：左侧 2px 青柠 */
+.nav-item.on::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--lime);
 }
 
 /* ---------- 底部：连接状态 ---------- */
 .foot {
   padding-top: var(--s-3);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hairline-night);
 }
 
 .conn {
@@ -225,74 +291,100 @@ nav {
   align-items: center;
   gap: var(--s-2);
   width: 100%;
-  height: 28px;
+  height: 30px;
   padding: 0 var(--s-2);
-  border: none;
-  border-radius: var(--r);
-  background: transparent;
-  color: var(--text-3);
+  border-radius: var(--r-sm);
+  color: var(--ink-inverse-2);
   font-family: inherit;
   font-size: var(--t-xs);
-  cursor: pointer;
+  text-align: left;
   transition: background var(--ease);
 }
 
 .conn:hover {
-  background: var(--bg-hover);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.conn__hint {
+  margin-left: auto;
+  color: var(--ink-inverse-3);
+  font-size: var(--t-micro);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
 }
 
 .dot {
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--line-strong);
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* 已连接 = 青柠点（唯一一处青柠的例外：状态灯必须是亮的） */
+.conn.ok {
+  color: var(--ink-inverse);
 }
 .conn.ok .dot {
-  background: var(--success);
+  background: var(--lime);
+  box-shadow: 0 0 0 3px rgba(194, 239, 78, 0.16);
 }
-.conn.ok {
-  color: var(--text-2);
+
+/* 表单要覆盖 base 的白底输入框，选择器特异性必须高于
+   `.admin input:not([type=checkbox]):not([type=radio])` */
+.admin .foot .token-box input {
+  width: 100%;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--hairline-night);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-inverse);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+}
+
+.admin .foot .token-box input::placeholder {
+  color: var(--ink-inverse-3);
+}
+
+.admin .foot .token-box input:focus {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 3px rgba(106, 95, 193, 0.3);
 }
 
 .token-box {
+  margin-top: var(--s-2);
+}
+
+.token-actions {
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  margin-top: var(--s-2);
-  padding: 0 var(--s-2);
-}
-
-.token-box input {
-  flex: 1;
-  min-width: 0;
-  height: var(--ctl-h-sm);
-  padding: 0 var(--s-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: var(--t-xs);
+  padding: var(--s-1) var(--s-2) 0;
 }
 
 .link {
-  flex: none;
   border: none;
   background: none;
-  color: var(--text-2);
-  font-family: inherit;
-  font-size: var(--t-xs);
-  cursor: pointer;
   padding: 0;
+  color: var(--ink-inverse-3);
+  font-family: inherit;
+  font-size: var(--t-micro);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  cursor: pointer;
 }
+
 .link:hover {
-  color: var(--text);
+  color: var(--ink-inverse);
 }
 
 .saved {
-  flex: none;
-  color: var(--success);
-  font-size: 11px;
+  color: var(--lime);
+  font-size: var(--t-micro);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
 }
 
 /* ---------- 内容区 ---------- */
@@ -304,15 +396,24 @@ nav {
 }
 
 .need-token {
-  padding: var(--s-2) var(--s-6);
-  border-bottom: 1px solid #f0c9c9;
-  background: var(--danger-bg);
-  color: #991b1b;
+  padding: var(--s-2) var(--s-7);
+  border-bottom: 1px solid var(--bad-line);
+  background: var(--bad-wash);
+  color: #a02a40;
   font-size: var(--t-xs);
 }
 
 .view {
   flex: 1;
-  padding: var(--s-6) var(--s-6) var(--s-7);
+  padding: var(--s-6) var(--s-7) var(--s-8);
+}
+
+@media (max-width: 1100px) {
+  .nav {
+    width: 200px;
+  }
+  .view {
+    padding: var(--s-5) var(--s-5) var(--s-7);
+  }
 }
 </style>

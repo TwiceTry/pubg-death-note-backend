@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpException, HttpStatus, Param, Post, Put, UseGuards } from '@nestjs/common';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { ScheduledTaskService } from './scheduled-task.service';
 
@@ -7,13 +7,20 @@ import { ScheduledTaskService } from './scheduled-task.service';
  *
  * 放在 ScheduledTaskModule 里而不是 PubgModule：
  * 后者被本模块 import，反向依赖会形成循环。
+ *
+ * ## 错误也用 HTTP 状态码
+ *
+ * 原来 `update` / `run` 失败时返回 `{ success: false, message }` + **HTTP 200**。
+ * 前端于是必须同时判 `res.ok` 和 `body.success`，而 `fetch` 的 `.then` 里
+ * 一旦忘了判 success，失败就被当成成功（"已保存"的 toast 配着旧数据）。
+ * 失败就该是失败的状态码 —— 这也是 `docs/conventions.md §2` 定的规矩。
  */
 @Controller('admin/scheduled')
 @UseGuards(AdminAuthGuard)
 export class ScheduledTaskController {
   constructor(private readonly scheduled: ScheduledTaskService) {}
 
-  /** 列出所有定时任务配置 + 可选用户 */
+  /** 列出所有定时任务配置 + 可选用户（已生成死亡笔记的玩家，量级几千） */
   @Get('tasks')
   async list() {
     return this.scheduled.listConfigs();
@@ -27,7 +34,8 @@ export class ScheduledTaskController {
     body: {
       cron?: string;
       enabled?: boolean;
-      scopeType?: 'all' | 'selected';
+      scopeType?: 'all' | 'category' | 'selected';
+      scopeCategory?: string;
       scopeUsers?: string[];
     },
   ) {
@@ -35,7 +43,16 @@ export class ScheduledTaskController {
       const cfg = await this.scheduled.updateConfig(type, body);
       return { success: true, config: cfg };
     } catch (e) {
-      return { success: false, message: (e as Error)?.message ?? String(e) };
+      throw new HttpException(
+        {
+          success: false,
+          error: 'INVALID_CONFIG',
+          code: 'INVALID_CONFIG',
+          message: (e as Error)?.message ?? String(e),
+          detail: { type },
+        },
+        HttpStatus.BAD_REQUEST,
+      );
     }
   }
 
@@ -43,20 +60,30 @@ export class ScheduledTaskController {
   @Post('tasks/:type/run')
   async run(@Param('type') type: string) {
     const r = await this.scheduled.runNow(type);
-    return {
-      success: r.started,
-      message: r.started ? '已开始执行' : `未启动：${(r as any).reason ?? '未知原因'}`,
-    };
+    if (!r.started) {
+      // 「已有任务在跑」不是失败，是冲突：前端据此提示"等它跑完"而不是"出错了"
+      throw new HttpException(
+        {
+          success: false,
+          error: 'TASK_RUNNING',
+          code: 'TASK_RUNNING',
+          message: `未启动：${(r as any).reason ?? '已有同名任务在运行'}`,
+          detail: { type },
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
+    return { success: true, message: '已开始执行' };
   }
 
-  /** 兼容旧入口 */
+  /** 兼容旧入口（外部 cron 调用） */
   @Post('daily-incremental/run')
   async runDailyIncremental() {
     const r = await this.scheduled.runNow('daily_incremental');
     return {
       success: r.started,
       started: r.started,
-      message: r.started ? '每日增量已启动' : '已有增量任务在运行，本次触发被忽略',
+      message: r.started ? '每日增量已启动' : `未启动：${(r as any).reason ?? '已有增量任务在运行'}`,
     };
   }
 }

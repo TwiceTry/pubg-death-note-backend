@@ -110,6 +110,22 @@ export interface Task {
   createdAt: string
   updatedAt: string
   result?: Record<string, any>
+  /** 失败原因（后端 Task.error 原样透出） */
+  error?: string | null
+  /**
+   * 阶段明细：`phase` 是「在做什么」，`done/total` 是「到第几个」。
+   *
+   * 这三个字段**不落库**，来自后端进程内的进度表（见
+   * `src/task/task-progress.registry.ts`）。所以：
+   *   · 只有 pending/running 的任务有值
+   *   · 重启后为空（此时任务本来也会被判失败）
+   */
+  phase?: string
+  done?: number
+  total?: number
+  /** 仅 /tasks/active 返回：已运行时长与心跳年龄（毫秒） */
+  elapsedMs?: number
+  heartbeatAgeMs?: number | null
 }
 
 export interface TaskListResponse {

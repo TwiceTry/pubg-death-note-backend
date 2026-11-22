@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   Query,
+  HttpCode,
   HttpException,
   HttpStatus,
   BadRequestException,
@@ -78,6 +79,42 @@ export class PubgTaskController {
    * @param message 成功消息
    * @returns 包含任务 ID 和状态查询 URL 的响应对象
    */
+  /**
+   * 结构化错误。
+   *
+   * ## 为什么要有 code
+   *
+   * 原来 409 只回一句英文 `User already has a running task`。
+   * 前端没法把它变成「小王正在跑增量更新，进度 42%，要看进度还是先取消？」——
+   * 只能原样甩给用户。有了 `code` + `detail`（挡住的那个 taskId），
+   * UI 才能给出**可操作**的下一步。
+   *
+   * ## 为什么带 error 字段
+   *
+   * `main.ts` 里的响应包装只看 `success` + `data/error`：
+   * 带 `error` 的响应不会被再包一层，能原样透出 `code`/`detail`。
+   */
+  private fail(
+    status: HttpStatus,
+    code: string,
+    message: string,
+    detail?: Record<string, any>,
+  ): never {
+    throw new HttpException({ success: false, error: code, code, message, detail: detail ?? null }, status);
+  }
+
+  /** 该玩家已有未结束的任务？有就抛 409（带上挡住的那个任务，供前端跳转/取消） */
+  private async throwIfRunning(userId: string): Promise<void> {
+    const existing = await this.taskService.getRunningTask(userId);
+    if (!existing) return;
+    this.fail(HttpStatus.CONFLICT, 'TASK_RUNNING', '该玩家已有任务在进行中', {
+      taskId: existing.id,
+      type: existing.type,
+      status: existing.status,
+      progress: existing.progress,
+    });
+  }
+
   private taskCreatedResponse(taskId: string, message: string = 'Task created successfully'): Record<string, any> {
     this.logger.log(`Created task: ${taskId} ${message}`);
     return {
@@ -100,9 +137,7 @@ export class PubgTaskController {
   async createUserReparseTask(@Param('userId') userId: string): Promise<Record<string, any>> {
     validateUserId(userId);
 
-    if (await this.taskService.getRunningTask(userId)) {
-      throw new HttpException('User already has a running task', HttpStatus.CONFLICT);
-    }
+    await this.throwIfRunning(userId);
 
     const result = await this.pubgMatchService.reparseUserTelemetryWithProgress(userId) as unknown as AsyncTaskResult;
 
@@ -199,8 +234,9 @@ export class PubgTaskController {
       const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
       return this.successResponse(r, `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`);
     } catch (e) {
-      const msg = (e as Error)?.message ?? String(e);
-      return { success: false, message: msg };
+      // 原来这里 return { success:false } —— HTTP 200 的"失败"，
+      // 前端必须同时判 res.ok 和 body.success。失败就该是失败的状态码。
+      this.fail(HttpStatus.BAD_REQUEST, 'INIT_FAILED', (e as Error)?.message ?? String(e));
     }
   }
 
@@ -387,6 +423,46 @@ export class PubgTaskController {
   }
 
   /**
+   * 未结束的任务（pending + running），供管理端「任务中心」跨页面常驻显示。
+   *
+   * GET /api/v1/pubg/tasks/active
+   *
+   * **必须注册在 `:taskId` 之前**：Express 按注册顺序匹配，
+   * 否则 `/tasks/active` 会被当成 taskId=active 查一次库然后 404。
+   */
+  @Get('active')
+  async activeTasks(): Promise<Record<string, any>> {
+    const items = await this.taskService.getActiveTasks();
+    return this.successResponse({ items, count: items.length });
+  }
+
+  /**
+   * 取消任务（协作式）。
+   *
+   * POST /api/v1/pubg/tasks/:taskId/cancel
+   *
+   * 库里状态立刻变 cancelled，执行侧在下一个检查点停下：
+   *   · 装饰器每秒轮询 → AbortController.abort()
+   *   · 业务循环 checkCancelled() → 抛 AbortError
+   * 所以「取消成功」= 已受理，不保证这一场立刻中断。
+   */
+  @Post(':taskId/cancel')
+  @HttpCode(HttpStatus.OK)
+  async cancelTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
+    const r = await this.taskService.requestCancel(taskId);
+    if (!r.ok) {
+      if (r.reason === 'not_found') {
+        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+      }
+      this.fail(HttpStatus.CONFLICT, 'TASK_ALREADY_FINISHED', '任务已经结束，无法取消', {
+        taskId,
+        status: r.task?.status,
+      });
+    }
+    return this.successResponse({ task: r.task }, '已取消，执行侧会在下一个检查点停止');
+  }
+
+  /**
    * 获取指定任务状态
    * GET /api/v1/pubg/tasks/:taskId
    */
@@ -395,10 +471,19 @@ export class PubgTaskController {
     const task = await this.taskService.getTask(taskId);
 
     if (!task) {
-      throw new HttpException('Task not found', HttpStatus.NOT_FOUND);
+      this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
     }
 
-    return this.successResponse({ task });
+    // 阶段明细在进程内，跟任务一起返回：单任务轮询也能显示「解析 120/3917」
+    const phase = this.taskService.getProgressDetail(taskId);
+    return this.successResponse({
+      task: {
+        ...task,
+        phase: phase?.phase,
+        done: phase?.done,
+        total: phase?.total,
+      },
+    });
   }
 
   /**
@@ -484,19 +569,18 @@ export class PubgTaskController {
       throw error;
     }
 
-    if (await this.taskService.getRunningTask(userInfo.id)) {
-      throw new HttpException('User already has a running task', HttpStatus.CONFLICT);
-    }
+    await this.throwIfRunning(userInfo.id);
 
-    try {
-      const generation = await this.pubgDeathNoteService.getDeathNoteGenerationStatus(userInfo.id);
-      if (generation.isGenerated) {
-        throw new HttpException('Death note already generated for this user, use incremental update instead', HttpStatus.CONFLICT);
-      }
-    } catch (error) {
-      if (error instanceof HttpException) {
-        throw error;
-      }
+    const generation = await this.pubgDeathNoteService
+      .getDeathNoteGenerationStatus(userInfo.id)
+      .catch(() => null);
+    if (generation?.isGenerated) {
+      this.fail(
+        HttpStatus.CONFLICT,
+        'ALREADY_GENERATED',
+        '该玩家的死亡笔记已生成，请用「增量」或「强制重生成」',
+        { nickname },
+      );
     }
 
     const result = await this.pubgDeathNoteService.requestDeathNoteGenerationByUserId(userInfo.id) as unknown as AsyncTaskResult;
@@ -524,9 +608,7 @@ export class PubgTaskController {
       throw new HttpException(`Death note not yet generated for player "${nickname}", please generate first`, HttpStatus.BAD_REQUEST);
     }
 
-    if (await this.taskService.getRunningTask(userId)) {
-      throw new HttpException('User already has a running task', HttpStatus.CONFLICT);
-    }
+    await this.throwIfRunning(userId);
 
     const result = await this.pubgDeathNoteService.incrementalUpdate(userId) as unknown as AsyncTaskResult;
 

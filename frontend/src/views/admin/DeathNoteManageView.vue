@@ -1,171 +1,240 @@
 <template>
-  <div class="page">
-    <AdPageHead title="玩家">
+  <AdPage>
+    <AdPageHead
+      eyebrow="Players"
+      title="玩家"
+      :sub="`共 ${store.deathNoteRecords.length} 个玩家 · 已生成 ${statusFilters[1].count} · 未生成 ${statusFilters[2].count}`"
+    >
       <template #actions>
-        <AdButton size="sm" @click="store.loadDeathNoteRecords()">刷新</AdButton>
+        <AdButton size="sm" :disabled="store.loading" @click="store.loadDeathNoteRecords()">
+          刷新
+        </AdButton>
       </template>
     </AdPageHead>
 
+    <!-- 行内动作（增量 / 同步）的进度：不属于「新建」，单独一条，可取消 -->
+    <div v-if="running" class="run">
+      <AdProgress :percent="progress" tone="lime" show-label />
+      <span class="ad-hint">{{ progressText }}</span>
+      <AdButton size="sm" variant="ghost" @click="cancelTask">取消</AdButton>
+    </div>
+
     <!-- 新建：一个输入框 + 一个按钮，不需要标题（动作自明） -->
-    <div class="new-row">
-      <input v-model="nickname" placeholder="输入 PUBG 昵称" @keyup.enter="doInit" />
-      <AdButton variant="primary" :disabled="!nickname.trim()" @click="doInit">新建</AdButton>
-      <span v-if="running" class="run-tip">{{ progress }}%</span>
-      <span v-if="message" class="run-msg" :class="resultClass">{{ message }}</span>
-    </div>
-    <ProgressBar :percent="progress" :visible="running" />
+    <AdCard eyebrow="New" title="新建玩家">
+      <div class="new-row">
+        <input v-model="nickname" placeholder="输入 PUBG 昵称" @keyup.enter="doInit" />
+        <AdButton variant="primary" :disabled="!nickname.trim() || running" @click="doInit">
+          {{ running ? '处理中…' : '新建' }}
+        </AdButton>
+      </div>
+      <p class="ad-hint new-hint">
+        新建只建档，不调用 PUBG API；数据由「数据」页的同步或行内「增量」补齐。
+      </p>
+    </AdCard>
 
-    <!-- 筛选 -->
-    <div class="filters">
-      <input v-model="search" class="pl-search" placeholder="搜索昵称" />
-      <button
-        v-for="f in statusFilters"
-        :key="f.key"
-        class="fbtn"
-        :class="{ on: status === f.key }"
-        @click="status = f.key"
-      >
-        {{ f.label }}
-        <span v-if="f.count !== undefined" class="n">{{ f.count }}</span>
-      </button>
-      <span class="spacer" />
-      <template v-if="selected.length">
-        <span class="sel-hint">已选 {{ selected.length }}</span>
-        <AdButton size="sm" :disabled="running" @click="syncSelected">同步本地数据</AdButton>
+    <AdCard title="玩家列表" eyebrow="Records" :body-padding="false">
+      <template #actions>
+        <input v-model="q.search" class="search" placeholder="搜索昵称" />
+        <AdButton v-if="selected.length" size="sm" :disabled="running" @click="syncSelected">
+          同步选中 {{ selected.length }}
+        </AdButton>
       </template>
-    </div>
 
-    <AdEmpty
-      v-if="!store.deathNoteRecords.length"
-      text="还没有玩家"
-      hint="在上面输入昵称新建"
-    />
-    <AdEmpty v-else-if="!filteredRecords.length" text="没有符合条件的玩家" />
-    <table v-else class="dn-table">
-          <thead>
-            <tr>
-              <th class="cb-th">
-                <input
-                  type="checkbox"
-                  :checked="allSelected"
-                  :indeterminate.prop="selected.length > 0 && !allSelected"
-                  @change="toggleAll"
-                />
-              </th>
-              <th>昵称</th>
-              <th>生成状态</th>
-              <th>最近任务</th>
-              <th>进度</th>
-              <th>每日增量</th>
-              <th>更新时间</th>
-              <th class="op-th">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="record in filteredRecords" :key="record.nickname">
-              <td class="cb-td">
-                <input type="checkbox" :value="record.userId" v-model="selected" />
-              </td>
-              <td class="nickname-cell">
-                <router-link
-                  :to="{ name: 'admin-player-detail', params: { nickname: record.nickname } }"
-                  class="nickname-link"
+      <div class="toolbar">
+        <AdFilterTabs v-model="q.status" :items="statusFilters" />
+        <span class="ad-toolbar__spacer" />
+        <span class="ad-hint">
+          显示 {{ filteredRecords.length }} / {{ store.deathNoteRecords.length }}
+        </span>
+      </div>
+
+      <AdEmpty
+        v-if="!store.deathNoteRecords.length"
+        text="还没有玩家"
+        hint="在上面输入昵称新建"
+      />
+      <AdEmpty v-else-if="!filteredRecords.length" text="没有符合条件的玩家" />
+
+      <AdTable v-else :empty="false">
+        <template #head>
+          <tr>
+            <th class="cb-th">
+              <input
+                type="checkbox"
+                :checked="allSelected"
+                :indeterminate.prop="selected.length > 0 && !allSelected"
+                aria-label="全选"
+                @change="toggleAll"
+              />
+            </th>
+            <th>昵称</th>
+            <th>状态</th>
+            <th>最近任务</th>
+            <th>进度</th>
+            <th>每日增量</th>
+            <th>更新时间</th>
+            <th class="op-th" style="text-align: right">操作</th>
+          </tr>
+        </template>
+          <tr v-for="record in filteredRecords" :key="record.nickname">
+            <td class="cb-td">
+              <input
+                v-model="selected"
+                type="checkbox"
+                :value="record.userId"
+                :aria-label="`选择 ${record.nickname}`"
+              />
+            </td>
+            <td>
+              <router-link
+                :to="{ name: 'admin-player-detail', params: { nickname: record.nickname } }"
+                class="nickname"
+              >
+                {{ record.nickname }}
+              </router-link>
+              <a
+                :href="'/n/' + encodeURIComponent(record.nickname)"
+                target="_blank"
+                rel="noopener"
+                class="ext"
+                title="打开玩家主页"
+                >↗</a
+              >
+            </td>
+            <td>
+              <AdTag :tone="record.isGenerated ? 'ok' : 'warn'" dot>
+                {{ record.isGenerated ? '已生成' : '生成中' }}
+              </AdTag>
+            </td>
+            <td class="dim">{{ formatTaskType(record.latestTaskType) }}</td>
+            <td>
+              <AdProgress :percent="record.latestTaskProgress" :height="4" class="row-progress" />
+            </td>
+            <td>
+              <AdTag :tone="record.dailyIncrementalEnabled ? 'ok' : 'muted'">
+                {{ record.dailyIncrementalEnabled ? '启用' : '禁用' }}
+              </AdTag>
+            </td>
+            <td
+              class="mono dim"
+              :title="'首次：' + formatDateTime(record.firstRequestTime)"
+            >
+              {{ record.lastUpdateTime ? formatDateTime(record.lastUpdateTime) : '—' }}
+            </td>
+            <td>
+              <div class="ops">
+                <AdButton
+                  size="sm"
+                  variant="ghost"
+                  :disabled="busy === record.nickname"
+                  @click="rowIncremental(record.nickname)"
                 >
-                  {{ record.nickname }}
-                </router-link>
-                <a
-                  :href="'/n/' + encodeURIComponent(record.nickname)"
-                  target="_blank"
-                  class="ext-link"
-                  title="打开玩家主页"
-                  >↗</a
-                >
-              </td>
-              <td>
-                <span class="status-badge" :class="record.isGenerated ? 'completed' : 'pending'">
-                  {{ record.isGenerated ? '已生成' : '生成中' }}
-                </span>
-              </td>
-              <td>{{ formatTaskType(record.latestTaskType) }}</td>
-              <td>
-                <div class="mini-progress">
-                  <div class="mini-progress-bar" :style="{ width: record.latestTaskProgress + '%' }"></div>
-                  <span>{{ record.latestTaskProgress }}%</span>
-                </div>
-              </td>
-              <td>
-                <span class="incremental-badge" :class="record.dailyIncrementalEnabled ? 'enabled' : 'disabled'">
-                  {{ record.dailyIncrementalEnabled ? '启用' : '禁用' }}
-                </span>
-              </td>
-              <td class="time-cell" :title="'首次：' + formatDateTime(record.firstRequestTime)">
-                {{ record.lastUpdateTime ? formatDateTime(record.lastUpdateTime) : '-' }}
-              </td>
-              <td class="op-cell">
-                <button class="op-btn" :disabled="busy === record.nickname" @click="rowIncremental(record.nickname)">
                   增量
-                </button>
-                <button
-                  class="op-btn"
+                </AdButton>
+                <AdButton
+                  size="sm"
+                  variant="ghost"
                   :disabled="busy === record.nickname"
                   title="只用本地 game-data 补齐，不消耗 API"
                   @click="rowSyncLocal(record)"
                 >
                   同步
-                </button>
-                <a
-                  class="op-btn"
+                </AdButton>
+                <AdButton
+                  size="sm"
+                  variant="ghost"
                   :href="`/n/${encodeURIComponent(record.nickname)}`"
                   target="_blank"
-                  rel="noopener"
                   title="在新标签页打开用户端死亡笔记"
                 >
                   预览
-                </a>
-                <button class="op-btn danger" :disabled="busy === record.nickname" @click="rowDelete(record.nickname)">
+                </AdButton>
+                <AdButton
+                  size="sm"
+                  variant="danger"
+                  :disabled="busy === record.nickname"
+                  @click="rowDelete(record.nickname)"
+                >
                   删除
-                </button>
-              </td>
-            </tr>
-          </tbody>
-    </table>
-  </div>
+                </AdButton>
+              </div>
+            </td>
+          </tr>
+      </AdTable>
+
+      <template #foot>
+        <span>选中后可批量同步本地数据（不消耗 API 额度）</span>
+        <span v-if="selected.length">已选 {{ selected.length }}</span>
+      </template>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useTaskPolling } from '@/composables/useTaskPolling'
 import { useFormat } from '@/composables/useFormat'
-import { incrementalUpdate, deleteDeathNote, initDeathNotePlayer, syncLocalMatchesForUsers } from '@/api/admin'
-import ProgressBar from '@/components/ProgressBar.vue'
+import {
+  incrementalUpdate,
+  deleteDeathNote,
+  initDeathNotePlayer,
+  syncLocalMatchesForUsers,
+} from '@/api/admin'
+import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdTable from '@/components/admin/ui/AdTable.vue'
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
+import AdProgress from '@/components/admin/ui/AdProgress.vue'
+import { useQueryFilters } from '@/composables/useQueryFilters'
+import { confirmDialog } from '@/composables/useConfirm'
+import { toast } from '@/composables/useAdminToast'
+import { formatTaskResult } from '@/composables/useTaskPolling'
+import { conflictHint, errorText } from '@/api/errors'
+import type { Task } from '@/api/types'
 
 const store = useAdminStore()
-const { progress, running, result, error, start } = useTaskPolling()
+const {
+  progress,
+  progressText,
+  running,
+  error,
+  finalTask,
+  start,
+  cancel: cancelTask,
+} = useTaskPolling()
 const { formatTaskType, formatDateTime } = useFormat()
+
+/**
+ * 搜索词与状态筛选进 URL：刷新、后退、把链接发给同事都还能看到同一屏。
+ * 页码类状态（这里只有一屏全量）不进 URL。
+ */
+const q = useQueryFilters({ search: '', status: 'all' })
+
+/**
+ * 任务结束 → 重新拉一次玩家列表。
+ *
+ * 原来增量跑完页面还是旧数据（列表只在 onMounted 取一次），
+ * 用户会以为没生效、再点一次，于是撞上「已有任务在进行中」。
+ */
+watch(finalTask, (t: Task | null) => {
+  if (!t) return
+  if (t.status === 'completed') {
+    toast.ok(formatTaskResult(t))
+    void store.loadDeathNoteRecords()
+  } else if (t.status === 'cancelled') {
+    toast.info('任务已取消')
+    void store.loadDeathNoteRecords()
+  }
+})
 
 const nickname = ref('')
 /** 正在操作的行（按昵称标记，避免整表锁死） */
 const busy = ref('')
-
-const autoMessage = computed(() => {
-  if (error.value) return error.value
-  if (result.value) return result.value
-  if (running.value) return '任务已创建，正在处理...'
-  return ''
-})
-/** 行内操作给的提示（优先于任务轮询的提示） */
-const manualMessage = ref('')
-const message = computed(() => manualMessage.value || autoMessage.value)
-
-const resultClass = computed(() => {
-  if (error.value) return 'error'
-  if (result.value) return 'success'
-  return 'info'
-})
 
 function validateNickname(): boolean {
   if (!nickname.value.trim()) {
@@ -180,28 +249,27 @@ function validateNickname(): boolean {
  * 之后由「数据」页的「同步本地数据」用 game-data 补齐——适合复制了
  * 数据目录到新环境、但不想立刻消耗 API 额度的场景。
  */
-const search = ref('')
-const status = ref<'all' | 'generated' | 'pending' | 'error'>('all')
-
 /** 状态筛选：把「有任务失败」也算一类，一眼看出哪些玩家需要处理 */
 const statusFilters = computed(() => {
   const all = store.deathNoteRecords
-  const errCount = all.filter((r) => r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated).length
+  const errCount = all.filter(
+    (r) => r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated,
+  ).length
   return [
     { key: 'all', label: '全部', count: all.length },
     { key: 'generated', label: '已生成', count: all.filter((r) => r.isGenerated).length },
     { key: 'pending', label: '未生成', count: all.filter((r) => !r.isGenerated).length },
     { key: 'error', label: '有异常', count: errCount },
-  ] as Array<{ key: any; label: string; count: number }>
+  ]
 })
 
 const filteredRecords = computed(() => {
-  const kw = search.value.trim().toLowerCase()
+  const kw = q.search.trim().toLowerCase()
   return store.deathNoteRecords.filter((r) => {
     if (kw && !r.nickname.toLowerCase().includes(kw)) return false
-    if (status.value === 'generated' && !r.isGenerated) return false
-    if (status.value === 'pending' && r.isGenerated) return false
-    if (status.value === 'error') {
+    if (q.status === 'generated' && !r.isGenerated) return false
+    if (q.status === 'pending' && r.isGenerated) return false
+    if (q.status === 'error') {
       const err = !!r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated
       if (!err) return false
     }
@@ -226,15 +294,14 @@ function toggleAll() {
  */
 async function syncLocal(userIds: string[], label: string) {
   if (running.value || !userIds.length) return
-  manualMessage.value = ''
   try {
     const r = await syncLocalMatchesForUsers(userIds)
     if (!r.taskId) throw new Error(r.message || '创建任务失败')
     start(r.taskId)
-    manualMessage.value = `${label}：本地同步已开始`
+    toast.info(`${label}：本地同步已开始`, '进度在左下角，切页也不会丢')
     selected.value = []
-  } catch (e: any) {
-    error.value = e.message
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined)
   }
 }
 
@@ -250,26 +317,26 @@ async function doInit() {
   if (!validateNickname()) return
   try {
     const r = await initDeathNotePlayer(nickname.value.trim())
-    if (!r.success) throw new Error(r.message || '新建失败')
-    manualMessage.value = r.message || '已新建'
+    toast.ok(r.message || `已新建「${nickname.value.trim()}」`)
+    nickname.value = ''
     await store.loadDeathNoteRecords()
-  } catch (e: any) {
-    error.value = e.message
+  } catch (e) {
+    // 后端现在会给 400 + 具体原因（昵称解析不到 / 已存在）
+    toast.bad(errorText(e))
   }
 }
 
 /** 行内操作：把三个动作统一成「对指定昵称执行」，避免依赖顶部输入框 */
 async function runFor(name: string, action: () => Promise<any>, label: string) {
-  if (busy.value) return
+  if (busy.value || running.value) return
   busy.value = name
-  error.value = ''
   try {
     const data = await action()
-    if (!data.success) throw new Error('创建任务失败')
+    if (!data.taskId) throw new Error(data.message || '创建任务失败')
     start(data.taskId)
-    manualMessage.value = `${name}：${label}已开始`
-  } catch (e: any) {
-    error.value = e.message
+    toast.info(`${name}：${label}已开始`)
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined)
   } finally {
     busy.value = ''
   }
@@ -280,22 +347,22 @@ function rowIncremental(name: string) {
 }
 
 async function rowDelete(name: string) {
-  if (
-    !confirm(
-      `确定删除「${name}」的死亡笔记？\n\n` +
-        '· 会删除生成记录和参赛关联\n' +
-        '· 比赛数据与狙击分析数据保留（重新生成时复用）\n\n此操作不可撤销。',
-    )
-  )
-    return
+  const ok = await confirmDialog({
+    title: `删除「${name}」的死亡笔记？`,
+    message:
+      '· 删除生成记录与参赛关联\n' +
+      '· 比赛数据与狙击分析数据保留（重新生成时复用）\n\n此操作不可撤销。',
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!ok) return
   busy.value = name
   try {
-    const r = await deleteDeathNote(name)
-    if (!r.success) throw new Error('删除失败')
+    await deleteDeathNote(name)
     await store.loadDeathNoteRecords()
-    manualMessage.value = `已删除 ${name}`
-  } catch (e: any) {
-    error.value = e.message
+    toast.ok(`已删除 ${name}`)
+  } catch (e) {
+    toast.bad(errorText(e))
   } finally {
     busy.value = ''
   }
@@ -305,100 +372,103 @@ onMounted(() => {
   store.loadDeathNoteRecords()
 })
 </script>
+
 <style scoped>
-/* 新建行的输入框与按钮同排 */
-.new-row input {
-  flex: 1;
-  max-width: 320px;
-}
-
-/* 操作列 */
-.op-btn:hover:not(:disabled) {
-  border-color: var(--text-3);
-  background: var(--bg-subtle);
-}
-.op-btn.danger:hover:not(:disabled) {
-  background: var(--danger-bg);
-  border-color: #ef4444;
-}
-.ext-link:hover {
-  color: var(--accent);
-}
-.cb-th,
-.cb-th input,
-.cb-td input {
-  cursor: pointer;
-  width: 14px;
-  height: 14px;
-  accent-color: var(--accent);
-}
-.chip-sm:hover {
-  border-color: var(--text-3);
-}
-.chip-sm em {
-  font-style: normal;
-  margin-left: 4px;
-  opacity: 0.65;
-}
-
-/* 行内跳转按钮（用 <a> 保持新标签页打开） */
-a.op-btn {
-  display: inline-block;
-  text-decoration: none;
-  line-height: 1.6;
-}
-
-/* ---------- 新版结构 ---------- */
-.page {
+.new-row {
   display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-  max-width: 1180px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
 }
 
 .new-row input {
-  width: 260px;
-}
-.run-msg.error {
-  color: var(--danger);
+  width: 280px;
 }
 
-.filters .spacer {
-  flex: 1;
-}
-.fbtn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.fbtn .n {
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.dn-table thead th {
+/* 运行中：进度 + 阶段 + 取消（跨页面也能在左下角活动条看到） */
+.run {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
   padding: var(--s-2) var(--s-3);
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-  font-size: var(--t-xs);
-  font-weight: var(--w-normal);
-  text-align: left;
-  white-space: nowrap;
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface-2);
 }
 
-.dn-table tbody td {
-  padding: var(--s-3);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--t-sm);
+.run .ad-hint {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dn-table tbody tr:last-child td {
-  border-bottom: none;
+.run :deep(.ad-progress) {
+  flex: 0 0 200px;
+}
+
+.new-hint {
+  margin-top: var(--s-2);
+}
+
+.run-pct {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.search {
+  width: 200px;
+}
+
+/* ---------- 表格 ---------- */
+.cb-th,
+.cb-td {
+  width: 40px;
+}
+
+.nickname {
+  color: var(--ink);
+  font-weight: var(--w-medium);
+}
+.nickname:hover {
+  color: var(--violet);
+}
+
+.ext {
+  margin-left: 6px;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+}
+.ext:hover {
+  color: var(--violet);
+}
+
+.row-progress {
+  width: 96px;
+}
+
+.dim {
+  color: var(--ink-2);
+}
+
+.op-th {
+  text-align: right;
+}
+
+.ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-1);
+  white-space: nowrap;
 }
 </style>

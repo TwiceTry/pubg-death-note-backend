@@ -1,22 +1,21 @@
 /* ============================================================
    管理端排版基线
    ------------------------------------------------------------
-   只做三件事：字体、文档流、滚动条。
-   任何「看起来像组件」的规则都不该出现在这里 —— 那是 ui/Adm*.vue 的职责。
+   只做四件事：字体、文档流、表单控件、少量原子类。
+   「看起来像组件」的规则不写在这里 —— 那是 ui/Ad*.vue 的职责。
    ============================================================ */
 
 .admin {
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--t-sm);
   line-height: var(--lh);
-  color: var(--text);
-  background: var(--bg);
+  color: var(--ink);
+  background: var(--canvas);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 
-  /* 数字用等宽，表格里的数字才能对齐（Linear 的核心细节之一） */
+  /* 表格、KPI 里的数字必须等宽对齐，否则扫列时数字会左右跳 */
   font-variant-numeric: tabular-nums;
 }
 
@@ -30,22 +29,22 @@
 }
 
 .admin h1 {
-  font-size: var(--t-lg);
-  font-weight: var(--w-medium);
+  font-size: var(--t-title);
+  font-weight: var(--w-semi);
   line-height: var(--lh-tight);
   letter-spacing: -0.015em;
 }
 
 .admin h2 {
   font-size: var(--t-md);
-  font-weight: var(--w-medium);
+  font-weight: var(--w-semi);
   line-height: var(--lh-tight);
 }
 
 .admin h3 {
   font-size: var(--t-sm);
-  font-weight: var(--w-medium);
-  color: var(--text-2);
+  font-weight: var(--w-semi);
+  color: var(--ink);
 }
 
 .admin a {
@@ -59,12 +58,14 @@
 }
 
 .admin code,
-.admin .mono {
-  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+.admin .mono,
+.admin .ad-mono {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
   font-variant-numeric: tabular-nums;
 }
 
-/* 滚动条：细、无轨道色，不抢视线 */
+/* ---------- 滚动条：细、无轨道色，不抢视线 ---------- */
 .admin ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -73,13 +74,13 @@
   background: transparent;
 }
 .admin ::-webkit-scrollbar-thumb {
-  background: #d4d4d4;
+  background: #d5d5de;
   border: 3px solid transparent;
   border-radius: 6px;
   background-clip: content-box;
 }
 .admin ::-webkit-scrollbar-thumb:hover {
-  background: #a3a3a3;
+  background: #b3b3c0;
   border: 3px solid transparent;
   background-clip: content-box;
 }
@@ -94,42 +95,96 @@
   }
 }
 
-/* ---------- 兼容：旧页面的 .page-head / .page-sub ----------
-   有 4 个页面还在用这套结构（PlayerDetail / DataSync / DeathNoteManage / Roster）。
-   它们的标题以前靠已废弃的 admin.css 给样式，现在统一在这里给一次，
-   这样不用改 4 个文件的模板就能获得一致的字号字重。
+/* ============================================================
+   原子类
+   ------------------------------------------------------------
+   只放「跨 3 个以上页面重复出现、且没有自己组件」的东西。
+   ============================================================ */
 
-   新页面用 AdPageHead（组件自带样式），不依赖这里。
-   等全部迁移完，这条可以删。 */
-.admin .page-head h2 {
-  font-size: var(--t-lg);
-  font-weight: var(--w-medium);
-  line-height: var(--lh-tight);
-  letter-spacing: -0.015em;
-  color: var(--text);
+/* 眉标：Sentry 的分组语法 —— 全大写 + 0.08em 字距，替代小标题色块 */
+.ad-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ad-eyebrow--violet {
+  color: var(--violet);
 }
 
-.admin .page-sub {
-  margin-top: var(--s-1);
+/* 数字：等宽 + 右对齐，表格里成列时用 */
+.ad-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ad-muted {
+  color: var(--ink-3);
+}
+.ad-dim {
+  color: var(--ink-2);
+}
+
+.ad-hint {
   font-size: var(--t-xs);
-  color: var(--text-2);
+  color: var(--ink-3);
+  line-height: var(--lh);
 }
 
-/* ---------- 表单控件 ----------
-   管理端以前一直借客户端 client.css 的 input 样式（黑底橙边，深色主题）。
-   现在两端隔离了，这里给出管理端自己的：白底、细边框、紧凑高度。 */
+/* 工具条：一行筛选控件。左侧控件、右侧动作，换行时整体成块 */
+.ad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-height: 32px;
+}
+.ad-toolbar__spacer {
+  flex: 1;
+}
+
+/* 行内分隔符：· 与 / 这类，颜色必须比两侧文字淡 */
+.ad-sep {
+  color: var(--ink-3);
+  margin: 0 var(--s-1);
+  user-select: none;
+}
+
+/* 行内链接：Sentry 的可点线索是一条常驻下划线，不靠颜色 */
+.ad-link {
+  color: var(--violet);
+  text-decoration: none;
+  cursor: pointer;
+}
+.ad-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ============================================================
+   表单控件
+   ------------------------------------------------------------
+   白底 + 1px 冷发丝线 + 6px 圆角；聚焦时紫色描边 + 淡紫外环。
+   （Sentry 的输入框用内阴影制造「向内按压」，在密集表格页里太重，
+     这里只保留描边变化。）
+   ============================================================ */
+
 .admin input:not([type='checkbox']):not([type='radio']),
 .admin select,
 .admin textarea {
   height: var(--ctl-h);
-  padding: 0 var(--s-2);
-  border: 1px solid var(--line-strong);
+  padding: 0 10px;
+  border: 1px solid var(--hairline-cool);
   border-radius: var(--r-sm);
-  background: var(--bg);
-  color: var(--text);
+  background: var(--surface);
+  color: var(--ink);
   font-family: inherit;
   font-size: var(--t-sm);
-  transition: border-color var(--ease);
+  transition: border-color var(--ease), box-shadow var(--ease);
 }
 
 .admin textarea {
@@ -141,33 +196,41 @@
 
 .admin input::placeholder,
 .admin textarea::placeholder {
-  color: var(--text-3);
+  color: var(--ink-3);
 }
 
 .admin input:not([type='checkbox']):not([type='radio']):focus,
 .admin select:focus,
 .admin textarea:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--violet);
+  box-shadow: 0 0 0 3px rgba(106, 95, 193, 0.14);
 }
 
 .admin input:disabled,
 .admin select:disabled,
 .admin textarea:disabled {
-  background: var(--bg-subtle);
-  color: var(--text-3);
+  background: var(--surface-2);
+  color: var(--ink-3);
   cursor: not-allowed;
 }
 
-/* 复选框/单选框：跟随强调色，尺寸统一 */
 .admin input[type='checkbox'],
 .admin input[type='radio'] {
   width: 14px;
   height: 14px;
-  accent-color: var(--accent);
+  accent-color: var(--violet);
   cursor: pointer;
 }
 
 .admin select {
+  cursor: pointer;
+}
+
+/* 日期输入：Safari/Chrome 的日历图标默认偏大，压到 14px */
+.admin input[type='date']::-webkit-calendar-picker-indicator {
+  width: 14px;
+  height: 14px;
+  opacity: 0.5;
   cursor: pointer;
 }

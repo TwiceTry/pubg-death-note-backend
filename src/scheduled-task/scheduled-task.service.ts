@@ -209,7 +209,11 @@ export class ScheduledTaskService implements OnModuleInit {
       ctx?.checkCancelled();
       batchIndex++;
       if (ctx && batchIndex % 5 === 0) {
-        await ctx.updateProgress(Math.round((batchIndex / totalBatches) * 100));
+        await ctx.updateProgress(Math.round((batchIndex / totalBatches) * 100), {
+          phase: '巡检昵称',
+          done: Math.min(batchIndex * BATCH, rows.length),
+          total: rows.length,
+        });
       }
       const batch = rows.slice(i, i + BATCH);
       let players: Array<{ id: string; name: string }> = [];

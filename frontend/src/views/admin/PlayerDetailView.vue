@@ -1,211 +1,220 @@
 <template>
-  <div class="page">
-    <AdPageHead :title="nickname">
+  <AdPage>
+    <AdPageHead eyebrow="Players / Matches" :title="nickname">
       <template #sub>
         <router-link to="/admin/players" class="back">← 玩家</router-link>
         <template v-if="meta">
-          <span class="sep">·</span>
+          <span class="ad-sep">·</span>
           {{ meta.total.toLocaleString() }} 场
-          <span class="sep">·</span>
+          <span class="ad-sep">·</span>
           狙击
-          <b :class="meta.hasSnipingTarget ? 'ok' : 'off'">
+          <b :class="meta.hasSnipingTarget ? 'on' : 'off'">
             {{ meta.hasSnipingTarget ? '已建立' : '未建立' }}
           </b>
-          <span class="sep">·</span>
+          <span class="ad-sep">·</span>
           笔记
-          <b :class="meta.isGenerated ? 'ok' : 'off'">
+          <b :class="meta.isGenerated ? 'on' : 'off'">
             {{ meta.isGenerated ? '已生成' : '未生成' }}
           </b>
         </template>
       </template>
       <template #actions>
-        <AdButton
-          size="sm"
-          :href="`/n/${encodeURIComponent(nickname)}`"
-          target="_blank"
-        >
+        <AdButton size="sm" :href="`/n/${encodeURIComponent(nickname)}`" target="_blank">
           用户端 ↗
         </AdButton>
         <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
       </template>
     </AdPageHead>
 
-    <!-- 筛选：直接回答"哪几场漏了解析" -->
-    <div class="filters">
-      <button
-        v-for="f in filters"
-        :key="f.key"
-        class="chip"
-        :class="{ on: filter === f.key }"
-        @click="setFilter(f.key)"
-      >
-        {{ f.label }}
-        <em v-if="f.key !== 'all' && counts[f.key] != null">{{ counts[f.key] }}</em>
-      </button>
-      <span class="spacer"></span>
-      <span class="hint">「无证据」可能是这局真没人靠近，也可能没解析 — 点重解析可确认</span>
-    </div>
+    <AdCard :body-padding="false">
+      <!-- 一级筛选：快捷（全部 / 未解析 / 无证据…），计数直接标在页签上 -->
+      <template #head>
+        <AdFilterTabs :model-value="q.filter" :items="filterTabs" @update:model-value="setFilter" />
+        <span class="ad-hint legend">
+          「无证据」可能是这局真没人靠近，也可能没解析 — 点重解析可确认
+        </span>
+      </template>
 
-    <!-- 维度筛选：日期 / 队伍 / 视角 / 类型，每项显示该玩家总共多少场 -->
-    <div class="dimbar">
-      <label class="dim">
-        <span>日期</span>
-        <input type="date" v-model="from" @change="applyDim" />
-        <em>→</em>
-        <input type="date" v-model="to" @change="applyDim" />
-      </label>
+      <!-- 二级筛选：日期 / 队伍 / 视角 / 类型，每项显示该玩家总共多少场 -->
+      <div class="dimbar">
+        <label class="field">
+          <span class="field__label">日期</span>
+          <input v-model="q.from" type="date" @change="applyDim" />
+          <span class="ad-sep">→</span>
+          <input v-model="q.to" type="date" @change="applyDim" />
+        </label>
 
-      <label class="dim">
-        <span>队伍</span>
-        <select v-model="team" @change="applyDim">
-          <option value="">全部 {{ sumOf(facets.team) }}</option>
-          <option value="solo">单排 {{ facets.team.solo || 0 }}</option>
-          <option value="duo">双排 {{ facets.team.duo || 0 }}</option>
-          <option value="squad">四排 {{ facets.team.squad || 0 }}</option>
-          <option v-if="facets.team.other" value="other">其他 {{ facets.team.other }}</option>
-        </select>
-      </label>
+        <label class="field">
+          <span class="field__label">队伍</span>
+          <select v-model="q.team" @change="applyDim">
+            <option value="">全部 {{ sumOf(facets.team) }}</option>
+            <option value="solo">单排 {{ facets.team.solo || 0 }}</option>
+            <option value="duo">双排 {{ facets.team.duo || 0 }}</option>
+            <option value="squad">四排 {{ facets.team.squad || 0 }}</option>
+            <option v-if="facets.team.other" value="other">其他 {{ facets.team.other }}</option>
+          </select>
+        </label>
 
-      <label class="dim">
-        <span>视角</span>
-        <select v-model="view" @change="applyDim">
-          <option value="">全部 {{ sumOf(facets.view) }}</option>
-          <option value="tpp">TPP {{ facets.view.tpp || 0 }}</option>
-          <option value="fpp">FPP {{ facets.view.fpp || 0 }}</option>
-        </select>
-      </label>
+        <label class="field">
+          <span class="field__label">视角</span>
+          <select v-model="q.view" @change="applyDim">
+            <option value="">全部 {{ sumOf(facets.view) }}</option>
+            <option value="tpp">TPP {{ facets.view.tpp || 0 }}</option>
+            <option value="fpp">FPP {{ facets.view.fpp || 0 }}</option>
+          </select>
+        </label>
 
-      <label class="dim">
-        <span>类型</span>
-        <select v-model="type" @change="applyDim">
-          <option value="">全部 {{ sumOf(facets.type) }}</option>
-          <option value="official">普通 {{ facets.type.official || 0 }}</option>
-          <option v-if="facets.type.competitive" value="competitive">竞技 {{ facets.type.competitive }}</option>
-          <option v-if="facets.type.event" value="event">活动 {{ facets.type.event }}</option>
-          <option v-if="facets.type.arcade" value="arcade">街机 {{ facets.type.arcade }}</option>
-          <option v-if="facets.type.airoyale" value="airoyale">人机 {{ facets.type.airoyale }}</option>
-          <option v-if="facets.type.tutorialatoz" value="tutorialatoz">训练 {{ facets.type.tutorialatoz }}</option>
-          <option v-if="facets.type.custom" value="custom">自定义 {{ facets.type.custom }}</option>
-        </select>
-      </label>
+        <label class="field">
+          <span class="field__label">类型</span>
+          <select v-model="q.type" @change="applyDim">
+            <option value="">全部 {{ sumOf(facets.type) }}</option>
+            <option value="official">普通 {{ facets.type.official || 0 }}</option>
+            <option v-if="facets.type.competitive" value="competitive">
+              竞技 {{ facets.type.competitive }}
+            </option>
+            <option v-if="facets.type.event" value="event">活动 {{ facets.type.event }}</option>
+            <option v-if="facets.type.arcade" value="arcade">街机 {{ facets.type.arcade }}</option>
+            <option v-if="facets.type.airoyale" value="airoyale">
+              人机 {{ facets.type.airoyale }}
+            </option>
+            <option v-if="facets.type.tutorialatoz" value="tutorialatoz">
+              训练 {{ facets.type.tutorialatoz }}
+            </option>
+            <option v-if="facets.type.custom" value="custom">自定义 {{ facets.type.custom }}</option>
+          </select>
+        </label>
 
-      <label class="dim switch">
-        <input type="checkbox" v-model="onlyWins" @change="applyDim" />
-        <span>只看吃鸡</span>
-        <em>{{ facets.wins }}</em>
-      </label>
+        <label class="switch">
+          <input v-model="onlyWins" type="checkbox" @change="applyDim" />
+          <span>只看吃鸡</span>
+          <span class="ad-muted mono">{{ facets.wins }}</span>
+        </label>
 
-      <button v-if="hasDim" class="btn-link" @click="resetDim">清空筛选</button>
-      <span class="dim-note" v-if="hasDim">{{ meta?.total ?? 0 }} 场符合</span>
-    </div>
-
-    <div v-if="loading && !rows.length" class="sk-wrap">
-      <div v-for="i in 5" :key="i" class="sk-row">
-        <div class="sk sk-bar" style="width: 38%"></div>
-        <div class="sk sk-bar" style="width: 62%; margin-top: 8px"></div>
+        <span class="ad-toolbar__spacer" />
+        <span v-if="hasDim" class="ad-hint">{{ meta?.total ?? 0 }} 场符合</span>
+        <AdButton v-if="hasDim" size="sm" variant="ghost" @click="resetDim">清空筛选</AdButton>
       </div>
-    </div>
 
-    <div v-else-if="!rows.length" class="empty">
-      <div class="empty-title">这个玩家还没有对局记录</div>
-      <div class="empty-sub">去「玩家」页执行一次增量更新或同步本地数据</div>
-    </div>
+      <AdBanner v-if="loadError" tone="error" class="list-err">
+        {{ loadError }}
+        <template #action>
+          <AdButton size="sm" @click="reload">重试</AdButton>
+        </template>
+      </AdBanner>
 
-    <div v-else class="table-wrap">
-      <table>
-        <thead>
+      <AdEmpty v-if="loading && !rows.length" state="loading" />
+      <AdEmpty
+        v-else-if="!rows.length && !loadError"
+        :text="hasDim ? '没有符合筛选的对局' : '这个玩家还没有对局记录'"
+        :hint="hasDim ? '放宽日期或取消维度筛选' : '去「玩家」页执行一次增量更新或同步本地数据'"
+      />
+
+      <AdTable v-else :empty="false">
+        <template #head>
           <tr>
-            <th>时间</th>
+            <th style="width: 106px">时间</th>
             <th>地图 / 模式</th>
-            <th class="num">排名</th>
-            <th class="num">我 K/D</th>
-            <th class="mod">元数据</th>
-            <th class="mod">击杀事件</th>
-            <th class="mod">狙击分析</th>
-            <th class="op-th">操作</th>
+            <th class="num" style="width: 78px; text-align: right">排名</th>
+            <th class="num" style="width: 84px; text-align: right">我 K/D</th>
+            <th class="mod" style="width: 84px; text-align: center">元数据</th>
+            <th class="mod" style="width: 84px; text-align: center">击杀事件</th>
+            <th class="mod" style="width: 110px; text-align: center">狙击分析</th>
+            <th class="op-th" style="text-align: right">操作</th>
           </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in rows" :key="r.matchId">
-            <td class="time">{{ shortTime(r.playedAt) }}</td>
-            <td>
-              <span class="map">{{ mapName(r.mapName) }}</span>
-              <!-- 模式：队伍 + 视角；悬停显示原始值、玩法与对局类型 -->
-              <span class="mode" :title="modeOf(r).detail">{{ modeOf(r).label }}</span>
-              <span
-                v-if="typeTagOf(r)"
-                class="type-tag"
-                :class="typeTagOf(r).cls"
-                :title="modeOf(r).detail"
-              >{{ typeTagOf(r).text }}</span>
-            </td>
-            <td class="num">
-              <span v-if="r.won" class="win">第 1</span>
-              <span v-else-if="r.ranking != null">#{{ r.ranking }}</span>
-              <span v-else class="na">—</span>
-            </td>
-            <td class="num kd">
-              <b class="k">{{ r.myKills }}</b>/<b class="d">{{ r.myDeaths }}</b>
-            </td>
+        </template>
 
-            <!-- 三个模块：有产出显示数量，没有显示 — -->
-            <td class="mod">
-              <span class="badge" :class="r.modules.meta ? 'has' : 'none'">
-                {{ r.modules.meta ? '✓' : '—' }}
-              </span>
-            </td>
-            <td class="mod">
-              <span class="badge" :class="r.modules.kills > 0 ? 'has' : 'none'">
-                {{ r.modules.kills > 0 ? r.modules.kills : '—' }}
-              </span>
-            </td>
-            <td class="mod">
-              <span
-                v-if="isArcadeMode(r.gameMode || '')"
-                class="badge skip"
-                title="街机模式不做狙击分析（地图小、无限复活，落点与贴近没有战术含义）"
-                >不适用</span
-              >
-              <span v-else-if="!r.analyzedAt" class="badge warn" title="这场没有跑过分析管线">未解析</span>
-              <span
-                v-else
-                class="badge"
-                :class="r.modules.sniping > 0 ? (r.modules.snipingAlarm > 0 ? 'warn' : 'has') : 'none'"
-                :title="snipingTitle(r)"
-              >
-                {{ r.modules.sniping > 0 ? r.modules.sniping : '—' }}
-              </span>
-              <span v-if="r.modules.snipingAlarm > 0" class="alarm-tip">高危 {{ r.modules.snipingAlarm }}</span>
-            </td>
-            <td class="op-cell">
-              <button
-                class="op-btn"
-                :disabled="reparsing === r.matchId"
-                title="重新解析这一场（分析 → 击杀）"
-                @click="rowReparse(r.matchId)"
-              >
-                {{ reparsing === r.matchId ? '…' : '重解析' }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        <tr v-for="r in rows" :key="r.matchId">
+          <td class="mono dim">{{ shortTime(r.playedAt) }}</td>
+          <td>
+            <span class="map">{{ mapName(r.mapName) }}</span>
+            <span class="mode" :title="modeOf(r).detail">{{ modeOf(r).label }}</span>
+            <AdTag
+              v-if="typeTagOf(r)"
+              :tone="typeToneOf(r)"
+              class="type-tag"
+              :title="modeOf(r).detail"
+            >
+              {{ typeTagOf(r)?.text }}
+            </AdTag>
+          </td>
+          <td class="num">
+            <span v-if="r.won" class="win">第 1</span>
+            <span v-else-if="r.ranking != null">{{ r.ranking }}</span>
+            <span v-else class="ad-muted">—</span>
+          </td>
+          <td class="num kd">
+            <b class="k">{{ r.myKills }}</b><span class="ad-muted">/</span
+            ><b class="d">{{ r.myDeaths }}</b>
+          </td>
 
-      <div class="pagination" v-if="totalPages > 1">
-        <button class="btn btn-secondary" :disabled="page <= 1" @click="changePage(-1)">上一页</button>
-        <span class="page-info">第 {{ page }} / {{ totalPages }} 页 · 共 {{ meta?.total.toLocaleString() }} 场</span>
-        <button class="btn btn-secondary" :disabled="page >= totalPages" @click="changePage(1)">下一页</button>
-      </div>
-    </div>
-  </div>
+          <!-- 三个模块：有产出显示数量，没有显示 — -->
+          <td class="mod">
+            <span class="mod-state" :class="r.modules.meta ? 'has' : 'none'">
+              {{ r.modules.meta ? '✓' : '—' }}
+            </span>
+          </td>
+          <td class="mod">
+            <span class="mod-state" :class="r.modules.kills > 0 ? 'has' : 'none'">
+              {{ r.modules.kills > 0 ? r.modules.kills : '—' }}
+            </span>
+          </td>
+          <td class="mod">
+            <AdTag
+              v-if="isArcadeMode(r.gameMode || '')"
+              tone="muted"
+              title="街机模式不做狙击分析（地图小、无限复活，落点与贴近没有战术含义）"
+            >
+              不适用
+            </AdTag>
+            <AdTag v-else-if="!r.analyzedAt" tone="warn" title="这场没有跑过分析管线">
+              未解析
+            </AdTag>
+            <span v-else class="mod-state" :class="snipingClass(r)" :title="snipingTitle(r)">
+              {{ r.modules.sniping > 0 ? r.modules.sniping : '—' }}
+            </span>
+            <span v-if="r.modules.snipingAlarm > 0" class="alarm">高危 {{ r.modules.snipingAlarm }}</span>
+          </td>
+          <td class="op-cell">
+            <AdButton
+              size="sm"
+              variant="ghost"
+              :disabled="reparsing === r.matchId"
+              title="重新解析这一场（分析 → 击杀）"
+              @click="rowReparse(r.matchId)"
+            >
+              {{ reparsing === r.matchId ? '…' : '重解析' }}
+            </AdButton>
+          </td>
+        </tr>
+      </AdTable>
+
+      <template #foot>
+        <span>第 {{ page }} / {{ totalPages }} 页 · 共 {{ meta?.total.toLocaleString() ?? '—' }} 场</span>
+        <span class="pager">
+          <AdButton size="sm" :disabled="page <= 1" @click="changePage(-1)">上一页</AdButton>
+          <AdButton size="sm" :disabled="page >= totalPages" @click="changePage(1)">下一页</AdButton>
+        </span>
+      </template>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import AdButton from '@/components/admin/ui/AdButton.vue'
 import { useRoute } from 'vue-router'
+import AdPage from '@/components/admin/ui/AdPage.vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdTable from '@/components/admin/ui/AdTable.vue'
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
+import AdBanner from '@/components/admin/ui/AdBanner.vue'
 import { fetchPlayerMatches, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
+import { useQueryFilters } from '@/composables/useQueryFilters'
+import { toast } from '@/composables/useAdminToast'
+import { conflictHint, errorText } from '@/api/errors'
 import { useFormat } from '@/composables/useFormat'
 import { useI18nStore } from '@/stores/i18n'
 
@@ -217,18 +226,37 @@ const nickname = computed(() => (route.params.nickname as string) || '')
 const rows = ref<PlayerMatchRow[]>([])
 const i18n = useI18nStore()
 const loading = ref(false)
-const page = ref(1)
 const totalPages = ref(1)
-const filter = ref('all')
 const counts = ref<Record<string, number>>({})
+/** 加载失败要说出来，而不是把表格清空假装"没有数据" */
+const loadError = ref('')
+/** 请求序号：快速连点筛选时，只让最后一次的结果落地，避免旧响应覆盖新响应 */
+let reqSeq = 0
 
-// 维度筛选
-const from = ref('')
-const to = ref('')
-const team = ref('')
-const view = ref('')
-const type = ref('')
-const onlyWins = ref(false)
+/**
+ * 一级筛选 + 二级维度筛选 + 页码，全部进 URL。
+ *
+ * 这一页是排查工具：定位到「11 月 / 四排 / 未解析的那几场」往往要翻几页。
+ * 以前刷新或从别的页面返回，筛选全丢，得重新点一遍。
+ */
+const q = useQueryFilters({
+  filter: 'all',
+  page: '1',
+  from: '',
+  to: '',
+  team: '',
+  view: '',
+  type: '',
+  wins: '',
+})
+
+const page = computed(() => Math.max(Number(q.page) || 1, 1))
+const onlyWins = computed({
+  get: () => q.wins === '1',
+  set: (v: boolean) => {
+    q.wins = v ? '1' : ''
+  },
+})
 const facets = ref<{
   team: Record<string, number>
   view: Record<string, number>
@@ -237,25 +265,28 @@ const facets = ref<{
 }>({ team: {}, view: {}, type: {}, wins: 0 })
 
 const hasDim = computed(
-  () => !!(from.value || to.value || team.value || view.value || type.value || onlyWins.value),
+  () => !!(q.from || q.to || q.team || q.view || q.type || onlyWins.value),
 )
 
 function sumOf(m: Record<string, number>): number {
   return Object.values(m).reduce((a, b) => a + b, 0)
 }
 
+/**
+ * 维度变化只改状态，取数交给下面那个 URL watcher。
+ * 之前两处都调 reload，一次点击会打两遍接口（还会互相覆盖响应）。
+ */
 function applyDim() {
-  page.value = 1
-  reload()
+  q.page = '1'
 }
 
 function resetDim() {
-  from.value = ''
-  to.value = ''
-  team.value = ''
-  view.value = ''
-  type.value = ''
-  onlyWins.value = false
+  q.from = ''
+  q.to = ''
+  q.team = ''
+  q.view = ''
+  q.type = ''
+  q.wins = ''
   applyDim()
 }
 const reparsing = ref('')
@@ -271,6 +302,14 @@ const filters = [
   { key: 'no-meta', label: '无比赛元数据' },
 ]
 
+/** 页签计数：未解析的场次最需要处理，直接标在页签上 */
+const filterTabs = computed(() =>
+  filters.map((f) => ({
+    ...f,
+    count: f.key === 'all' ? undefined : counts.value[f.key],
+  })),
+)
+
 const meta = ref<{
   total: number
   hasSnipingTarget: boolean
@@ -285,6 +324,15 @@ const TYPE_TAGS: Record<string, { text: string; cls: string }> = {
   airoyale: { text: '人机', cls: 'muted' },
   tutorialatoz: { text: '训练', cls: 'muted' },
   custom: { text: '自定义', cls: 'muted' },
+}
+
+/** 玩法类型 → 标签语气（AdTag 的 6 档） */
+function typeToneOf(r: PlayerMatchRow): 'ok' | 'bad' | 'warn' | 'info' | 'muted' {
+  const cls = TYPE_TAGS[(r as any).matchType || '']?.cls
+  if (cls === 'competitive') return 'warn'
+  if (cls === 'event') return 'info'
+  if (cls === 'arcade') return 'bad'
+  return 'muted'
 }
 
 function modeOf(r: PlayerMatchRow) {
@@ -308,6 +356,11 @@ function shortTime(v: string | null) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+function snipingClass(r: PlayerMatchRow) {
+  if (!r.modules.sniping) return 'none'
+  return r.modules.snipingAlarm > 0 ? 'alarm' : 'has'
+}
+
 function snipingTitle(r: PlayerMatchRow) {
   const m = r.modules
   if (!m.sniping) return '这一场没有产生狙击证据'
@@ -316,16 +369,19 @@ function snipingTitle(r: PlayerMatchRow) {
 
 async function reload() {
   if (!nickname.value) return
+  const seq = ++reqSeq
   loading.value = true
+  loadError.value = ''
   try {
-    const d = await fetchPlayerMatches(nickname.value, page.value, 30, filter.value, {
-      from: from.value || undefined,
-      to: to.value || undefined,
-      team: team.value || undefined,
-      view: view.value || undefined,
-      type: type.value || undefined,
+    const d = await fetchPlayerMatches(nickname.value, page.value, 30, q.filter, {
+      from: q.from || undefined,
+      to: q.to || undefined,
+      team: q.team || undefined,
+      view: q.view || undefined,
+      type: q.type || undefined,
       wins: onlyWins.value || undefined,
     })
+    if (seq !== reqSeq) return
     if (d.success) {
       rows.value = d.items
       if (d.counts) counts.value = d.counts
@@ -337,22 +393,26 @@ async function reload() {
         isGenerated: d.isGenerated,
       }
     }
-  } catch {
+  } catch (e) {
+    // 原来这里 `rows.value = []` —— 请求失败被渲染成「这个玩家还没有对局记录」，
+    // 用户以为数据没了。现在明确报错。
+    if (seq !== reqSeq) return
     rows.value = []
+    loadError.value = errorText(e)
   } finally {
-    loading.value = false
+    if (seq === reqSeq) loading.value = false
   }
 }
 
 function changePage(delta: number) {
-  page.value += delta
-  reload()
+  const next = Math.min(Math.max(page.value + delta, 1), Math.max(totalPages.value, 1))
+  if (next === page.value) return
+  q.page = String(next)
 }
 
 function setFilter(key: string) {
-  filter.value = key
-  page.value = 1
-  reload()
+  q.filter = key
+  q.page = '1'
 }
 
 /** 单场重解析：走统一管线（分析 → 击杀），跑完刷新这一页 */
@@ -369,217 +429,181 @@ async function rowReparse(matchId: string) {
       const hit = rows.value.find((x) => x.matchId === matchId)
       if (hit && hit.modules.sniping > 0) break
     }
-  } catch (e: any) {
-    alert(e.message || '重解析失败')
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined)
   } finally {
     reparsing.value = ''
   }
 }
 
 onMounted(reload)
-watch(() => route.params.nickname, () => {
-  page.value = 1
-  reload()
-})
+watch(
+  () => route.params.nickname,
+  () => {
+    q.page = '1'
+    reload()
+  },
+)
+
+// URL 变了（后退/前进、或在地址栏改筛选）→ 重新取数
+watch(
+  () => [q.filter, q.page, q.from, q.to, q.team, q.view, q.type, q.wins].join('|'),
+  () => reload(),
+)
 </script>
 
 <style scoped>
 .back {
-  font-size: 13px;
-  color: var(--text-2);
-  text-decoration: none;
-}
-.back:hover {
-  color: var(--text);
-}
-.page-head h2 {
-  margin: 6px 0 0;
-}
-.page-sub b.ok {
-  color: var(--success);
-}
-.page-sub b.off {
-  color: var(--danger);
-}
-
-/* ---------- 图例 ---------- */
-.lg-item.dim {
-  margin-left: auto;
-  color: var(--text-3);
-}
-.dot.ok {
-  background: #10b981;
-}
-
-/* ---------- 表格 ---------- */
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-thead th {
-  background: var(--bg-subtle);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  text-align: left;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-}
-tbody td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--bg-hover);
-  font-size: 14px;
-  color: var(--text);
-  vertical-align: middle;
-}
-tbody tr:last-child td {
-  border-bottom: none;
-}
-tbody tr:hover td {
-  background: var(--bg-subtle);
-}
-th.num,
-td.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-th.mod,
-td.mod {
-  text-align: center;
-  width: 76px;
-  white-space: nowrap;
-}
-.kd b.k {
-  color: var(--success);
-}
-.kd b.d {
-  color: var(--danger);
-}
-.na {
-  color: var(--line-strong);
-}
-.badge.has {
-  background: #f0fdf4;
-  color: var(--success);
-}
-.badge.none {
-  color: var(--line-strong);
-}
-
-/* ---------- 骨架 / 空态 ---------- */
-@keyframes sk-shimmer {
-  0% { background-position: 100% 50%; }
-  100% { background-position: 0 50%; }
-}
-
-/* 筛选条 */
-.filters .spacer {
-  flex: 1;
-}
-.filters .hint {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.chip:hover {
-  border-color: var(--text-3);
-  background: var(--bg-subtle);
-}
-.chip em {
-  font-style: normal;
-  margin-left: 5px;
-  opacity: 0.65;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 操作列 */
-.op-btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-bg);
-}
-
-/* 对局类型标签 */
-.type-tag.competitive {
-  color: #b45309;
-  border-color: #fcd34d;
-  background: var(--bg)beb;
-}
-.type-tag.arcade,
-
-/* 维度筛选条 */
-.dimbar .dim {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-}
-.dimbar .dim > span {
-  white-space: nowrap;
-}
-.dimbar input[type='date'],
-.dimbar select {
-  font-size: 13px;
-  padding: 3px 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-}
-.dimbar input[type='date'] {
-  width: 132px;
-}
-.dimbar select {
-  min-width: 96px;
-  cursor: pointer;
-}
-.dimbar .dim em {
-  font-style: normal;
-  color: var(--text-3);
-}
-.dimbar .switch {
-  gap: 5px;
-  cursor: pointer;
-}
-.dimbar .switch input {
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-.dimbar .btn-link {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 0;
-}
-.dimbar .btn-link:hover {
-  text-decoration: underline;
-}
-.head-actions a.btn {
-  text-decoration: none;
-  display: inline-block;
-}
-
-/* 返回链接与状态分隔 */
-.back {
-  margin-right: var(--s-2);
-  color: var(--text-2);
+  color: var(--ink-2);
   font-size: var(--t-xs);
 }
 .back:hover {
-  color: var(--text);
+  color: var(--violet);
 }
-.sep {
-  margin: 0 var(--s-1);
-  color: var(--text-3);
+
+.on {
+  color: var(--ok);
+  font-weight: var(--w-medium);
 }
-.page-head b.ok {
-  color: var(--success);
+.off {
+  color: var(--ink-3);
   font-weight: var(--w-normal);
 }
-.page-head b.off {
-  color: var(--text-3);
-  font-weight: var(--w-normal);
+
+.list-err {
+  margin: var(--s-4);
+}
+
+.legend {
+  margin-left: auto;
+  max-width: 420px;
+  text-align: right;
+}
+
+/* ---------- 二级筛选条 ---------- */
+.dimbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.field__label {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.dimbar .field input[type='date'] {
+  height: var(--ctl-h-sm);
+  width: 124px;
+  font-size: var(--t-xs);
+}
+
+.dimbar .field select {
+  height: var(--ctl-h-sm);
+  min-width: 92px;
+  font-size: var(--t-xs);
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---------- 表格单元 ---------- */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mod {
+  width: 84px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.op-th {
+  text-align: right;
+}
+
+.op-cell {
+  text-align: right;
+}
+
+.map {
+  color: var(--ink);
+}
+
+.mode {
+  margin-left: var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+
+.type-tag {
+  margin-left: var(--s-2);
+}
+
+.win {
+  color: var(--ok);
+  font-weight: var(--w-semi);
+}
+
+.kd .k {
+  color: var(--ok);
+  font-weight: var(--w-semi);
+}
+.kd .d {
+  color: var(--bad);
+  font-weight: var(--w-semi);
+}
+
+.mod-state {
+  font-variant-numeric: tabular-nums;
+}
+.mod-state.has {
+  color: var(--ink);
+  font-weight: var(--w-medium);
+}
+.mod-state.none {
+  color: var(--ink-3);
+}
+.mod-state.alarm {
+  color: var(--bad);
+  font-weight: var(--w-semi);
+}
+
+.alarm {
+  display: block;
+  font-size: var(--t-micro);
+  color: var(--bad);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 </style>

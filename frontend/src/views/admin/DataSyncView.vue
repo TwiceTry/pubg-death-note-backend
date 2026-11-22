@@ -1,157 +1,192 @@
 <template>
-  <div class="page">
-    <AdPageHead title="数据" />
+  <AdPage>
+    <AdPageHead
+      eyebrow="Tools"
+      title="数据"
+      sub="把 game-data 目录里的原始 JSON 灌进数据库，并在这里对账"
+    >
+      <template #actions>
+        <AdButton size="sm" @click="loadLocal">刷新</AdButton>
+      </template>
+    </AdPageHead>
 
-
-    <!-- 同步本地数据 -->
-    <div class="card">
-      <div class="card-header">
-        <h3>同步本地比赛数据</h3>
-      </div>
-      <div class="card-body">
-        <!-- 一行式：说明在左、按钮在右。原来是竖排三段
-             （标题 / 说明 / 按钮各占一行），一张只放一个按钮的卡片撑到 120px 高。 -->
-        <div class="sync-row">
-          
-          <button class="btn btn-primary" :disabled="syncRunning" @click="doSync">开始同步</button>
+    <div class="top">
+      <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
+      <AdCard eyebrow="Sync" title="同步本地比赛数据">
+        <p class="desc">
+          不指定玩家时只写 Match / KillEvent；勾选玩家同步才会建参赛关联并跑分析。
+          全量同步与按玩家同步是两步操作。
+        </p>
+        <div class="row">
+          <AdButton variant="primary" :disabled="syncRunning" @click="doSync">
+            {{ syncRunning ? '同步中…' : '开始同步' }}
+          </AdButton>
+          <span class="ad-hint">读取整个目录，可能耗时数十分钟</span>
         </div>
-        <ProgressBar :percent="syncProgress" :visible="syncRunning" />
-        <div class="result-box" :class="syncResultClass" v-if="syncMessage">{{ syncMessage }}</div>
-      </div>
-    </div>
 
-    <!-- 重解析 -->
-    <div class="card">
-      <div class="card-header">
-        <h3>重解析比赛遥测数据</h3>
-      </div>
-      <div class="card-body">
-        <div class="form-group">
-          <label>Match ID</label>
-          <input type="text" v-model="matchId" placeholder="输入 Match ID">
+        <!-- 进度：阶段 + 数量 + 取消。切到别的页面时，进度条在左下角继续可见 -->
+        <div v-if="syncRunning" class="run">
+          <AdProgress :percent="syncProgress" tone="lime" show-label />
+          <div class="run__row">
+            <span class="ad-hint">{{ syncProgressText }}</span>
+            <AdButton size="sm" variant="ghost" @click="syncCancel">取消</AdButton>
+          </div>
         </div>
-        <button class="btn btn-primary" :disabled="reparseRunning" @click="doReparseMatch">重解析单场</button>
-        <button class="btn btn-secondary" :disabled="reparseRunning" @click="doReparseAll">重解析全部</button>
-        <button class="btn btn-danger" :disabled="reparseRunning" @click="doRebuildSniping">重建狙击分析</button>
-        <ProgressBar :percent="reparseProgress" :visible="reparseRunning" />
-        <div class="result-box" :class="reparseResultClass" v-if="reparseMessage">{{ reparseMessage }}</div>
-      </div>
+        <p v-else-if="syncError" class="result bad">{{ syncError }}</p>
+      </AdCard>
+
+      <!-- 重解析 -->
+      <AdCard eyebrow="Reparse" title="重解析比赛遥测">
+        <p class="desc">按 Match ID 重跑单场，或对全量重新解析；算法改动后用「重建狙击分析」。</p>
+        <div class="row">
+          <input v-model="matchId" class="match-input" placeholder="输入 Match ID" />
+          <AdButton
+            variant="primary"
+            :disabled="reparseRunning || !matchId.trim()"
+            @click="doReparseMatch"
+          >
+            重解析单场
+          </AdButton>
+        </div>
+        <div class="row">
+          <AdButton :disabled="reparseRunning" @click="doReparseAll">重解析全部</AdButton>
+          <AdButton variant="danger" :disabled="reparseRunning" @click="doRebuildSniping">
+            重建狙击分析
+          </AdButton>
+        </div>
+        <div v-if="reparseRunning" class="run">
+          <AdProgress :percent="reparseProgress" tone="lime" show-label />
+          <div class="run__row">
+            <span class="ad-hint">{{ reparseProgressText }}</span>
+            <AdButton size="sm" variant="ghost" @click="reparseCancel">取消</AdButton>
+          </div>
+        </div>
+        <p v-else-if="reparseError" class="result bad">{{ reparseError }}</p>
+      </AdCard>
     </div>
 
     <!-- 本地比赛文件：按天列出，和数据库对账 -->
-    <div class="card">
-      <div class="card-header">
-        <h3>本地比赛数据</h3>
-        <span class="summary" v-if="local">
-          {{ local.totalDates }} 天 · {{ local.totalFiles.toLocaleString() }} 场
-          <b :class="local.totalInDb >= local.totalFiles ? 'ok' : 'warn'">
-            已入库 {{ local.totalInDb.toLocaleString() }}
-          </b>
+    <AdCard title="本地比赛数据" eyebrow="Local" :body-padding="false">
+      <template #actions>
+        <span v-if="local" class="ad-hint">
+          {{ local.totalDates }} 天 · {{ local.totalFiles.toLocaleString() }} 场 ·
+          已入库 {{ local.totalInDb.toLocaleString() }}
         </span>
+      </template>
+
+      <!-- 概览：先让人知道「有多少、多大、覆盖多久、有没有异常」 -->
+      <div v-if="local" class="stats">
+        <AdStat label="天数" :value="local.totalDates" />
+        <AdStat label="比赛" :value="local.totalFiles.toLocaleString()" hint="本地文件数" />
+        <AdStat label="磁盘占用" :value="fmtSize(local.totalBytes || 0)" />
+        <AdStat
+          label="覆盖区间"
+          :value="local.range ? local.range.from : '—'"
+          :hint="local.range ? `至 ${local.range.to}` : ''"
+        />
+        <AdStat
+          label="缺入库"
+          :value="local.missingDb ?? 0"
+          :tone="local.missingDb ? 'danger' : 'ok'"
+          hint="天"
+        />
+        <AdStat
+          label="缺遥测"
+          :value="local.missingTelemetry ?? 0"
+          :tone="local.missingTelemetry ? 'danger' : 'ok'"
+          hint="天"
+        />
       </div>
-      <div class="card-body">
-        <!-- 概览：先让人知道"有多少、多大、覆盖多久、有没有异常" -->
-        <div class="stat-row" v-if="local">
-          <div class="stat">
-            <b>{{ local.totalDates }}</b>
-            <span>天</span>
-          </div>
-          <div class="stat">
-            <b>{{ local.totalFiles.toLocaleString() }}</b>
-            <span>场比赛</span>
-          </div>
-          <div class="stat">
-            <b>{{ fmtSize(local.totalBytes || 0) }}</b>
-            <span>磁盘占用</span>
-          </div>
-          <div class="stat" v-if="local.range">
-            <b class="small">{{ local.range.from }}</b>
-            <span>至 {{ local.range.to }}</span>
-          </div>
-          <div class="stat">
-            <b :class="local.missingDb ? 'warn' : 'ok'">{{ local.missingDb }}</b>
-            <span>天缺入库</span>
-          </div>
-          <div class="stat">
-            <b :class="local.missingTelemetry ? 'warn' : 'ok'">{{ local.missingTelemetry }}</b>
-            <span>天缺遥测</span>
-          </div>
-        </div>
 
-        <!-- 筛选 -->
-        <div class="dimbar" v-if="local">
-          <label class="dim">
-            <span>日期</span>
-            <input type="date" v-model="dayFrom" />
-            <em>→</em>
-            <input type="date" v-model="dayTo" />
-          </label>
-          <label class="dim switch">
-            <input type="checkbox" v-model="onlyIssue" />
-            <span>只看有缺失的天</span>
-          </label>
-          <input
-            class="day-search"
-            v-model="dayKeyword"
-            type="text"
-            placeholder="搜索日期（如 2026-11）"
-          />
-          <button v-if="dayFrom || dayTo || onlyIssue || dayKeyword" class="btn-link" @click="resetDayFilter">
-            清空
-          </button>
-          <span class="dim-note">
-            显示 {{ filteredDays.length }} / {{ local.items.length }} 天
-          </span>
-        </div>
+      <!-- 筛选 -->
+      <div v-if="local" class="dimbar">
+        <label class="field">
+          <span class="field__label">日期</span>
+          <input v-model="dayFrom" type="date" />
+          <span class="ad-sep">→</span>
+          <input v-model="dayTo" type="date" />
+        </label>
 
-        <div v-if="!local" class="day-list">
-          <div v-for="i in 5" :key="i" class="sk-day">
-            <div class="sk sk-bar" style="width: 45%"></div>
-          </div>
-        </div>
-        <div v-else class="day-list">
-          <template v-for="d in filteredDays" :key="d.date">
-            <div class="day-row" :class="{ open: expanded === d.date }" @click="toggleDay(d.date)">
-              <span class="chev">{{ expanded === d.date ? '▾' : '▸' }}</span>
-              <span class="day">{{ d.date }}</span>
-              <span class="cnt">{{ d.matchFiles }} 场</span>
-              <span class="tel">遥测 {{ d.telemetryFiles }}</span>
-              <span class="size">{{ fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0)) }}</span>
-              <span class="spacer"></span>
-              <span class="db" :class="d.inDb >= d.matchFiles ? 'ok' : 'miss'">
-                {{ d.inDb >= d.matchFiles ? '已入库' : `缺 ${d.matchFiles - d.inDb}` }}
-              </span>
-            </div>
+        <label class="switch">
+          <input v-model="onlyIssue" type="checkbox" />
+          <span>只看有缺失的天</span>
+        </label>
 
-            <!-- 展开：这一天的每场比赛 -->
-            <div v-if="expanded === d.date" class="day-detail">
-              <div v-if="dayLoading" class="dd-hint">读取中…</div>
-              <div v-else-if="!dayFiles.length" class="dd-hint">这一天没有比赛文件</div>
-              <template v-else>
-                <div v-for="f in dayFiles" :key="f.matchId" class="file-row">
-                  <span class="mid" :title="f.matchId">{{ f.matchId.slice(0, 8) }}</span>
-                  <span class="when">{{ localTime(f.playedAt) }}</span>
-                  <span class="map">{{ mapZh(f.mapName) }}</span>
-                  <span class="mode">{{ modeZh(f.gameMode) }}</span>
-                  <span class="players">{{ f.playerCount }} 人</span>
-                  <span class="spacer"></span>
-                  <span class="db" :class="f.inDb ? 'ok' : 'miss'">
-                    {{ f.inDb ? '入库' : '未入库' }}
-                  </span>
-                </div>
-              </template>
-            </div>
-          </template>
-        </div>
+        <input v-model="dayKeyword" class="day-search" placeholder="搜索日期（如 2026-11）" />
+
+        <AdButton
+          v-if="dayFrom || dayTo || onlyIssue || dayKeyword"
+          size="sm"
+          variant="ghost"
+          @click="resetDayFilter"
+        >
+          清空
+        </AdButton>
+
+        <span class="ad-toolbar__spacer" />
+        <span class="ad-hint">显示 {{ filteredDays.length }} / {{ local.items.length }} 天</span>
       </div>
-    </div>
-  </div>
+
+      <AdEmpty v-if="!local" state="loading" />
+
+      <div v-else class="day-list">
+        <template v-for="d in filteredDays" :key="d.date">
+          <div
+            class="day-row"
+            :class="{ open: expanded === d.date }"
+            role="button"
+            tabindex="0"
+            :aria-expanded="expanded === d.date"
+            @click="toggleDay(d.date)"
+            @keyup.enter="toggleDay(d.date)"
+          >
+            <span class="chev" aria-hidden="true">{{ expanded === d.date ? '▾' : '▸' }}</span>
+            <span class="day mono">{{ d.date }}</span>
+            <span class="cnt">{{ d.matchFiles }} 场</span>
+            <span class="tel">遥测 {{ d.telemetryFiles }}</span>
+            <span class="size mono">{{ fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0)) }}</span>
+            <span class="ad-toolbar__spacer" />
+            <AdTag :tone="d.inDb >= d.matchFiles ? 'ok' : 'bad'">
+              {{ d.inDb >= d.matchFiles ? '已入库' : `缺 ${d.matchFiles - d.inDb}` }}
+            </AdTag>
+          </div>
+
+          <!-- 展开：这一天的每场比赛 -->
+          <div v-if="expanded === d.date" class="day-detail">
+            <div v-if="dayLoading" class="dd-hint">读取中…</div>
+            <div v-else-if="!dayFiles.length" class="dd-hint">这一天没有比赛文件</div>
+            <template v-else>
+              <div v-for="f in dayFiles" :key="f.matchId" class="file-row">
+                <span class="mid mono" :title="f.matchId">{{ f.matchId.slice(0, 8) }}</span>
+                <span class="when mono">{{ localTime(f.playedAt) }}</span>
+                <span class="map">{{ mapZh(f.mapName) }}</span>
+                <span class="mode">{{ modeZh(f.gameMode) }}</span>
+                <span class="players mono">{{ f.playerCount }} 人</span>
+                <span class="ad-toolbar__spacer" />
+                <AdTag :tone="f.inDb ? 'ok' : 'bad'">{{ f.inDb ? '入库' : '未入库' }}</AdTag>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import { useTaskPolling } from '@/composables/useTaskPolling'
+import AdCard from '@/components/admin/ui/AdCard.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
+import AdStat from '@/components/admin/ui/AdStat.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdProgress from '@/components/admin/ui/AdProgress.vue'
+import { useTaskPolling, formatTaskResult } from '@/composables/useTaskPolling'
+import { confirmDialog } from '@/composables/useConfirm'
+import { toast } from '@/composables/useAdminToast'
+import { conflictHint, errorText } from '@/api/errors'
 import { useI18nStore } from '@/stores/i18n'
 import {
   syncLocalMatches,
@@ -163,23 +198,49 @@ import {
   type LocalMatchDay,
   type LocalMatchFile,
 } from '@/api/admin'
-import ProgressBar from '@/components/ProgressBar.vue'
 
 const {
   progress: syncProgress,
+  progressText: syncProgressText,
   running: syncRunning,
-  result: syncResult,
   error: syncError,
+  finalTask: syncFinal,
   start: syncStart,
+  cancel: syncCancel,
 } = useTaskPolling()
 
 const {
   progress: reparseProgress,
+  progressText: reparseProgressText,
   running: reparseRunning,
-  result: reparseResult,
   error: reparseError,
+  finalTask: reparseFinal,
   start: reparseStart,
+  cancel: reparseCancel,
 } = useTaskPolling()
+
+/**
+ * 任务结束后刷新「本地数据总览」。
+ *
+ * 原来这里什么都不做：同步跑完，页面上的「已入库 3902」还是同步前的数字
+ * （后端有 60 秒缓存），用户会以为同步没生效，然后再点一次。
+ */
+watch(syncFinal, (t) => {
+  if (!t) return
+  if (t.status === 'completed') {
+    toast.ok(formatTaskResult(t))
+    void loadLocal()
+  } else if (t.status === 'cancelled') {
+    toast.info('同步已取消，已写入的数据保留')
+    void loadLocal()
+  }
+})
+
+watch(reparseFinal, (t) => {
+  if (!t) return
+  if (t.status === 'completed') toast.ok(formatTaskResult(t))
+  else if (t.status === 'cancelled') toast.info('重解析已取消')
+})
 
 // ---------- 本地文件筛选 ----------
 const dayFrom = ref('')
@@ -294,53 +355,38 @@ async function loadLocal() {
 }
 onMounted(loadLocal)
 
-const syncMessage = computed(() => {
-  if (syncError.value) return syncError.value
-  if (syncResult.value) return syncResult.value
-  if (syncRunning.value) return '任务已创建，正在同步...'
-  return ''
-})
-
-const syncResultClass = computed(() => {
-  if (syncError.value) return 'error'
-  if (syncResult.value) return 'success'
-  return 'info'
-})
-
-const reparseMessage = computed(() => {
-  if (reparseError.value) return reparseError.value
-  if (reparseResult.value) return reparseResult.value
-  if (reparseRunning.value) return '任务已创建，正在处理...'
-  return ''
-})
-
-const reparseResultClass = computed(() => {
-  if (reparseError.value) return 'error'
-  if (reparseResult.value) return 'success'
-  return 'info'
-})
+/** 创建任务失败的统一处理：错误码能翻译成「下一步」就一起显示 */
+function reportCreateError(e: unknown) {
+  syncError.value = ''
+  reparseError.value = ''
+  toast.bad(errorText(e), conflictHint(e) ?? undefined)
+}
 
 async function doSync() {
+  syncError.value = ''
   try {
     const data = await syncLocalMatches()
-    if (!data.success) throw new Error(data.message || '创建任务失败')
+    if (!data.taskId) throw new Error(data.message || '创建任务失败')
     syncStart(data.taskId)
-  } catch (e: any) {
-    syncError.value = e.message
+    toast.info('同步任务已创建，进度在左下角')
+  } catch (e) {
+    reportCreateError(e)
   }
 }
 
 async function doReparseMatch() {
+  reparseError.value = ''
   if (!matchId.value.trim()) {
     reparseError.value = '请输入 Match ID'
     return
   }
   try {
     const data = await reparseMatch(matchId.value.trim())
-    if (!data.success) throw new Error('创建任务失败')
+    if (!data.taskId) throw new Error('创建任务失败')
     reparseStart(data.taskId)
-  } catch (e: any) {
-    reparseError.value = e.message
+    toast.info('单场重解析已创建')
+  } catch (e) {
+    reportCreateError(e)
   }
 }
 
@@ -350,205 +396,139 @@ async function doReparseMatch() {
  * 新加入的信号（圈外击杀、死后登出等）算不出来。
  */
 async function doRebuildSniping() {
-  const ok = confirm(
-    '将清空全部狙击分析结果并逐场重算。\n\n' +
+  const ok = await confirmDialog({
+    title: '重建狙击分析？',
+    message:
+      '将清空全部狙击分析结果并逐场重算。\n' +
       '· 证据 / 嫌疑人 / 档位会先被删除\n' +
       '· 纯本地重算，不消耗 API\n' +
-      '· 约 3400 场，预计 20~30 分钟\n' +
-      '· 期间狙击分析页没有数据\n\n' +
-      '确定继续？',
-  )
+      '· 约 3,400 场，预计 20~30 分钟\n' +
+      '· 期间客户端的狙击分析页没有数据',
+    confirmText: '开始重建',
+    danger: true,
+  })
   if (!ok) return
   try {
     const r = await rebuildSnipingAnalysis()
     if (!r.taskId) throw new Error('创建任务失败')
     reparseStart(r.taskId)
-  } catch (e: any) {
-    reparseError.value = e.message
+    toast.info('重建任务已创建，进度在左下角')
+  } catch (e) {
+    reportCreateError(e)
   }
 }
 
 async function doReparseAll() {
   // 全量重解析会重跑所有比赛，耗时以小时计，必须二次确认
-  if (!confirm('确定要重解析全部比赛吗？这会重新处理所有遥测文件，可能耗时较久。')) return
+  const ok = await confirmDialog({
+    title: '重解析全部比赛？',
+    message:
+      '会重新处理所有遥测文件，耗时以小时计。\n' +
+      '如果只是算法改动，用「重建狙击分析」更快（纯本地、不重新解析遥测）。',
+    confirmText: '开始重解析',
+    danger: true,
+  })
+  if (!ok) return
   try {
     const data = await reparseAll()
-    if (!data.success) throw new Error('创建任务失败')
+    if (!data.taskId) throw new Error('创建任务失败')
     reparseStart(data.taskId)
-  } catch (e: any) {
-    reparseError.value = e.message
+    toast.info('全量重解析已创建，进度在左下角')
+  } catch (e) {
+    reportCreateError(e)
   }
 }
 </script>
+
 <style scoped>
-/* ---------- 本地文件按天列表 ---------- */
-.summary {
-  font-size: 12px;
-  color: var(--text-2);
-}
-.summary b.ok {
-  color: var(--success);
-  margin-left: 6px;
-}
-.summary b.warn {
-  color: var(--danger);
-  margin-left: 6px;
-}
-.day-list {
-  max-height: 42vh;
-  overflow-y: auto;
-}
-.day-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 2px;
-  border-bottom: 1px solid var(--bg-hover);
-  font-size: 12.5px;
-}
-.day-row:last-child {
-  border-bottom: none;
-}
-.day-row .day {
-  width: 96px;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.day-row .cnt {
-  color: var(--text);
-  width: 60px;
-}
-.day-row .tel {
-  color: var(--text-3);
-  font-size: 11.5px;
-}
-.day-row .spacer {
-  flex: 1;
-}
-.day-row .db.ok {
-  color: var(--success);
-}
-.day-row .db.miss {
-  color: var(--danger);
-  font-weight: 600;
-}
-.sk-day {
-  padding: 10px 2px;
-}
-.sk-bar {
-  height: 11px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, var(--line) 25%, #e6e8eb 37%, var(--line) 63%);
-  background-size: 400% 100%;
-  animation: sk-shimmer 1.4s ease infinite;
-}
-@keyframes sk-shimmer {
-  0% { background-position: 100% 50%; }
-  100% { background-position: 0 50%; }
+/* ---------- 上半：两张动作卡 ---------- */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-5);
+  align-items: stretch;
 }
 
-/* 展开态 */
-.day-row {
-  cursor: pointer;
-  transition: background 0.12s;
-}
-.day-row:hover {
-  background: var(--bg-subtle);
-}
-.day-row.open {
-  background: var(--bg-subtle);
-  border-bottom-color: transparent;
-}
-.day-row .chev {
-  width: 12px;
-  color: var(--text-3);
-  font-size: 10px;
-  flex: none;
-}
-.day-detail {
-  padding: 2px 0 8px 20px;
-  border-bottom: 1px solid var(--bg-hover);
-}
-.dd-hint {
-  padding: 8px 2px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-.file-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 5px 2px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.file-row .mid {
-  width: 74px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--text);
-}
-.file-row .map {
-  width: 74px;
-}
-.file-row .mode {
-  width: 64px;
-  color: var(--text-2);
-}
-.file-row .size {
-  width: 62px;
-  color: var(--text-3);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.file-row .spacer {
-  flex: 1;
+.desc {
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+  line-height: var(--lh);
+  max-width: 46em;
 }
 
-.file-row .when {
-  width: 86px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.file-row .players {
-  width: 52px;
-  color: var(--text-2);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- 概览统计 ---------- */
-.stat-row {
+.row {
   display: flex;
   flex-wrap: wrap;
-  gap: 28px;
-  padding: 4px 2px 14px;
-  border-bottom: 1px solid #f0f2f5;
-  margin-bottom: 12px;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
 }
-.stat {
+
+.match-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.mt {
+  margin-top: var(--s-3);
+}
+
+/* 运行中：进度 + 阶段 + 取消 */
+.run {
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
   gap: 6px;
+  margin-top: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
 }
-.stat b {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
+
+.run__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
 }
-.stat b.small {
-  font-size: 13px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+.run__row .ad-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.stat b.ok {
-  color: #059669;
+
+.result {
+  margin-top: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  line-height: var(--lh);
 }
-.stat b.warn {
-  color: var(--danger);
+.result.bad {
+  background: var(--bad-wash);
+  border: 1px solid var(--bad-line);
+  color: #a02a40;
 }
-.stat span {
-  font-size: 12px;
-  color: var(--text-2);
+.result.ok {
+  background: var(--ok-wash);
+  border: 1px solid var(--ok-line);
+  color: var(--ok);
+}
+.result.info {
+  background: var(--violet-wash);
+  border: 1px solid #ddd6f6;
+  color: var(--violet-deep);
+}
+
+/* ---------- 概览 ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border-bottom: 1px solid var(--hairline);
 }
 
 /* ---------- 筛选条 ---------- */
@@ -556,81 +536,157 @@ async function doReparseAll() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-  padding: 10px 14px;
-  margin-bottom: 12px;
-  background: var(--bg-subtle);
-  border: 1px solid #eceff3;
-  border-radius: 10px;
-  font-size: 12.5px;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
 }
-.dimbar .dim {
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.field__label {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.dimbar .field input[type='date'] {
+  height: var(--ctl-h-sm);
+  width: 124px;
+  font-size: var(--t-xs);
+}
+
+.switch {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-2);
-}
-.dimbar .dim > span {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  cursor: pointer;
   white-space: nowrap;
 }
-.dimbar input[type='date'] {
-  width: 130px;
-  font-size: 12.5px;
-  padding: 3px 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-}
-.dimbar .dim em {
-  font-style: normal;
-  color: var(--text-3);
-}
-.dimbar .switch {
-  cursor: pointer;
-}
-.dimbar .switch input {
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-.day-search {
-  width: 170px;
-  font-size: 12.5px;
-  padding: 3px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  color: var(--text);
-}
-.dimbar .btn-link {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 12.5px;
-  cursor: pointer;
-  padding: 0;
-}
-.dimbar .btn-link:hover {
-  text-decoration: underline;
-}
-.dim-note {
-  color: var(--accent);
-  margin-left: auto;
-}
-.day-row .size {
-  font-size: 11.5px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  min-width: 56px;
+
+.dimbar .day-search {
+  width: 190px;
+  height: var(--ctl-h-sm);
+  font-size: var(--t-xs);
 }
 
-/* 同步卡片：说明与按钮同行，卡片不再被撑成三行高 */
-.sync-row {
+/* ---------- 按天列表 ---------- */
+.day-list {
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.day-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: var(--s-3);
+  height: var(--row-h);
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  cursor: pointer;
+  transition: background var(--ease);
 }
-.sync-row .desc {
-  margin-bottom: 0;
+
+.day-row:hover {
+  background: var(--surface-2);
+}
+
+.day-row.open {
+  background: var(--surface-2);
+  border-bottom-color: transparent;
+}
+
+.chev {
+  flex: none;
+  width: 10px;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.day-row .day {
+  width: 96px;
+  color: var(--ink);
+  font-weight: var(--w-medium);
+}
+
+.day-row .cnt {
+  width: 56px;
+  color: var(--ink);
+}
+
+.day-row .tel {
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+}
+
+.day-row .size {
+  width: 70px;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+  text-align: right;
+}
+
+.day-detail {
+  padding: var(--s-1) 0 var(--s-2) 30px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.dd-hint {
+  padding: var(--s-2) 0;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 5px 0;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.file-row .mid {
+  width: 68px;
+  color: var(--ink);
+}
+
+.file-row .when {
+  width: 86px;
+}
+
+.file-row .map {
+  width: 78px;
+}
+
+.file-row .mode {
+  width: 72px;
+  color: var(--ink-3);
+}
+
+.file-row .players {
+  width: 52px;
+  text-align: right;
+}
+
+@media (max-width: 1200px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>

@@ -56,10 +56,10 @@ POST /pubg/tasks/death-note/generate/:nickname
 |---|---|
 | `createTask` | 接口入口（`@ExecutableTask` 装饰器） |
 | `setTaskRunning` | 后台开始执行 |
-| `updateProgress` | 业务代码按阶段调用（0-100） |
+| `updateProgress` | 业务代码按阶段调用（0-100 + 阶段明细） |
 | `updateHeartbeat` | 同上（每个进度点顺带更新） |
 | `setTaskCompleted` / `setTaskFailed` | 执行结束 |
-| `setTaskCancelled` | 用户点取消，或并发限制挤掉旧的 |
+| `setTaskCancelled` | 用户点取消（`POST /tasks/:id/cancel`），或并发限制挤掉旧的 |
 
 ### 三个兜底机制
 
@@ -101,6 +101,41 @@ where: {
 
 只在启动时清不够——服务连续跑几周，每小时的增量更新任务会一直堆着。
 
+### 取消链路（协作式）
+
+```
+POST /pubg/tasks/:taskId/cancel
+  → TaskService.requestCancel()：pending/running → cancelled，completedAt=now
+  → 装饰器里每秒一次 isTaskCancelled 轮询 → AbortController.abort()
+  → 业务循环 getCurrentTaskContext().checkCancelled() → 抛 AbortError
+  → executeTask 捕获后看到已是 cancelled，跳过写 result
+```
+
+三个细节：
+
+1. **状态先落库，执行后停**。所以「取消成功」= 已受理，不是「已停止」。
+2. **`checkCancelled` 必须写在循环体开头**（`syncLocalMatches` / 重解析 / 巡检都有），
+   否则那一批要跑完才知道被取消。
+3. **`updateProgress` 里也有一次 cancelled 检查**：已取消就不再写进度，
+   避免一个「取消后进度还在涨」的假象。
+
+### 进度阶段（进程内，不落库）
+
+`Task.progress` 只有 0-100，UI 只能显示「42%」。真正的进度还需要
+「在做什么、到第几个」：
+
+```
+updateProgress(taskId, 42, { phase: '同步比赛文件', done: 1645, total: 3917 })
+      ↓                                ↓
+  写库 progress=42            写进程内 registry（Map）
+                                      ↓
+                    GET /tasks/active 与 /tasks/:id 一并返回
+```
+
+**为什么不落库**：这三列只在一秒内有意义，结束后就是垃圾数据；加列还要 migration。
+**为什么不能用 `result` 顺带存**：`result` 是终态产物，任务列表会读到半成品 JSON。
+**代价**：进程重启后明细为空 —— 但那时任务已经被心跳超时判失败，用户看到的是失败原因。
+
 ### 并发限制
 
 ```ts
@@ -109,6 +144,10 @@ TASK.MAX_CONCURRENT_GLOBAL   = 3   // 全局最多 3 个
 ```
 
 超限时**挤掉旧的**（`cancelRunningTasks`），而不是排队——用户重新点一次是更自然的操作。
+
+> `getRunningTask` / `cancelRunningTasks` 现在都覆盖 `pending + running`。
+> 只查 `running` 会在「createTask → setTaskRunning」的空窗里漏判，
+> 于是双击「增量」能建出两个任务，同一批比赛被解析两遍。
 
 ---
 

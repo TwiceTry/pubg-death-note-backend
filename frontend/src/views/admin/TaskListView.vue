@@ -1,59 +1,77 @@
 <template>
-  <div class="page">
-    <AdPageHead title="任务">
+  <AdPage>
+    <AdPageHead
+      eyebrow="Tasks"
+      title="任务"
+      sub="用户主动触发的长任务（生成 / 同步 / 重建 / 重解析）"
+    >
       <template #actions>
         <AdButton size="sm" :loading="store.loading" @click="refresh">刷新</AdButton>
       </template>
     </AdPageHead>
 
-    <!-- 状态筛选：历史失败会淹掉正常任务，所以需要快筛 -->
-    <div class="filters">
-      <button
-        v-for="f in statusFilters"
-        :key="f.key"
-        class="fbtn"
-        :class="{ on: status === f.key }"
-        @click="setStatus(f.key)"
-      >
-        {{ f.label }}
-        <span v-if="counts[f.key] != null" class="n">{{ counts[f.key] }}</span>
-      </button>
+    <div class="toolbar">
+      <!-- 状态筛选：历史失败会淹掉正常任务，所以需要快筛 + 计数 -->
+      <AdFilterTabs :model-value="q.status" :items="tabs" @update:model-value="setStatus" />
+      <span class="ad-toolbar__spacer" />
+      <span class="ad-hint">共 {{ store.taskTotal }} 条</span>
     </div>
 
-    <AdEmpty
-      v-if="!store.tasks.length"
-      :state="store.loading ? 'loading' : 'empty'"
-      text="还没有任务记录"
-      hint="在「数据」或「玩家」页触发一次"
-    />
+    <AdCard :body-padding="false">
+      <AdEmpty
+        v-if="!store.tasks.length"
+        :state="store.loading ? 'loading' : 'empty'"
+        text="还没有任务记录"
+        hint="在「数据」或「玩家」页触发一次"
+      />
 
-    <template v-else>
-      <ul class="rows">
-        <li v-for="task in store.tasks" :key="task.id">
-          <span class="dot" :class="task.status" aria-hidden="true" />
-          <span class="name">{{ formatTaskType(task.type) }}</span>
+      <ul v-else class="rows">
+          <li v-for="task in store.tasks" :key="task.id">
+            <span class="dot" :class="task.status" aria-hidden="true" />
+            <span class="name" :title="task.id">{{ formatTaskType(task.type) }}</span>
 
-          <!-- 进行中：进度条嵌在行里，而不是单独一张卡 -->
-          <span v-if="task.status === 'running'" class="prog" :title="task.progress + '%'">
-            <i :style="{ width: Math.max(task.progress, 2) + '%' }" />
-          </span>
+            <!-- 进行中：进度条嵌在行里，而不是单独一张卡 -->
+            <span v-if="task.status === 'running'" class="prog">
+              <AdProgress :percent="task.progress" :height="4" />
+            </span>
 
-          <span class="when" :title="task.createdAt">{{ shortTs(task.createdAt) }}</span>
-          <span class="dur">{{ durationText(task) }}</span>
-          <span class="hint">{{ resultHint(task) }}</span>
-          <AdTag :tone="statusTone(task.status)">{{ statusText(task.status) }}</AdTag>
-        </li>
+            <span class="when mono" :title="task.createdAt">{{ shortTs(task.createdAt) }}</span>
+            <span class="dur">{{ durationText(task) }}</span>
+            <span class="hint" :title="resultHint(task)">{{ resultHint(task) }}</span>
+            <AdButton
+              v-if="task.status === 'running' || task.status === 'pending'"
+              size="sm"
+              variant="ghost"
+              @click="cancelOne(task)"
+            >
+              取消
+            </AdButton>
+            <AdTag :tone="statusTone(task.status)" :dot="task.status === 'running'">
+              {{ statusText(task.status) }}
+            </AdTag>
+          </li>
       </ul>
 
-      <div v-if="store.taskTotalPages > 1" class="pager">
-        <AdButton size="sm" :disabled="store.taskPage <= 1" @click="changePage(-1)">上一页</AdButton>
-        <span>{{ store.taskPage }} / {{ store.taskTotalPages }} · {{ store.taskTotal }} 条</span>
-        <AdButton size="sm" :disabled="store.taskPage >= store.taskTotalPages" @click="changePage(1)">
-          下一页
-        </AdButton>
-      </div>
-    </template>
-  </div>
+      <template #foot>
+        <span v-if="store.tasks.length">
+          第 {{ store.taskPage }} / {{ store.taskTotalPages }} 页 · 共 {{ store.taskTotal }} 条
+        </span>
+        <span v-else>—</span>
+        <span v-if="store.tasks.length" class="pager">
+          <AdButton size="sm" :disabled="store.taskPage <= 1" @click="changePage(-1)">
+            上一页
+          </AdButton>
+          <AdButton
+            size="sm"
+            :disabled="store.taskPage >= store.taskTotalPages"
+            @click="changePage(1)"
+          >
+            下一页
+          </AdButton>
+        </span>
+      </template>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
@@ -61,14 +79,30 @@ import { onMounted, onUnmounted, computed, watch, ref } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useFormat } from '@/composables/useFormat'
 import type { Task } from '@/api/types'
+import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
 import AdTag from '@/components/admin/ui/AdTag.vue'
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
+import AdProgress from '@/components/admin/ui/AdProgress.vue'
+import { useTasksStore } from '@/stores/tasks'
+import { useQueryFilters } from '@/composables/useQueryFilters'
+import { confirmDialog } from '@/composables/useConfirm'
+import { toast } from '@/composables/useAdminToast'
+import { conflictHint, errorText, taskTypeLabel } from '@/api/errors'
 
 const store = useAdminStore()
-const status = ref('all')
+const tasks = useTasksStore()
+/**
+ * 「当前看的是哪一类任务」是**可复现的上下文**，必须进 URL：
+ * 排查问题时说「我在看失败任务」对方能直接打开同一个视图；
+ * 刷新也不会跳回「全部」。
+ */
+const q = useQueryFilters({ status: 'all' })
 const counts = ref<Record<string, number>>({})
+let lastStatus = q.status
 
 const statusFilters = [
   { key: 'all', label: '全部' },
@@ -77,12 +111,36 @@ const statusFilters = [
   { key: 'failed', label: '失败' },
 ]
 
+/** 页签带计数：不用点进去才知道有几条失败 */
+const tabs = computed(() =>
+  // 计数缺失时按 0 显示：页签上一会儿有数字、一会儿没有，看起来像加载失败
+  statusFilters.map((f) => ({ ...f, count: counts.value[f.key] ?? (f.key === 'all' ? store.taskTotal : 0) })),
+)
 
 function setStatus(k: string) {
-  status.value = k
+  q.status = k
   store.loadTasks(1, 30, k).then(() => {
     counts.value = store.taskCounts
   })
+}
+
+/** 行内取消：协作式，当前这一场会跑完 */
+async function cancelOne(t: Task) {
+  const ok = await confirmDialog({
+    title: `取消「${taskTypeLabel(t.type)}」？`,
+    message: '协作式取消：正在处理的那一场会跑完，然后在下一个检查点停下。已写入的数据保留。',
+    confirmText: '取消任务',
+    cancelText: '继续跑',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await tasks.cancel(t.id)
+    toast.info('已请求取消')
+    refresh()
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined)
+  }
 }
 const { formatTaskType } = useFormat()
 
@@ -123,8 +181,9 @@ function durationText(t: Task) {
   const sec = Math.round((end - start) / 1000)
   if (sec < 60) return `耗时 ${sec} 秒`
   const m = Math.floor(sec / 60)
-  if (m < 60) return `耗时 ${m} 分 ${sec % 60} 秒`
-  return `耗时 ${Math.floor(m / 60)} 小时 ${m % 60} 分`
+  // 整分钟不加「0 秒」；整小时不加「0 分」
+  if (m < 60) return sec % 60 === 0 ? `耗时 ${m} 分` : `耗时 ${m} 分 ${sec % 60} 秒`
+  return m % 60 === 0 ? `耗时 ${Math.floor(m / 60)} 小时` : `耗时 ${Math.floor(m / 60)} 小时 ${m % 60} 分`
 }
 
 /** 从 result 里摘一句有价值的话（不同任务类型字段不同） */
@@ -168,11 +227,11 @@ function localizeMessage(msg: string): string {
 }
 
 function changePage(delta: number) {
-  store.loadTasks(store.taskPage + delta, 30, status.value)
+  store.loadTasks(store.taskPage + delta, 30, q.status)
 }
 
 function refresh() {
-  store.loadTasks(store.taskPage, 30, status.value)
+  store.loadTasks(store.taskPage, 30, q.status)
 }
 
 // 有运行中的任务时自动刷新，否则进度条是静止的
@@ -187,17 +246,29 @@ watch(
       timer = null
     }
     if (v) {
-      timer = setInterval(() => store.loadTasks(store.taskPage, 30, status.value), 5000)
+      timer = setInterval(() => store.loadTasks(store.taskPage, 30, q.status), 5000)
     }
   },
   { immediate: true },
 )
 
 onMounted(() => {
-  store.loadTasks(1, 30, status.value).then(() => {
+  store.loadTasks(1, 30, q.status).then(() => {
     counts.value = store.taskCounts
   })
 })
+
+// 浏览器后退/前进换了筛选 → 跟着重新取数
+watch(
+  () => q.status,
+  (v) => {
+    if (v === lastStatus) return
+    lastStatus = v
+    store.loadTasks(1, 30, v).then(() => {
+      counts.value = store.taskCounts
+    })
+  },
+)
 
 onUnmounted(() => {
   if (timer) clearInterval(timer)
@@ -205,49 +276,97 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.page {
+.toolbar {
   display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-  max-width: 1180px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
 }
 
-/* ---------- 筛选 ---------- */
-
-
-
-.fbtn .n {
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-
-/* ---------- 行 ---------- */
 
 .rows li {
   display: flex;
   align-items: center;
   gap: var(--s-3);
   height: var(--row-h);
-  border-bottom: 1px solid var(--line);
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .rows li:last-child {
   border-bottom: none;
 }
+
+.rows li:hover {
+  background: var(--surface-2);
+}
+
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
 .dot.completed {
-  background: var(--success);
+  background: var(--ok);
 }
 .dot.failed {
-  background: var(--danger);
+  background: var(--bad);
+}
+.dot.running {
+  background: var(--violet);
+}
+.dot.pending {
+  background: var(--warn);
 }
 
-/* 进度条嵌在行内：宽 64px，不抢主信息的视线 */
-.prog i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 300ms ease;
+.name {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--w-medium);
 }
 
-/* ---------- 分页 ---------- */
+.prog {
+  flex: none;
+  width: 120px;
+}
+
+.when {
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+
+.dur {
+  flex: none;
+  width: 130px;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+}
+
+.hint {
+  flex: 0 1 240px;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+  text-align: right;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
 </style>

@@ -176,3 +176,67 @@ const res = await apiFetch('/death-note/...')   // 自动带 X-Timezone
 | **错误** | 请求失败 | 错误信息 + 重试 |
 
 三者不能混成一个「暂无数据」——用户分不清「没数据」和「加载失败」。
+
+### 7.4 组件与视觉基线
+
+两端各自一套设计系统，**不共用组件、不共用令牌**：
+
+| | 客户端 | 管理端 |
+|---|---|---|
+| 视觉 | 深色 + 橙色（`assets/client.css` 的 `--c-*`） | Sentry 浅色面（`styles/admin-tokens.css`） |
+| 组件 | `components/ui/App*.vue` | `components/admin/ui/Ad*.vue` |
+| 作用域 | `body[data-area='client']` | `.admin` |
+
+管理端的规则（细节见 `admin/frontend.md §0`）：
+
+1. **通用外观只写在组件里**。页面 scoped 样式只放「本页特有布局」。
+   曾经每页各写一套按钮/卡片/表头，最后 class 名还在、规则没了，页面裸奔。
+2. **页面里出现的每个 class 必须有定义**。要新写样式就用组件或
+   `admin-base.css` 的原子类（`ad-toolbar` / `ad-eyebrow` / `ad-mono` / `ad-hint` …）。
+3. **一种动作一种按钮**：一屏只有一个 `primary`；筛选选中用 `pressed`（紫），
+   不要用 `primary`（近黑）——它们是两种语义。
+
+## 8. 错误约定
+
+### 8.1 失败用状态码表达
+
+```
+❌ 200 + { success: false, message: "..." }     ← 前端要判两次，漏一次就"假成功"
+✅ 400 / 404 / 409 + { success:false, code, message, detail }
+```
+
+遗留的两处（`init`、`admin/scheduled` 的 update/run）已改成 4xx。**新接口不要再返回 200 表示失败。**
+
+### 8.2 错误体形状
+
+```json
+{
+  "success": false,
+  "error": "TASK_RUNNING",
+  "code": "TASK_RUNNING",
+  "message": "该玩家已有任务在进行中",
+  "detail": { "taskId": "cmwk4i…", "type": "sync_local_matches", "progress": 42 }
+}
+```
+
+`error` 与 `code` 同值（前者给日志搜索用，后者给程序判断用），
+带 `error` 还有一个工程原因：`main.ts` 的响应包装只对「有 `data` 或 `error`」的对象放行，
+否则会被再包一层 `{success:true,data:...}`，把错误洗成成功。
+
+### 8.3 已有错误码
+
+| code | 状态 | 含义 | 前端该做什么 |
+|---|---|---|---|
+| `TASK_RUNNING` | 409 | 同一玩家/同名任务已在跑 | 提示进展 + 去任务中心，别让用户狂点 |
+| `TASK_ALREADY_FINISHED` | 409 | 取消一个已结束的任务 | 收起「取消」按钮，刷新状态 |
+| `TASK_NOT_FOUND` | 404 | taskId 不存在 | 当 404 处理 |
+| `ALREADY_GENERATED` | 409 | 重复「生成」（应改增量） | 引导点「增量」 |
+| `INIT_FAILED` | 400 | 新建玩家失败（昵称解析不到等） | 显示原因，改输入 |
+| `INVALID_CONFIG` | 400 | cron / 作用范围不合法 | 聚焦到出错字段 |
+
+### 8.4 前端约定
+
+- 统一抛 `ApiError`（`frontend/src/api/errors.ts`）：`code` / `detail` / `status` 都在里面
+- `conflictHint(e)` 把冲突码翻译成「下一步」的一句话，和原始 `message` 一起进 toast
+- **不要把 `catch` 写成 `rows = []`**：请求失败与「没有数据」是两件事，
+  前者要给错误提示 + 重试入口（本项目的 `PlayerDetailView` 踩过）

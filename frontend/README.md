@@ -7,42 +7,51 @@ frontend/
 ├── src/
 │   ├── api/              # API 接口定义
 │   │   ├── types.ts      # 类型定义
+│   │   ├── http.ts       # fetch 封装（带时区头）
 │   │   ├── death-note.ts # 公开接口
 │   │   └── admin.ts      # 管理接口
-│   ├── components/       # 公共组件
+│   ├── components/
+│   │   ├── admin/ui/        # 管理端设计系统（Ad*）
+│   │   │   ├── AdPage.vue        # 页面容器（间距 + 最大宽度）
+│   │   │   ├── AdPageHead.vue    # 眉标 + 标题 + 说明 + 动作
+│   │   │   ├── AdCard.vue        # 内容分区（白底 + 发丝线）
+│   │   │   ├── AdTable.vue       # 表格（微标签表头 / 40px 行）
+│   │   │   ├── AdButton.vue      # primary / default / ghost / danger
+│   │   │   ├── AdTag.vue         # 状态微标签
+│   │   │   ├── AdStat.vue        # 指标（标签 + 大数字）
+│   │   │   ├── AdProgress.vue    # 进度条
+│   │   │   ├── AdFilterTabs.vue  # 分段筛选 + 计数
+│   │   │   ├── AdEmpty.vue       # 骨架 / 空态
+│   │   │   ├── AdBanner.vue      # info / warn / error 提示条
+│   │   │   ├── AdActivityBar.vue # 左下角「进行中任务」条（跨页面）
+│   │   │   ├── AdToaster.vue     # toast 容器
+│   │   │   └── AdConfirm.vue     # 确认框（替代 window.confirm）
+│   │   ├── ui/              # 客户端组件（App*）
 │   │   ├── KillItem.vue     # 击杀记录项
 │   │   ├── MatchCard.vue    # 对局卡片
 │   │   ├── DayCard.vue      # 日期卡片
-│   │   ├── StatsPanel.vue   # 统计面板
-│   │   └── ProgressBar.vue  # 进度条
+│   │   └── StatsPanel.vue   # 统计面板
 │   ├── composables/      # 组合式函数
-│   │   ├── useFormat.ts     # 格式化工具
-│   │   └── useTaskPolling.ts # 任务轮询
-│   ├── stores/           # Pinia 状态管理
-│   │   ├── death-note.ts    # 死亡笔记数据
-│   │   ├── i18n.ts          # 游戏数据国际化
-│   │   ├── calendar.ts      # 日历状态
-│   │   └── admin.ts         # 管理后台状态
-│   ├── views/            # 页面视图
+│   │   ├── useFormat.ts       # 格式化工具
+│   │   ├── useTaskPolling.ts  # 任务轮询（订阅全局任务中心）
+│   │   ├── useQueryFilters.ts # 筛选状态 ↔ URL query
+│   │   ├── useConfirm.ts      # Promise 化确认框
+│   │   └── useAdminToast.ts   # 管理端 toast
+│   ├── styles/           # 管理端样式
+│   │   ├── reset.css        # 浏览器基线（两端共用）
+│   │   ├── admin-tokens.css # 设计令牌（Sentry 浅色面）
+│   │   └── admin-base.css   # 排版基线 / 表单 / 原子类
+│   ├── stores/           # Pinia 状态管理（admin / tasks / i18n …）
+│   ├── views/
 │   │   ├── client/          # 客户端页面
-│   │   │   ├── ClientLayout.vue      # 客户端布局
-│   │   │   ├── DeathNoteView.vue     # 死亡笔记主页面
-│   │   │   ├── DeathNoteCalendar.vue # 日历视图
-│   │   │   └── VictimQueryView.vue   # 受害者查询
-│   │   └── admin/           # 管理后台页面
-│   │       ├── AdminLayout.vue       # 管理后台布局
-│   │       ├── TaskListView.vue      # 任务列表
-│   │       ├── DataSyncView.vue      # 数据同步
-│   │       └── DeathNoteManageView.vue # 死亡笔记管理
-│   ├── router/           # 路由配置
-│   │   └── index.ts
-│   ├── assets/           # 静态资源
-│   │   └── client.css
-│   ├── App.vue           # 根组件
-│   └── main.ts           # 入口文件
-├── vite.config.ts        # Vite 配置
-├── tsconfig.json         # TypeScript 配置
-└── package.json          # 项目配置
+│   │   └── admin/           # 管理端 9 个页面
+│   ├── router/
+│   ├── assets/client.css # 客户端样式（深色 + 橙色）
+│   ├── App.vue
+│   └── main.ts
+├── vite.config.ts
+├── tsconfig.json
+└── package.json
 ```
 
 ## 路由配置
@@ -58,9 +67,17 @@ frontend/
 
 | 路径 | 名称 | 组件 | 说明 |
 |------|------|------|------|
+| `/admin` | admin-overview | OverviewView | 概览 |
+| `/admin/players` | admin-players | DeathNoteManageView | 玩家管理 |
+| `/admin/players/:nickname` | admin-player-detail | PlayerDetailView | 玩家对局详情 |
 | `/admin/tasks` | admin-tasks | TaskListView | 任务列表 |
-| `/admin/sync` | admin-sync | DataSyncView | 数据同步 |
-| `/admin/deathnote` | admin-deathnote | DeathNoteManageView | 死亡笔记管理 |
+| `/admin/data` | admin-data | DataSyncView | 数据同步 |
+| `/admin/roster` | admin-roster | RosterView | 名册 |
+| `/admin/scheduled` | admin-scheduled | ScheduledTaskView | 定时任务 |
+| `/admin/api` | admin-api | ApiMonitorView | API 监控 |
+| `/admin/logs` | admin-logs | LogViewerView | 日志查看 |
+
+> 旧链接 `/admin/sync`、`/admin/deathnote`、`/admin/jobs` 保留重定向。
 
 ## 状态管理
 
@@ -136,6 +153,22 @@ frontend/
 ### useTaskPolling
 
 用于轮询任务状态，自动更新进度。
+
+## 管理端设计系统（Sentry 风格）
+
+管理端与客户端是**两套独立的设计系统**，不共用组件、不共用令牌：
+
+| | 客户端 | 管理端 |
+|---|---|---|
+| 视觉 | 深色 + 橙色（`assets/client.css` 的 `--c-*`） | Sentry 浅色面（`styles/admin-tokens.css`） |
+| 组件 | `components/ui/App*` | `components/admin/ui/Ad*` |
+| 作用域 | `body[data-area='client']` | `.admin` |
+
+三条硬规则（详细取舍见 `docs/admin/frontend.md §0`）：
+
+1. 分组靠 1px 发丝线，不靠色块与阴影；卡片 = 白底 + `--hairline` + 12px 圆角。
+2. 动作色是近黑紫 `--night`，品牌紫 `--violet` 只承载「选中 / 链接 / 进行中」。
+3. 页面 scoped 样式只写本页特有布局；通用外观一律进组件或 `admin-base.css` 的原子类。
 
 ## 构建配置
 

@@ -20,8 +20,6 @@
  *   loading → 骨架（用户知道要等）
  *   empty   → 文案（用户知道是没数据，不是没加载完）
  *   错误    → 不用这个，用 AdBanner 的 error 语气（要用户处理）
- *
- * 旧版常把三者混成一个「暂无数据」，用户分不清「没数据」和「加载失败」。
  */
 withDefaults(
   defineProps<{
@@ -37,19 +35,19 @@ withDefaults(
 
 <style scoped>
 .ad-empty {
-  padding: var(--s-6) var(--s-4);
+  padding: var(--s-8) var(--s-4);
   text-align: center;
 }
 
 .txt {
   margin: 0;
-  color: var(--text-2);
+  color: var(--ink-2);
   font-size: var(--t-sm);
 }
 
 .hint {
   margin: var(--s-1) 0 0;
-  color: var(--text-3);
+  color: var(--ink-3);
   font-size: var(--t-xs);
 }
 
@@ -61,7 +59,7 @@ withDefaults(
   height: 10px;
   margin: 0 auto var(--s-3);
   border-radius: 3px;
-  background: linear-gradient(90deg, #f0f0f0 0%, #f7f7f7 50%, #f0f0f0 100%);
+  background: linear-gradient(90deg, #eeeef3 0%, #f7f7fa 50%, #eeeef3 100%);
   background-size: 200% 100%;
   animation: shimmer 1.2s ease-in-out infinite;
 }

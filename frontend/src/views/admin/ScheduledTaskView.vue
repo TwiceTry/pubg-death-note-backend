@@ -1,160 +1,169 @@
 <template>
-  <div class="page">
-    <AdPageHead title="定时任务">
+  <AdPage>
+    <AdPageHead
+      eyebrow="Tools"
+      title="定时任务"
+      sub="增量更新与昵称巡检的执行计划；cron 用等宽字体，星号才不会被误看成方块"
+    >
       <template #actions>
         <AdButton size="sm" :loading="loading" @click="load">刷新</AdButton>
       </template>
     </AdPageHead>
 
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
-    <AdBanner v-if="notice" tone="info">{{ notice }}</AdBanner>
 
     <AdEmpty v-if="loading && !configs.length" state="loading" />
 
-    <div v-else class="tbl">
-      <table class="sched-table">
-        <thead>
+    <AdCard v-else :body-padding="false">
+      <AdTable>
+        <template #head>
           <tr>
-            <th style="width: 150px">任务</th>
-            <th style="width: 230px">执行计划</th>
-            <th style="width: 210px">作用范围</th>
-            <th style="width: 130px">上次执行</th>
-            <th style="width: 130px">下次执行</th>
-            <th style="width: 100px">状态</th>
-            <th>操作</th>
+            <th style="width: 190px">任务</th>
+            <th style="width: 240px">执行计划</th>
+            <th style="width: 230px">作用范围</th>
+            <th style="width: 120px">上次执行</th>
+            <th style="width: 120px">下次执行</th>
+            <th style="width: 110px">状态</th>
+            <th style="text-align: right">操作</th>
           </tr>
-        </thead>
-        <tbody>
-          <template v-for="c in configs" :key="c.type">
-            <tr class="main-row">
-              <td>
-                <div class="t-name">{{ typeLabel(c.type) }}</div>
-                <div class="t-desc">{{ typeDesc(c.type) }}</div>
-              </td>
-              <td>
-                <code class="cron">{{ c.cron }}</code>
-                <div class="t-desc">{{ describeCron(c.cron) }}</div>
-              </td>
-              <td>
-                <div class="scope-text">{{ scopeLabel(c) }}</div>
-                <div class="t-desc" v-if="scopeCount(c) > 0">
-                  {{ scopeCount(c).toLocaleString() }} 人
-                </div>
-              </td>
-              <td class="mono">{{ c.lastRun ? shortTs(c.lastRun) : '从未' }}</td>
-              <td class="mono">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
-              <td>
-                <AdTag :tone="c.enabled ? 'ok' : 'muted'">{{ c.enabled ? '启用' : '停用' }}</AdTag>
-                <AdTag v-if="c.running" tone="info">运行中</AdTag>
-              </td>
-              <td class="ops">
-                <AdButton size="sm" @click="toggleEdit(c)">
-                  {{ editing === c.type ? '收起' : '配置' }}
-                </AdButton>
-                <AdButton size="sm" variant="primary" :disabled="c.running" @click="runNow(c)">
-                  执行
-                </AdButton>
-                <AdButton size="sm" @click="toggleEnabled(c)">
-                  {{ c.enabled ? '停用' : '启用' }}
-                </AdButton>
-              </td>
-            </tr>
+        </template>
 
-            <!-- 展开的编辑区 -->
-            <tr v-if="editing === c.type" class="edit-row">
-              <td colspan="6">
-                <div class="edit-form">
-                  <div class="field">
-                    <label>cron 表达式</label>
-                    <div class="cron-line">
-                      <input v-model="draft.cron" class="input mono" placeholder="0 * * * *" />
-                      <div class="presets">
-                        <button
-                          v-for="p in presets"
-                          :key="p.cron"
-                          class="chip"
-                          :class="{ on: draft.cron === p.cron }"
-                          @click="draft.cron = p.cron"
-                        >
-                          {{ p.label }}
-                        </button>
-                      </div>
-                    </div>
-                    <div class="hint">{{ describeCron(draft.cron) }}</div>
-                  </div>
+        <template v-for="c in configs" :key="c.type">
+          <tr>
+            <td>
+              <div class="t-name">{{ typeLabel(c.type) }}</div>
+              <span class="t-desc">{{ typeDesc(c.type) }}</span>
+            </td>
+            <td>
+              <code class="cron">{{ c.cron }}</code>
+              <span class="t-desc">{{ describeCron(c.cron) }}</span>
+            </td>
+            <td>
+              <div>{{ scopeLabel(c) }}</div>
+              <span v-if="scopeCount(c) > 0" class="t-desc">
+                {{ scopeCount(c).toLocaleString() }} 人
+              </span>
+            </td>
+            <td class="mono dim">{{ c.lastRun ? shortTs(c.lastRun) : '从未' }}</td>
+            <td class="mono dim">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
+            <td>
+              <div class="tags">
+                <AdTag :tone="c.enabled ? 'ok' : 'muted'" dot>
+                  {{ c.enabled ? '启用' : '停用' }}
+                </AdTag>
+                <AdTag v-if="c.running" tone="live" dot>运行中</AdTag>
+              </div>
+            </td>
+            <td class="ops">
+              <AdButton size="sm" variant="ghost" @click="toggleEdit(c)">
+                {{ editing === c.type ? '收起' : '配置' }}
+              </AdButton>
+              <AdButton size="sm" :disabled="c.running" @click="runNow(c)">执行</AdButton>
+              <AdButton size="sm" variant="ghost" @click="toggleEnabled(c)">
+                {{ c.enabled ? '停用' : '启用' }}
+              </AdButton>
+            </td>
+          </tr>
 
-                  <div class="field">
-                    <label>作用范围</label>
-                    <div class="radios">
-                      <label class="radio">
-                        <input v-model="draft.scopeType" type="radio" value="all" />
-                        全部（{{ users.length }} 人）
-                      </label>
-                      <label class="radio">
-                        <input v-model="draft.scopeType" type="radio" value="category" />
-                        按类别
-                      </label>
-                      <label class="radio" v-if="canSelectUsers(c)">
-                        <input v-model="draft.scopeType" type="radio" value="selected" />
-                        指定玩家
-                      </label>
-                    </div>
-
-                    <!-- 按类别：只列该任务支持的类别，并显示实际人数 -->
-                    <div v-if="draft.scopeType === 'category'" class="cat-picker">
-                      <label
-                        v-for="cat in allowedCategories(c)"
-                        :key="cat.key"
-                        class="cat-item"
-                        :class="{ on: draft.scopeCategory === cat.key }"
+          <!-- 展开的编辑区 -->
+          <tr v-if="editing === c.type" class="edit-row">
+            <td colspan="7">
+              <div class="edit-form">
+                <div class="field">
+                  <span class="ad-eyebrow">Cron 表达式</span>
+                  <div class="cron-line">
+                    <input v-model="draft.cron" class="input mono" placeholder="0 * * * *" />
+                    <div class="presets">
+                      <AdButton
+                        v-for="p in presets"
+                        :key="p.cron"
+                        size="sm"
+                        :pressed="draft.cron === p.cron"
+                        @click="draft.cron = p.cron"
                       >
-                        <input v-model="draft.scopeCategory" type="radio" :value="cat.key" />
-                        <span class="cat-name">{{ cat.label }}</span>
-                        <span class="cat-size">{{ (categories[cat.key] ?? 0).toLocaleString() }} 人</span>
-                        <span class="cat-hint">{{ cat.hint }}</span>
-                      </label>
-                    </div>
-
-                    <div v-if="draft.scopeType === 'selected'" class="user-picker">
-                      <div class="picker-head">
-                        <span>已选 {{ draft.scopeUsers.length }} / {{ users.length }}</span>
-                        <button class="link" @click="selectAll">{{ allSelected ? '取消全选' : '全选' }}</button>
-                      </div>
-                      <div class="user-list">
-                        <label v-for="u in users" :key="u.userId" class="user-item">
-                          <input
-                            v-model="draft.scopeUsers"
-                            type="checkbox"
-                            :value="u.userId"
-                          />
-                          <span>{{ u.nickname }}</span>
-                        </label>
-                        <div v-if="!users.length" class="empty-mini">还没有已生成的玩家</div>
-                      </div>
+                        {{ p.label }}
+                      </AdButton>
                     </div>
                   </div>
+                  <p class="ad-hint">{{ describeCron(draft.cron) }}</p>
+                </div>
 
-                  <div class="edit-actions">
-                    <AdButton variant="primary" :loading="saving" @click="save(c)">保存</AdButton>
-                    <button class="btn" @click="editing = ''">取消</button>
+                <div class="field">
+                  <span class="ad-eyebrow">作用范围</span>
+                  <div class="radios">
+                    <label class="radio">
+                      <input v-model="draft.scopeType" type="radio" value="all" />
+                      <span>全部（{{ users.length }} 人）</span>
+                    </label>
+                    <label class="radio">
+                      <input v-model="draft.scopeType" type="radio" value="category" />
+                      <span>按类别</span>
+                    </label>
+                    <label v-if="canSelectUsers(c)" class="radio">
+                      <input v-model="draft.scopeType" type="radio" value="selected" />
+                      <span>指定玩家</span>
+                    </label>
+                  </div>
+
+                  <!-- 按类别：只列该任务支持的类别，并显示实际人数 -->
+                  <div v-if="draft.scopeType === 'category'" class="cat-picker">
+                    <label
+                      v-for="cat in allowedCategories(c)"
+                      :key="cat.key"
+                      class="cat-item"
+                      :class="{ on: draft.scopeCategory === cat.key }"
+                    >
+                      <input v-model="draft.scopeCategory" type="radio" :value="cat.key" />
+                      <span class="cat-name">{{ cat.label }}</span>
+                      <span class="cat-size mono">{{ (categories[cat.key] ?? 0).toLocaleString() }} 人</span>
+                      <span class="cat-hint">{{ cat.hint }}</span>
+                    </label>
+                  </div>
+
+                  <div v-if="draft.scopeType === 'selected'" class="user-picker">
+                    <div class="picker-head">
+                      <span class="ad-hint">
+                        已选 {{ draft.scopeUsers.length }} / {{ users.length }}
+                      </span>
+                      <button class="ad-link" type="button" @click="selectAll">
+                        {{ allSelected ? '取消全选' : '全选' }}
+                      </button>
+                    </div>
+                    <div class="user-list">
+                      <label v-for="u in users" :key="u.userId" class="user-item">
+                        <input v-model="draft.scopeUsers" type="checkbox" :value="u.userId" />
+                        <span>{{ u.nickname }}</span>
+                      </label>
+                      <div v-if="!users.length" class="ad-hint">还没有已生成的玩家</div>
+                    </div>
                   </div>
                 </div>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-  </div>
+
+                <div class="edit-actions">
+                  <AdButton variant="primary" :loading="saving" @click="save(c)">保存</AdButton>
+                  <AdButton @click="editing = ''">取消</AdButton>
+                </div>
+              </div>
+            </td>
+          </tr>
+        </template>
+      </AdTable>
+    </AdCard>
+  </AdPage>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
 import AdTag from '@/components/admin/ui/AdTag.vue'
 import AdBanner from '@/components/admin/ui/AdBanner.vue'
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdTable from '@/components/admin/ui/AdTable.vue'
+import { toast } from '@/composables/useAdminToast'
+import { conflictHint, errorText } from '@/api/errors'
 import {
   fetchScheduledTasks,
   runScheduledTask,
@@ -168,7 +177,6 @@ const users = ref<ScheduledUser[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
-const notice = ref('')
 const editing = ref('')
 const rosterTotal = ref(0)
 const checkedTotal = ref(0)
@@ -304,34 +312,32 @@ function toggleEdit(c: ScheduledTaskConfig) {
   draft.scopeUsers = [...(c.scopeUsers || [])]
 }
 
+/**
+ * 动作反馈走 toast，不再占用页面顶部的横条。
+ *
+ * 横条是给「持续性状态」的（比如整页加载失败）；点一下按钮的结果是
+ * 一次性事件，用横条会让页面在成功/失败/空闲之间反复跳高度。
+ */
 function flash(msg: string, isError = false) {
-  if (isError) {
-    error.value = msg
-    setTimeout(() => (error.value = ''), 3500)
-  } else {
-    notice.value = msg
-    setTimeout(() => (notice.value = ''), 2500)
-  }
+  if (isError) toast.bad(msg)
+  else toast.ok(msg)
 }
 
 async function save(c: ScheduledTaskConfig) {
   saving.value = true
   try {
-    const r = await updateScheduledTask(c.type, {
+    await updateScheduledTask(c.type, {
       cron: draft.cron.trim(),
       scopeType: draft.scopeType,
       scopeCategory: draft.scopeType === 'category' ? draft.scopeCategory : undefined,
       scopeUsers: draft.scopeType === 'selected' ? draft.scopeUsers : [],
     })
-    if (!r.success) {
-      flash(r.message || '保存失败', true)
-      return
-    }
     flash('已保存，立即生效')
     editing.value = ''
     await load()
-  } catch (e: any) {
-    flash(e?.message || '保存失败', true)
+  } catch (e) {
+    // 后端现在会校验 cron 语法与 scopeType/scopeCategory，报错是具体原因
+    flash(errorText(e), true)
   } finally {
     saving.value = false
   }
@@ -339,25 +345,22 @@ async function save(c: ScheduledTaskConfig) {
 
 async function toggleEnabled(c: ScheduledTaskConfig) {
   try {
-    const r = await updateScheduledTask(c.type, { enabled: !c.enabled })
-    if (!r.success) {
-      flash(r.message || '操作失败', true)
-      return
-    }
+    await updateScheduledTask(c.type, { enabled: !c.enabled })
     flash(c.enabled ? '已停用' : '已启用')
     await load()
-  } catch (e: any) {
-    flash(e?.message || '操作失败', true)
+  } catch (e) {
+    flash(errorText(e), true)
   }
 }
 
 async function runNow(c: ScheduledTaskConfig) {
   try {
     const r = await runScheduledTask(c.type)
-    flash(r.message || (r.success ? '已开始' : '未启动'), !r.success)
+    flash(r.message || '已开始')
     setTimeout(load, 1500)
-  } catch (e: any) {
-    flash(e?.message || '触发失败', true)
+  } catch (e) {
+    // 「已有任务在跑」是 409：告诉用户等一等，而不是"出错了"
+    toast.bad(errorText(e), conflictHint(e) ?? undefined)
   }
 }
 
@@ -375,85 +378,188 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.err,
-.ok {
-  padding: 9px 13px;
-  border-radius: 8px;
-  font-size: 13px;
-  margin-bottom: 12px;
+.t-name {
+  color: var(--ink);
+  font-weight: var(--w-medium);
 }
-.ok {
-  background: #f0fdf4;
-  border: 1px solid #a7f3d0;
-  color: var(--success);
+
+.t-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  line-height: 1.45;
 }
-.sched-table th {
-  text-align: left;
-  font-weight: 500;
-  color: var(--text-2);
-  font-size: 12px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-subtle);
+
+.cron {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+}
+
+.dim {
+  color: var(--ink-2);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-1);
   white-space: nowrap;
 }
-.sched-table td {
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-.badge.on {
-  background: #f0fdf4;
-  color: var(--success);
-}
-.badge.running {
-  background: var(--accent-bg);
-  color: #1d4ed8;
-}
-.ops .btn + .btn {
-  margin-left: 6px;
-}
 
-/* 编辑区 */
+/* ---------- 编辑区 ---------- */
 .edit-row td {
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--line);
-  padding: 16px 14px 18px;
-}
-.field label {
-  display: block;
-  font-size: 12px;
-  color: var(--text-2);
-  margin-bottom: 6px;
-}
-.input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-}
-.chip:hover {
-  border-color: var(--text-3);
-}
-.user-item:hover {
-  background: var(--bg-subtle);
-}
-.sk {
-  height: 120px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, var(--bg-hover) 25%, #eceef1 37%, var(--bg-hover) 63%);
-  background-size: 400% 100%;
-  animation: shimmer 1.3s infinite;
-}
-@keyframes shimmer {
-  0% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0 50%;
-  }
+  background: var(--surface-2);
+  padding: var(--s-4);
 }
 
-/* 按类别选择 */
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  max-width: 820px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.cron-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.cron-line .input {
+  width: 180px;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+.radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+/* 类别卡：选中用紫框 + 淡紫底，读作「当前选项」而不是「按钮」 */
+.cat-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-2);
+}
+
+.cat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color var(--ease),
+    background var(--ease);
+}
+
 .cat-item:hover {
-  border-color: var(--text-3);
+  border-color: var(--hairline-cool);
+}
+
+.cat-item.on {
+  border-color: var(--violet);
+  background: var(--violet-wash);
+}
+
+.cat-item input {
+  display: none;
+}
+
+.cat-name {
+  color: var(--ink);
+  font-weight: var(--w-medium);
+}
+
+.cat-size {
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+
+.cat-hint {
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+}
+
+.user-picker {
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.user-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 2px var(--s-3);
+  max-height: 200px;
+  overflow-y: auto;
+  padding: var(--s-2) var(--s-3);
+}
+
+.user-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: var(--r-xs);
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.user-item:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.edit-actions {
+  display: flex;
+  gap: var(--s-2);
 }
 </style>
