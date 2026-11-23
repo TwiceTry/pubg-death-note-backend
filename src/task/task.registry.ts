@@ -140,29 +140,33 @@ const DEFAULT_CAPABILITIES: TaskCapability[] = [
   {
     type: 'death_note_generate',
     label: '初次生成',
+    // 内部按「一场比赛 = 一个工作项」入队，所以有真实队列（可暂停、可续跑）
     hint: '为玩家生成死亡笔记',
     resource: 'cpu',
-    chunked: false,
+    chunked: true,
   },
   {
     type: 'death_note_force_generate',
     label: '强制生成',
+    // 内部按「一场比赛 = 一个工作项」入队，所以有真实队列（可暂停、可续跑）
     hint: '忽略缓存与增量，重新生成',
     resource: 'cpu',
-    chunked: false,
+    chunked: true,
   },
   {
     type: 'death_note_incremental_update',
     label: '增量更新',
+    // 内部按「一场比赛 = 一个工作项」入队，所以有真实队列（可暂停、可续跑）
     hint: '只处理新对局',
     resource: 'cpu',
-    chunked: false,
+    chunked: true,
   },
   {
     type: 'death_note_resume',
     label: '断点续传',
+    // 内部按「一场比赛 = 一个工作项」入队，所以有真实队列（可暂停、可续跑）
     hint: '接着上次中断的生成继续',
     resource: 'cpu',
-    chunked: false,
+    chunked: true,
   },
 ];

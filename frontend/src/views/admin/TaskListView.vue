@@ -14,7 +14,31 @@
       <!-- 状态筛选：历史失败会淹掉正常任务，所以需要快筛 + 计数 -->
       <AdFilterTabs :model-value="q.status" :items="tabs" @update:model-value="setStatus" />
       <span class="ad-toolbar__spacer" />
+
+      <!--
+        并发闸门状态：cpu 池限 1，超出的任务会排队。
+        把 running/limit 显出来，用户才能理解「为什么我的任务在等待」。
+      -->
+      <span v-if="scheduler.cpu" class="ad-hint sched" title="重活串行执行，超出的排队">
+        CPU {{ scheduler.cpu.running }}/{{ scheduler.cpu.limit }}
+        <em v-if="scheduler.cpu.waiting">· 排队 {{ scheduler.cpu.waiting }}</em>
+      </span>
+
+      <AdButton
+        size="sm"
+        :variant="globalPaused ? 'primary' : 'default'"
+        :title="globalPaused ? '恢复所有任务的消费' : '所有任务都不再取下一个工作项（当前项会跑完）'"
+        @click="toggleGlobalPause"
+      >
+        {{ globalPaused ? '全部恢复' : '全部暂停' }}
+      </AdButton>
+
       <span class="ad-hint">共 {{ store.taskTotal }} 条</span>
+      </div>
+
+    <!-- 全局暂停时给一条显眼提示，避免用户以为「服务坏了」 -->
+    <div v-if="globalPaused" class="paused-banner">
+      全部任务已暂停 —— 正在跑的那一项会跑完，之后不再取新的。点「全部恢复」继续。
     </div>
 
     <AdCard :body-padding="false">
@@ -90,7 +114,7 @@ import { onMounted, onUnmounted, computed, watch, ref } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useFormat } from '@/composables/useFormat'
 import type { Task } from '@/api/types'
-import { pauseTask, resumeTask } from '@/api/admin'
+import { fetchTaskTypes, pauseTask, resumeTask, setGlobalPause } from '@/api/admin'
 import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
 import AdCard from '@/components/admin/ui/AdCard.vue'
@@ -137,6 +161,31 @@ function setStatus(k: string) {
 }
 
 /** 行内取消：协作式，当前这一场会跑完 */
+// 全局暂停状态 + 调度器快照（从 /tasks/types 拿）
+const globalPaused = ref(false)
+const scheduler = ref<Record<string, { running: number; limit: number; waiting: number }>>({})
+
+async function loadScheduler() {
+  try {
+    const d = await fetchTaskTypes()
+    globalPaused.value = d.globalPaused
+    scheduler.value = d.scheduler
+  } catch {
+    /* 拿不到就保持上一份，不打断页面 */
+  }
+}
+
+async function toggleGlobalPause() {
+  try {
+    const next = !globalPaused.value
+    await setGlobalPause(next)
+    globalPaused.value = next
+    toast.ok(next ? '已全局暂停' : '已全局恢复')
+  } catch (e) {
+    toast.bad(errorText(e))
+  }
+}
+
 async function togglePause(t: Task) {
   try {
     if (t.paused) await resumeTask(t.id)
@@ -281,7 +330,11 @@ watch(
       timer = null
     }
     if (v) {
-      timer = setInterval(() => store.loadTasks(store.taskPage, 30, q.status), 5000)
+      timer = setInterval(() => {
+        store.loadTasks(store.taskPage, 30, q.status)
+        // 调度器状态跟着一起刷（排队数会变）
+        loadScheduler()
+      }, 5000)
     }
   },
   { immediate: true },
@@ -403,5 +456,25 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
+}
+
+/* 调度器状态：CPU 1/1 · 排队 1 —— 解释「为什么任务在等待」 */
+.sched {
+  font-variant-numeric: tabular-nums;
+}
+.sched em {
+  margin-left: var(--s-1);
+  font-style: normal;
+  color: var(--warn);
+}
+
+/* 全局暂停时的横幅：比普通提示更显眼，因为它影响所有任务 */
+.paused-banner {
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--warn-bg);
+  color: var(--text);
+  font-size: var(--t-xs);
+  line-height: var(--lh);
 }
 </style>

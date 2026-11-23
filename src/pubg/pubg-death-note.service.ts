@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { PubgMatchService } from './pubg-match.service';
 import { PubgUserService } from './pubg-user.service';
 import { TaskService } from '../task/task.service';
+import { TaskRunner } from '../task/task-runner.service';
 import { ExecutableTask, getCurrentTaskContext, isTaskCancelled } from '../task/task.decorator';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { DEATH_NOTE } from '../constants';
@@ -44,6 +45,7 @@ export class PubgDeathNoteService {
     private readonly prisma: PrismaService,
     private readonly killEventService: KillEventService,
     private readonly logger: DualOutputLoggerService,
+    private readonly taskRunner: TaskRunner,
   ) {}
 
   // ============================================================
@@ -597,52 +599,60 @@ export class PubgDeathNoteService {
 
     // 批处理计数器：每 BATCH_SIZE 场做一次内存回收 + 冷却
     let sinceBatch = 0;
-    for (const matchId of matchIds) {
-      // 检查任务是否被取消
-      context?.checkCancelled();
 
-      try {
-        // 处理单个比赛
-        await this.processSingleMatch(userId, matchId, forceReparse);
+    // 入队 → 逐条消费（TaskRunner 统一负责暂停/取消/进度/重启续跑）
+    //
+    // 保留原有的三件额外逻辑：
+    //   · 每 BATCH_SIZE 场释缓内存 + 冷却（实测 27 场后 RSS 达 2214MB）
+    //   · 每 HEARTBEAT_INTERVAL 场存一次断点（death_note_resume 靠它恢复）
+    //   · 失败项收集后交给 retryFailedMatches 重试
+    const queueOwner = taskId ?? `dn:${userId}`;
+    await this.taskRunner.enqueue(
+      queueOwner,
+      matchIds.map((matchId) => ({ key: matchId })),
+    );
 
-        // 记录成功处理的比赛
-        processedIds.add(matchId);
-      } catch (error) {
-        // 任务取消异常直接抛出
-        if (isTaskCancelled(error)) throw error;
+    await this.taskRunner.drain(
+      queueOwner,
+      async (item) => {
+        try {
+          await this.processSingleMatch(userId, item.key, forceReparse);
+          processedIds.add(item.key);
 
-        // 收集失败信息
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Error processing match ${matchId}:`, error);
-        failedMatches.push({ matchId, error: errorMessage, retryCount: 0 });
-      } finally {
-        // 无论成功或失败，都计入已处理数量
-        processedCount++;
+          sinceBatch++;
+          if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
+            sinceBatch = 0;
+            await this.onBatchBoundary(processedCount, totalMatches);
+          }
 
-        // 计算并更新进度百分比
-        const progress = totalMatches > 0 ? Math.round((processedCount / totalMatches) * 100) : 100;
-        await this.updateProgress(taskId, progress, {
-          phase: '生成死亡笔记',
-          done: processedCount,
-          total: totalMatches,
-        });
+          processedCount++;
+          if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
+            await this.progressService.saveProgress(
+              userId, taskId, processedIds, processedCount, failedMatches, totalMatches,
+            );
+          }
+          return { status: 'done' as const };
+        } catch (error) {
+          // 取消异常必须抛出（TaskRunner 会中断），其余计入失败
+          if (isTaskCancelled(error)) throw error;
 
-        // 定期保存进度（用于断点续传）
-        if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
-          await this.progressService.saveProgress(userId, taskId, processedIds, processedCount, failedMatches, totalMatches);
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          this.logger.error(`Error processing match ${item.key}:`, error);
+          failedMatches.push({ matchId: item.key, error: errorMessage, retryCount: 0 });
+          processedCount++;
+          return { status: 'failed' as const, error: errorMessage };
         }
-      }
-
-      // ---- 批边界：每处理满一批就回收内存并冷却 ----
-      sinceBatch++;
-      if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
-        sinceBatch = 0;
-        await this.onBatchBoundary(processedCount, totalMatches);
-      }
-    }
+      },
+      { phase: '生成死亡笔记' },
+    );
 
     // 收尾：最后不足一批的也要清理一次
     if (sinceBatch > 0) await this.onBatchBoundary(processedCount, totalMatches);
+
+    // 存一次最终进度（无论成功失败，续跑时都能知道停在哪）
+    await this.progressService.saveProgress(
+      userId, taskId, processedIds, processedCount, failedMatches, totalMatches,
+    );
   }
 
   /**
