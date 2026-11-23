@@ -4,7 +4,7 @@
 > 各端的表细节见 `client/data.md`（对局/死亡笔记/狙击域）和
 > `admin/data.md`（任务调度/监控域）。
 >
-> SQLite + Prisma。21 张表，按业务域分 5 组。
+> SQLite + Prisma。22 张表，按业务域分 5 组。
 > 字段级注释在 `prisma/schema.prisma` 里（本文件不重复抄写），
 > 这里说明**结构关系、设计取舍、查询路径**，以及踩过的坑。
 
@@ -34,10 +34,11 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `user_matches` | 3,646 | 3 | 玩家 × 对局 |
 | `sniper_transitions` | 697 | 1 | 档位变更流水 |
 | `nickname_check_state` | 178 | 2 | 巡检进度 |
-| `tasks` | 138 | 4 | 异步任务 |
+| `tasks` | 500+ | 4 | 异步任务（一次点击 = 一行） |
+  | `task_items` | 动态 | 2 | 任务工作项队列（一条 = 一场比赛/一个玩家），跑完即删或按任务清理 |
 | `death_note_generations` | 3 | 1 | 玩家清单 |
 | `api_keys` | 0–N | 1 | 管理端添加的 PUBG API Key |
-| 其余 10 张 | 0–41 | — | 配置 / 日志 / 空表 |
+| 其余 7 张 | 0–41 | — | 配置 / 日志 / 空表 |
 
 ---
 
@@ -170,17 +171,16 @@ npx prisma migrate deploy
 # 2. 起服务
 nohup node dist/main.js > logs/serve.log 2>&1 &
 
-# 3. 全量同步本地文件（只写 Match/KillEvent，不建玩家关联）
+# 3. 全量同步本地文件（只写 Match / UserMatch，不解析）
 curl -X POST localhost:3000/api/v1/pubg/tasks/sync-local-matches \
   -H "x-admin-token: $ADMIN_API_TOKEN" -d '{}'
-# 4000 场约 45 分钟（100 场/分钟）
+# 首次入库约十几分钟；已入库的场次会跳过，重复执行是秒级
 
-# 4. 对每个玩家同步（建 userMatch + 跑分析）
-curl -X POST localhost:3000/api/v1/pubg/tasks/sync-local-matches \
-  -H "x-admin-token: $ADMIN_API_TOKEN" \
-  -d '{"userIds":["account.xxx"]}'
+# 4. 解析击杀（遥测 → KillEvent，不跑分析）
+curl -X POST localhost:3000/api/v1/pubg/tasks/kill-events/reparse \
+  -H "x-admin-token: $ADMIN_API_TOKEN"
 
-# 5. 重建狙击分析兜底（约 1 分钟 / 200 场）
+# 5. 重建狙击分析（分析这一步最慢，约 1 分钟 / 200 场）
 curl -X POST localhost:3000/api/v1/pubg/tasks/rebuild-sniping \
   -H "x-admin-token: $ADMIN_API_TOKEN"
 ```

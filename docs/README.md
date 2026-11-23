@@ -41,7 +41,7 @@ docs/
 │   ├── README.md            总览：5 个页面 / 18 个接口 / 业务链路
 │   ├── frontend.md          页面设计
 │   ├── api.md               接口
-│   ├── backend.md           生成链路：同步 → 分析 → 狙击 → 死亡笔记
+│   ├── backend.md           生成链路：入库 → 解析 → 狙击 → 死亡笔记
 │   └── data.md              对局域 / 狙击域的表
 │
 └── admin/               ── 管理端 ──

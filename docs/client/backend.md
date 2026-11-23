@@ -16,7 +16,7 @@
 ```
 
 - ①② 最终都落到同样的表（`Match` / `KillEvent` / `user_matches`），区别只在谁触发
-- ③ **不进业务表**，只被分析器读取（解压 40~50MB，流式解析，见 §4）
+- ③ **不进业务表**，只被分析器读取（解压后 30MB，整体 `JSON.parse` 但放在 worker 线程，见 §4）
 
 客户端**从不触发写**，所有数据都是管理端任务或定时任务预先算好的。
 
@@ -143,15 +143,76 @@ normal  : 其余
 
 ---
 
-## 4. 遥测解析：为什么不能一次 `JSON.parse`
+## 4. 遥测解析：整体 `JSON.parse`，但放在 worker 线程
 
-单场遥测 40~50MB、5 万+ 事件。整体 `JSON.parse` 会瞬间占几百 MB。
+单场遥测压缩后 1.2~2.3MB，解压后 **30MB / 5 万+ 事件**。
+
+### 实现是「整体 parse」
+
+```ts
+const buf = await readFile(target);                    // 2MB
+const raw = isGz ? await gunzipAsync(buf) : buf;       // 解压到 30MB
+return JSON.parse(raw.toString('utf-8'));              // 一次 parse 成数组
+```
+
+**不是流式解析**（早期文档里写过「流式扫描」，那是一个从未实现的设计）。
+整体 parse 的好处是简单、拿到的是完整数组，下游不用关心迭代器；
+
+### 真正的代价：CPU 阻塞，不是内存
+
+实测单场（30MB）：
 
 ```
-流式扫描 → 每读到一个完整对象立即 parse 并回调 → 丢弃
+readFile      1ms
+gunzip      154ms
+JSON.parse  372ms   ← 纯 CPU，主线程完全停摆
 ```
 
-峰值内存与「单事件大小」相关，而不是「文件大小」。
+在一个跑几千场的循环里，这会让事件循环持续停摆 —— 页面请求排不上队。
+
+### 解法：挪进 worker 线程
+
+```
+主线程                          worker 线程
+   ├─ postMessage(filePath) ───▶│ 读文件 → gunzip → JSON.parse
+   │  （不阻塞）                 │
+   │◀──── 回传 events 数组 ──────┤
+   │  （阻塞 8ms）               │
+```
+
+实测（6 场平均）：
+
+| 做法 | 墙钟 | 主线程阻塞 |
+|---|---:|---:|
+| 主线程 读+解压+parse | 610ms | **611ms** |
+| worker 做 → 回传结果 | 649ms | **10ms** |
+
+总时长只多 6%，阻塞降低 **64 倍**。
+
+**为什么回传 30MB 只要 8ms**：`postMessage` 的序列化在 worker 侧完成，
+主线程只做「反序列化纯对象图」—— 不需要解析文本，只需重建对象引用，
+比 `JSON.parse` 快 40 倍。
+
+### 回传口径：不过滤
+
+试过三种粒度，差 2ms：
+
+| 回传 | 条数 | 体积 | 阻塞 |
+|---|---:|---:|---:|
+| 全部事件 | 47979 | 30MB | 8ms |
+| 白名单（52%） | 24950 | 17MB | 7ms |
+| 只击杀 | 100 | 0.4MB | 6ms |
+
+既然差 2ms 就**不过滤** —— 下游拿到的与主线程 parse 完全一致（SHA256 校验过），
+零信息损失，也不用担心以后分析加了新事件类型却被白名单挡掉。
+
+### 内存
+
+worker 有独立的 V8 堆，30MB 事件数组不再挤占主线程。
+主进程 RSS 从 549MB 升到约 800MB（多出的是 worker 堆），仍远低于 1.5GB 的 OOM 线。
+
+> 实现：`src/task/telemetry-reader.service.ts` + `telemetry-parser.worker.ts`，
+> 说明见 `admin/backend.md` 与 `architecture-diagrams.md` 图 1。
 
 ---
 

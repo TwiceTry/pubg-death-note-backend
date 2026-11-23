@@ -220,7 +220,7 @@ DELETE /pubg/tasks/death-note/:nickname
 POST /pubg/tasks/sync-local-matches
 ```
 
-读取 `game-data` 目录下的本地文件，入库并跑分析。**零 API 消耗**。
+读取 `game-data` 目录下的本地文件，**只入库，不解析**。零 API 消耗。
 
 **请求体**（可选）
 
@@ -228,8 +228,22 @@ POST /pubg/tasks/sync-local-matches
 { "userIds": ["account.0593fc..."] }
 ```
 
-- 传 `userIds`：只处理这些玩家，会建 `userMatch` 并跑分析
-- 不传：处理全部本地文件，**只写 Match/KillEvent，不建玩家关联**
+- 传 `userIds`：只给这些玩家建 `userMatch`（参赛者里没有他们的场次照样入库）
+- 不传：处理全部本地文件，只写 `Match` 和 `UserMatch`
+
+**写什么 / 不写什么**
+
+| | 同步 | 之后要做的 |
+|---|:-:|---|
+| `Match` / `UserMatch` | ✓ | — |
+| `KillEvent` | ✗ | `POST /tasks/kill-events/reparse` |
+| 狙击证据 | ✗ | `POST /tasks/rebuild-sniping` |
+
+**跳过已入库的场次** —— 判据是「Match 存在」（全局）或「这些玩家有 userMatch」
+（限定玩家）。所以第二次执行通常只要 1 秒。
+
+> 早期同步会顺带调 `finalizeMatchProcessing`（击杀 + 分析），
+> 3796 场要 2h44m；拆开后同步只入库，快得多也更容易理解。
 
 **响应**
 
@@ -546,6 +560,145 @@ POST cancel
 > 幂等性：重复取消不会报 500，第二次会得到 409 + 当前状态，
 > 前端据此把「取消」按钮收起即可。
 
+### 1.25 暂停任务（可逆）
+
+```
+POST /pubg/tasks/:taskId/pause
+```
+
+**与取消的本质区别**：暂停可逆，取消不可逆。
+
+暂停语义是「**当前工作项跑完就不再取下一个**」，不中断正在跑的那一场 ——
+单场（解压 + `JSON.parse`）是同步原子操作，中途打断得不到好处，
+反而可能留下半写状态。
+
+队列里的 `pending` **全部保留**，随时可以继续。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "message": "已暂停，当前这一项跑完后停止",
+    "task": { "id": "...", "status": "running", "paused": true }
+  }
+}
+```
+
+**错误**
+
+| 状态 | code | 含义 |
+|---|---|---|
+| 404 | `TASK_NOT_FOUND` | 任务不存在 |
+| 409 | `TASK_NOT_RUNNING` | 已经结束（完成/失败/取消），没有可暂停的东西 |
+
+> `paused` 是独立字段，不是 `status` 的取值 —— 暂停期间 `status` 仍是 `running`。
+
+### 1.26 继续任务
+
+```
+POST /pubg/tasks/:taskId/resume
+```
+
+把 `paused` 置回 false，消费循环在下一轮接着取下一条。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": { "message": "已继续", "task": { "status": "running", "paused": false } }
+}
+```
+
+### 1.27 全局暂停 / 恢复
+
+```
+POST /pubg/tasks/pause-all
+Content-Type: application/json
+
+{ "paused": true }     // 省略 body 等价于 true
+```
+
+一次停掉**所有**任务的消费（各任务的 `paused` 字段不动）。
+
+只放内存、不落库 —— 重启后任务本来就已经停了，不需要「记住全局暂停」。
+单任务暂停是落库的，两者语义不同。
+
+**响应**
+
+```json
+{ "success": true, "data": { "globalPaused": true, "message": "已全局暂停" } }
+```
+
+### 1.28 任务能力清单
+
+```
+GET /pubg/tasks/types
+```
+
+生产者与消费者的契约：前端据此知道「有哪些任务类型、占哪个资源池、
+是否需要参数」，不用再维护一份写死的中文名映射。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "types": [
+      {
+        "type": "reparse_all",
+        "label": "重解析全部",
+        "hint": "所有比赛：击杀入库 + 跑分析",
+        "resource": "cpu",
+        "chunked": true,
+        "exclusive": true
+      }
+    ],
+    "scheduler": {
+      "cpu":  { "running": 1, "limit": 1, "waiting": 1 },
+      "db":   { "running": 0, "limit": 1, "waiting": 0 },
+      "io":   { "running": 0, "limit": 3, "waiting": 0 }
+    },
+    "globalPaused": false
+  }
+}
+```
+
+`scheduler` 是实时快照 —— **`waiting > 0` 说明有任务在排队**，
+前端据此解释「为什么我的任务一直 pending」。
+
+### 1.29 只重算击杀事件
+
+```
+POST /pubg/tasks/kill-events/reparse
+```
+
+只走 `parseAndSaveKillEvents`（遥测 → KillEvent），**不跑分析管线**。
+
+| 场景 | 用哪个 |
+|---|---|
+| 击杀判定逻辑改了（武器归属、队伍过滤、时间窗） | **本接口** |
+| 狙击分析算法改了 | `POST /tasks/rebuild-sniping` |
+| 遥测重拉了，击杀和分析都要重算 | `POST /tasks/reparse/all` |
+
+分析是重活（每场几百毫秒到几秒），击杀只是写库（几十毫秒）。
+只改击杀时用这个能省掉绝大部分时间。
+
+**故意不更新 `analyzedAt`** —— 让「已解析 / 未解析」筛出
+「击杀变了但分析还没跟上」的场次。
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": { "message": "击杀事件重算任务已创建", "taskId": "...", "statusUrl": "..." }
+}
+```
+
 ---
 
 ## 2. 数据同步与解析 🔒
@@ -557,6 +710,7 @@ POST cancel
 | 页面按钮 | 接口 |
 |---|---|
 | 同步本地比赛数据 | `POST /pubg/tasks/sync-local-matches` |
+| 解析击杀 | `POST /pubg/tasks/kill-events/reparse` |
 | 重解析单场 | `POST /pubg/tasks/telemetry/reparse/match/:matchId` |
 | 重解析全部 | `POST /pubg/tasks/reparse/all` |
 | 重建狙击分析 | `POST /pubg/tasks/rebuild-sniping` |
@@ -1022,19 +1176,24 @@ GET /pubg/admin/logs/read
 
 **权威清单是 `src/task/task.types.ts` 的 `TASK_TYPES`**，
 `createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
-写错在编译期就报错。共 10 种：
+写错在编译期就报错。共 11 种：
 
-| 值 | 说明 | 触发方 |
-|---|---|---|
-| `sync_local_matches` | 把磁盘上的比赛文件入库 | 管理端按钮 |
-| `reparse_match` | 重解析单场（遥测 → 击杀 + 分析） | 管理端按钮 |
-| `reparse_user` | 重解析某玩家全部对局 | 管理端按钮 |
-| `reparse_all` | 重解析全部（全量重建） | 管理端按钮 |
-| `sniping_rebuild` | 重建狙击分析 | 管理端按钮 |
-| `nickname_refresh` | 昵称巡检 | 定时任务 |
-| `death_note_generate` | 生成死亡笔记 | 管理端按钮 |
-| `death_note_force_generate` | 强制重生成 | 管理端按钮 |
-| `death_note_incremental_update` | 增量更新 | 定时任务（每小时） |
+| 值 | 中文名 | 说明 | 资源池 | 有队列 | 触发方 |
+|---|---|---|---|:-:|---|
+| `sync_local_matches` | 同步本地数据 | 磁盘文件入库（**不解析**） | `db` | ✓ | 管理端按钮 |
+| `reparse_kill_events` | 解析击杀事件 | 只重算 KillEvent（**不跑分析**） | `cpu` | ✓ | 管理端按钮 |
+| `reparse_match` | 单场重解析 | 单场（遥测 → 击杀 + 分析） | `cpu` | ✗ | 管理端按钮 |
+| `reparse_user` | 玩家重解析 | 某玩家全部对局 | `cpu` | ✓ | 管理端按钮 |
+| `reparse_all` | 重解析全部 | 全部（击杀 + 分析） | `cpu` | ✓ | 管理端按钮 |
+| `sniping_rebuild` | 重建狙击分析 | 清空证据后只重跑分析 | `cpu` | ✓ | 管理端按钮 |
+| `nickname_refresh` | 昵称巡检 | 拉最新昵称 | `io` | ✓ | 定时任务 |
+| `death_note_generate` | 初次生成 | 为玩家生成死亡笔记 | `cpu` | ✓ | 管理端按钮 |
+| `death_note_force_generate` | 强制生成 | 忽略缓存重新生成 | `cpu` | ✓ | 管理端按钮 |
+| `death_note_incremental_update` | 增量更新 | 只处理新对局 | `cpu` | ✓ | 定时任务（每小时） |
+| `death_note_resume` | 断点续传 | 接着上次中断的生成继续 | `cpu` | ✓ | 启动时自动 |
+
+**资源池**决定并发（`cpu` 1 / `db` 1 / `io` 3，见 `admin/backend.md §2.3`），
+**有队列**表示进度可从 `task_items` 表统计、支持暂停与续跑。
 | `death_note_resume` | 续跑中断的生成 | 启动时自动 |
 
 > 历史教训：这份表曾经写成 `rebuild_sniping` / `reparse_telemetry`

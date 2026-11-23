@@ -496,11 +496,22 @@ analyzers/sniping.analyzer.ts   目前唯一的分析器
 **为什么落库而不是纯内存队列**：进程重启后可以续跑，失败项能重试，
 而且能看到「卡在哪一场哪个分析器」。
 
-### 2.4 TaskModule — 任务状态机
+### 2.4 TaskModule — 任务系统（两层 + 闸门）
 
-`Task` 表记录用户可见的长任务（一个任务含几千场）。
-状态机、心跳检测、并发限制、30 天清理的完整说明见
-**`admin/backend.md §2`**。
+`Task` 表记录用户可见的长任务（一次点击 = 一行），`task_items` 表记录它的
+工作项队列（一条 = 一场比赛 / 一个玩家）。四个组件：
+
+| 组件 | 职责 |
+|---|---|
+| `TaskService` | 任务的增删查、状态流转、进度写入 |
+| `TaskRegistry` | 任务类型能力声明（label / resource / chunked / 参数） |
+| `TaskRunner` | 工作项队列执行器（入队 → 逐条消费 → 进度） |
+| `TaskScheduler` | 并发闸门，按 `cpu`/`db`/`io` 分池（1 / 1 / 3） |
+
+`TaskScheduler` 的 `cpu` 池限 1 是关键：**无论点多少按钮，同一时刻只有一个
+重活在跑**。池满时任务停在 `pending` 等，天然形成「排队」语义。
+
+状态机、暂停/续跑、四个兜底机制的完整说明见 **`admin/backend.md §2`**。
 
 ### 2.5 ScheduledTaskModule — 定时任务
 
@@ -520,13 +531,18 @@ scopeType 三层（`all` / `category` / `selected`）。
 
 ```
 ① 本地文件         game-data/match-data/<matchId>.json
-   └─ 同步接口读取 → 写 Match / KillEvent
+   └─ 同步接口读取 → 只写 Match / UserMatch（**不写 KillEvent、不跑分析**）
 
 ② PUBG 官方 API    /shards/<region>/matches/<id>
-   └─ 死亡笔记生成时拉取 → 写 Match / KillEvent
+   └─ 死亡笔记生成时拉取 → 写 Match / KillEvent + 跑分析
 
-③ 遥测文件         game-data/telemetry-data/<matchId>.json（1.9MB/场）
-   └─ 只被「分析」读取，不直接入业务表
+③ 遥测文件         game-data/telemetry-data/<matchId>.json.gz（约 1.9MB/场）
+   └─ 解压后 30MB / 5 万事件，由 worker 线程解析，供击杀与分析使用
+
+「入库」和「解析」是**两件独立的事**：
+   同步          磁盘文件 → Match / UserMatch            快（秒级）
+   解析击杀      遥测 → KillEvent                        中
+   重建/解析分析  遥测 → 狙击证据                         慢
 ```
 
 **两条写入路径最终都落到同样的三张表**（`Match` / `KillEvent` / `user_matches`），

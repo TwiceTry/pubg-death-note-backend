@@ -33,35 +33,132 @@ POST /pubg/tasks/death-note/generate/:nickname
 
 ---
 
-## 2. 任务状态机
+## 2. 任务系统：Task + TaskItem 两层
+
+一次「点按钮」= 一条 `Task`；它下面挂着若干 `TaskItem`（工作项队列）。
+进度、暂停、续跑都基于这两张表。
+
+```
+Task（任务实例）         用户点一次按钮 = 一行
+  └ TaskItem（工作项）    队列，一条一个待处理单元（一场比赛 / 一个玩家）
+```
+
+### 2.1 为什么拆两层
+
+改造前是内存里的 `for` 循环：
+
+```ts
+const ids = await findMany(...)          // 3000+ 个 ID 全读进内存
+for (const id of ids) { await work(id) } // 一条一条跑
+```
+
+| 问题 | 后果 |
+|---|---|
+| 重启即丢 | 进程崩了只能从第一场重来 |
+| 看不见剩什么 | 内存里只有 processed/total 两个数 |
+| 不能只补跑失败的 | 只能全量再来 |
+| 不能暂停 | 只有「取消」，不可逆 |
+
+改成分层后：工作项落在 `task_items` 表里，`TaskRunner.drain()` 严格按 `seq`
+一次取一条，跑完立刻写回状态。上面四条都不成立。
+
+### 2.2 状态机
 
 ```
                     ┌──────────────┐
                     │   pending    │  createTask
                     └──────┬───────┘
-                           │ setTaskRunning
+          池满排队 ◄───────┤
+                           │ acquire 拿到槽位 → setTaskRunning
                     ┌──────▼───────┐
-              ┌─────│   running    │─────┐
-              │     └──────┬───────┘     │
-   setTaskFailed          │        setTaskCancelled
-              │     setTaskCompleted     │
-        ┌─────▼─────┐  ┌──▼──────────┐ ┌▼──────────┐
-        │  failed   │  │  completed  │ │ cancelled │
-        └───────────┘  └─────────────┘ └───────────┘
+        ┌───────────│   running    │───────────┐
+        │           └──────┬───────┘           │
+   异常 │                  │ 完成        用户取消 │
+        │      ┌───────────┴──────────┐        │
+   ┌────▼────┐ │   completed          │  ┌─────▼─────┐
+   │ failed  │ └──────────────────────┘  │ cancelled │
+   └─────────┘                            └───────────┘
+        ▲
+        │ 进程重启（启动时统一标失败）
+   pending / running / paused
 ```
 
-### 状态由谁改
+**`paused` 不是 status 的取值**，而是独立的布尔字段（`Task.paused`）：
 
-| 方法 | 触发点 |
+```
+running ──暂停──> running + paused=true ──继续──> running + paused=false
+                  ↑
+            drain 不再取下一条，但当前那条跑完才停
+```
+
+暂停**不中断当前工作项**：单场（解压 + `JSON.parse`）是同步原子操作，
+中途打断得不到好处，反而可能留下半写状态。
+
+暂停状态**落库**而不是放内存 —— 否则用户点过暂停的任务会因为进程重启自己又跑起来。
+
+### 2.3 并发闸门（TaskScheduler）
+
+改造前没有任何全局并发控制（`MAX_CONCURRENT_GLOBAL: 3` 定义了但零引用）。
+三个重任务可以同时跑：抢 CPU、抢 SQLite 写锁、内存翻倍（实测 1.5GB 触发 OOM）。
+
+按**资源类型**分池，而不是按「任务看起来重不重」：
+
+| 池 | 上限 | 谁在里面 | 依据 |
+|---|---:|---|---|
+| `cpu` | **1** | `reparse_all` / `reparse_user` / `reparse_kill_events` / `sniping_rebuild` | 全都卡在 `JSON.parse(30MB)`，两个同跑只会互相拖慢 |
+| `db` | **1** | `sync_local_matches` | 写密集，SQLite 单写者，并发无收益 |
+| `io` | 3 | `nickname_refresh` | 主要在等 PUBG API，并发有实际收益 |
+
+`cpu` 限 1 是整套机制里最重要的一条：**无论用户点多少个按钮，
+同一时刻只有一个重活在跑**。
+
+闸门挂在 `@ExecutableTask` 装饰器里（`src/task/task.resources.ts` 是静态映射表，
+装饰器拿不到 Nest 容器）。**池满时任务停在 `pending` 等** —— 这就是「排队」语义，
+比「拒绝请求」友好，比「硬跑」安全。
+
+### 2.4 队列执行（TaskRunner）
+
+```ts
+await runner.enqueue(taskId, seeds);        // 写 TaskItem（pending，按 seq 排序）
+await runner.drain(taskId, handler, opts);  // 一次取一条，跑完再取下一条
+```
+
+`drain` 每轮做四件事：
+
+1. `checkCancelled()` —— 取消抛 AbortError，直接中断
+2. `isPaused()` —— 挂着等（每秒查一次 DB），不取下一条
+3. `findFirst({ status: 'pending' }) orderBy seq` → 标 `running` → 跑 handler → 写回 `done`/`failed`
+4. `setImmediate` 让出事件循环
+
+进度**从表里统计**（`done + failed + skipped / total`），不是内存计数器 ——
+重启后依然准确。
+
+配套方法：
+
+| 方法 | 用途 |
 |---|---|
-| `createTask` | 接口入口（`@ExecutableTask` 装饰器） |
-| `setTaskRunning` | 后台开始执行 |
-| `updateProgress` | 业务代码按阶段调用（0-100 + 阶段明细） |
-| `updateHeartbeat` | 同上（每个进度点顺带更新） |
-| `setTaskCompleted` / `setTaskFailed` | 执行结束 |
-| `setTaskCancelled` | 用户点取消（`POST /tasks/:id/cancel`），或并发限制挤掉旧的 |
+| `stats(taskId)` | total / done / failed / skipped / pending / running |
+| `retryFailed(taskId)` | 把 failed/skipped 重置为 pending（只补跑失败项） |
+| `reapZombies(taskId)` | 崩溃残留的 `running` 行标 failed |
 
-### 三个兜底机制
+### 2.5 暂停 / 继续
+
+```
+POST /tasks/:id/pause     暂停（当前项跑完才停）
+POST /tasks/:id/resume
+POST /tasks/pause-all     { paused: true|false }   全局（只放内存）
+```
+
+**与取消的区别**：
+
+| | 取消 | 暂停 |
+|---|---|---|
+| 可逆 | ✗ 不可恢复 | ✓ 随时继续 |
+| 当前项 | 跑完就停 | 跑完就停 |
+| 队列 | 保留但不再消费 | **完整保留**，继续时接着跑 |
+| 状态落库 | ✓ | ✓（`Task.paused`） |
+
+### 2.6 四个兜底机制
 
 **① 心跳超时**（`STALE_TIMEOUT_MS = 5 分钟`）
 
@@ -76,16 +173,42 @@ where: {
 }
 ```
 
-没有这个，进程崩了之后任务永远停在 `running`，页面一直转圈。
+心跳靠 `updateProgress` 顺带刷新（同一条 UPDATE，不增加往返）。
+`updateHeartbeat()` 方法仍然存在，但业务不再直接调它。
 
-**② pending 也会卡死**
+**② 启动时无条件标失败**（`failInterruptedTasks`）
+
+心跳判据有个盲区：**重启那一刻心跳才几秒前**，不满足「超过 5 分钟」，
+于是刚被进程重启杀掉的任务逃过检查 —— 之后 `cleanupStaleTasks`
+再也不会跑（只在 `onModuleInit` 执行一次）。
+
+实测事故：一条 `reparse_all` 的心跳停在重启前 8 秒，任务状态却一直是
+`running`，页面上「运行中 37%」，实际三小时零推进。
+
+所以启动时**不看心跳，直接按事实清理**：
+
+```ts
+// 单进程部署下，进程重启 = 所有 in-process 任务必然已死
+await task.updateMany({
+  where: { status: { in: ['running', 'pending'] } },
+  data: { status: 'failed', error: '服务重启，任务被中断（消费循环随进程结束）' },
+});
+await taskItem.updateMany({
+  where: { status: 'running' },
+  data: { status: 'failed', error: '服务重启，工作项中断' },
+});
+```
+
+**队列不删** —— 里面的 `pending` 是宝贵进度。
+
+**③ pending 也会卡死**
 
 进程在「创建任务后、开始执行前」崩了，任务永远 `pending`。
 判据用 `createdAt`（pending 阶段还没有 `startedAt`）。
 
 > 早期只处理 `running`，导致这类任务永远堆在列表开头的「进行中」里。
 
-**③ 30 天清理**（`purgeOldTasks`）
+**④ 30 天清理**（`purgeOldTasks`）
 
 ```ts
 where: {
@@ -99,9 +222,19 @@ where: {
 
 接入 `AppBootstrapService`：**启动时一次 + 每 6 小时一次**。
 
-只在启动时清不够——服务连续跑几周，每小时的增量更新任务会一直堆着。
+### 2.7 续跑：跳过最近已完成的
 
-### 取消链路（协作式）
+任务被中断后重新触发时，`reparseMatchesBatch` 会查「最近 24 小时内、
+同类型任务里 `done` 的工作项」并跳过：
+
+```
+[重解析] 续跑：跳过 1384 场（最近 24h 内已完成），本次处理 2356/3740 场
+```
+
+24 小时是经验值：更久之前的「完成」可能是用旧算法跑的，不该当已完成。
+想强制全量重跑时传 `{ resume: false }`。
+
+### 2.8 取消链路（协作式）
 
 ```
 POST /pubg/tasks/:taskId/cancel
@@ -114,12 +247,12 @@ POST /pubg/tasks/:taskId/cancel
 三个细节：
 
 1. **状态先落库，执行后停**。所以「取消成功」= 已受理，不是「已停止」。
-2. **`checkCancelled` 必须写在循环体开头**（`syncLocalMatches` / 重解析 / 巡检都有），
-   否则那一批要跑完才知道被取消。
+2. **`checkCancelled` 必须写在循环体开头**，否则那一批要跑完才知道被取消。
+   用 `TaskRunner.drain` 时它已在每轮开头调用，业务代码不用自己写。
 3. **`updateProgress` 里也有一次 cancelled 检查**：已取消就不再写进度，
-   避免一个「取消后进度还在涨」的假象。
+   避免「取消后进度还在涨」的假象。
 
-### 进度阶段（进程内，不落库）
+### 2.9 进度
 
 `Task.progress` 只有 0-100，UI 只能显示「42%」。真正的进度还需要
 「在做什么、到第几个」：
@@ -127,29 +260,18 @@ POST /pubg/tasks/:taskId/cancel
 ```
 updateProgress(taskId, 42, { phase: '同步比赛文件', done: 1645, total: 3917 })
       ↓                                ↓
-  写库 progress=42            写进程内 registry（Map）
-                                      ↓
-                    GET /tasks/active 与 /tasks/:id 一并返回
+  写库 progress + heartbeat      写进程内 registry（Map）
+                                        ↓
+                     GET /tasks/active 与 /tasks/:id 一并返回
 ```
 
-**为什么不落库**：这三列只在一秒内有意义，结束后就是垃圾数据；加列还要 migration。
-**为什么不能用 `result` 顺带存**：`result` 是终态产物，任务列表会读到半成品 JSON。
-**代价**：进程重启后明细为空 —— 但那时任务已经被心跳超时判失败，用户看到的是失败原因。
+队列类任务还会额外返回 `queue`（total / done / failed / skipped / pending / running），
+它是从 `task_items` 表统计的 —— **重启后依然准确**，比内存里的
+`phase.done` 更可信。
 
-### 并发限制
+**阶段明细为什么不落库**：`phase` / `done` / `total` 只在一秒内有意义，
+结束后就是垃圾数据；加列还要 migration。
 
-```ts
-TASK.MAX_CONCURRENT_PER_USER = 1   // 同一用户同时只能有 1 个
-TASK.MAX_CONCURRENT_GLOBAL   = 3   // 全局最多 3 个
-```
-
-超限时**挤掉旧的**（`cancelRunningTasks`），而不是排队——用户重新点一次是更自然的操作。
-
-> `getRunningTask` / `cancelRunningTasks` 现在都覆盖 `pending + running`。
-> 只查 `running` 会在「createTask → setTaskRunning」的空窗里漏判，
-> 于是双击「增量」能建出两个任务，同一批比赛被解析两遍。
-
----
 
 ## 3. 任务触发：`@ExecutableTask`
 
@@ -261,28 +383,60 @@ private computeNextRun(cron: string, enabled: boolean): Date | null {
 
 ## 5. 数据同步类任务
 
-### 5.1 `sync_local_matches` — 把磁盘文件入库
+### 5.1 `sync_local_matches` — 把磁盘文件入库（**不解析**）
 
 ```
 扫 game-data/match-data/YYYY-MM-DD/*.json
    ↓ 读 Match 元数据
    ↓ upsert Match + UserMatch
-   ↓ 解析击杀事件（telemetry）
-   ↓ 跑分析管线（狙击 detector）
+   ↓ 释放遥测（不写 KillEvent、不跑分析）
 ```
 
-**跳过已完成的场次**：判据有两种模式（按 `Match.playedAt` 是否存在、
-按 `analyzedAt` 是否为空），全量重跑从 2h44m 降到 43min。
+**「同步」只做入库**。这条边界是刻意的：
+
+| | 同步 | 解析击杀 | 重建分析 |
+|---|---|---|---|
+| 写 Match / UserMatch | ✓ | | |
+| 写 KillEvent | | ✓ | |
+| 跑狙击 detector | | | ✓ |
+| 单场耗时 | 几十 ms | 几百 ms | 几百 ms~几秒 |
+
+改造前同步会顺带调 `finalizeMatchProcessing`（击杀 + 分析绑一起），
+3796 场要 2h44m，而用户以为它只是在复制文件。现在拆开后同步只要 1 秒级。
+
+**连带的判据变化**：跳过条件从「有 KillEvent + analyzedAt 非空」改成
+**「Match 存在」**（全局）或「这些玩家有 userMatch」（限定玩家）。
+旧判据在新流程下永远不满足，会导致每次同步都从头扫一遍。
+
+另外 4114 个文件里有 410 场的参赛者不含任何「已建笔记」的玩家 ——
+它们入库了但永远不会有 userMatch，所以全局判据不能加 `userMatches: { some: {} }`。
 
 ### 5.2 `reparse_match` / `reparse_user` / `reparse_all` — 重解析
 
-| 类型 | 范围 |
-|---|---|
-| `reparse_match` | 单场（遥测 → 击杀 + 分析） |
-| `reparse_user` | 某玩家全部对局 |
-| `reparse_all` | 全部（全量重建） |
+| 类型 | 范围 | 队列表 |
+|---|---|---|
+| `reparse_match` | 单场（遥测 → 击杀 + 分析） | ✗ 一次性 |
+| `reparse_user` | 某玩家全部对局 | ✓ |
+| `reparse_all` | 全部（全量重建） | ✓ |
 
 **为什么要重解析**：detector 算法改了、遥测文件补下来了、或者某场解析失败了。
+
+**「重解析全部」的场次从数据库取，不走 PUBG API** ——
+`players/{id}` 的 `matches` 关系只含最近 14 天，用它会让结果悄悄少掉 90%
+（实测库里有 3716 场，API 只给 300 多）。
+
+### 5.2.1 `reparse_kill_events` — 只重算击杀
+
+```ts
+parseAndSaveKillEvents(matchId, events)   // 只做这一步
+// 不调 analyzeMatch
+```
+
+用于「击杀判定逻辑改了（武器归属、队伍过滤、时间窗），但狙击算法没变」。
+分析是重活，没必要跟着重跑。
+
+**故意不更新 `analyzedAt`**：让管理端能通过「已解析 / 未解析」筛出
+「击杀变了但分析还没跟上」的场次。
 
 ### 5.3 `sniping_rebuild` — 重建狙击分析
 
