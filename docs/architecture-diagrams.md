@@ -196,43 +196,75 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TB
-    subgraph prod["生产者（点按钮）"]
-        P1["reparse_all"]
-        P2["reparse_user"]
-        P3["reparse_kill_events"]
-        P4["sniping_rebuild"]
-        P5["sync_local_matches"]
-        P6["nickname_refresh"]
+    subgraph prod["生产者：11 种任务类型"]
+        direction TB
+        T1["<b>cpu 池</b><br/>reparse_all · reparse_user · reparse_match<br/>reparse_kill_events · sniping_rebuild<br/>death_note_generate · force_generate<br/>incremental_update · resume<br/><i>共 9 种</i>"]
+        T2["<b>db 池</b><br/>sync_local_matches"]
+        T3["<b>io 池</b><br/>nickname_refresh"]
     end
 
-    subgraph sch["TaskScheduler"]
-        direction LR
-        CPU["cpu 1/1<br/>JSON.parse 重活"]
-        DBP["db 1/1<br/>写密集"]
-        IOP["io 3/3<br/>等 API"]
+    subgraph sch["TaskScheduler（进程内单例）"]
+        direction TB
+        ACQ["acquire(resource)"]
+        JUDGE{"池里还有空槽？"}
+        RUN["任务 → running<br/>TaskRunner.drain 开始消费"]
+        WAIT["任务 → pending<br/>停在队列里等"]
+        REL["release()<br/>槽位直接转交给排队者"]
     end
 
-    P1 --> CPU
-    P2 --> CPU
-    P3 --> CPU
-    P4 --> CPU
-    P5 --> DBP
-    P6 --> IOP
-
-    CPU --> NOTE["超出上限的任务<br/>停在 pending 排队"]
+    T1 --> ACQ
+    T2 --> ACQ
+    T3 --> ACQ
+    ACQ --> JUDGE
+    JUDGE -->|是| RUN
+    JUDGE -->|否| WAIT
+    WAIT -.->|有人 release| JUDGE
+    RUN -->|完成 / 取消 / 失败| REL
+    REL -.-> JUDGE
 ```
 
 **读法**：分池的依据不是「任务看起来重不重」，而是**它卡在哪**。
 
-| 池 | 上限 | 典型任务 | 为什么是这个数 |
+| 池 | 上限 | 成员 | 为什么是这个数 |
 |---|---:|---|---|
-| `cpu` | **1** | 重解析 / 重建 / 解析击杀 | 全都卡在 `JSON.parse(30MB)`。两个同跑只会互相拖慢，还让内存翻倍（实测 1.5GB 触发 OOM） |
-| `db` | **1** | 同步本地数据 | 写密集，SQLite 是单写者，并发没有收益 |
-| `io` | 3 | 昵称巡检 | 主要在等 PUBG API，并发有实际收益 |
+| `cpu` | **1** | 9 种：重解析类 4 个 + 重建 + 死亡笔记生成类 4 个 | 见下 |
+| `db` | **1** | `sync_local_matches` | 写密集，SQLite 是单写者，并发没有收益 |
+| `io` | 3 | `nickname_refresh` | 主要在等 PUBG API，并发有实际收益 |
 
-**`cpu` 限 1 是整套机制里最重要的一条**：它保证无论用户点多少个按钮，
-同一时刻只有一个重活在跑。改造前没有任何全局并发限制
-（`MAX_CONCURRENT_GLOBAL: 3` 定义了但零引用），三个重任务同跑必然卡死。
+### `cpu` 为什么仍然限 1（理由已经变了）
+
+**改造前**的理由是：任务都卡在 `JSON.parse(30MB)`，占满主线程。
+
+**现在 `JSON.parse` 已经挪进 worker 线程**（见图 1），主线程不再被它阻塞 ——
+但 `cpu` 池仍然必须限 1，原因换成这三条：
+
+| 原因 | 说明 |
+|---|---|
+| **分析管线仍在主线程** | `analyzeMatch` → sniping detector，每场几百 ms，是纯 CPU 计算。它在 worker 之外，跑不了并发 |
+| **detector 状态跨场累积** | 单个目标的算法状态实测 238MB。两个重任务各持一份 → 内存翻倍 |
+| **SQLite 写锁** | 每个重任务都在写 `KillEvent` / `evidence`，并发只会互相等锁 |
+
+换句话说：worker 解决的是「解析阻塞」，`cpu` 池解决的是「分析和写库冲突」。
+**两者是不同层面的保护，缺一不可。**
+
+### 排队就是 pending
+
+`acquire` 拿不到槽位时**不报错、不排队等待线程**，而是让任务停在 `pending` 状态：
+
+```
+GET /tasks/types  →  scheduler.cpu = { running: 1, limit: 1, waiting: 1 }
+                                                    ↑
+                                        有任务在排队，页面上显示「排队中」
+```
+
+这个设计的好处：
+
+- 用户点第二个重解析时**看到它在等**，而不是觉得「按钮没反应」
+- 不会因为并发被拒而丢掉操作
+- 前端靠 `waiting` 数字解释「为什么我的任务一直 pending」
+
+改造前没有任何全局并发限制（`MAX_CONCURRENT_GLOBAL: 3` 定义了但全项目零引用），
+三个重任务同跑会抢 CPU、抢写锁、内存翻倍 —— 实测 1.5GB 直接 OOM。
 
 ---
 
