@@ -64,8 +64,36 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   constructor() {
     const cpusCount = cpus().length;
     const configured = Number(process.env.TELEMETRY_WORKERS ?? 0);
-    const upper = Math.max(1, cpusCount - 1);
-    this.size = Math.max(1, Math.min(configured || 2, upper));
+    const auto = Math.max(1, Math.min(2, cpusCount - 1));
+
+    // ## 显式指定时尊重调用方，但**不要对带分析的任务调大**
+    //
+    // 原来一律 `Math.min(configured||2, cpus-1)`，2 核机器上永远只有 1 个。
+    // 现在允许显式覆盖，只做一个硬上限（防止误设成 100 把内存打爆）。
+    //
+    // ### ⚠️ 实测：2 个 worker 对 reparse_all 是有害的
+    //
+    // | 任务 | 1 worker | 2 workers |
+    // |---|---|---|
+    // | reparse_kill_events（不跑分析） | 1.0 场/秒 | **1.45 场/秒**（快 45%） |
+    // | reparse_all（跑分析） | 1.0 场/秒 | **1.0 场/秒**（无提升） |
+    // | reparse_all 的内存 | ~900MB | **1418MB 且持续涨**（20 秒 +150MB） |
+    //
+    // 原因：`TaskRunner.drain` 是**串行**的 —— 一次只发一个解析请求，
+    // 第二个 worker 根本没有活干。而它持有的一份 30MB 事件数组不会释放，
+    // 于是纯亏内存，最终会撞上 1.5GB 的 OOM 线。
+    //
+    // `reparse_kill_events` 能快，是因为它的 handler 更轻（不跑分析），
+    // worker 周转快，多一个 worker 可以掩盖池里 `release` 的延迟。
+    //
+    // **结论：带分析的任务保持默认（1 个）**。要真正提速得让 drain 支持
+    // 预取（解析 N+1 时主线程处理 N），那是另一处改动。
+    //
+    // 代价参考：每个 worker 处理 30MB 数组时约占 100~150MB 堆。
+    const HARD_LIMIT = 8;
+    this.size = configured > 0
+      ? Math.max(1, Math.min(configured, HARD_LIMIT))
+      : auto;
 
     this.timeoutMs = Number(process.env.TELEMETRY_WORKER_TIMEOUT_MS ?? 120_000);
 
