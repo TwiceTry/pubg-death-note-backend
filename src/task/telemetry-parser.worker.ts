@@ -67,6 +67,8 @@ interface ParseSuccess {
   events: unknown[];
   /** 解压后字节数，用于日志与容量观察 */
   bytes: number;
+  /** READ_PROFILE=1 时的内部分段耗时 */
+  detail?: string;
 }
 
 interface ParseFailure {
@@ -89,17 +91,40 @@ const port = parentPort;
 port.on('message', async (req: ParseRequest) => {
   const reply = (msg: ParseSuccess | ParseFailure) => port.postMessage(msg);
 
+  const prof: Record<string, number> = {};
+  const tick = (k: string) => {
+    if (process.env.READ_PROFILE === '1') prof[k] = Date.now();
+  };
+
   try {
+    tick('t0');
     const buf = await readFile(req.filePath);
+    tick('t1');
 
     // 按魔数判断是否需要解压（和解压前的实现保持一致：
     // 历史遗留的明文 .json 仍然可读）
     const isGz = buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
     const raw = isGz ? await gunzipAsync(buf) : buf;
+    tick('t2');
 
-    const events = JSON.parse(raw.toString('utf-8')) as unknown[];
+    const text = raw.toString('utf-8');
+    tick('t3');
 
-    reply({ id: req.id, ok: true, events, bytes: raw.length });
+    const events = JSON.parse(text) as unknown[];
+    tick('t4');
+
+    // READ_PROFILE=1 时附带分段耗时（默认 undefined，响应结构与原来一致）。
+    //
+    // 注意：这里测不到 `postMessage` 的序列化开销 —— 它在 reply() 返回之后
+    // 才发生，要测只能再发一条消息，那样反而干扰测量。
+    // 需要看端到端差异时，用 `[读取计时]`（主线程侧）对比这里的内部耗时即可。
+    const detail =
+      prof.t4 === undefined
+        ? undefined
+        : `read=${prof.t1 - prof.t0} gunzip=${prof.t2 - prof.t1} ` +
+          `toString=${prof.t3 - prof.t2} parse=${prof.t4 - prof.t3}`;
+
+    reply({ id: req.id, ok: true, events, bytes: raw.length, detail });
   } catch (error) {
     reply({
       id: req.id,

@@ -1373,8 +1373,18 @@ export class PubgMatchService {
         // 异步读取：`gunzip` 走 libuv 线程池，不占主线程。
         // 遥测解压 + JSON.parse 挪进 worker：主线程阻塞从 611ms 降到 10ms
         // （详见 TelemetryReaderService 的注释）。
+        const prof = process.env.READ_PROFILE === '1';
+        const p0 = Date.now();
         const matchData = JSON.parse(await readFile(matchFile, 'utf-8'));
-        const telemetryEvents = (await this.telemetryReader.read(telemetryFile)).events as any[];
+        const p1 = Date.now();
+        const tele = await this.telemetryReader.read(telemetryFile);
+        const p2 = Date.now();
+        const telemetryEvents = tele.events as any[];
+        if (prof) {
+          this.logger.log(
+            `[读取计时] ${matchId.slice(0, 8)} 元数据 ${p1 - p0}ms | 遥测 ${p2 - p1}ms（via=${tele.via}, 内部 ${tele.ms}ms）| 合计 ${p2 - p0}ms`,
+          );
+        }
 
         return {
           attributes: matchData.data.attributes,

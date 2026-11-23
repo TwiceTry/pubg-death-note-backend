@@ -136,10 +136,15 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
 
     this.workers.add(worker);
 
-    worker.on('message', (msg: { id: number; ok: boolean; events?: unknown[]; error?: string }) => {
+    worker.on('message', (msg: {
+      id: number; ok: boolean; events?: unknown[]; error?: string; detail?: string;
+    }) => {
       const req = this.pending.get(msg.id);
       if (!req) return; // 超时后迟到的响应，忽略
       this.pending.delete(msg.id);
+
+      // detail 只在 READ_PROFILE=1 时由 worker 填，平时是 undefined
+      if (msg.detail) this.logger.log(`[worker 分段] ${msg.detail}`);
 
       if (msg.ok) req.resolve(msg.events ?? []);
       else req.reject(new Error(msg.error || '未知解析错误'));
