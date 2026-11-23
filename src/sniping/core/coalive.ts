@@ -80,6 +80,25 @@ export interface SpecSig {
 
 const toM = (a: PosSample, b: PosSample): number => Math.hypot(a.x - b.x, a.y - b.y) / 100;
 
+/**
+ * 两点距离的平方（单位 cm²），**不开方**。
+ *
+ * 用于「是否在 X 米以内」这类**只做比较**的场景。原先用 `toM(a,b) <= nearM`，
+ * 每次都要 `Math.hypot` —— 它内部要处理中间结果溢出，比纯乘法慢一个数量级。
+ *
+ * 坐标单位是厘米，所以 `dist2 <= (meters * 100)²` 与 `toM <= meters` 等价。
+ *
+ * 注意：这里刻意不用 `Math.hypot`，也不用 `Math.sqrt`。比较大小不需要开方。
+ */
+const dist2 = (a: PosSample, b: PosSample): number => {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy;
+};
+
+/** 米 → 厘米的平方阈值，避免每次乘法。 */
+const meterSqToCmSq = (m: number): number => m * 100 * (m * 100);
+
 function nearest(list: PosSample[], times: number[], t: number, tol: number): PosSample | null {
   if (!list || !list.length) return null;
   let lo = 0;
@@ -185,6 +204,10 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
   const lagRatioMax = opts.lagRatioMax ?? 0.5;
   const lagDistMaxM = opts.lagDistMaxM ?? 100;
 
+  // 两个「距离阈值」的平方形式，供内层比较用（原本每次都 Math.hypot）
+  const near2 = meterSqToCmSq(nearM);
+  const dwellNear2 = meterSqToCmSq(INTENT.DWELL_NEAR_M);
+
   const vSeries = signals.positions.get(targetId);
   if (!vSeries || vSeries.length < 5) return out;
   const vTimes = vSeries.map((p) => p.t);
@@ -282,20 +305,46 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
         a.tSec += dt;
         a.perU.set(targetId, (a.perU.get(targetId) || 0) + dt);
       }
-      for (const { pid: uid, pos: upos } of present) {
-        if (uid === pid) continue;
-        if (dt > 0 && toM(pos, upos) <= nearM) a.perU.set(uid, (a.perU.get(uid) || 0) + dt);
+
+      // ## 提前算「是否蹲守」
+      //
+      // 它只依赖 `pid` 自己的历史位置，**与比较对象（uid）无关** ——
+      // 所以原本放在后面的判断可以提到两两比较之前，从而把
+      // 原本两次「遍历 present」合并成一次。
+      //
+      // 原来：对每个 pid 遍历所有 uid 两次（一次算 perU，一次算 perUDwell）。
+      // 现在：遍历一次，同时判断两个距离阈值 —— 内层迭代次数减半。
+      let stepM = 0;
+      let speed = 0;
+      let stationary = false;
+      if (a.lastPos && dt > 0) {
+        stepM = toM(pos, a.lastPos);
+        speed = stepM / dt;
+        stationary = speed < INTENT.DWELL_MAX_SPEED;
+      }
+      const dwellActive = dt > 0 && stationary;
+
+      // ---- 两两距离：一次遍历同时算 perU 与 perUDwell ----
+      //
+      // 两个 Map 互不相干，合并后**同一个 key 的累加顺序保持不变**，
+      // 所以浮点结果与拆分写法逐位一致（已用 golden test 验证）。
+      if (dt > 0 || dwellActive) {
+        for (const { pid: uid, pos: upos } of present) {
+          if (uid === pid) continue;
+          const d2 = dist2(pos, upos);
+          if (dt > 0 && d2 <= near2) a.perU.set(uid, (a.perU.get(uid) || 0) + dt);
+          if (dwellActive && d2 <= dwellNear2) {
+            a.perUDwell.set(uid, (a.perUDwell.get(uid) || 0) + dt);
+          }
+        }
       }
 
       // ---- 局部行为：速度 / 航向 ----
       if (a.lastPos && dt > 0) {
-        const stepM = toM(pos, a.lastPos);
-        const speed = stepM / dt;
         if (stepM <= INTENT.STEP_MAX_PLAUSIBLE_M) a.moved += stepM;
         const h = unit(pos.x - a.lastPos.x, pos.y - a.lastPos.y);
 
         // ① 蹲守（自身几乎不动 + 目标在 150m 内）
-        const stationary = speed < INTENT.DWELL_MAX_SPEED;
         if (dT <= INTENT.DWELL_NEAR_M && stationary) {
           a.dwellAcc += dt;
         } else {
@@ -306,12 +355,6 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
         if (stationary) {
           if (dT <= INTENT.DWELL_NEAR_M) {
             a.perUDwell.set(targetId, (a.perUDwell.get(targetId) || 0) + dt);
-          }
-          for (const { pid: uid, pos: upos } of present) {
-            if (uid === pid) continue;
-            if (toM(pos, upos) <= INTENT.DWELL_NEAR_M) {
-              a.perUDwell.set(uid, (a.perUDwell.get(uid) || 0) + dt);
-            }
           }
         }
 
