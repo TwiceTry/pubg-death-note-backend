@@ -321,6 +321,38 @@ export class TaskService {
    *
    * 因此取消是**协作式**的：正在跑的那一场会跑完，下一场开始前停下。
    */
+  /**
+   * 暂停 / 继续。
+   *
+   * 与取消的**本质区别**：暂停是可逆的。
+   *
+   * · 取消 → `AbortController.abort()`，任务终止，不可恢复
+   * · 暂停 → 只是把 `paused` 置位，`TaskRunner` 不再取下一个工作项；
+   *          队列里的 pending 全部保留，随时可以继续
+   *
+   * 暂停语义：**当前工作项跑完再停**，不中断正在执行的那一场。
+   * 中断 `JSON.parse` 没有意义（同步原子操作），而且写一半的状态会让
+   * 下一步数据不一致。
+   *
+   * 状态写 DB 而不是内存：重启后暂停应该还在 —— 否则用户点过暂停的任务
+   * 会因为进程重启自己又跑起来。
+   */
+  async setPaused(taskId: string, paused: boolean): Promise<{ ok: boolean; reason?: string; task?: TaskInfo }> {
+    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+    if (!task) return { ok: false, reason: 'not_found' };
+
+    // 只有还在跑的才谈得上暂停；已完成/失败/取消的没有可暂停的东西
+    if (task.status !== TaskStatus.PENDING && task.status !== TaskStatus.RUNNING) {
+      return { ok: false, reason: 'not_running', task: this.mapTaskToInfo(task) };
+    }
+
+    const updated = await this.prisma.task.update({
+      where: { id: taskId },
+      data: { paused },
+    });
+    return { ok: true, task: this.mapTaskToInfo(updated) };
+  }
+
   async requestCancel(taskId: string): Promise<
     | { ok: true; task: TaskInfo }
     | { ok: false; reason: 'not_found' | 'already_finished'; task?: TaskInfo }

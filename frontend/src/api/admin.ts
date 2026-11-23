@@ -93,6 +93,46 @@ export async function cancelTask(taskId: string): Promise<{ task: Task }> {
   return pick(await res.json())
 }
 
+/** 暂停任务（可逆，当前这一项跑完后停止） */
+export async function pauseTask(taskId: string): Promise<{ task: Task }> {
+  const res = await apiFetch(`/tasks/${encodeURIComponent(taskId)}/pause`, { method: 'POST' })
+  return pick(await res.json())
+}
+
+/** 继续已暂停的任务 */
+export async function resumeTask(taskId: string): Promise<{ task: Task }> {
+  const res = await apiFetch(`/tasks/${encodeURIComponent(taskId)}/resume`, { method: 'POST' })
+  return pick(await res.json())
+}
+
+/** 任务能力清单（类型 / 资源池 / 是否需要参数） */
+export interface TaskCapability {
+  type: string
+  label: string
+  hint?: string
+  resource: 'cpu' | 'db' | 'io'
+  chunked: boolean
+  exclusive?: boolean
+}
+
+export async function fetchTaskTypes(): Promise<{
+  types: TaskCapability[]
+  scheduler: Record<string, { running: number; limit: number; waiting: number }>
+  globalPaused: boolean
+}> {
+  const res = await apiFetch('/tasks/types')
+  return pick(await res.json())
+}
+
+/** 全局暂停/恢复 */
+export async function setGlobalPause(paused: boolean): Promise<{ globalPaused: boolean }> {
+  const res = await apiFetch('/tasks/pause-all', {
+    method: 'POST',
+    body: JSON.stringify({ paused }),
+  })
+  return pick(await res.json())
+}
+
 // ==================== 概览 ====================
 
 /** 一个档位的两个数：判定记录数 vs 不同账号数（唯一键是 target+suspect，会重复计数） */

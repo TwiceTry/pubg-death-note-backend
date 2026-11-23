@@ -14,6 +14,8 @@ import { readTelemetryFile, readTelemetryFileAsync, writeTelemetryFile } from '.
 import { readFile } from 'fs/promises';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
+import { TaskRunner } from '../task/task-runner.service';
+import { TaskScheduler } from '../task/task-scheduler.service';
 import { cache } from '../common/cache.utils';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { DeathNoteGenerationService } from './death-note-generation.service';
@@ -46,6 +48,8 @@ export class PubgMatchService {
     private logger: DualOutputLoggerService,
     private analysisRunner: AnalysisRunnerService,
     private time: TimeUtil,
+    private taskRunner: TaskRunner,
+    private scheduler: TaskScheduler,
   ) {
     const gameDataDir = this.configService.get<string>('GAME_DATA_DIR', './game-data');
     this.matchBaseDir = path.join(gameDataDir, 'match-data');
@@ -726,44 +730,36 @@ export class PubgMatchService {
       this.logger.log(`Skip ${alreadyDone.size}/${totalMatches} matches already synced for target users`);
     }
 
-    // 批量模式：避免每场都写一次 22MB 状态文件
-    this.sniping.setBatchMode(true);
+    // 入队 → 逐条消费。跳过项标 skipped，不计入「已完成」的语义混乱
+    await this.taskRunner.enqueue(
+      getCurrentTaskContext()?.taskId ?? 'no-task',
+      localMatchIds.map((matchId) => ({ key: matchId })),
+    );
+
     let processedSinceFlush = 0;
 
-    for (const matchId of localMatchIds) {
-      getCurrentTaskContext()?.checkCancelled();
+    await this.taskRunner.drain(
+      getCurrentTaskContext()?.taskId ?? 'no-task',
+      async (item) => {
+        if (alreadyDone.has(item.key)) return { status: 'skipped' as const };
 
-      if (alreadyDone.has(matchId)) {
-        processedMatches++;
-        continue;
-      }
-
-      try {
-        const result = await this.processSingleMatchSync(matchId, deathNoteUserIds);
-        processedSinceFlush++;
-        if (processedSinceFlush % 100 === 0) {
-          await this.sniping.flushAllStates().catch(() => undefined);
+        try {
+          const result = await this.processSingleMatchSync(item.key, deathNoteUserIds);
+          processedSinceFlush++;
+          if (processedSinceFlush % 100 === 0) {
+            await this.sniping.flushAllStates().catch(() => undefined);
+          }
+          newMatches += result.newMatches;
+          updatedMatches += result.updatedMatches;
+          newUserMatches += result.newUserMatches;
+          pendingKillEvents += result.pendingKillEvents;
+          return { status: 'done' as const };
+        } catch (error) {
+          return { status: 'failed' as const, error: (error as Error)?.message ?? String(error) };
         }
-        newMatches += result.newMatches;
-        updatedMatches += result.updatedMatches;
-        newUserMatches += result.newUserMatches;
-        pendingKillEvents += result.pendingKillEvents;
-      } catch (error) {
-        this.logger.warn(`Failed to sync match ${matchId}: ${error.message}`);
-      } finally {
-        processedMatches++;
-        await getCurrentTaskContext()?.updateProgress(
-          Math.round((processedMatches / totalMatches) * 100),
-          { phase: '同步比赛文件', done: processedMatches, total: totalMatches },
-        );
-
-        // 每场都让出。
-        // 原来是「每 10 场 setTimeout(50)」—— 那是按「同步要跑分析」估的；
-        // 现在只入库，单场快得多，每场 `setImmediate` 比每 10 场 sleep 50ms
-        // 的响应性更好（最长阻塞从「10 场」降到「1 场」）。
-        await this.yieldToEventLoop();
-      }
-    }
+      },
+      { phase: '同步比赛文件' },
+    );
 
     // 收尾：退出批量模式并最后落一次状态
     this.sniping.setBatchMode(false);
@@ -880,10 +876,20 @@ export class PubgMatchService {
       const useLocal = !!matchFile && !!telemetryFile && !forceRefresh;
       this.logger.log(`[reparse] ${matchId} 数据来源：${useLocal ? '本地缓存' : 'PUBG API'}`);
 
+      const tRead0 = Date.now();
       const matchData = await this.getMatchOriginalData(matchId);
+      const tRead1 = Date.now();
 
       // 分析与击杀的顺序由 finalizeMatchProcessing 保证，调用方不再自己拼
       await this.finalizeMatchProcessing(matchId, matchData);
+      const tDone = Date.now();
+
+      // 分段计时：读取（含 gunzip + JSON.parse）vs 入库+分析。
+      // 单场 1.5 秒里这两者各占多少，决定了该优化哪一段 ——
+      // 读取部分可以把 parse 挪进 worker，入库+分析则依赖 SQLite 同步写入。
+      this.logger.log(
+        `[reparse][计时] ${matchId.slice(0, 8)} 读取 ${tRead1 - tRead0}ms | 入库+分析 ${tDone - tRead1}ms | 合计 ${tDone - tRead0}ms`,
+      );
 
       return { success: true, matchId, message: '单场重解析完成' };
     } catch (error) {
@@ -934,26 +940,6 @@ export class PubgMatchService {
     return { success: true, message: `该玩家遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches, userId };
   }
 
-  /**
-   * 重解析所有用户比赛遥测数据（带进度回调）
-   * 
-   * 功能说明：
-   * - 获取所有已生成死亡笔记的用户
-   * - 使用批量 API 一次性获取所有用户的比赛
-   * - 去重后批量重解析遥测数据
-   * - 支持任务取消和进度更新
-   * 
-   * @returns 重解析结果统计
-   */
-  @ExecutableTask({
-    type: 'reparse_all',
-    async: true,
-    buildResult: (result) => ({
-      success: true,
-      message: (result as { message?: string })?.message || '全部遥测重解析完成',
-      ...(result as Record<string, unknown>),
-    }),
-  })
   /**
    * 重建狙击分析：清空全部结果，按当前算法重新分析每一场。
    *
@@ -1016,46 +1002,41 @@ export class PubgMatchService {
 
     this.logger.log(`[重建] 需要重新分析 ${matchIds.length} 场`);
 
+    // 入队 → 逐条消费（可暂停、可续跑）
+    const taskId = getCurrentTaskContext()?.taskId ?? 'no-task';
+    await this.taskRunner.enqueue(
+      taskId,
+      matchIds.map((matchId) => ({ key: matchId })),
+    );
+
     let processed = 0;
     let failed = 0;
+    let sinceFlush = 0;
 
-    // ⚠️ 必须开批量模式：不开的话每场 ingest 结束都要写一次算法状态文件
-    // （238MB JSON 压缩成 22MB + 落盘），实测单场 3.5 秒里有 3 秒花在这上面。
-    // 批量模式下每 500 场落一次（每 100 场太频繁：一次落盘要 gzip 238MB）。
-    // 代价：崩溃最多丢 500 场进度，重跑这 500 场约 2 分钟（分析幂等）。
-    this.sniping.setBatchMode(true);
     try {
-      for (const matchId of matchIds) {
-        getCurrentTaskContext()?.checkCancelled();
-        try {
-          const data = await this.getMatchOriginalData(matchId);
-          if (data.telemetryEvents?.length) {
-            await this.finalizeMatchProcessing(matchId, data);
+      await this.taskRunner.drain(
+        taskId,
+        async (item) => {
+          try {
+            const data = await this.getMatchOriginalData(item.key);
+            if (data.telemetryEvents?.length) {
+              await this.finalizeMatchProcessing(item.key, data);
+            }
+            processed++;
+            sinceFlush++;
+            if (sinceFlush % 500 === 0) {
+              await this.sniping.flushAllStates().catch(() => undefined);
+              this.logger.log(`[重建] 已落盘状态（累计 ${processed} 场）`);
+            }
+            return { status: 'done' as const };
+          } catch (e) {
+            failed++;
+            return { status: 'failed' as const, error: (e as Error)?.message ?? String(e) };
           }
-          processed++;
-        } catch (e) {
-          failed++;
-          this.logger.warn(`[重建] ${matchId.slice(0, 8)} 失败：${(e as Error)?.message ?? e}`);
-        }
-        const ctx = getCurrentTaskContext();
-        if (ctx && processed % 5 === 0) {
-          await ctx.updateProgress(Math.round((processed / Math.max(matchIds.length, 1)) * 100), {
-            phase: '重建狙击分析',
-            done: processed,
-            total: matchIds.length,
-          });
-        }
-        if (processed % 500 === 0) {
-          await this.sniping.flushAllStates().catch(() => undefined);
-          this.logger.log(`[重建] 进度 ${processed}/${matchIds.length}，已落盘状态`);
-        }
-
-        // 每场让出事件循环 —— 重建是三者里最重的（每场都要跑完整的分析管线），
-        // 不让出的话页面会完全无响应。
-        await this.yieldToEventLoop();
-      }
+        },
+        { phase: '重建狙击分析' },
+      );
     } finally {
-      this.sniping.setBatchMode(false);
       await this.sniping.flushAllStates().catch(() => undefined);
     }
 
@@ -1194,47 +1175,44 @@ export class PubgMatchService {
       distinct: ['matchId'],
     });
     const matchIds = userMatchRows.map((r) => r.matchId);
+
+      // 入队后由 TaskRunner 逐条消费（可暂停、可续跑、进度从表统计）
+      await this.taskRunner.enqueue(
+        getCurrentTaskContext()?.taskId ?? 'no-task',
+        matchIds.map((matchId) => ({ key: matchId })),
+      );
     const totalMatches = matchIds.length;
 
-    let processedMatches = 0;
-    let successMatches = 0;
-    let failedMatches = 0;
-    let totalKillEvents = 0;
+      let successMatches = 0;
+      let failedMatches = 0;
+      let totalKillEvents = 0;
 
-    for (const matchId of matchIds) {
-      getCurrentTaskContext()?.checkCancelled();
+      const stats = await this.taskRunner.drain(
+        getCurrentTaskContext()?.taskId ?? 'no-task',
+        async (item) => {
+          try {
+            const data = await this.getMatchOriginalData(item.key);
+            const events = data.telemetryEvents ?? [];
 
-      try {
-        const data = await this.getMatchOriginalData(matchId);
-        const events = data.telemetryEvents ?? [];
+            if (events.length) {
+              // 只做一件事：击杀入库。不调 analyzeMatch。
+              await this.parseAndSaveKillEvents(item.key, events, { keepTelemetry: true });
+              totalKillEvents += events.filter(
+                (e) => e._T === 'LogPlayerKillV2' || e._T === 'LogPlayerKill',
+              ).length;
+              // parseAndSaveKillEvents 默认会清空数组，这里 keepTelemetry 了，手动释放
+              events.length = 0;
+            }
+            successMatches++;
+            return { status: 'done' as const };
+          } catch (e) {
+            failedMatches++;
+            return { status: 'failed' as const, error: (e as Error)?.message ?? String(e) };
+          }
+        },
+        { phase: '解析击杀事件' },
+      );
 
-        if (events.length) {
-          // 只做一件事：击杀入库。不调 analyzeMatch。
-          await this.parseAndSaveKillEvents(matchId, events, { keepTelemetry: true });
-          totalKillEvents += events.filter(
-            (e) => e._T === 'LogPlayerKillV2' || e._T === 'LogPlayerKill',
-          ).length;
-          // parseAndSaveKillEvents 默认会清空数组，这里 keepTelemetry 了，手动释放
-          events.length = 0;
-        }
-        successMatches++;
-      } catch (e) {
-        failedMatches++;
-        this.logger.warn(`[解析击杀] ${matchId.slice(0, 8)} 失败：${(e as Error)?.message ?? e}`);
-      }
-
-      processedMatches++;
-
-      if (processedMatches % 5 === 0 || processedMatches === totalMatches) {
-        await getCurrentTaskContext()?.updateProgress(
-          Math.round((processedMatches / Math.max(totalMatches, 1)) * 100),
-          { phase: '解析击杀事件', done: processedMatches, total: totalMatches },
-        );
-      }
-
-      // 同 reparse：单场是同步 CPU 重活，必须让出，否则整个服务无响应
-      await this.yieldToEventLoop();
-    }
 
     await this.invalidateDeathNoteCache();
     this.logger.log(
@@ -1245,7 +1223,7 @@ export class PubgMatchService {
       success: true,
       message: `击杀事件重算完成：${successMatches}/${totalMatches} 场，${totalKillEvents} 条击杀`,
       totalMatches,
-      processedMatches,
+      processedMatches: stats.done + stats.failed + stats.skipped,
       successMatches,
       failedMatches,
       totalKillEvents,
@@ -1717,51 +1695,56 @@ export class PubgMatchService {
    * @param matchIds - 待重解析的比赛 ID 列表
    * @returns 重解析结果统计
    */
-  private async reparseMatchesBatch(matchIds: string[]): Promise<{ totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
-    const totalMatches = matchIds.length;
-    let processedMatches = 0;
-    let successMatches = 0;
-    let failedMatches = 0;
+    /**
+     * 批量重解析：**入队 → 逐条消费**，由 `TaskRunner` 统一实现。
+     *
+     * 原来这里是内存里的 for 循环，四个问题（重启丢进度、看不见剩什么、
+     * 不能只补跑失败的、不能暂停）都由队列解决 —— 见 `TaskRunner` 的注释。
+     *
+     * 消费顺序按 `seq` 升序，也就是 matchIds 数组的顺序（调用方已按
+     * playedAt 排好序，保证「按时间先后分析」的可重现性）。
+     */
+    private async reparseMatchesBatch(
+      matchIds: string[],
+    ): Promise<{ totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
+      const ctx = getCurrentTaskContext();
+      const taskId = ctx?.taskId ?? 'no-task';
 
-    for (const matchId of matchIds) {
-      getCurrentTaskContext()?.checkCancelled();
+      // 进程崩溃后遗留的 running 行先标成 failed，否则会永远卡在「运行中」
+      const zombies = await this.taskRunner.reapZombies(taskId);
+      if (zombies > 0) {
+        this.logger.warn(`[重解析] 清理 ${zombies} 个上次中断遗留的工作项`);
+      }
 
-      try {
-        // 走 direct 版本：不创建子任务。
-        // 原来调的是 `reparseMatchTelemetry`，它带 `async: true` 的装饰器，
-        // await 只等到「任务创建完成」就返回 —— 于是这段循环变成了
-        // 「瞬间创建 N 个并发任务」，直接把堆打爆。
-        const result = await this.reparseMatchTelemetryDirect(matchId);
-        if (result.success) {
-          successMatches++;
-        } else {
+      const written = await this.taskRunner.enqueue(
+        taskId,
+        matchIds.map((matchId) => ({ key: matchId })),
+      );
+      this.logger.log(`[重解析] 入队 ${written} 场`);
+
+      let successMatches = 0;
+      let failedMatches = 0;
+
+      const stats = await this.taskRunner.drain(
+        taskId,
+        async (item) => {
+          const result = await this.reparseMatchTelemetryDirect(item.key);
+          if (result.success) {
+            successMatches++;
+            return { status: 'done' as const };
+          }
           failedMatches++;
-        }
-      } catch (error) {
-        this.logger.warn(`Failed to reparse match ${matchId}: ${error.message}`);
-        failedMatches++;
-      }
+          return { status: 'failed' as const, error: result.message };
+        },
+        { phase: '重解析遥测' },
+      );
 
-      processedMatches++;
-
-      // 进度 + 心跳：每 5 场写一次。
-      //
-      // 不每场写是因为每次 `updateProgress` 是一条 UPDATE；3000 场逐场写
-      // 会多出 3000 次往返。而心跳阈值是 5 分钟，5 场（约 5~15 秒）足够。
-      if (processedMatches % 5 === 0 || processedMatches === totalMatches) {
-        await getCurrentTaskContext()?.updateProgress(
-          Math.round((processedMatches / totalMatches) * 100),
-          { phase: '重解析遥测', done: processedMatches, total: totalMatches },
-        );
-      }
-
-      // 每场都让出事件循环。
-      // 这一行是「重解析时其他 API 无响应」的修复点：
-      // 单场要做 gzip 解压 + JSON.parse(30MB)，全是同步 CPU 操作，
-      // 不让出的话事件循环一直被占着，轮询和页面请求都排不上队。
-      await this.yieldToEventLoop();
+      return {
+        totalMatches: stats.total,
+        processedMatches: stats.done + stats.failed + stats.skipped,
+        successMatches,
+        failedMatches,
+      };
     }
 
-    return { totalMatches, processedMatches, successMatches, failedMatches };
-  }
 }

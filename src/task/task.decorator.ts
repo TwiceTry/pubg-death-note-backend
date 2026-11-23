@@ -26,7 +26,21 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { TaskService, TaskResult } from './task.service';
 import { TaskType } from './task.types';
+import { getGlobalScheduler, type TaskResource } from './task-scheduler.service';
+import { resourceOf } from './task.resources';
 import { cache } from '../common/cache.utils';
+
+/**
+ * 申请一个并发槽位。
+ *
+ * 调度器可能还没初始化（比如某些单测直接调方法），这时退化成「不限制」，
+ * 返回一个空的释放函数 —— 不能因为缺调度器就让任务跑不起来。
+ */
+async function acquireSlot(resource: TaskResource): Promise<() => void> {
+  const scheduler = getGlobalScheduler();
+  if (!scheduler) return () => undefined;
+  return scheduler.acquire(resource);
+}
 
 // ============================================================
 // 类型定义
@@ -287,17 +301,39 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
         });
       };
 
+      // ## 并发闸门
+      //
+      // 池满了任务就**停在 pending 状态**等 —— 这正好就是「排队」语义：
+      // 用户点第二个重解析时，会看到它在「等待」，而不是和第一个抢 CPU。
+      //
+      // 放在 executeTask 之前，是因为 executeTask 的第一步就是 setTaskRunning；
+      // 先拿到槽位再置 running，状态才是诚实的。
+      const resource = resourceOf(options.type);
+
       // 异步执行：立即返回 taskId
       if (options.async) {
-        taskService.executeTask(taskId, taskFn).finally(() => clearInterval(cancelInterval));
+        void (async () => {
+          const release = await acquireSlot(resource);
+          try {
+            await taskService.executeTask(taskId, taskFn);
+          } finally {
+            release();
+            clearInterval(cancelInterval);
+          }
+        })();
         return { taskId };
       }
 
       // 同步执行：等待任务完成并返回结果
-      const taskResult = await taskFn(taskId);
-      await taskService.setTaskResult(taskId, taskResult);
-      clearInterval(cancelInterval);
-      return { taskId, ...taskResult };
+      const release = await acquireSlot(resource);
+      try {
+        const taskResult = await taskFn(taskId);
+        await taskService.setTaskResult(taskId, taskResult);
+        return { taskId, ...taskResult };
+      } finally {
+        release();
+        clearInterval(cancelInterval);
+      }
     };
   };
 }

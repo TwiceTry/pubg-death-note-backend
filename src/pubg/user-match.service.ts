@@ -409,16 +409,23 @@ export class UserMatchService {
           where: { AND: [...baseParts, ...dimParts, extra] },
         });
 
-      const [orphans, noSnipeIds] = await Promise.all([
-        this.findOrphanMatchIds(),
-        targetId ? this.findMatchesWithoutEvidence(userId, targetId) : Promise.resolve<string[]>([]),
-      ]);
+      const orphans = await this.findOrphanMatchIds();
 
       const [noKills, noMeta, noAnalysis, noSniping] = await Promise.all([
         c({ match: { killEvents: { none: {} } } }),
         c({ matchId: { in: orphans } }),
         c({ analyzedAt: null }),
-        targetId ? c({ matchId: { in: noSnipeIds } }) : Promise.resolve(0),
+        // 「已解析、但没有该 target 证据」。
+        //
+        // 原来是 `matchId: { in: noSnipeIds }` —— 那个列表现在有 3000+ 项，
+        // 直接超过 SQLite 的参数上限（报 query parameter limit exceeded → 接口 500）。
+        //
+        // 现在 Match 有了 `evidence` 反向关系（见 schema 注释），用 `none` 表达，
+        // 一个参数都不用，语义完全等价：
+        //   已解析 AND NOT EXISTS (evidence WHERE targetId = ?)
+        targetId
+          ? c({ analyzedAt: { not: null }, match: { evidence: { none: { targetId } } } })
+          : Promise.resolve(0),
       ]);
 
       counts = {

@@ -38,6 +38,16 @@
             <span class="when mono" :title="task.createdAt">{{ shortTs(task.createdAt) }}</span>
             <span class="dur">{{ durationText(task) }}</span>
             <span class="hint" :title="resultHint(task)">{{ resultHint(task) }}</span>
+            <!-- 暂停：可逆。当前这一项跑完后停止，队列里的 pending 全部保留 -->
+            <AdButton
+              v-if="task.status === 'running' || task.status === 'pending'"
+              size="sm"
+              variant="ghost"
+              :title="task.paused ? '继续取下一个工作项' : '当前这一项跑完后停止，可随时继续'"
+              @click="togglePause(task)"
+            >
+              {{ task.paused ? '继续' : '暂停' }}
+            </AdButton>
             <AdButton
               v-if="task.status === 'running' || task.status === 'pending'"
               size="sm"
@@ -46,7 +56,8 @@
             >
               取消
             </AdButton>
-            <AdTag :tone="statusTone(task.status)" :dot="task.status === 'running'">
+            <AdTag v-if="task.paused" tone="warn">已暂停</AdTag>
+            <AdTag v-else :tone="statusTone(task.status)" :dot="task.status === 'running'">
               {{ statusText(task.status) }}
             </AdTag>
           </li>
@@ -79,6 +90,7 @@ import { onMounted, onUnmounted, computed, watch, ref } from 'vue'
 import { useAdminStore } from '@/stores/admin'
 import { useFormat } from '@/composables/useFormat'
 import type { Task } from '@/api/types'
+import { pauseTask, resumeTask } from '@/api/admin'
 import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
 import AdCard from '@/components/admin/ui/AdCard.vue'
@@ -125,6 +137,18 @@ function setStatus(k: string) {
 }
 
 /** 行内取消：协作式，当前这一场会跑完 */
+async function togglePause(t: Task) {
+  try {
+    if (t.paused) await resumeTask(t.id)
+    else await pauseTask(t.id)
+    // 本地先翻一下，避免等下一次轮询才看到状态变化
+    t.paused = !t.paused
+    toast.ok(t.paused ? '已暂停，当前这一项跑完后停止' : '已继续')
+  } catch (e) {
+    toast.bad(errorText(e))
+  }
+}
+
 async function cancelOne(t: Task) {
   const ok = await confirmDialog({
     title: `取消「${taskTypeLabel(t.type)}」？`,
@@ -188,6 +212,17 @@ function durationText(t: Task) {
 
 /** 从 result 里摘一句有价值的话（不同任务类型字段不同） */
 function resultHint(t: Task): string {
+  // 队列任务：显示真实的工作项分布（done/total，失败时有 failed）
+  // 这比内存里的 processed 更可信 —— 重启后依然准确
+  const q = t.queue
+  if (q && q.total > 0 && (t.status === 'running' || t.status === 'pending')) {
+    const settled = q.done + q.failed + q.skipped
+    const parts = [`${settled}/${q.total}`]
+    if (q.failed) parts.push(`失败 ${q.failed}`)
+    if (q.pending) parts.push(`待处理 ${q.pending}`)
+    return parts.join(' · ')
+  }
+
   const r = t.result
   if (!r || typeof r !== 'object') return ''
   const pick = (k: string) => (r as any)[k]

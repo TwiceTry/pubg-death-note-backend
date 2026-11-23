@@ -112,6 +112,17 @@ export interface Task {
   result?: Record<string, any>
   /** 失败原因（后端 Task.error 原样透出） */
   error?: string | null
+  /** 是否被暂停（暂停后不再取下一个工作项，队列保留） */
+  paused?: boolean
+  /** 队列统计：这类任务每个工作项一行，比内存进度更可靠（重启后仍准确） */
+  queue?: {
+    total: number
+    done: number
+    failed: number
+    skipped: number
+    pending: number
+    running: number
+  }
   /**
    * 阶段明细：`phase` 是「在做什么」，`done/total` 是「到第几个」。
    *

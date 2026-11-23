@@ -19,6 +19,9 @@ import { PubgUserService } from './pubg-user.service';
 import { UserMatchService } from './user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
+import { TaskRegistry } from '../task/task.registry';
+import { TaskRunner } from '../task/task-runner.service';
+import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { validateNickname, validateUserId, validateMatchId } from '../common/validation.utils';
@@ -37,7 +40,10 @@ export class PubgTaskController {
     private readonly pubgUserService: PubgUserService,
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
-      private readonly snipingService: SnipingService,
+    private readonly snipingService: SnipingService,
+    private readonly taskRegistry: TaskRegistry,
+    private readonly scheduler: TaskScheduler,
+    private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
   ) {}
 
@@ -612,8 +618,21 @@ export class PubgTaskController {
     // 只有这里漏了。
     const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const result = await this.taskService.getAllTasks(pageNum, pageSize, undefined, status);
+
+    // 给「还在跑」的任务补上队列统计（done/pending/failed）。
+    // 只对这些行查：通常 1~2 条，不然每页 20 行各查一次 groupBy 就成 N+1 了。
+    const tasks = (result.tasks ?? []).map((t) => ({ ...t })) as Array<Record<string, any>>;
+    await Promise.all(
+      tasks
+        .filter((t) => t.status === 'running' || t.status === 'pending')
+        .map(async (t) => {
+          const q = await this.taskRunner.stats(t.id).catch(() => null);
+          if (q && q.total > 0) t.queue = q;
+        }),
+    );
+
     return this.successResponse({
-      ...this.paged(result.tasks ?? [], pageNum, pageSize, result.total ?? 0),
+      ...this.paged(tasks, pageNum, pageSize, result.total ?? 0),
       // 状态计数供页签显示，不属于分页语义
       counts: result.counts,
     });
@@ -660,6 +679,82 @@ export class PubgTaskController {
   }
 
   /**
+   * 暂停任务（可逆）。
+   *
+   * 暂停后 `TaskRunner` 不再取下一个工作项，但**当前这一项会跑完** ——
+   * 中断 `JSON.parse` 没意义，而且写一半的状态会让数据不一致。
+   * 队列里的 pending 全部保留，随时可以继续。
+   *
+   * POST /api/v1/pubg/tasks/:taskId/pause
+   */
+  @Post(':taskId/pause')
+  @HttpCode(HttpStatus.OK)
+  async pauseTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
+    const r = await this.taskService.setPaused(taskId, true);
+    if (!r.ok) {
+      if (r.reason === 'not_found') {
+        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+      }
+      this.fail(HttpStatus.CONFLICT, 'TASK_NOT_RUNNING', '任务已结束，无法暂停', {
+        taskId,
+        status: r.task?.status,
+      });
+    }
+    return this.successResponse({ task: r.task }, '已暂停，当前这一项跑完后停止');
+  }
+
+  /**
+   * 继续任务。
+   *
+   * POST /api/v1/pubg/tasks/:taskId/resume
+   */
+  @Post(':taskId/resume')
+  @HttpCode(HttpStatus.OK)
+  async resumeTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
+    const r = await this.taskService.setPaused(taskId, false);
+    if (!r.ok) {
+      if (r.reason === 'not_found') {
+        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+      }
+      this.fail(HttpStatus.CONFLICT, 'TASK_NOT_RUNNING', '任务已结束，无法继续', {
+        taskId,
+        status: r.task?.status,
+      });
+    }
+    return this.successResponse({ task: r.task }, '已继续');
+  }
+
+  /**
+   * 任务能力清单 —— 生产者与消费者的契约。
+   *
+   * 前端据此知道「有哪些任务类型、占用哪个资源池、是否需要参数」，
+   * 不用再维护一份写死的中文名映射。
+   *
+   * GET /api/v1/pubg/tasks/types
+   */
+  @Get('types')
+  getTaskTypes(): Record<string, any> {
+    return this.successResponse({
+      types: this.taskRegistry.list(),
+      scheduler: this.scheduler.snapshot(),
+      globalPaused: this.scheduler.isGlobalPaused(),
+    });
+  }
+
+  /**
+   * 全局暂停 / 恢复所有任务。
+   *
+   * POST /api/v1/pubg/tasks/pause-all  { paused: true | false }
+   */
+  @Post('pause-all')
+  @HttpCode(HttpStatus.OK)
+  async pauseAll(@Body() body: { paused?: boolean }): Promise<Record<string, any>> {
+    const paused = body?.paused !== false;
+    this.scheduler.setGlobalPaused(paused);
+    return this.successResponse({ globalPaused: paused }, paused ? '已全局暂停' : '已全局恢复');
+  }
+
+  /**
    * 获取指定任务状态
    * GET /api/v1/pubg/tasks/:taskId
    */
@@ -673,12 +768,18 @@ export class PubgTaskController {
 
     // 阶段明细在进程内，跟任务一起返回：单任务轮询也能显示「解析 120/3917」
     const phase = this.taskService.getProgressDetail(taskId);
+
+    // 队列统计：这类任务每个工作项一行（TaskItem），比内存里的 processed/total
+    // 更可靠 —— 重启后依然准确，而且能看到 pending/failed 的分布。
+    const queue = await this.taskRunner.stats(taskId).catch(() => null);
+
     return this.successResponse({
       task: {
         ...task,
         phase: phase?.phase,
-        done: phase?.done,
-        total: phase?.total,
+        done: phase?.done ?? queue?.done,
+        total: phase?.total ?? queue?.total,
+        queue: queue && queue.total > 0 ? queue : undefined,
       },
     });
   }
