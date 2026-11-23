@@ -5,7 +5,7 @@ import { PubgUserService } from '../user/pubg-user.service';
 import {
   DeathNoteStatusResult,
   DeathNoteOverview,
-} from './pubg-death-note.types';
+} from '../death-note/pubg-death-note.types';
 
 @Injectable()
 export class DeathNoteGenerationService {
