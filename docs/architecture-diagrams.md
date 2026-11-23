@@ -75,32 +75,50 @@ flowchart TB
 flowchart LR
     FE["Vue 3 + Vite"] --> GW["/api/v1"]
 
-    GW --> C1["pubg-match.controller"]
-    GW --> C2["death-note.controller"]
-    GW --> C3["sniping.controller"]
-    GW --> C4["pubg-task.controller"]
-    GW --> C5["api-monitor.controller"]
+    GW --> C1["pubg-task.controller<br/><i>32 个接口</i>"]
+    GW --> C2["api-monitor.controller<br/><i>7 个</i>"]
+    GW --> C3["death-note.controller<br/><i>7 个 · 客户端查询</i>"]
+    GW --> C4["sniping.controller<br/><i>11 个</i>"]
 
-    C1 --> S1["PubgMatchService"]
-    C1 --> S4["UserMatchService"]
-    C2 --> S2["PubgDeathNoteService"]
-    C3 --> S3["SnipingService"]
-    C4 --> ST["TaskService<br/>TaskRunner<br/>TaskScheduler"]
+    C1 --> D1["PubgMatchService"]
+    C1 --> D2["PubgDeathNoteService"]
+    C1 --> D3["TaskService<br/>TaskRunner / TaskScheduler"]
+    C2 --> D4["PubgApiService"]
+    C3 --> D5["DeathNoteService"]
+    C4 --> D6["SnipingService"]
 
-    S1 --> AR["AnalysisRunner"]
-    AR --> AN["sniping.analyzer"]
+    D1 --> W["TelemetryReaderService"]
+    W -.->|"postMessage"| WK["worker 线程<br/>解压 + JSON.parse"]
+    D1 --> AR["AnalysisRunner<br/>→ sniping.analyzer"]
 
-    S1 --> P["PrismaService"]
-    S2 --> P
-    S3 --> P
-    S4 --> P
-    ST --> P
+    D1 --> P["PrismaService"]
+    D2 --> P
+    D3 --> P
+    D4 --> P
+    D5 --> P
+    D6 --> P
     P --> DB[("SQLite")]
 ```
 
 **读法**：controller 只做参数校验和响应包装，业务全在 service。
-`AnalysisRunner` 是分析管线的注册中心，目前只挂了一个 `sniping.analyzer`，
-加新分析模块不用改调用方。
+
+`pubg` 域名下有 11 个 service，但**不是一坨** —— 它们按依赖方向拆成四个子模块：
+
+```
+PubgApiModule  ←  PubgSharedModule  ←  PubgMatchModule  ←  PubgDeathNoteModule
+（调外部 API）   （玩家/生成记录）    （比赛入库/重解析）   （生成编排）
+```
+
+`PubgModule` 只是组合根，不导出任何东西；外部模块要什么就显式 import 哪个子模块。
+
+**注意 `death-note.controller` 和 `PubgDeathNoteService` 是两回事**：
+
+| | 目录 | 职责 | 谁调 |
+|---|---|---|---|
+| `DeathNoteService` | `src/death-note/` | 查询/展示（`/n/:nickname`） | 客户端 |
+| `PubgDeathNoteService` | `src/pubg/death-note/` | 生成编排（遍历比赛→分析→写记录） | 任务 |
+
+一个读、一个写，互不依赖。早期文档把这两个画成一条线，是错的。
 
 ---
 
@@ -236,16 +254,25 @@ flowchart TB
 **改造前**的理由是：任务都卡在 `JSON.parse(30MB)`，占满主线程。
 
 **现在 `JSON.parse` 已经挪进 worker 线程**（见图 1），主线程不再被它阻塞 ——
-但 `cpu` 池仍然必须限 1，原因换成这三条：
+但 `cpu` 池仍然必须限 1，原因换成这四条：
 
-| 原因 | 说明 |
+| 原因 | 实测数据 |
 |---|---|
-| **分析管线仍在主线程** | `analyzeMatch` → sniping detector，每场几百 ms，是纯 CPU 计算。它在 worker 之外，跑不了并发 |
-| **detector 状态跨场累积** | 单个目标的算法状态实测 238MB。两个重任务各持一份 → 内存翻倍 |
-| **SQLite 写锁** | 每个重任务都在写 `KillEvent` / `evidence`，并发只会互相等锁 |
+| **分析管线仍在主线程** | 单场分析 ≈ 389ms，其中**纯 CPU 只有 82ms**（`computeCoAliveSpec` 32 + `extractSignals` 46 + detector 4）。它依赖跨场累积的状态，搬不进 worker |
+| **SQLite 写锁** | 同 389ms 里 **DB 占 307ms**（证据 203 + 写 KillEvent 150 中的一部分）。SQLite 单写者，两个任务并发只会互相等锁 |
+| **worker 池只有 1 个** | 2 核机器上 `min(2, cpus-1) = 1`。两个重任务同跑会抢同一个解析 worker |
+| **detector 状态跨场累积** | 单个目标的算法状态可达数百 MB。两个重任务各持一份 → 内存翻倍（实测 2 个 worker 跑重解析，RSS 涨到 1418MB 逼近 OOM） |
 
-换句话说：worker 解决的是「解析阻塞」，`cpu` 池解决的是「分析和写库冲突」。
-**两者是不同层面的保护，缺一不可。**
+**一个容易误解的地方**：这个池叫 `cpu`，但它真正保护的主要不是 CPU。
+
+```
+单场 389ms = CPU 82ms (21%)  +  DB 307ms (79%)
+```
+
+所以 `cpu: 1` 的实际作用是**「限制同时进行的重任务数」**，防的是
+DB 写锁争抢、worker 争抢、内存翻倍 —— 三件事都跟「CPU 算不过来」无关。
+
+换句话说：worker 解决「解析阻塞」，`cpu` 池解决「写库冲突 + 内存」。
 
 ### 排队就是 pending
 
