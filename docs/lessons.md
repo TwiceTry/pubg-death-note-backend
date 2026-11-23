@@ -467,6 +467,52 @@ tsc 通过 ✓    契约测试通过 ✓    但页面是空的 ✗
 
 ---
 
+### 6.6 `await` 一个「立即返回的 Promise」不等于等它完成
+
+有一种被装饰器/包装过的方法，返回的 Promise 在**任务创建完成**时就 resolve，
+真正的执行在后台。调用方从签名上看不出来：
+
+```ts
+@ExecutableTask({ async: true })
+async reparseOne(id) { ... }        // 看起来就是个普通 async 方法
+
+// 于是写了：
+for (const id of ids) {
+  await this.reparseOne(id)         // 只是创建任务，立刻返回
+}
+
+// 结果：N 个并发后台任务，每个加载几十 MB
+//       → 进程 OOM
+```
+
+**症状**：日志里每秒一条「任务开始」，连续几十秒后
+`FATAL ERROR: Reached heap limit`。
+
+**识别方法**：
+
+| 线索 | 说明 |
+|---|---|
+| 循环体每秒产生一条「新任务」日志 | 说明每次迭代都在建任务而不是执行 |
+| 进度条瞬间跳到 100% 但实际没做完 | `await` 到的是「创建完成」不是「执行完成」 |
+| 批量操作后任务表多出几千行 | 子任务被批量创建 |
+
+**修法**：把「建任务」和「执行」拆成两个方法，批量路径调**不带装饰器的**
+那个，在外层任务的上下文里顺序执行。
+
+```ts
+@ExecutableTask({ async: true })
+async runOne(id) { return this.runOneDirect(id) }   // 外部入口：建任务
+
+async runOneDirect(id) { ... }                       // 内部复用：直接执行
+
+// 批量里调 direct
+for (const id of ids) await this.runOneDirect(id)
+```
+
+**更根本的做法**：这类 API 不该长得像普通 async 函数。要么返回显式的
+`{ taskId }`（让人没法 `await` 出结果），要么在名字上区分
+（`createXxxTask` vs `runXxx`）。靠注释提醒是无效的 —— 注释会被跳过。
+
 ## 7. 速查清单
 
 **时间**
