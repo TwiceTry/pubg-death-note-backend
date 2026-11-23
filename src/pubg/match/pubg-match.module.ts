@@ -8,7 +8,6 @@ import { PubgMatchService } from './pubg-match.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
 import { PubgSeasonService } from './pubg-season.service';
-import { PubgMatchController } from './pubg-match.controller';
 
 /**
  * 比赛域：比赛入库、重解析、击杀事件、用户对局、赛季。
@@ -24,7 +23,6 @@ import { PubgMatchController } from './pubg-match.controller';
  */
 @Module({
   imports: [PubgApiModule, PubgSharedModule, SnipingModule, AnalysisModule, TaskModule],
-  controllers: [PubgMatchController],
   providers: [PubgMatchService, KillEventService, UserMatchService, PubgSeasonService],
   exports: [PubgMatchService, KillEventService, UserMatchService, PubgSeasonService],
 })
