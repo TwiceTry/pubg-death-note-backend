@@ -151,4 +151,9 @@ async function bootstrap() {
   );
 }
 
-bootstrap();
+// 启动失败必须让进程退出，而不是留下「看似在跑但初始化没完成」的僵尸状态。
+// 原来这里是裸的 `bootstrap()`，rejection 无人处理（Node 只打一条警告）。
+bootstrap().catch((error) => {
+  console.error('[Bootstrap] 启动失败：', error);
+  process.exit(1);
+});

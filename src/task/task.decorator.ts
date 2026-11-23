@@ -263,12 +263,18 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
       const abortController = new AbortController();
 
       // 后台轮询取消状态，自动触发 abort
-      const cancelInterval = setInterval(async () => {
-        const isCancelled = await taskService.isTaskCancelled(taskId);
-        if (isCancelled) {
-          abortController.abort('Task was cancelled');
-          clearInterval(cancelInterval);
-        }
+      const cancelInterval = setInterval(() => {
+        // 不用 async 回调：setInterval 期望 void。查询失败（DB 抖动）时
+        // 不该让整个轮询停下来，记一条日志继续等下一轮。
+        taskService
+          .isTaskCancelled(taskId)
+          .then((isCancelled) => {
+            if (isCancelled) {
+              abortController.abort('Task was cancelled');
+              clearInterval(cancelInterval);
+            }
+          })
+          .catch(() => undefined);
       }, CANCEL_POLL_INTERVAL_MS);
 
       // 构建任务上下文
@@ -289,7 +295,7 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
       };
 
       // 使用 taskService.executeTask 统一执行流程
-      const taskFn = async (currentTaskId: string): Promise<TaskResult> => {
+      const taskFn = async (_currentTaskId: string): Promise<TaskResult> => {
         // 在 AsyncLocalStorage 中执行，使所有下游代码可访问当前任务上下文
         return await taskContextStorage.run(context, async () => {
           const result = await originalMethod.call(this, ...args);

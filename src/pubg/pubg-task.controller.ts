@@ -1,15 +1,14 @@
 // src/pubg/pubg-task.controller.ts
 import {
   Controller,
-  Post,
   Delete,
   Get,
   Param,
   Query,
+  Post,
   HttpCode,
   HttpException,
   HttpStatus,
-  BadRequestException,
   UseGuards,
   Body,
 } from '@nestjs/common';

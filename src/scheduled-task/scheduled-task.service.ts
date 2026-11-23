@@ -2,7 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { CronJob } from 'cron';
 import { PrismaService } from '../prisma/prisma.service';
 import { safeJsonStringArray } from '../common/safe-json';
-import { TaskService, TaskResult } from '../task/task.service';
+import { TaskService } from '../task/task.service';
 import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../pubg/pubg-api.service';
@@ -100,11 +100,17 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private scheduleDailyIncremental(cron: string) {
-    this.cronJobs.get('daily_incremental')?.stop();
+    void this.cronJobs.get('daily_incremental')?.stop();
     const job = new CronJob(
       cron,
-      async () => {
-        await this.executeDailyIncremental();
+      () => {
+        // 不用 async 回调：CronJob 的 onTick 期望 void，async 会让 rejection
+        // 悬空（定时任务失败时没人知道）。显式 catch 并记日志。
+        this.executeDailyIncremental().catch((error) => {
+          this.logger.error(
+            `[定时任务] daily_incremental 执行失败：${(error as Error)?.message ?? error}`,
+          );
+        });
       },
       null,
       false,
@@ -118,11 +124,15 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private scheduleNicknameRefresh(cron: string) {
-    this.cronJobs.get('nickname_refresh')?.stop();
+    void this.cronJobs.get('nickname_refresh')?.stop();
     const job = new CronJob(
       cron,
-      async () => {
-        await this.refreshNicknamesTask();
+      () => {
+        this.refreshNicknamesTask().catch((error) => {
+          this.logger.error(
+            `[定时任务] nickname_refresh 执行失败：${(error as Error)?.message ?? error}`,
+          );
+        });
       },
       null,
       false,
@@ -839,7 +849,7 @@ export class ScheduledTaskService implements OnModuleInit {
     });
 
     // 重建定时器：先停旧的，再按新配置决定是否注册
-    this.cronJobs.get(type)?.stop();
+    void this.cronJobs.get(type)?.stop();
     this.cronJobs.delete(type);
     if (cfg.enabled) {
       if (type === 'daily_incremental') this.scheduleDailyIncremental(cfg.cron);

@@ -59,6 +59,9 @@ export class TaskScheduler {
   private globalPaused = false;
 
   constructor() {
+    // 注册为模块级单例：装饰器（@ExecutableTask）拿不到 Nest 容器，
+    // 只能通过这个入口取调度器。this 别名是刻意的。
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
     globalScheduler = this;
   }
 

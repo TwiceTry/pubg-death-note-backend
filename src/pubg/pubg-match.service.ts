@@ -14,7 +14,7 @@ import {
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { readTelemetryFile, writeTelemetryFile } from '../common/telemetry-io';
+import { writeTelemetryFile } from '../common/telemetry-io';
 import { readFile } from 'fs/promises';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
@@ -1727,8 +1727,6 @@ export class PubgMatchService {
     const CHUNK = 500;
     for (let i = 0; i < matchIds.length; i += CHUNK) {
       const batch = matchIds.slice(i, i + CHUNK);
-      const ph = batch.map(() => '?').join(',');
-      const uph = userIds.map(() => '?').join(',');
       try {
         // ## 判据从「已解析完」改成「已入库」
         //
@@ -1762,7 +1760,6 @@ export class PubgMatchService {
     const CHUNK = 500;
     for (let i = 0; i < matchIds.length; i += CHUNK) {
       const batch = matchIds.slice(i, i + CHUNK);
-      const ph = batch.map(() => '?').join(',');
       try {
         // ## 全局同步的判据：Match 存在 = 已入库
         //

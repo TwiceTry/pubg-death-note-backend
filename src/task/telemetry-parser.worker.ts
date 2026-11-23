@@ -88,6 +88,10 @@ if (!parentPort) {
 
 const port = parentPort;
 
+// 内部是 async（要 await 读文件/解压），但 EventEmitter 的监听器签名期望 void。
+// 这里刻意保留 async —— 错误已经在函数体内的 try/catch 里全部兜住，
+// 不会产生悬空的 rejection，所以这条规则在这个位置不适用。
+// eslint-disable-next-line @typescript-eslint/no-misused-promises
 port.on('message', async (req: ParseRequest) => {
   const reply = (msg: ParseSuccess | ParseFailure) => port.postMessage(msg);
 

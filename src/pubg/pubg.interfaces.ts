@@ -111,7 +111,8 @@ export type PubgAssetResource = PubgResource<PubgAssetAttributes>;
 // PUBG API 返回的完整结构
 export interface PubgMatchResponse {
   data: PubgMatchResource;
-  included: Array<PubgAssetResource | any>; // included 里可能混杂着 participant, roster 等，这里主要关心 Asset
+  // included 里混杂 participant / roster / asset 等多种形状，无法统一建模
+  included: any[];
   links: {
     self: string;
   };

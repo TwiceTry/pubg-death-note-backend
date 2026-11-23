@@ -7,7 +7,9 @@ export interface UserInfo {
 
 export interface DeathNoteStatusResponse {
   isGenerated: boolean;
-  status: 'not_requested' | 'generating' | 'completed' | 'error' | string;
+  // 取值：'not_requested' | 'generating' | 'completed' | 'error' | 后端透传的其他值。
+  // 用 string 是因为未来可能新增状态；具体取值见上，别窄化成字面量联合。
+  status: string;
   message?: string;
   taskId: string | null;
   progress?: number;

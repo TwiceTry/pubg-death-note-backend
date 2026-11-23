@@ -15,7 +15,6 @@ import { cache } from '../common/cache.utils';
 import {
   DeathNoteGenerationResult,
   FailedMatch,
-  UserMatchInfo,
 } from './pubg-death-note.types';
 import { MatchDataResult } from './pubg.interfaces';
 import { DeathNoteProgressService } from './pubg-death-note-progress.service';

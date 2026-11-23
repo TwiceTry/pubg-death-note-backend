@@ -129,7 +129,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         const actual = Object.values(back?.[0] ?? {})[0];
         if (normalize(key, actual) !== normalize(key, value)) {
           console.warn(
-            `[prisma] PRAGMA ${key} 未生效：期望 ${value}，实际 ${actual}`,
+            `[prisma] PRAGMA ${key} 未生效：期望 ${String(value)}，实际 ${String(actual)}`,
           );
         }
       } catch (e) {

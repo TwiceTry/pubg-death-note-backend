@@ -56,7 +56,7 @@ export class DeathNoteService {
       this.pubgUserService.findUserByNickname(victimNickname),
     ]);
 
-    const [killEvents, deathEvents] = await Promise.all([
+    const [killEvents] = await Promise.all([
       this.killEventService.findByKillerOrName(
         cachedKiller?.pubgId ?? null,
         cachedKiller ? null : nickname,
@@ -118,7 +118,7 @@ export class DeathNoteService {
       this.pubgUserService.findUserByNickname(killerNickname),
     ]);
 
-    const [deathEvents, killEvents] = await Promise.all([
+    const [deathEvents] = await Promise.all([
       this.killEventService.findByKillerOrName(
         cachedKiller?.pubgId ?? null,
         cachedKiller ? null : killerNickname,

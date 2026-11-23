@@ -2,16 +2,13 @@
 import {
   Controller,
   Get,
-  Post,
   Param,
   Query,
-  BadRequestException,
   HttpStatus,
   HttpException,
 } from '@nestjs/common';
 import { DeathNoteService } from './death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { DEATH_NOTE } from '../constants';
 import {
   validateNickname,
   validatePaginationParams,

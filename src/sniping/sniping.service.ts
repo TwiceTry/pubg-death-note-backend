@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { gunzipSync, gzipSync } from 'zlib';
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +8,8 @@ import {
   writeFileSync,
 } from 'fs';
 import { dirname, join } from 'path';
+import * as v8 from 'v8';
+import * as vm from 'vm';
 import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 import { TimeUtil } from '../common/time.util';
@@ -23,18 +24,10 @@ import {
   clearSuspectStates,
   clearIngested,
 } from './suspect-state.store';
-import type { SuspectSnapshot, OnlineState } from './core/online';
 import type { SprtConfig } from './core/sprt';
 import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
-import type { MatchSignals } from './core/types';
 import { computeCoAliveSpec } from './core/coalive';
-import {
-  computeMatchContacts,
-  p0Top1,
-  postLlr,
-  LLR_ALARM,
-  LLR_WATCH,
-} from './core/online';
+import { computeMatchContacts, p0Top1, postLlr } from './core/online';
 import type { MatchContact } from './core/online';
 import type { SpecSig } from './core/coalive';
 import { estimateSize } from '../common/cache.utils';
@@ -43,14 +36,6 @@ import { estimateSize } from '../common/cache.utils';
 const DEFAULT_CFG: SprtConfig = { p0: 0.15, p1: 0.5, alpha: 0.005, beta: 0.1 };
 /** 贴近半径（米）。预计算的 spec 必须与检测器配置一致，所以提取成常量 */
 const NEAR_M = 100;
-
-/** 等级序，用于判断升降 */
-const RANK: Record<string, number> = {
-  alarm: 3,
-  watch: 2,
-  prelim: 1,
-  normal: 0,
-};
 
 export interface IngestResult {
   processed: boolean;
@@ -234,10 +219,9 @@ export class SnipingService {
       if (!this.gcFn) {
         // 运行期打开 expose-gc，无需重启进程带 --expose-gc
 
-        const v8 = require('v8');
         v8.setFlagsFromString('--expose-gc');
 
-        this.gcFn = require('vm').runInNewContext('gc');
+        this.gcFn = vm.runInNewContext('gc') as () => void;
       }
       this.gcFn?.();
     } catch {
@@ -561,8 +545,6 @@ export class SnipingService {
       .map(([matchId, playedAt]) => ({ matchId, playedAt }));
     const ids = recent.map((r) => r.matchId).filter(Boolean);
     if (!ids.length) return [];
-
-    const placeholders = ids.map(() => '?').join(',');
 
     // ---- 第二步：只对命中的场次做聚合 -----
     //
@@ -2244,7 +2226,6 @@ export class SnipingService {
     // 普通玩家是「没被判定为可疑」的人，列出来没有任何意义，
     // 反而把真正要看的 528 个人淹掉。空态问题应该用文案解决，不是塞数据。
     const lv = opts.level && opts.level !== 'all' ? opts.level : undefined;
-    const ONLY_SUSPICIOUS = { level: { not: 'normal' } };
     // ---- 指定时间段：列出这段时间露过面的人，档位仍用累计值 ----
     // 不重算分数：短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
     if (opts.from || opts.to) {

@@ -1,3 +1,4 @@
+import { inspect } from 'util';
 import { LoggerService, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
@@ -143,9 +144,22 @@ export class DualOutputLoggerService implements LoggerService {
     this.writeToFile(this.getLogFilePath('app'), formatted);
   }
 
-  error(message: string, trace?: string | unknown, context?: string): void {
+  error(message: string, trace?: unknown, context?: string): void {
     const formatted = this.formatMessage('ERROR', message, context);
-    const traceStr = trace instanceof Error ? trace.stack : trace;
+    // trace 可能是 Error / string / 任意对象。统一转成可读字符串 ——
+    // 直接塞进模板字符串会得到 "[object Object]"。
+    // 用 util.inspect 而不是 String()：
+    //   · String(对象) 会得到 "[object Object]"，丢光信息
+    //   · JSON.stringify(Error) 会得到 "{}"（堆栈在不可枚举属性上）
+    // inspect 对任意类型都能给出可读表示，且能正确处理嵌套。
+    const traceStr =
+      trace === undefined || trace === null
+        ? ''
+        : trace instanceof Error
+          ? (trace.stack ?? trace.message)
+          : typeof trace === 'string'
+            ? trace
+            : inspect(trace, { depth: 3, breakLength: 120 });
     const fullMessage = traceStr ? `${formatted}\n${traceStr}` : formatted;
 
     console.error(fullMessage);

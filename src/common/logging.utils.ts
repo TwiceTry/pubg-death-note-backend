@@ -9,7 +9,7 @@ export interface LogContext {
 export function formatLogMessage(context: LogContext, message: string): string {
   const contextParts = Object.entries(context)
     .filter(([_, value]) => value !== undefined && value !== null)
-    .map(([key, value]) => `${key}=${value}`);
+    .map(([key, value]) => `${key}=${String(value)}`);
 
   const contextStr =
     contextParts.length > 0 ? ` [${contextParts.join(', ')}]` : '';

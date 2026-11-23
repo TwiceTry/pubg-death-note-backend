@@ -133,16 +133,21 @@ export const LLR_WATCH = 15;
 /** 人群"落点重合"基础率（单排实测 8.63%），用于落点维度的零假设 */
 const MU_DROP = 0.0863;
 
+// Lanczos 近似的标准系数，末位精度损失对 LLR 计算无实际影响 ——
+// 这些常量本身就是 double 能表达的最好近似，不需要精确十进制。
 function lgamma(z: number): number {
+  /* eslint-disable no-loss-of-precision */
   const g = [
     76.18009172947146, -86.50532032941677, 24.01409824083091,
     -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5,
   ];
+  /* eslint-enable no-loss-of-precision */
   let y = z;
   let t = z + 5.5;
   t -= (z + 0.5) * Math.log(t);
   let sum = 1.000000000190015;
   for (let j = 0; j < 6; j++) sum += g[j] / ++y;
+  // eslint-disable-next-line no-loss-of-precision
   return -t + Math.log((2.5066282746310005 * sum) / z);
 }
 
@@ -866,7 +871,7 @@ export class OnlineDetector {
     }
 
     const at = playedAtMs ? new Date(playedAtMs).toISOString() : null;
-    const { upper } = boundaries(s.config);
+    boundaries(s.config);
     const gainHit = llrPerContact(s.config);
     const gainMiss = llrPerMiss(s.config);
 
@@ -1283,9 +1288,6 @@ export class OnlineDetector {
     const evidenceAt = st.lastEvidenceAt ?? st.llrAt;
     const eff =
       llr * this.decayFactor(Math.max(0, (at ?? evidenceAt) - evidenceAt));
-    const jointOk =
-      st.jointMatches >= this.state.joint.minHits &&
-      st.jointP < this.state.spec.alpha;
     // 档位统一按 llr 切（与排序同一口径）。阈值来自人工标签实测（NOTES §24）：
     //   llr>=30 → 11 人 / 精度 73% ；llr>=15 → 19 人 / 精度 58% / 召回 52%
     // 统计显著性（specP/jointP）保留为证据字段，不再单独决定档位。

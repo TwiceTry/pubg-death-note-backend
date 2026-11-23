@@ -2,6 +2,8 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
+import * as http from 'http';
+import * as https from 'https';
 import Bottleneck from 'bottleneck';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -14,10 +16,7 @@ import {
   PubgPlayerInfo,
   PubgSeason,
 } from './pubg.interfaces';
-import {
-  PUBG_API_MAX_BATCH_SIZE,
-  PUBG_API_MIN_REQUEST_INTERVAL,
-} from './pubg.constants';
+import { PUBG_API_MAX_BATCH_SIZE } from './pubg.constants';
 
 // 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代
 
@@ -150,9 +149,6 @@ export class PubgApiService implements OnModuleInit {
     ) {
       return this.cachedAxiosInstance;
     }
-
-    const http = require('http');
-    const https = require('https');
 
     const instanceOptions: any = {
       maxContentLength: Infinity,
