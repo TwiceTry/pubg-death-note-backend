@@ -899,13 +899,35 @@ export class SnipingService {
     // Prisma 的 raw query 参数错误只给 "Code: N/A / Message: N/A"，
     // 不标阶段就只能一路二分。
     let step = 'ensureTarget';
+
+    // 阶段计时：INGEST_PROFILE=1 时打印各步骤耗时。
+    // 用于定位「分析为什么慢」—— 之前只记录步骤名（出错时才有用），
+    // 拿不到耗时分布，只能靠猜。
+    const profiling = process.env.INGEST_PROFILE === '1';
+    const t0 = Date.now();
+    let tPrev = t0;
+    const profile: string[] = [];
+
     try {
-      return await this.ingestMatchInner(params, (v) => (step = v));
+      return await this.ingestMatchInner(params, (v) => {
+        step = v;
+        if (profiling) {
+          const now = Date.now();
+          profile.push(`${v}=${now - tPrev}`);
+          tPrev = now;
+        }
+      });
     } catch (e) {
       const err = e as Error;
       throw new Error(
         `ingestMatch[${step}] match=${params.matchId?.slice(0, 8)} target=${params.nickname} :: ${err?.message}`,
       );
+    } finally {
+      if (profiling && profile.length) {
+        this.logger.log(
+          `[ingest 计时] ${params.matchId.slice(0, 8)} ${profile.join(' | ')} | 合计 ${Date.now() - t0}ms`,
+        );
+      }
     }
   }
 
