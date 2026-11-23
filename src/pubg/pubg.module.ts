@@ -57,8 +57,11 @@ import { PubgTaskController } from './task/pubg-task.controller';
     TaskModule,
   ],
   controllers: [PubgTaskController, LogViewerController],
-  // re-export 子模块：外部（death-note / scheduled-task / app）继续
-  // 通过 `imports: [PubgModule]` 拿到它们导出的 service，不用改。
-  exports: [PubgApiModule, PubgSharedModule, PubgMatchModule, PubgDeathNoteModule],
+  // 刻意**不导出任何东西**。
+  //
+  // 改造前这里 exports 11 个 service，任何模块都能注入任何东西。
+  // 现在外部要用谁，就显式 import 对应的子模块 —— 依赖看得见，也才收得住。
+  //
+  // 本模块存在的唯一理由是：把 controllers 注册进依赖树。
 })
 export class PubgModule {}

@@ -5,13 +5,21 @@
 import { Module } from '@nestjs/common';
 import { DeathNoteController } from './death-note.controller';
 import { DeathNoteService } from './death-note.service';
-import { PubgModule } from '../pubg/pubg.module';
+import { PubgSharedModule } from '../pubg/pubg-shared.module';
+import { PubgMatchModule } from '../pubg/match/pubg-match.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { TaskModule } from '../task/task.module';
 import { GameDataI18nModule } from '../game-data-i18n/game-data-i18n.module';
 
 @Module({
-  imports: [PrismaModule, PubgModule, TaskModule, GameDataI18nModule],
+  imports: [
+      PrismaModule,
+      // 显式依赖：只用到玩家查询 / 击杀事件 / 对局查询，不需要整个 pubg 域
+      PubgSharedModule,
+      PubgMatchModule,
+      TaskModule,
+      GameDataI18nModule,
+    ],
   controllers: [DeathNoteController],
   providers: [DeathNoteService],
   exports: [DeathNoteService],
