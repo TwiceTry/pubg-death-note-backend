@@ -10,7 +10,8 @@ import { MatchDataResult, TelemetryKillEventV2, TelemetryEvent } from './pubg.in
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { readTelemetryFile, writeTelemetryFile } from '../common/telemetry-io';
+import { readTelemetryFile, readTelemetryFileAsync, writeTelemetryFile } from '../common/telemetry-io';
+import { readFile } from 'fs/promises';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import { cache } from '../common/cache.utils';
@@ -1078,6 +1079,26 @@ export class PubgMatchService {
     return { targets: reset.targets, totalMatches: matchIds.length, processed, failed };
   }
 
+  /**
+   * 重解析全部比赛遥测（击杀 + 分析）。
+   *
+   * ⚠️ **这个装饰器不能掉**。掉了之后它就是一个普通 async 方法：
+   * controller 里 `await` 它会一直等到 4000 场跑完，
+   * 请求挂起几十分钟直到客户端超时，而且**不会创建任务记录**
+   * （进度条、取消、心跳全部失效）。
+   *
+   * 这正是 2026-11-23 那次「点重解析全部，后端卡死」的原因 ——
+   * 拆分 `reparseMatchTelemetryDirect` 时把它误删了。
+   */
+  @ExecutableTask({
+    type: 'reparse_all',
+    async: true,
+    buildResult: (result) => ({
+      success: true,
+      message: (result as { message?: string })?.message || '全部遥测重解析完成',
+      ...(result as Record<string, unknown>),
+    }),
+  })
   async reparseAllTelemetryWithProgress(): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
     const deathNoteUsers = await this.generationService.findAll();
     const userIds = deathNoteUsers.filter(u => u.isGenerated).map(u => u.userId);
@@ -1336,8 +1357,10 @@ export class PubgMatchService {
       const telemetryFile = this.findMatchFile(this.telemetryBaseDir, paths.dataFileName);
 
       if (matchFile && telemetryFile) {
-        const matchData = JSON.parse(fs.readFileSync(matchFile, 'utf-8'));
-        const telemetryEvents = readTelemetryFile(telemetryFile) as any[];
+        // 异步读取：`gunzip` 走 libuv 线程池，不占主线程。
+        // 单场省下 ~134ms 的连续阻塞（详见 readTelemetryFileAsync 的注释）。
+        const matchData = JSON.parse(await readFile(matchFile, 'utf-8'));
+        const telemetryEvents = (await readTelemetryFileAsync(telemetryFile)) as any[];
 
         return {
           attributes: matchData.data.attributes,
