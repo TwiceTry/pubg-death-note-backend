@@ -4,7 +4,11 @@ import { PubgMatchService } from './pubg-match.service';
 import { PubgUserService } from './pubg-user.service';
 import { TaskService } from '../task/task.service';
 import { TaskRunner } from '../task/task-runner.service';
-import { ExecutableTask, getCurrentTaskContext, isTaskCancelled } from '../task/task.decorator';
+import {
+  ExecutableTask,
+  getCurrentTaskContext,
+  isTaskCancelled,
+} from '../task/task.decorator';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { DEATH_NOTE } from '../constants';
 import { cache } from '../common/cache.utils';
@@ -54,13 +58,13 @@ export class PubgDeathNoteService {
 
   /**
    * 请求生成死亡笔记（通过用户 ID）
-   * 
+   *
    * 功能说明：
    * - 仅用于初次生成死亡笔记，已生成则抛出冲突异常
    * - 通过 PUBG API 获取用户所有比赛历史
    * - 逐场解析比赛遥测数据，提取击杀事件
    * - 支持失败重试机制
-   * 
+   *
    * 执行流程：
    * 1. 检查生成记录状态，防止重复生成
    * 2. 创建或重置生成记录（标记为生成中）
@@ -71,7 +75,7 @@ export class PubgDeathNoteService {
    * 7. 完成生成标记
    * 8. 清理进度记录
    * 9. 清除缓存
-   * 
+   *
    * @param userId - PUBG 玩家 ID
    * @returns 生成结果，包含用户信息和处理统计
    * @throws Error 当死亡笔记已生成时抛出冲突异常
@@ -86,7 +90,9 @@ export class PubgDeathNoteService {
       ...(result as Record<string, unknown>),
     }),
   })
-  async requestDeathNoteGenerationByUserId(userId: string): Promise<DeathNoteGenerationResult> {
+  async requestDeathNoteGenerationByUserId(
+    userId: string,
+  ): Promise<DeathNoteGenerationResult> {
     // 步骤 1：检查生成记录状态
     const generation = await this.generationService.findByUserId(userId);
 
@@ -107,15 +113,22 @@ export class PubgDeathNoteService {
     this.logger.log(`Found ${matchIds.length} matches for user ${userId}`);
 
     // 步骤 4：计算预估耗时
-    const estimatedDuration = await this.calculateEstimatedDuration(matchIds.length);
+    const estimatedDuration = await this.calculateEstimatedDuration(
+      matchIds.length,
+    );
 
     // 步骤 5-6：处理所有比赛并重试失败
-    const { processedCount } = await this.processMatchesWithRetry(userId, matchIds);
+    const { processedCount } = await this.processMatchesWithRetry(
+      userId,
+      matchIds,
+    );
 
     // 步骤 7-9：完成生成、清理进度、清除缓存
     const nickname = await this.finalizeAndCleanup(userId);
 
-    this.logger.log(`Death note generation completed for user ${userId}. Processed ${processedCount} matches.`);
+    this.logger.log(
+      `Death note generation completed for user ${userId}. Processed ${processedCount} matches.`,
+    );
 
     return {
       userId,
@@ -154,7 +167,9 @@ export class PubgDeathNoteService {
    */
   async deleteDeathNote(userId: string): Promise<{ generations: number }> {
     // userMatch 删除返回 void，数量在删除前先数
-    const userMatchCount = await this.userMatchService.countByUserId(userId).catch(() => 0);
+    const userMatchCount = await this.userMatchService
+      .countByUserId(userId)
+      .catch(() => 0);
     await this.userMatchService.deleteByUserId(userId);
     const generations = await this.generationService.deleteByUserId(userId);
     this.logger.log(
@@ -174,25 +189,35 @@ export class PubgDeathNoteService {
       ...(result as Record<string, unknown>),
     }),
   })
-  async forceGenerateDeathNote(userId: string): Promise<DeathNoteGenerationResult> {
+  async forceGenerateDeathNote(
+    userId: string,
+  ): Promise<DeathNoteGenerationResult> {
     // ⚠️ 语义已变更：不再"推倒重建"，改为「只刷新 API 返回的那些比赛」。
     // 原实现会先 delete generation + 全部 userMatch，一旦中途失败用户就卡在"生成中"，
     // 而且会把 API 已经不返回的老比赛一起抹掉（还得再靠 restoreOldMatchAssociations 补回来）。
     // 现在完全不删除，只对 API 列表里的比赛强制作一次重新下载 + 解析。
 
     const existingMatches = await this.userMatchService.findAllByUserId(userId);
-    const existingMatchIds = new Set(existingMatches.map(m => m.matchId));
-    this.logger.log(`User ${userId} has ${existingMatchIds.size} existing matches`);
+    const existingMatchIds = new Set(existingMatches.map((m) => m.matchId));
+    this.logger.log(
+      `User ${userId} has ${existingMatchIds.size} existing matches`,
+    );
 
     // 从 API 获取最近比赛列表
     const apiMatchIds = await this.matchService.getUserMatchHistory(userId);
-    this.logger.log(`API returned ${apiMatchIds.length} matches for user ${userId}`);
+    this.logger.log(
+      `API returned ${apiMatchIds.length} matches for user ${userId}`,
+    );
 
     const apiMatchIdSet = new Set(apiMatchIds);
     // API 已不再返回的老比赛：数据库里保留，不动
-    const keptMatches = existingMatches.filter(m => !apiMatchIdSet.has(m.matchId));
+    const keptMatches = existingMatches.filter(
+      (m) => !apiMatchIdSet.has(m.matchId),
+    );
     if (keptMatches.length) {
-      this.logger.log(`Keeping ${keptMatches.length} old matches that API no longer returns`);
+      this.logger.log(
+        `Keeping ${keptMatches.length} old matches that API no longer returns`,
+      );
     }
 
     // 生成记录：没有才建，已有则保持原状态（不重置 isGenerated）
@@ -202,7 +227,8 @@ export class PubgDeathNoteService {
     }
 
     // 强制重新处理 API 返回的比赛（forceReparse=true → 从 API 重新下载遥测）
-    const { processedCount: apiProcessedCount } = await this.processMatchesWithRetry(userId, apiMatchIds, true);
+    const { processedCount: apiProcessedCount } =
+      await this.processMatchesWithRetry(userId, apiMatchIds, true);
 
     // 收尾
     const nickname = await this.finalizeAndCleanup(userId);
@@ -225,13 +251,13 @@ export class PubgDeathNoteService {
 
   /**
    * 增量更新（用户手动或定时任务）
-   * 
+   *
    * 功能说明：
    * - 仅用于已生成死亡笔记的用户，未生成则抛出异常
    * - 从 PUBG API 获取最新比赛列表
    * - 仅处理本地不存在的新比赛
    * - 支持失败重试机制
-   * 
+   *
    * 执行流程：
    * 1. 检查用户是否已生成死亡笔记
    * 2. 获取 API 最新比赛列表
@@ -241,7 +267,7 @@ export class PubgDeathNoteService {
    * 6. 更新生成状态
    * 7. 清理进度记录
    * 8. 清除缓存
-   * 
+   *
    * @param userId - PUBG 玩家 ID
    * @returns 更新结果，包含用户信息和处理统计
    * @throws Error 当用户未生成死亡笔记时抛出异常
@@ -260,20 +286,29 @@ export class PubgDeathNoteService {
     // 步骤 1：检查用户是否已生成死亡笔记
     const generation = await this.generationService.findByUserId(userId);
     if (!generation) {
-      throw new Error(`Death note not generated for user ${userId}. Please generate first before incremental update.`);
+      throw new Error(
+        `Death note not generated for user ${userId}. Please generate first before incremental update.`,
+      );
     }
 
     // 步骤 2：获取 API 最新比赛列表
     const matchIds = await this.matchService.getUserMatchHistory(userId);
 
     // 步骤 3：过滤出未处理的新比赛
-    const existingMatchIds = new Set(await this.userMatchService.findMatchIdsByUserId(userId));
-    const matchesToProcess = matchIds.filter(id => !existingMatchIds.has(id));
+    const existingMatchIds = new Set(
+      await this.userMatchService.findMatchIdsByUserId(userId),
+    );
+    const matchesToProcess = matchIds.filter((id) => !existingMatchIds.has(id));
 
-    this.logger.log(`Incremental update: ${matchesToProcess.length} new matches to process (out of ${matchIds.length} total)`);
+    this.logger.log(
+      `Incremental update: ${matchesToProcess.length} new matches to process (out of ${matchIds.length} total)`,
+    );
 
     // 步骤 4-5：处理新比赛并重试失败
-    const { processedCount } = await this.processMatchesWithRetry(userId, matchesToProcess);
+    const { processedCount } = await this.processMatchesWithRetry(
+      userId,
+      matchesToProcess,
+    );
 
     // 步骤 6-8：完成生成、清理进度、清除缓存
     const nickname = await this.finalizeAndCleanup(userId);
@@ -283,7 +318,9 @@ export class PubgDeathNoteService {
     // 其中 249MB 是检测器状态，870MB 是 V8 未归还的堆。
     this.matchService.releaseSnipingCaches();
 
-    this.logger.log(`Incremental update completed for user ${userId}. Processed ${processedCount} matches.`);
+    this.logger.log(
+      `Incremental update completed for user ${userId}. Processed ${processedCount} matches.`,
+    );
 
     return {
       userId,
@@ -296,13 +333,13 @@ export class PubgDeathNoteService {
 
   /**
    * 断点续传（服务启动时自动调用）
-   * 
+   *
    * 功能说明：
    * - 服务重启时自动恢复未完成的死亡笔记生成任务
    * - 从进度记录中恢复已处理的比赛列表
    * - 继续处理剩余的比赛
    * - 支持失败重试机制
-   * 
+   *
    * 执行流程：
    * 1. 获取进度记录
    * 2. 获取用户最新比赛列表
@@ -312,7 +349,7 @@ export class PubgDeathNoteService {
    * 6. 更新生成状态
    * 7. 清理进度记录
    * 8. 清除缓存
-   * 
+   *
    * @param userId - PUBG 玩家 ID
    * @returns 生成结果，包含用户信息和处理统计
    * @throws Error 当没有进度记录时抛出异常
@@ -337,9 +374,11 @@ export class PubgDeathNoteService {
     // 步骤 2：获取用户最新比赛列表
     const allMatches = await this.matchService.getUserMatchHistory(userId);
     const processedIds = new Set<string>(progress.processedMatches);
-    const remainingMatches = allMatches.filter(id => !processedIds.has(id));
+    const remainingMatches = allMatches.filter((id) => !processedIds.has(id));
 
-    this.logger.log(`Resuming user ${userId}: ${remainingMatches.length} matches remaining (out of ${allMatches.length} total)`);
+    this.logger.log(
+      `Resuming user ${userId}: ${remainingMatches.length} matches remaining (out of ${allMatches.length} total)`,
+    );
 
     // 步骤 3-4：处理剩余比赛并重试失败（从断点恢复）
     const { processedCount } = await this.processMatchesWithRetry(
@@ -355,13 +394,23 @@ export class PubgDeathNoteService {
     const generation = await this.generationService.findByUserId(userId);
 
     if (!generation) {
-      this.logger.warn(`DeathNoteGeneration record for user ${userId} was deleted during processing, skipping final update`);
-      return { userId, nickname: '', isGenerated: false, totalMatches: allMatches.length, processedMatches: 0 };
+      this.logger.warn(
+        `DeathNoteGeneration record for user ${userId} was deleted during processing, skipping final update`,
+      );
+      return {
+        userId,
+        nickname: '',
+        isGenerated: false,
+        totalMatches: allMatches.length,
+        processedMatches: 0,
+      };
     }
 
     const nickname = await this.finalizeAndCleanup(userId);
 
-    this.logger.log(`Death note generation resumed and completed for user ${userId}. Processed ${processedCount} matches.`);
+    this.logger.log(
+      `Death note generation resumed and completed for user ${userId}. Processed ${processedCount} matches.`,
+    );
 
     return {
       userId,
@@ -417,7 +466,9 @@ export class PubgDeathNoteService {
       }
       userId = info.id;
       source = 'api';
-      this.logger.log(`[新建] ${name} 本地无记录，API 反查得到 ${userId}，已写入 users 表`);
+      this.logger.log(
+        `[新建] ${name} 本地无记录，API 反查得到 ${userId}，已写入 users 表`,
+      );
     }
 
     // ③ 建/复用 generation 记录（不碰任何比赛数据）
@@ -429,7 +480,9 @@ export class PubgDeathNoteService {
       await this.generationService.create(userId, { isGenerated: false });
     }
 
-    this.logger.log(`[新建] ${name} → ${userId}（来源 ${source}，仅建记录，未拉数据）`);
+    this.logger.log(
+      `[新建] ${name} → ${userId}（来源 ${source}，仅建记录，未拉数据）`,
+    );
     return { userId, nickname: name, source };
   }
 
@@ -504,11 +557,11 @@ export class PubgDeathNoteService {
 
   /**
    * 处理比赛列表并重试失败的比赛
-   * 
+   *
    * 功能说明：
    * - 封装 processMatchList + retryFailedMatches 的通用流程
    * - 返回处理结果统计
-   * 
+   *
    * @param userId - 用户 ID
    * @param matchIds - 待处理的比赛 ID 列表
    * @param forceReparse - 是否强制重新解析
@@ -528,7 +581,14 @@ export class PubgDeathNoteService {
     const failedMatches: FailedMatch[] = [...initialFailedMatches];
 
     // 处理比赛列表
-    await this.processMatchList(userId, matchIds, failedMatches, initialProcessedIds, initialProcessedCount, forceReparse);
+    await this.processMatchList(
+      userId,
+      matchIds,
+      failedMatches,
+      initialProcessedIds,
+      initialProcessedCount,
+      forceReparse,
+    );
 
     // 重试失败的比赛
     getCurrentTaskContext()?.checkCancelled();
@@ -539,19 +599,22 @@ export class PubgDeathNoteService {
     }
 
     // 计算成功处理数量
-    const successfullyProcessed = matchIds.length + (initialProcessedCount ?? 0)
-      - failedMatches.filter(m => m.retryCount >= DEATH_NOTE.MAX_RETRY_COUNT).length;
+    const successfullyProcessed =
+      matchIds.length +
+      (initialProcessedCount ?? 0) -
+      failedMatches.filter((m) => m.retryCount >= DEATH_NOTE.MAX_RETRY_COUNT)
+        .length;
 
     return { processedCount: successfullyProcessed };
   }
 
   /**
    * 完成生成并清理
-   * 
+   *
    * 功能说明：
    * - 封装 finalizeGeneration + cleanupProgress + invalidateDeathNoteCache 的通用流程
    * - 返回用户昵称
-   * 
+   *
    * @param userId - 用户 ID
    * @returns 用户昵称
    */
@@ -563,18 +626,18 @@ export class PubgDeathNoteService {
 
   /**
    * 处理比赛列表
-   * 
+   *
    * 功能说明：
    * - 遍历比赛 ID 列表，逐个处理比赛
    * - 实时更新任务进度（百分比）
    * - 定期保存进度记录（用于断点续传）
    * - 收集失败的比赛信息（用于后续重试）
-   * 
+   *
    * 进度计算逻辑：
    * - processedCount 记录已尝试处理的比赛数量（无论成功或失败）
    * - 进度百分比 = (已尝试数 / 总数) × 100%
    * - 这样确保即使所有比赛都失败，进度也能达到 100%
-   * 
+   *
    * 参数说明：
    * @param userId - 用户 ID
    * @param matchIds - 待处理的比赛 ID 列表
@@ -628,7 +691,12 @@ export class PubgDeathNoteService {
           processedCount++;
           if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
             await this.progressService.saveProgress(
-              userId, taskId, processedIds, processedCount, failedMatches, totalMatches,
+              userId,
+              taskId,
+              processedIds,
+              processedCount,
+              failedMatches,
+              totalMatches,
             );
           }
           return { status: 'done' as const };
@@ -636,9 +704,14 @@ export class PubgDeathNoteService {
           // 取消异常必须抛出（TaskRunner 会中断），其余计入失败
           if (isTaskCancelled(error)) throw error;
 
-          const errorMessage = error instanceof Error ? error.message : String(error);
+          const errorMessage =
+            error instanceof Error ? error.message : String(error);
           this.logger.error(`Error processing match ${item.key}:`, error);
-          failedMatches.push({ matchId: item.key, error: errorMessage, retryCount: 0 });
+          failedMatches.push({
+            matchId: item.key,
+            error: errorMessage,
+            retryCount: 0,
+          });
           processedCount++;
           return { status: 'failed' as const, error: errorMessage };
         }
@@ -647,11 +720,17 @@ export class PubgDeathNoteService {
     );
 
     // 收尾：最后不足一批的也要清理一次
-    if (sinceBatch > 0) await this.onBatchBoundary(processedCount, totalMatches);
+    if (sinceBatch > 0)
+      await this.onBatchBoundary(processedCount, totalMatches);
 
     // 存一次最终进度（无论成功失败，续跑时都能知道停在哪）
     await this.progressService.saveProgress(
-      userId, taskId, processedIds, processedCount, failedMatches, totalMatches,
+      userId,
+      taskId,
+      processedIds,
+      processedCount,
+      failedMatches,
+      totalMatches,
     );
   }
 
@@ -662,11 +741,16 @@ export class PubgDeathNoteService {
    * 实测 27 场后 RSS 达 2214MB；每 10 场回收可把峰值压到单批规模，
    * 顺带降低 PUBG API 限流（60 次/分钟，每场 2 个请求）的风险。
    */
-  private async onBatchBoundary(processedCount: number, totalMatches: number): Promise<void> {
+  private async onBatchBoundary(
+    processedCount: number,
+    totalMatches: number,
+  ): Promise<void> {
     try {
       this.matchService.releaseSnipingCaches();
     } catch (e) {
-      this.logger.warn(`批处理释放缓存失败（不影响任务）：${(e as Error)?.message ?? e}`);
+      this.logger.warn(
+        `批处理释放缓存失败（不影响任务）：${(e as Error)?.message ?? e}`,
+      );
     }
     this.logger.log(
       `[批处理] 已完成 ${processedCount}/${totalMatches} 场，释放内存并暂停 ${DEATH_NOTE.BATCH_COOLDOWN_MS / 1000}s`,
@@ -680,13 +764,19 @@ export class PubgDeathNoteService {
    * @param matchId 比赛 ID
    * @param forceReparse 是否强制重新拉取并解析（忽略本地缓存）
    */
-  private async processSingleMatch(userId: string, matchId: string, forceReparse = false): Promise<void> {
+  private async processSingleMatch(
+    userId: string,
+    matchId: string,
+    forceReparse = false,
+  ): Promise<void> {
     const matchExists = await this.matchService.existsInDatabase(matchId);
     let matchData: MatchDataResult;
 
     if (!matchExists || forceReparse) {
       if (forceReparse) {
-        this.logger.log(`Force reprocessing match ${matchId}, fetching fresh data from API...`);
+        this.logger.log(
+          `Force reprocessing match ${matchId}, fetching fresh data from API...`,
+        );
       } else {
         this.logger.log(`Match ${matchId} not found, fetching from API...`);
       }
@@ -702,8 +792,16 @@ export class PubgDeathNoteService {
     // ⚠️ userMatch 必须在分析之前建好：
     //    markAnalyzed 靠它定位行，建晚了标记会落空（前端永远显示"未解析"）
     const participants = this.matchService.extractParticipants(matchData);
-    const participantInfo = participants.get(userId) || { ranking: 0, won: false };
-    await this.userMatchService.upsert(userId, matchId, participantInfo.ranking, participantInfo.won);
+    const participantInfo = participants.get(userId) || {
+      ranking: 0,
+      won: false,
+    };
+    await this.userMatchService.upsert(
+      userId,
+      matchId,
+      participantInfo.ranking,
+      participantInfo.won,
+    );
 
     // 统一收尾：击杀先落库，再跑分析（顺序由 finalizeMatchProcessing 保证）
     await this.matchService.finalizeMatchProcessing(matchId, matchData);
@@ -712,8 +810,13 @@ export class PubgDeathNoteService {
   /**
    * 重试失败的比赛
    */
-  private async retryFailedMatches(userId: string, failedMatches: FailedMatch[]): Promise<void> {
-    const matchesToRetry = failedMatches.filter(m => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT);
+  private async retryFailedMatches(
+    userId: string,
+    failedMatches: FailedMatch[],
+  ): Promise<void> {
+    const matchesToRetry = failedMatches.filter(
+      (m) => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT,
+    );
 
     if (matchesToRetry.length === 0) {
       this.logger.log(`No failed matches to retry (all exceeded max retries)`);
@@ -721,7 +824,9 @@ export class PubgDeathNoteService {
     }
 
     const currentAttempt = (matchesToRetry[0]?.retryCount ?? 0) + 1;
-    this.logger.log(`Retrying ${matchesToRetry.length} failed matches (attempt ${currentAttempt}/${DEATH_NOTE.MAX_RETRY_COUNT})`);
+    this.logger.log(
+      `Retrying ${matchesToRetry.length} failed matches (attempt ${currentAttempt}/${DEATH_NOTE.MAX_RETRY_COUNT})`,
+    );
 
     for (const failedMatch of matchesToRetry) {
       getCurrentTaskContext()?.checkCancelled();
@@ -733,16 +838,24 @@ export class PubgDeathNoteService {
       } catch (error) {
         if (isTaskCancelled(error)) throw error;
 
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Retry failed for match ${failedMatch.matchId}:`, error);
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        this.logger.error(
+          `Retry failed for match ${failedMatch.matchId}:`,
+          error,
+        );
         failedMatch.retryCount++;
         failedMatch.error = errorMessage;
       }
     }
 
-    const stillFailed = failedMatches.filter(m => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT && m.error);
+    const stillFailed = failedMatches.filter(
+      (m) => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT && m.error,
+    );
     if (stillFailed.length > 0) {
-      this.logger.warn(`${stillFailed.length} matches still failed after retry: ${stillFailed.map(m => m.matchId).join(', ')}`);
+      this.logger.warn(
+        `${stillFailed.length} matches still failed after retry: ${stillFailed.map((m) => m.matchId).join(', ')}`,
+      );
     }
   }
 
@@ -780,8 +893,11 @@ export class PubgDeathNoteService {
     try {
       await this.taskService.updateProgress(taskId, progress, detail);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Error updating task progress for ${taskId}: ${errorMessage}`);
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Error updating task progress for ${taskId}: ${errorMessage}`,
+      );
     }
   }
 
@@ -796,8 +912,11 @@ export class PubgDeathNoteService {
     try {
       await this.generationService.updateIsGenerated(userId, true);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`DeathNoteGeneration record for user ${userId} was deleted during processing, skipping final update: ${errorMessage}`);
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `DeathNoteGeneration record for user ${userId} was deleted during processing, skipping final update: ${errorMessage}`,
+      );
     }
   }
 
@@ -806,7 +925,9 @@ export class PubgDeathNoteService {
    * @param matchCount 比赛数量
    * @returns 预估用时（毫秒）
    */
-  private async calculateEstimatedDuration(matchCount: number): Promise<number> {
+  private async calculateEstimatedDuration(
+    matchCount: number,
+  ): Promise<number> {
     const tasks = await this.taskService.getCompletedDeathNoteTasks();
 
     if (tasks.length === 0) {
@@ -827,7 +948,8 @@ export class PubgDeathNoteService {
       }
     }
 
-    const avgTimePerMatch = totalMatches > 0 ? totalDuration / totalMatches : 5000;
+    const avgTimePerMatch =
+      totalMatches > 0 ? totalDuration / totalMatches : 5000;
     return avgTimePerMatch * matchCount;
   }
 
@@ -843,5 +965,4 @@ export class PubgDeathNoteService {
       return null;
     }
   }
-
 }

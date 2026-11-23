@@ -1,4 +1,12 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'fs';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  writeFileSync,
+} from 'fs';
 import { readFile } from 'fs/promises';
 import { gzipSync, gunzipSync, gunzip } from 'zlib';
 import { promisify } from 'util';
@@ -81,7 +89,8 @@ export function writeTelemetryFile(
 export function readTelemetryFile(filePath: string): unknown[] {
   const target = resolveTelemetryFile(filePath) ?? filePath;
   const buf = readFileSync(target);
-  const isGz = buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
+  const isGz =
+    buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
   const text = (isGz ? gunzipSync(buf) : buf).toString('utf-8');
   return JSON.parse(text) as unknown[];
 }
@@ -131,10 +140,13 @@ export function readTelemetryFile(filePath: string): unknown[] {
  * 所以它**刻意保持纯主线程实现**：不引用 worker 池，避免
  * 「Service 调工具函数、工具函数又调回 worker」的递归。
  */
-export async function readTelemetryFileAsync(filePath: string): Promise<unknown[]> {
+export async function readTelemetryFileAsync(
+  filePath: string,
+): Promise<unknown[]> {
   const target = resolveTelemetryFile(filePath) ?? filePath;
   const buf = await readFile(target);
-  const isGz = buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
+  const isGz =
+    buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
   const raw = isGz ? await gunzipAsync(buf) : buf;
   return JSON.parse(raw.toString('utf-8')) as unknown[];
 }

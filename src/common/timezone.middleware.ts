@@ -29,7 +29,8 @@ export function timezoneMiddleware(req: any, res: any, next: any): void {
   let tz: string | null = null;
   if (raw) {
     try {
-      tz = new Intl.DateTimeFormat('sv-SE', { timeZone: raw }).resolvedOptions().timeZone;
+      tz = new Intl.DateTimeFormat('sv-SE', { timeZone: raw }).resolvedOptions()
+        .timeZone;
     } catch {
       // 非法时区：当作没传，回退到服务端配置
       tz = null;

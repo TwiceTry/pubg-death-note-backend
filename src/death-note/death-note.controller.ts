@@ -12,7 +12,10 @@ import {
 import { DeathNoteService } from './death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { DEATH_NOTE } from '../constants';
-import { validateNickname, validatePaginationParams } from '../common/validation.utils';
+import {
+  validateNickname,
+  validatePaginationParams,
+} from '../common/validation.utils';
 import { GameDataI18nService } from '../game-data-i18n/game-data-i18n.service';
 
 @Controller('death-note')
@@ -63,16 +66,28 @@ export class DeathNoteController {
     try {
       validateNickname(nickname);
       validateNickname(victimNickname);
-      
-      const result = await this.deathNoteService.getVictimKillHistory(nickname, victimNickname);
-      
+
+      const result = await this.deathNoteService.getVictimKillHistory(
+        nickname,
+        victimNickname,
+      );
+
       if (result.killDetails.length === 0) {
-        return this.successResponse(result, `${nickname} has never killed ${victimNickname}`);
+        return this.successResponse(
+          result,
+          `${nickname} has never killed ${victimNickname}`,
+        );
       }
-      
-      return this.successResponse(result, `${nickname} has killed ${victimNickname} ${result.killDetails.length} time(s)`);
+
+      return this.successResponse(
+        result,
+        `${nickname} has killed ${victimNickname} ${result.killDetails.length} time(s)`,
+      );
     } catch (error) {
-      this.logger.error(`Error getting victim kill history for ${nickname} -> ${victimNickname}:`, error);
+      this.logger.error(
+        `Error getting victim kill history for ${nickname} -> ${victimNickname}:`,
+        error,
+      );
       throw new HttpException(
         error.message || 'Failed to get victim kill history',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -92,16 +107,28 @@ export class DeathNoteController {
     try {
       validateNickname(nickname);
       validateNickname(killerNickname);
-      
-      const result = await this.deathNoteService.getKilledByHistory(nickname, killerNickname);
-      
+
+      const result = await this.deathNoteService.getKilledByHistory(
+        nickname,
+        killerNickname,
+      );
+
       if (result.killDetails.length === 0) {
-        return this.successResponse(result, `${killerNickname} has never killed ${nickname}`);
+        return this.successResponse(
+          result,
+          `${killerNickname} has never killed ${nickname}`,
+        );
       }
-      
-      return this.successResponse(result, `${killerNickname} has killed ${nickname} ${result.killDetails.length} time(s)`);
+
+      return this.successResponse(
+        result,
+        `${killerNickname} has killed ${nickname} ${result.killDetails.length} time(s)`,
+      );
     } catch (error) {
-      this.logger.error(`Error getting killed by history for ${nickname} <- ${killerNickname}:`, error);
+      this.logger.error(
+        `Error getting killed by history for ${nickname} <- ${killerNickname}:`,
+        error,
+      );
       throw new HttpException(
         error.message || 'Failed to get killed by history',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -120,7 +147,10 @@ export class DeathNoteController {
       const result = await this.deathNoteService.getAvailableDates(nickname);
       return this.successResponse(result);
     } catch (error) {
-      this.logger.error(`Error getting available dates for ${nickname}:`, error);
+      this.logger.error(
+        `Error getting available dates for ${nickname}:`,
+        error,
+      );
       throw new HttpException(
         error.message || 'Failed to get available dates',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -139,7 +169,10 @@ export class DeathNoteController {
   ) {
     try {
       validateNickname(nickname);
-      const result = await this.deathNoteService.getSniperList(nickname, target);
+      const result = await this.deathNoteService.getSniperList(
+        nickname,
+        target,
+      );
       return this.successResponse(result);
     } catch (error) {
       this.logger.error(`Error getting sniper list for ${nickname}:`, error);
@@ -170,7 +203,10 @@ export class DeathNoteController {
     @Param('matchId') matchId: string,
   ) {
     validateNickname(nickname);
-    const data = await this.deathNoteService.getMatchKillDetails(nickname, matchId);
+    const data = await this.deathNoteService.getMatchKillDetails(
+      nickname,
+      matchId,
+    );
     return this.successResponse(data);
   }
 
@@ -188,11 +224,14 @@ export class DeathNoteController {
   ) {
     try {
       validateNickname(nickname);
-      
+
       if (date) {
         const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
         if (!dateRegex.test(date)) {
-          throw new HttpException('Invalid date format, use YYYY-MM-DD', HttpStatus.BAD_REQUEST);
+          throw new HttpException(
+            'Invalid date format, use YYYY-MM-DD',
+            HttpStatus.BAD_REQUEST,
+          );
         }
         // lifetime=1：KPI 按全部历史统计，与分页接口口径一致（列表仍只返回这一天）
         const result = await this.deathNoteService.getDeathNoteByDate(
@@ -202,22 +241,39 @@ export class DeathNoteController {
         );
         return this.successResponse(result);
       }
-      
+
       if (startDate && endDate) {
         const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
         if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
-          throw new HttpException('Invalid date format, use YYYY-MM-DD', HttpStatus.BAD_REQUEST);
+          throw new HttpException(
+            'Invalid date format, use YYYY-MM-DD',
+            HttpStatus.BAD_REQUEST,
+          );
         }
-        const result = await this.deathNoteService.getDeathNoteByDateRange(nickname, startDate, endDate);
+        const result = await this.deathNoteService.getDeathNoteByDateRange(
+          nickname,
+          startDate,
+          endDate,
+        );
         return this.successResponse(result);
       }
-      
-      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(page, limit ?? pageSizeLegacy);
-      
-      const result = await this.deathNoteService.getDeathNotePaginated(nickname, pageNum, pageSizeNum);
+
+      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(
+        page,
+        limit ?? pageSizeLegacy,
+      );
+
+      const result = await this.deathNoteService.getDeathNotePaginated(
+        nickname,
+        pageNum,
+        pageSizeNum,
+      );
       return this.successResponse(result);
     } catch (error) {
-      this.logger.error(`Error getting death note matches for ${nickname}:`, error);
+      this.logger.error(
+        `Error getting death note matches for ${nickname}:`,
+        error,
+      );
       throw new HttpException(
         error.message || 'Failed to get death note matches',
         HttpStatus.INTERNAL_SERVER_ERROR,

@@ -1,5 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { resolveTelemetryFile, readTelemetryFileAsync } from '../common/telemetry-io';
+import {
+  resolveTelemetryFile,
+  readTelemetryFileAsync,
+} from '../common/telemetry-io';
 import { TelemetryWorkerPool } from './telemetry-worker-pool.service';
 
 /** 一次读取的结果与元信息 */
@@ -74,7 +77,13 @@ export class TelemetryReaderService {
 
   /** 池状态 + 降级计数，给管理端/健康检查用 */
   get stats(): {
-    pool: { size: number; alive: number; idle: number; waiting: number; inflight: number };
+    pool: {
+      size: number;
+      alive: number;
+      idle: number;
+      waiting: number;
+      inflight: number;
+    };
     fallbacks: number;
   } {
     return { pool: this.pool.stats, fallbacks: this.fallbackCount };
@@ -141,7 +150,9 @@ export class TelemetryReaderService {
     const windowSize = Math.max(1, this.pool.stats.size * 2);
 
     // 在飞的任务：(索引, Promise)
-    const inflight: Array<Promise<{ filePath: string; result: TelemetryReadResult }>> = [];
+    const inflight: Array<
+      Promise<{ filePath: string; result: TelemetryReadResult }>
+    > = [];
     let next = 0;
 
     const launch = (index: number) => {

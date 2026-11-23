@@ -1,4 +1,11 @@
-import { BadRequestException, Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { SnipingService } from './sniping.service';
 
 /**
@@ -109,9 +116,7 @@ export class SnipingController {
     // page 优先，没传 page 时退回 offset。
     const pageNum = Number(page);
     const offsetNum =
-      pageNum > 0
-        ? (pageNum - 1) * pageSize
-        : Math.max(Number(offset) || 0, 0);
+      pageNum > 0 ? (pageNum - 1) * pageSize : Math.max(Number(offset) || 0, 0);
     const [rows, total] = await Promise.all([
       this.sniping.matchSummaries(
         target.id,
@@ -122,14 +127,20 @@ export class SnipingController {
       ),
       // 范围内总场次：前端要靠它显示「共 N 场」，
       // 只用 rows.length 的话每页固定 100 条，切范围看不出变化。
-      this.sniping.matchSummaryCount(target.id, from || undefined, to || undefined),
+      this.sniping.matchSummaryCount(
+        target.id,
+        from || undefined,
+        to || undefined,
+      ),
     ]);
     return { nickname: target.nickname, items: rows, total };
   }
 
   /** 只取可疑 id 列表（死亡笔记列表打标用，比 board 轻得多） */
   @Get('nickname/:nickname/flagged-ids')
-  async flaggedIds(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+  async flaggedIds(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) return { ids: [] };
     return { ids: await this.sniping.flaggedIds(target.id) };
@@ -153,7 +164,10 @@ export class SnipingController {
 
   /** 单场明细：这一场谁盯你、谁跳同点、谁击杀（含距离/武器） */
   @Get('nickname/:nickname/match/:matchId')
-  async matchDetail(@Param('nickname') nickname: string, @Param('matchId') matchId: string) {
+  async matchDetail(
+    @Param('nickname') nickname: string,
+    @Param('matchId') matchId: string,
+  ) {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) return { found: false };
     const detail = await this.sniping.matchDetail(target.id, matchId);
@@ -184,7 +198,10 @@ export class SnipingController {
 
   /** 单个嫌疑人详情 */
   @Get('nickname/:nickname/suspect/:suspect')
-  async suspect(@Param('nickname') nickname: string, @Param('suspect') suspect: string) {
+  async suspect(
+    @Param('nickname') nickname: string,
+    @Param('suspect') suspect: string,
+  ) {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) throw new NotFoundException('该玩家还没有狙击分析数据');
     const row = await this.sniping.findSuspect(target.id, suspect);
@@ -203,17 +220,25 @@ export class SnipingController {
     if (!target) throw new NotFoundException('该玩家还没有狙击分析数据');
     const row = await this.sniping.findSuspect(target.id, suspect);
     if (!row) throw new NotFoundException('未找到该嫌疑人');
-    const rows = await this.sniping.evidence(target.id, row.suspectUserId, Math.min(Number(limit) || 200, 500));
+    const rows = await this.sniping.evidence(
+      target.id,
+      row.suspectUserId,
+      Math.min(Number(limit) || 200, 500),
+    );
     return { suspect: row.nickname, items: rows };
   }
 
   /** 档位变更流 */
   @Get('nickname/:nickname/transitions')
-  async transitions(@Param('nickname') nickname: string, @Query('days') days?: string) {
+  async transitions(
+    @Param('nickname') nickname: string,
+    @Query('days') days?: string,
+  ) {
     const target = await this.sniping.findTargetByNickname(nickname);
     if (!target) return { nickname, items: [] };
     const d = Number(days);
-    if (days && (Number.isNaN(d) || d <= 0 || d > 90)) throw new BadRequestException('days 需为 1~90');
+    if (days && (Number.isNaN(d) || d <= 0 || d > 90))
+      throw new BadRequestException('days 需为 1~90');
     const rows = await this.sniping.transitions(target.id, d || 7);
     return { nickname: target.nickname, items: rows };
   }

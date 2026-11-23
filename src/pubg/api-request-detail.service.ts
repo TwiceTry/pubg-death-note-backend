@@ -63,7 +63,9 @@ export class ApiRequestDetailService {
       responseTime,
       success,
       error: error ? String(error) : undefined,
-      responseData: responseData ? String(responseData).slice(0, 200) : undefined,
+      responseData: responseData
+        ? String(responseData).slice(0, 200)
+        : undefined,
     });
     this.push({
       id: this.nextId++,
@@ -76,7 +78,9 @@ export class ApiRequestDetailService {
       success,
       error: error ? String(error).slice(0, 500) : undefined,
       // 明细只需要「大概是哪类数据」，200 字符足够辨认
-      responseData: responseData ? String(responseData).slice(0, 200) : undefined,
+      responseData: responseData
+        ? String(responseData).slice(0, 200)
+        : undefined,
       endpoint,
     });
   }
@@ -87,7 +91,10 @@ export class ApiRequestDetailService {
   }
 
   /** 按端点筛选 */
-  async getRequestsByEndpoint(endpoint: string, limit = 50): Promise<ApiRequestRecord[]> {
+  async getRequestsByEndpoint(
+    endpoint: string,
+    limit = 50,
+  ): Promise<ApiRequestRecord[]> {
     return this.reverse()
       .filter((r) => r.endpoint === endpoint)
       .slice(0, limit);
@@ -116,7 +123,11 @@ export class ApiRequestDetailService {
   get memoryUsageBytes(): number {
     let n = 0;
     for (const r of this.ring) {
-      n += r.url.length + (r.error?.length ?? 0) + (r.responseData?.length ?? 0) + 240;
+      n +=
+        r.url.length +
+        (r.error?.length ?? 0) +
+        (r.responseData?.length ?? 0) +
+        240;
     }
     return n;
   }

@@ -84,7 +84,9 @@ export class TaskScheduler {
     }
 
     // 池满：登记等待，等前一个释放时把槽位直接转交给我
-    this.logger.log(`[调度] ${resource} 池已满（${current}/${limit}），排队等待`);
+    this.logger.log(
+      `[调度] ${resource} 池已满（${current}/${limit}），排队等待`,
+    );
     return new Promise<() => void>((resolve) => {
       const queue = this.waiters.get(resource) ?? [];
       queue.push(() => resolve(this.makeReleaser(resource)));
@@ -93,8 +95,14 @@ export class TaskScheduler {
   }
 
   /** 某个池当前占用数（给管理端看） */
-  snapshot(): Record<TaskResource, { running: number; limit: number; waiting: number }> {
-    const out = {} as Record<TaskResource, { running: number; limit: number; waiting: number }>;
+  snapshot(): Record<
+    TaskResource,
+    { running: number; limit: number; waiting: number }
+  > {
+    const out = {} as Record<
+      TaskResource,
+      { running: number; limit: number; waiting: number }
+    >;
     for (const r of Object.keys(this.limits) as TaskResource[]) {
       out[r] = {
         running: this.running.get(r) ?? 0,
@@ -138,7 +146,10 @@ export class TaskScheduler {
         next(); // 槽位所有权转移，计数保持不变
         return;
       }
-      this.running.set(resource, Math.max(0, (this.running.get(resource) ?? 1) - 1));
+      this.running.set(
+        resource,
+        Math.max(0, (this.running.get(resource) ?? 1) - 1),
+      );
     };
   }
 }

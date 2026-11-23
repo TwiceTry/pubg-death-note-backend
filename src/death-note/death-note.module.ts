@@ -11,12 +11,7 @@ import { TaskModule } from '../task/task.module';
 import { GameDataI18nModule } from '../game-data-i18n/game-data-i18n.module';
 
 @Module({
-  imports: [
-    PrismaModule,
-    PubgModule,
-    TaskModule,
-    GameDataI18nModule,
-  ],
+  imports: [PrismaModule, PubgModule, TaskModule, GameDataI18nModule],
   controllers: [DeathNoteController],
   providers: [DeathNoteService],
   exports: [DeathNoteService],

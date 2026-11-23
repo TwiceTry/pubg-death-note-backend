@@ -51,7 +51,9 @@ export class ApiMonitorController {
     const items = this.pubgApi.getKeySnapshot();
     return {
       total: items.length,
-      available: items.filter((k) => !k.disabled && k.cooldownMs === 0 && k.remaining > 0).length,
+      available: items.filter(
+        (k) => !k.disabled && k.cooldownMs === 0 && k.remaining > 0,
+      ).length,
       items,
     };
   }
@@ -63,7 +65,9 @@ export class ApiMonitorController {
    * 它们由部署配置决定（重启就会出现），所以从接口加的只会是 manual 来源。
    */
   @Post('keys')
-  async addKey(@Body() body: { token?: string; label?: string }): Promise<Record<string, any>> {
+  async addKey(
+    @Body() body: { token?: string; label?: string },
+  ): Promise<Record<string, any>> {
     const token = (body?.token || '').trim();
     if (!token) {
       throw new BadRequestException('token 不能为空');
@@ -71,7 +75,9 @@ export class ApiMonitorController {
     // PUBG API key 是 JWT，形如 eyJ0eXAiOiJKV1Qi....；这里只做最基本的形式检查，
     // 真正的有效性由「能不能调通 API」决定（添加后第一次请求就会反映在 stats 里）。
     if (token.length < 20 || !token.startsWith('eyJ')) {
-      throw new BadRequestException('token 格式不对，PUBG API key 是以 eyJ 开头的 JWT');
+      throw new BadRequestException(
+        'token 格式不对，PUBG API key 是以 eyJ 开头的 JWT',
+      );
     }
     const r = await this.pubgApi.addRuntimeKey(token, body?.label ?? null);
     return { id: r.id, message: '已添加' };
@@ -93,7 +99,9 @@ export class ApiMonitorController {
 
   /** 删除（只能删管理端添加的；env 的 key 不在库里） */
   @Delete('keys/:id')
-  async deleteKey(@Param('id', ParseIntPipe) id: number): Promise<Record<string, any>> {
+  async deleteKey(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<Record<string, any>> {
     const ok = await this.pubgApi.removeRuntimeKey(id);
     if (!ok) throw new NotFoundException('key 不存在');
     return { id, deleted: true };
@@ -139,7 +147,8 @@ export class ApiMonitorController {
     const n = Math.min(Number(limit) || 100, 500);
     let rows;
     if (failed === '1') rows = await this.detailService.getFailedRequests(n);
-    else if (endpoint) rows = await this.detailService.getRequestsByEndpoint(endpoint, n);
+    else if (endpoint)
+      rows = await this.detailService.getRequestsByEndpoint(endpoint, n);
     else rows = await this.detailService.getRecentRequests(n);
 
     // 统一列表字段名 items（原 rows）；success 由全局中间件统一加
@@ -153,7 +162,9 @@ export class ApiMonitorController {
 
   /** 端点聚合统计（DB 历史 + 内存未落库部分） */
   @Get('stats')
-  async stats(@Query('endpoint') endpoint?: string): Promise<Record<string, any>> {
+  async stats(
+    @Query('endpoint') endpoint?: string,
+  ): Promise<Record<string, any>> {
     const data = await this.statsService.getStats(endpoint);
     // 原来是 { success, data: [...] }（data 是裸数组），改为 items
     return { items: data };

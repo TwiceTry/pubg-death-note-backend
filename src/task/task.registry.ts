@@ -26,7 +26,12 @@ export interface TaskCapability {
   /** 同一类型是否互斥（两个「重解析全部」同时跑没有意义） */
   exclusive?: boolean;
   /** 需要哪些参数（前端据此渲染输入框；目前只有 reparse_match 需要 matchId） */
-  params?: Array<{ name: string; label: string; required: boolean; placeholder?: string }>;
+  params?: Array<{
+    name: string;
+    label: string;
+    required: boolean;
+    placeholder?: string;
+  }>;
 }
 
 /**
@@ -112,7 +117,14 @@ const DEFAULT_CAPABILITIES: TaskCapability[] = [
     hint: '重跑一场比赛的遥测',
     resource: 'cpu',
     chunked: false,
-    params: [{ name: 'matchId', label: 'Match ID', required: true, placeholder: '输入 Match ID' }],
+    params: [
+      {
+        name: 'matchId',
+        label: 'Match ID',
+        required: true,
+        placeholder: '输入 Match ID',
+      },
+    ],
   },
   {
     type: 'reparse_kill_events',

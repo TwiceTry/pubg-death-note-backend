@@ -1,18 +1,40 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { gunzipSync, gzipSync } from 'zlib';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'fs';
 import { dirname, join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 import { TimeUtil } from '../common/time.util';
 import { OnlineDetector } from './core/online';
-import { loadSuspectStates, buildSaveSuspectStatesOps, buildSaveDetectorStatsOp, loadDetectorStats, isMatchIngested, markMatchIngested, clearSuspectStates, clearIngested } from './suspect-state.store';
+import {
+  loadSuspectStates,
+  buildSaveSuspectStatesOps,
+  buildSaveDetectorStatsOp,
+  loadDetectorStats,
+  isMatchIngested,
+  markMatchIngested,
+  clearSuspectStates,
+  clearIngested,
+} from './suspect-state.store';
 import type { SuspectSnapshot, OnlineState } from './core/online';
 import type { SprtConfig } from './core/sprt';
 import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
 import type { MatchSignals } from './core/types';
 import { computeCoAliveSpec } from './core/coalive';
-import { computeMatchContacts, p0Top1, postLlr, LLR_ALARM, LLR_WATCH } from './core/online';
+import {
+  computeMatchContacts,
+  p0Top1,
+  postLlr,
+  LLR_ALARM,
+  LLR_WATCH,
+} from './core/online';
 import type { MatchContact } from './core/online';
 import type { SpecSig } from './core/coalive';
 import { estimateSize } from '../common/cache.utils';
@@ -23,13 +45,23 @@ const DEFAULT_CFG: SprtConfig = { p0: 0.15, p1: 0.5, alpha: 0.005, beta: 0.1 };
 const NEAR_M = 100;
 
 /** 等级序，用于判断升降 */
-const RANK: Record<string, number> = { alarm: 3, watch: 2, prelim: 1, normal: 0 };
+const RANK: Record<string, number> = {
+  alarm: 3,
+  watch: 2,
+  prelim: 1,
+  normal: 0,
+};
 
 export interface IngestResult {
   processed: boolean;
   reason?: 'duplicate' | 'target-absent' | 'already-ingested';
   events: number;
-  transitions: Array<{ nickname: string; from: string; to: string; llr: number }>;
+  transitions: Array<{
+    nickname: string;
+    from: string;
+    to: string;
+    llr: number;
+  }>;
 }
 
 /**
@@ -201,10 +233,10 @@ export class SnipingService {
     try {
       if (!this.gcFn) {
         // 运行期打开 expose-gc，无需重启进程带 --expose-gc
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
+
         const v8 = require('v8');
         v8.setFlagsFromString('--expose-gc');
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
+
         this.gcFn = require('vm').runInNewContext('gc');
       }
       this.gcFn?.();
@@ -241,7 +273,9 @@ export class SnipingService {
     const removed: Record<string, number> = {};
 
     const [ev, su, tr] = await this.prisma.$transaction([
-      this.prisma.sniperMatchEvidence.deleteMany({ where: { suspect: { targetId } } }),
+      this.prisma.sniperMatchEvidence.deleteMany({
+        where: { suspect: { targetId } },
+      }),
       this.prisma.sniperSuspect.deleteMany({ where: { targetId } }),
       this.prisma.sniperTransition.deleteMany({ where: { targetId } }),
     ]);
@@ -252,7 +286,9 @@ export class SnipingService {
     // 状态行 / 幂等集合 / 全局计数 / 遗留的 gz 文件，一起清干净
     await clearSuspectStates(this.prisma, targetId);
     await clearIngested(this.prisma, targetId);
-    await this.prisma.client.sniperDetectorStats.deleteMany({ where: { targetId } });
+    await this.prisma.client.sniperDetectorStats.deleteMany({
+      where: { targetId },
+    });
     this.removeStateFile(targetId);
     await this.prisma.sniperTarget.update({
       where: { id: targetId },
@@ -265,15 +301,23 @@ export class SnipingService {
   }
 
   /** 重建前把所有目标清理一遍，返回清掉的条数 */
-  async resetAllTargets(): Promise<{ targets: number; evidence: number; suspects: number }> {
-    const targets = await this.prisma.sniperTarget.findMany({ select: { id: true } });
+  async resetAllTargets(): Promise<{
+    targets: number;
+    evidence: number;
+    suspects: number;
+  }> {
+    const targets = await this.prisma.sniperTarget.findMany({
+      select: { id: true },
+    });
     let evidence = 0;
     let suspects = 0;
     for (const t of targets) {
       const beforeEv = await this.prisma.sniperMatchEvidence.count({
         where: { suspect: { targetId: t.id } },
       });
-      const beforeSu = await this.prisma.sniperSuspect.count({ where: { targetId: t.id } });
+      const beforeSu = await this.prisma.sniperSuspect.count({
+        where: { targetId: t.id },
+      });
       await this.resetTargetState(t.id);
       evidence += beforeEv;
       suspects += beforeSu;
@@ -324,7 +368,18 @@ export class SnipingService {
   async matchBadges(
     targetId: number,
     matchIds: string[],
-  ): Promise<Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }>> {
+  ): Promise<
+    Record<
+      string,
+      {
+        signals: number;
+        top1Count: number;
+        dropCount: number;
+        killCount: number;
+        alarmCount: number;
+      }
+    >
+  > {
     const out: Record<string, any> = {};
     const ids = (matchIds || []).filter(Boolean).slice(0, 200);
     if (!ids.length) return out;
@@ -340,36 +395,48 @@ export class SnipingService {
       // 注意：如果某 target 的 alarm 人数很多（上千），这个 IN 会变大 ——
       // 当前最大 32 个，安全。
       const w = { targetId, matchId: { in: batch } };
-      const [totalRows, top1Rows, dropRows, killRows, alarmRows] = await Promise.all([
-        this.prisma.client.sniperMatchEvidence.groupBy({
-          by: ['matchId'], where: w, _count: { _all: true },
-        }),
-        this.prisma.client.sniperMatchEvidence.groupBy({
-          by: ['matchId'], where: { ...w, top1: true }, _count: { _all: true },
-        }),
-        this.prisma.client.sniperMatchEvidence.groupBy({
-          by: ['matchId'], where: { ...w, dropOverlap: true }, _count: { _all: true },
-        }),
-        this.prisma.client.sniperMatchEvidence.groupBy({
-          by: ['matchId'], where: { ...w, kill: true }, _count: { _all: true },
-        }),
-        this.alarmIdsOf(targetId).then((alarmIds) =>
-          alarmIds.length
-            ? this.prisma.client.sniperMatchEvidence.groupBy({
-                by: ['matchId'],
-                where: { ...w, suspectId: { in: alarmIds } },
-                _count: { _all: true },
-              })
-            : Promise.resolve([] as Array<{ matchId: string; _count: { _all: number } }>),
-        ),
-      ]);
-      const toMap = (rows: Array<{ matchId: string; _count: { _all: number } }>) =>
-        new Map(rows.map((r) => [r.matchId, r._count._all]));
+      const [totalRows, top1Rows, dropRows, killRows, alarmRows] =
+        await Promise.all([
+          this.prisma.client.sniperMatchEvidence.groupBy({
+            by: ['matchId'],
+            where: w,
+            _count: { _all: true },
+          }),
+          this.prisma.client.sniperMatchEvidence.groupBy({
+            by: ['matchId'],
+            where: { ...w, top1: true },
+            _count: { _all: true },
+          }),
+          this.prisma.client.sniperMatchEvidence.groupBy({
+            by: ['matchId'],
+            where: { ...w, dropOverlap: true },
+            _count: { _all: true },
+          }),
+          this.prisma.client.sniperMatchEvidence.groupBy({
+            by: ['matchId'],
+            where: { ...w, kill: true },
+            _count: { _all: true },
+          }),
+          this.alarmIdsOf(targetId).then((alarmIds) =>
+            alarmIds.length
+              ? this.prisma.client.sniperMatchEvidence.groupBy({
+                  by: ['matchId'],
+                  where: { ...w, suspectId: { in: alarmIds } },
+                  _count: { _all: true },
+                })
+              : Promise.resolve(
+                  [] as Array<{ matchId: string; _count: { _all: number } }>,
+                ),
+          ),
+        ]);
+      const toMap = (
+        rows: Array<{ matchId: string; _count: { _all: number } }>,
+      ) => new Map(rows.map((r) => [r.matchId, r._count._all]));
       const mTotal = toMap(totalRows);
       const mTop1 = toMap(top1Rows);
       const mDrop = toMap(dropRows);
       const mKill = toMap(killRows);
-      const mAlarm = toMap(alarmRows as any);
+      const mAlarm = toMap(alarmRows);
       for (const [matchId, signals] of mTotal) {
         out[matchId] = {
           signals,
@@ -392,7 +459,11 @@ export class SnipingService {
    *
    * 走 (targetId, playedAt) 索引，15 万行下约 20~50ms。
    */
-  async matchSummaryCount(targetId: number, from?: string, to?: string): Promise<number> {
+  async matchSummaryCount(
+    targetId: number,
+    from?: string,
+    to?: string,
+  ): Promise<number> {
     // 它和按场列表是同一个页面的两个请求，翻页时重复调用 —— 加缓存收益很大。
     // key 不含分页参数，所以翻 10 页也只算一次。
     const key = `mcnt|${this.time.timezone}|${targetId}|${from || ''}|${to || ''}`;
@@ -400,8 +471,12 @@ export class SnipingService {
     if (cached !== null) return cached;
 
     // from/to 是「用户那边的日期」，按请求时区换算（原写法是 UTC 边界）
-    const fromDate = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
-    const toDate = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
+    const fromDate = from
+      ? this.time.dayBounds(from).start
+      : new Date('2000-01-01T00:00:00.000Z');
+    const toDate = to
+      ? this.time.dayBounds(to).end
+      : new Date('2099-12-31T23:59:59.999Z');
 
     // 数「有多少场不同的比赛」。
     //
@@ -443,8 +518,12 @@ export class SnipingService {
     if (cached) return cached;
 
     // 按请求时区换算（原写法是 UTC 边界）
-    const fromDate = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
-    const toDateVal = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
+    const fromDate = from
+      ? this.time.dayBounds(from).start
+      : new Date('2000-01-01T00:00:00.000Z');
+    const toDateVal = to
+      ? this.time.dayBounds(to).end
+      : new Date('2099-12-31T23:59:59.999Z');
 
     // ---- 第一步：定位"最近的有接触场次" ----
     // 直接对全表 GROUP BY 会触发两次临时 B-tree（GROUP BY + ORDER BY），15 万行要 550ms。
@@ -584,7 +663,9 @@ export class SnipingService {
 
     // 按第一步的顺序（最近优先）重排
     const rank = new Map(ids.map((id: string, i: number) => [id, i]));
-    raw.sort((a, b) => (rank.get(a.matchId) ?? 999) - (rank.get(b.matchId) ?? 999));
+    raw.sort(
+      (a, b) => (rank.get(a.matchId) ?? 999) - (rank.get(b.matchId) ?? 999),
+    );
 
     // 第三步：批量查这些场的击杀/死亡
     //
@@ -628,7 +709,10 @@ export class SnipingService {
       mapName: r.mapName || null,
       gameMode: r.gameMode || null,
       matchType: r.matchType || null,
-      ranking: r.ranking === null || r.ranking === undefined ? null : Number(r.ranking),
+      ranking:
+        r.ranking === null || r.ranking === undefined
+          ? null
+          : Number(r.ranking),
       won: !!Number(r.won || 0),
       myKills: killBy.get(r.matchId)?.k ?? 0,
       myDeaths: killBy.get(r.matchId)?.d ?? 0,
@@ -648,7 +732,10 @@ export class SnipingService {
     return result;
   }
 
-  async matchDetail(targetId: number, matchId: string): Promise<Record<string, any> | null> {
+  async matchDetail(
+    targetId: number,
+    matchId: string,
+  ): Promise<Record<string, any> | null> {
     // 直接按 (targetId, matchId) 查，不要用 `suspect: { targetId }` 这种 relation 过滤。
     // 后者会让 SQLite 选错驱动表：先扫 13.2 万个 suspect，再逐个去 evidence 里
     // 按 (suspectId, matchId) 查找 —— 实测 309ms，而单场只有 34 行。
@@ -670,20 +757,40 @@ export class SnipingService {
         playedAt: true,
         // matches 要一起返回：前端卡片显示「累计同场 N 次」，
         // 用 specMatches（其中有贴近的）会和详情页的「同场 2 场（1 场贴近过）」矛盾。
-        suspect: { select: { nickname: true, level: true, llr: true, suspectUserId: true, specMatches: true, matches: true } },
+        suspect: {
+          select: {
+            nickname: true,
+            level: true,
+            llr: true,
+            suspectUserId: true,
+            specMatches: true,
+            matches: true,
+          },
+        },
       },
     });
     if (!rows.length) return null;
 
     // 击杀距离/武器在 killEvent 里（证据表没存）
-    const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
+    const target = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true },
+    });
     const kills = target
       ? await this.prisma.killEvent.findMany({
           where: { matchId, victimId: target.userId },
-          select: { killerId: true, weaponId: true, distance: true, isHeadshot: true },
+          select: {
+            killerId: true,
+            weaponId: true,
+            distance: true,
+            isHeadshot: true,
+          },
         })
       : [];
-    const killBy = new Map<string, { weapon: string; distM: number; headshot: boolean }>();
+    const killBy = new Map<
+      string,
+      { weapon: string; distM: number; headshot: boolean }
+    >();
     for (const k of kills) {
       if (!k.killerId) continue;
       killBy.set(k.killerId, {
@@ -720,7 +827,11 @@ export class SnipingService {
       }))
       .sort((a, b) => {
         // 排序：击杀 > 跟随 > 落点 > 伤害 > 贴身
-        const score = (x: any) => (x.kill ? 1000 : 0) + (x.top1 ? 100 : 0) + (x.dropOverlap ? 10 : 0) + x.damage / 100;
+        const score = (x: any) =>
+          (x.kill ? 1000 : 0) +
+          (x.top1 ? 100 : 0) +
+          (x.dropOverlap ? 10 : 0) +
+          x.damage / 100;
         return score(b) - score(a);
       });
 
@@ -739,14 +850,31 @@ export class SnipingService {
    * 实测 99% 的日期都是 100%，没有区分度。按档位收紧后分布才有梯度
    * （0%:31天 / 0-20%:36天 / 20-40%:45天 / 40-60%:23天 / 60-80%:6天）。
    */
-  async dailyRatio(targetId: number): Promise<Array<{ date: string; total: number; alarmMatches: number; watchMatches: number }>> {
+  async dailyRatio(targetId: number): Promise<
+    Array<{
+      date: string;
+      total: number;
+      alarmMatches: number;
+      watchMatches: number;
+    }>
+  > {
     // 这条要拉该玩家的全部对局（3400+ 行）+ 全部证据，实测 107ms，每次刷新页面都跑。
     // key 含时区：`dayOf` 用的是 `dayKey`，不同时区分出来的天不一样。
     const cacheKey = `dratio|${this.time.timezone}|${targetId}`;
-    const cached = this.readMatchCache<Array<{ date: string; total: number; alarmMatches: number; watchMatches: number }>>(cacheKey);
+    const cached = this.readMatchCache<
+      Array<{
+        date: string;
+        total: number;
+        alarmMatches: number;
+        watchMatches: number;
+      }>
+    >(cacheKey);
     if (cached) return cached;
 
-    const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
+    const target = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true },
+    });
     if (!target) return [];
 
     // 该玩家的全部对局 + 日期。
@@ -757,7 +885,10 @@ export class SnipingService {
       where: { userId: target.userId },
       select: { match: { select: { id: true, playedAt: true } } },
     });
-    const rows = userMatches.map((u) => ({ id: u.match.id, playedAt: u.match.playedAt }));
+    const rows = userMatches.map((u) => ({
+      id: u.match.id,
+      playedAt: u.match.playedAt,
+    }));
     if (!rows.length) return [];
     const mids = rows.map((r) => r.id);
     const dayOf = new Map<string, string>(
@@ -808,7 +939,12 @@ export class SnipingService {
     }
 
     const result = [...totalByDay.entries()]
-      .map(([date, total]) => ({ date, total, alarmMatches: alarmByDay.get(date) || 0, watchMatches: watchByDay.get(date) || 0 }))
+      .map(([date, total]) => ({
+        date,
+        total,
+        alarmMatches: alarmByDay.get(date) || 0,
+        watchMatches: watchByDay.get(date) || 0,
+      }))
       .sort((a, b) => (a.date < b.date ? 1 : -1));
 
     await this.setMatchCache(cacheKey, result);
@@ -948,7 +1084,12 @@ export class SnipingService {
     // 幂等：原来查 detector 内存里的 Set，现在查 sniper_ingested 表
     mark('isMatchIngested');
     if (await isMatchIngested(this.prisma, target.id, params.matchId)) {
-      return { processed: false, reason: 'already-ingested', events: 0, transitions: [] };
+      return {
+        processed: false,
+        reason: 'already-ingested',
+        events: 0,
+        transitions: [],
+      };
     }
 
     mark('extractSignals');
@@ -958,7 +1099,12 @@ export class SnipingService {
       new Set([params.userId]),
     );
     if (!signals.names.has(params.userId)) {
-      return { processed: false, reason: 'target-absent', events: 0, transitions: [] };
+      return {
+        processed: false,
+        reason: 'target-absent',
+        events: 0,
+        transitions: [],
+      };
     }
 
     // 共同存活期 + 接触：这是 O(P²) 的重计算，本方法内**只算一次**，
@@ -968,7 +1114,8 @@ export class SnipingService {
 
     // 本场"贴近过"的嫌疑人 → 用于取证据与算档位变化
     const contactPids = new Set<string>();
-    for (const [pid, v] of spec) if (pid !== params.userId && v.targetSec > 0) contactPids.add(pid);
+    for (const [pid, v] of spec)
+      if (pid !== params.userId && v.targetSec > 0) contactPids.add(pid);
     // 远距离击杀/伤害者也必须落库：他们可能从未贴近（targetSec=0），
     // 只从 spec 取会导致 suspects 表不更新、档位永远停在 normal（Light_Jett 119m 案例）。
     for (const [pid, c] of contacts) {
@@ -987,26 +1134,50 @@ export class SnipingService {
       : [];
     const prevLevel = new Map(prev.map((r) => [r.suspectUserId, r.level]));
     // 旧昵称：undefined 表示首次接触（要落一条历史），有值且不同表示改名
-    const prevNickname = new Map(prev.map((r) => [r.suspectUserId, r.nickname]));
+    const prevNickname = new Map(
+      prev.map((r) => [r.suspectUserId, r.nickname]),
+    );
 
     // 只把本场同场者装进检测器。ingest 内部对他们做 matches++ / 各类计数累积，
     // 涉及的永远是这批人（除了时段切换 —— 那里已改为惰性判断，不再全量遍历）。
-    const sameMatchPids = [...signals.names.keys()].filter((p) => p !== params.userId);
+    const sameMatchPids = [...signals.names.keys()].filter(
+      (p) => p !== params.userId,
+    );
     mark(`loadSuspectStates(${sameMatchPids.length})`);
-    const loaded = await loadSuspectStates(this.prisma, target.id, sameMatchPids);
+    const loaded = await loadSuspectStates(
+      this.prisma,
+      target.id,
+      sameMatchPids,
+    );
     det.state.suspects = Object.fromEntries(loaded);
 
     mark('det.ingest');
-    const events = det.ingest(signals, params.playedAt, params.matchId, { spec, contacts });
+    const events = det.ingest(signals, params.playedAt, params.matchId, {
+      spec,
+      contacts,
+    });
 
     // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
     // 必须落盘——否则重启后该场会被重复处理（幂等性依赖 ingested 集合持久化）。
     mark(`persist(suspects=${Object.keys(det.state.suspects).length})`);
-    const transitions = await this.persist(target.id, det, contactPids, prevLevel, prevNickname, params.playedAt);
+    const transitions = await this.persist(
+      target.id,
+      det,
+      contactPids,
+      prevLevel,
+      prevNickname,
+      params.playedAt,
+    );
 
     // 逐场证据（全量）：只记"贴近过"的人，字段足以离线复算
     mark('persistEvidence');
-    await this.persistEvidence(target.id, spec, contacts, params.matchId, params.playedAt);
+    await this.persistEvidence(
+      target.id,
+      spec,
+      contacts,
+      params.matchId,
+      params.playedAt,
+    );
 
     // 状态行已由 persist 写回，这里标记本场已处理并释放本场对象
     mark('markMatchIngested');
@@ -1061,8 +1232,16 @@ export class SnipingService {
         matches: s.matches ?? 0,
       };
       return this.prisma.sniperSuspect.upsert({
-        where: { targetId_suspectUserId: { targetId, suspectUserId: s.userId } },
-        create: { targetId, suspectUserId: s.userId, ...common, firstSeenAt: seen, lastSeenAt: seen },
+        where: {
+          targetId_suspectUserId: { targetId, suspectUserId: s.userId },
+        },
+        create: {
+          targetId,
+          suspectUserId: s.userId,
+          ...common,
+          firstSeenAt: seen,
+          lastSeenAt: seen,
+        },
         update: common,
         select: { id: true },
       });
@@ -1110,8 +1289,14 @@ export class SnipingService {
         );
       } else {
         // 单调：重放老比赛不能把时间戳改回去
-        const first = prevNick.firstSeenAt.getTime() < seen.getTime() ? prevNick.firstSeenAt : seen;
-        const last = prevNick.lastSeenAt.getTime() > seen.getTime() ? prevNick.lastSeenAt : seen;
+        const first =
+          prevNick.firstSeenAt.getTime() < seen.getTime()
+            ? prevNick.firstSeenAt
+            : seen;
+        const last =
+          prevNick.lastSeenAt.getTime() > seen.getTime()
+            ? prevNick.lastSeenAt
+            : seen;
         // 两个值都没变就不用写（重放整场时大部分是这种情况）
         if (
           first.getTime() !== prevNick.firstSeenAt.getTime() ||
@@ -1126,15 +1311,24 @@ export class SnipingService {
         }
       }
       // 按时间重算该 id 的当前昵称（两条 SQL，进同一个事务）
-      nicknameOps.push(...(await refreshCurrentNicknameOps(this.prisma.client, s.userId)));
+      nicknameOps.push(
+        ...(await refreshCurrentNicknameOps(this.prisma.client, s.userId)),
+      );
     }
 
     // 档位变更（只为真正变化的少数人生成写入操作）
-    const transOps: Array<ReturnType<typeof this.prisma.sniperTransition.create>> = [];
+    const transOps: Array<
+      ReturnType<typeof this.prisma.sniperTransition.create>
+    > = [];
     for (const s of touched) {
       const before = prevLevel.get(s.userId) ?? 'normal';
       if (before === s.level) continue;
-      transitions.push({ nickname: s.nickname, from: before, to: s.level, llr: s.llr });
+      transitions.push({
+        nickname: s.nickname,
+        from: before,
+        to: s.level,
+        llr: s.llr,
+      });
       transOps.push(
         this.prisma.sniperTransition.create({
           data: {
@@ -1153,7 +1347,10 @@ export class SnipingService {
     const stateOps = [
       this.prisma.sniperTarget.update({
         where: { id: targetId },
-        data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
+        data: {
+          processedMatches: det.state.processed,
+          lastIngestAt: new Date(),
+        },
       }),
     ];
 
@@ -1178,7 +1375,14 @@ export class SnipingService {
       clockAt: det.state.clockAt,
     });
 
-    const batch = [...ops, ...transOps, ...nicknameOps, ...stateOps, ...stateWriteOps, statsOp];
+    const batch = [
+      ...ops,
+      ...transOps,
+      ...nicknameOps,
+      ...stateOps,
+      ...stateWriteOps,
+      statsOp,
+    ];
     if (batch.length) await this.prisma.$transaction(batch);
 
     // 首末时间需取"最早/最晚"，不能简单用当前场覆盖（对局可能乱序到达）
@@ -1193,7 +1397,11 @@ export class SnipingService {
         data: { lastSeenAt: seen },
       });
       await this.prisma.sniperSuspect.updateMany({
-        where: { targetId, suspectUserId: { in: pidsInBatch }, firstSeenAt: { gt: seen } },
+        where: {
+          targetId,
+          suspectUserId: { in: pidsInBatch },
+          firstSeenAt: { gt: seen },
+        },
         data: { firstSeenAt: seen },
       });
     }
@@ -1277,7 +1485,11 @@ export class SnipingService {
   ): Promise<number> {
     if (!rows.length) return 0;
     // 机器人/无 accountId 的玩家会产生 undefined 的 suspectUserId，必须过滤，否则 Prisma 的 in[] 会报错
-    const pids = [...new Set(rows.map((r) => r.suspectUserId).filter((x): x is string => !!x))];
+    const pids = [
+      ...new Set(
+        rows.map((r) => r.suspectUserId).filter((x): x is string => !!x),
+      ),
+    ];
     const suspects = await this.prisma.sniperSuspect.findMany({
       where: { targetId, suspectUserId: { in: pids } },
       select: { id: true, suspectUserId: true },
@@ -1289,7 +1501,11 @@ export class SnipingService {
         // 去掉业务字段，只留 Prisma 认识的列
         const { suspectUserId, ...rest } = r;
         // targetId 冗余写入：读的时候靠它走 (targetId, playedAt) 索引，省掉 JOIN suspects
-        return { ...rest, targetId, suspectId: idByPid.get(suspectUserId) as number };
+        return {
+          ...rest,
+          targetId,
+          suspectId: idByPid.get(suspectUserId) as number,
+        };
       });
     if (!data.length) return 0;
 
@@ -1305,7 +1521,9 @@ export class SnipingService {
     const fresh = data.filter((d) => !seen.has(`${d.suspectId}:${d.matchId}`));
     if (!fresh.length) return 0;
 
-    const res = await this.prisma.sniperMatchEvidence.createMany({ data: fresh });
+    const res = await this.prisma.sniperMatchEvidence.createMany({
+      data: fresh,
+    });
     return res.count;
   }
 
@@ -1351,12 +1569,17 @@ export class SnipingService {
         }),
       ),
     );
-    const byName = parts.flat().sort((a, b) => (b.llr || 0) - (a.llr || 0)).slice(0, 10);
+    const byName = parts
+      .flat()
+      .sort((a, b) => (b.llr || 0) - (a.llr || 0))
+      .slice(0, 10);
 
     // ② 曾用名匹配：历史表 → pubgId → 当前记录
     // 这一步是必要的：对方改名后当前昵称里已经没有旧名了，
     // 但用户记得的往往正是那个旧名（实测 167 个重点对象里有 11 个改过名）。
-    const merged: Array<(typeof byName)[number] & { matchedFormerName?: string }> = byName.map((r) => ({ ...r }));
+    const merged: Array<
+      (typeof byName)[number] & { matchedFormerName?: string }
+    > = byName.map((r) => ({ ...r }));
     const seen = new Set(byName.map((r) => r.suspectUserId));
 
     try {
@@ -1378,7 +1601,10 @@ export class SnipingService {
           orderBy: { llr: 'desc' },
         });
         for (const r of extra) {
-          merged.push({ ...r, matchedFormerName: formerByUid.get(r.suspectUserId) });
+          merged.push({
+            ...r,
+            matchedFormerName: formerByUid.get(r.suspectUserId),
+          });
         }
       }
     } catch {
@@ -1442,24 +1668,24 @@ export class SnipingService {
     // 同一个坑在 findSuspectsByName 里也记过（那边 344ms → 49ms）。
     const LEVELS = ['alarm', 'watch', 'prelim'] as const;
     const selectFields = {
-        id: true,
-        nickname: true,
-        suspectUserId: true,
-        level: true,
-        llr: true,
-        specMatches: true,
-        top1Count: true,
-        jointCount: true,
-        dropHits: true,
-        kills: true,
-        farKills: true,
-        outOfZoneKills: true,
-        suicideAfterTargets: true,
-        logoutAfterTargets: true,
-        deaths: true,
-        matches: true,
-        firstSeenAt: true,
-        lastSeenAt: true,
+      id: true,
+      nickname: true,
+      suspectUserId: true,
+      level: true,
+      llr: true,
+      specMatches: true,
+      top1Count: true,
+      jointCount: true,
+      dropHits: true,
+      kills: true,
+      farKills: true,
+      outOfZoneKills: true,
+      suicideAfterTargets: true,
+      logoutAfterTargets: true,
+      deaths: true,
+      matches: true,
+      firstSeenAt: true,
+      lastSeenAt: true,
     } as const;
 
     const fetchByLevel = (lv: string, take?: number) =>
@@ -1527,9 +1753,16 @@ export class SnipingService {
     const agg = new Map<
       number,
       {
-        n: number; top1: number; joint: number; drop: number; kill: number; dmg: number;
-        p0Sum: number; dropBaseSum: number;
-        first: Date; last: Date;
+        n: number;
+        top1: number;
+        joint: number;
+        drop: number;
+        kill: number;
+        dmg: number;
+        p0Sum: number;
+        dropBaseSum: number;
+        first: Date;
+        last: Date;
       }
     >();
     for (const r of ev) {
@@ -1538,9 +1771,16 @@ export class SnipingService {
         agg.set(
           r.suspectId,
           (a = {
-            n: 0, top1: 0, joint: 0, drop: 0, kill: 0, dmg: 0,
-            p0Sum: 0, dropBaseSum: 0,
-            first: r.playedAt, last: r.playedAt,
+            n: 0,
+            top1: 0,
+            joint: 0,
+            drop: 0,
+            kill: 0,
+            dmg: 0,
+            p0Sum: 0,
+            dropBaseSum: 0,
+            first: r.playedAt,
+            last: r.playedAt,
           }),
         );
       }
@@ -1619,13 +1859,19 @@ export class SnipingService {
           rangeLast: a.last,
         };
       });
-    out.sort((x: Record<string, any>, y: Record<string, any>) => (y.llr || 0) - (x.llr || 0));
+    out.sort(
+      (x: Record<string, any>, y: Record<string, any>) =>
+        (y.llr || 0) - (x.llr || 0),
+    );
     this.setRangeCache(key, out);
     return out;
   }
 
   /** 时间段查询的 60 秒缓存（status 与 board 会各请求一次） */
-  private rangeCache = new Map<string, { at: number; rows: Array<Record<string, any>>; bytes: number }>();
+  private rangeCache = new Map<
+    string,
+    { at: number; rows: Array<Record<string, any>>; bytes: number }
+  >();
 
   /**
    * 按场列表（`matchSummaries` + `matchSummaryCount`）的缓存。
@@ -1654,10 +1900,14 @@ export class SnipingService {
   private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
   private readonly MATCH_CACHE_TTL_MS = 60_000;
 
-  private matchCache = new Map<string, { at: number; payload: any; bytes: number }>();
+  private matchCache = new Map<
+    string,
+    { at: number; payload: any; bytes: number }
+  >();
 
   /** 容量推算的输入（target 数 / 数据跨度天数），5 分钟刷新 */
-  private capacityStats: { at: number; targets: number; days: number } | null = null;
+  private capacityStats: { at: number; targets: number; days: number } | null =
+    null;
 
   /**
    * 推算当前该开多大。
@@ -1672,12 +1922,19 @@ export class SnipingService {
     const variants = Math.min(8, Math.max(2, Math.ceil(st.days / 60)));
     const raw = this.MATCH_CACHE_BASE * Math.max(1, st.targets) * variants;
     return {
-      entries: Math.min(this.MATCH_CACHE_HARD_MAX, Math.max(this.MATCH_CACHE_MIN, raw)),
+      entries: Math.min(
+        this.MATCH_CACHE_HARD_MAX,
+        Math.max(this.MATCH_CACHE_MIN, raw),
+      ),
       bytes: this.MATCH_CACHE_MAX_BYTES,
     };
   }
 
-  private async getCapacityStats(): Promise<{ at: number; targets: number; days: number }> {
+  private async getCapacityStats(): Promise<{
+    at: number;
+    targets: number;
+    days: number;
+  }> {
     if (this.capacityStats && Date.now() - this.capacityStats.at < 300_000) {
       return this.capacityStats;
     }
@@ -1692,7 +1949,10 @@ export class SnipingService {
       agg._min.playedAt && agg._max.playedAt
         ? Math.max(
             1,
-            Math.ceil((agg._max.playedAt.getTime() - agg._min.playedAt.getTime()) / 86_400_000),
+            Math.ceil(
+              (agg._max.playedAt.getTime() - agg._min.playedAt.getTime()) /
+                86_400_000,
+            ),
           )
         : 1;
     this.capacityStats = { at: Date.now(), targets, days };
@@ -1727,10 +1987,10 @@ export class SnipingService {
 
   private readMatchCache<T>(key: string): T | null {
     const hit = this.matchCache.get(key);
-    if (hit && Date.now() - hit.at < this.MATCH_CACHE_TTL_MS) return hit.payload as T;
+    if (hit && Date.now() - hit.at < this.MATCH_CACHE_TTL_MS)
+      return hit.payload as T;
     return null;
   }
-
 
   /**
    * 写入榜单查询缓存，带条数与字节双重上限。
@@ -1801,7 +2061,10 @@ export class SnipingService {
           this.MATCH_CACHE_MIN,
           this.MATCH_CACHE_BASE *
             Math.max(1, this.capacityStats?.targets ?? 1) *
-            Math.min(8, Math.max(2, Math.ceil((this.capacityStats?.days ?? 1) / 60))),
+            Math.min(
+              8,
+              Math.max(2, Math.ceil((this.capacityStats?.days ?? 1) / 60)),
+            ),
         ),
       ),
     };
@@ -1848,10 +2111,19 @@ export class SnipingService {
     from?: string,
     to?: string,
   ): Promise<Record<string, number>> {
-    const out: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
+    const out: Record<string, number> = {
+      alarm: 0,
+      watch: 0,
+      prelim: 0,
+      normal: 0,
+    };
     // 按请求时区换算（原写法是 UTC 边界）
-    const gte = from ? this.time.dayBounds(from).start : new Date('2000-01-01T00:00:00.000Z');
-    const lte = to ? this.time.dayBounds(to).end : new Date('2099-12-31T23:59:59.999Z');
+    const gte = from
+      ? this.time.dayBounds(from).start
+      : new Date('2000-01-01T00:00:00.000Z');
+    const lte = to
+      ? this.time.dayBounds(to).end
+      : new Date('2099-12-31T23:59:59.999Z');
     // 原来是 `COUNT(DISTINCT e.suspectId) GROUP BY s.level`（evidence JOIN suspects）。
     //
     // Prisma 没有 count-distinct，但 `SniperSuspect` 上有 `evidence` 反向关系，
@@ -1883,8 +2155,6 @@ export class SnipingService {
     return out;
   }
 
-
-
   /**
    * 目标被击杀的账号统计：killerId -> { name, kills, lastAt }。
    *
@@ -1894,7 +2164,9 @@ export class SnipingService {
    */
   async killCounts(
     targetUserId: string,
-  ): Promise<Map<string, { name: string; kills: number; lastAt: Date | null }>> {
+  ): Promise<
+    Map<string, { name: string; kills: number; lastAt: Date | null }>
+  > {
     // 用 Prisma 的 groupBy + _max + _count。
     //
     // 之前是手写 SQL，理由是「groupBy 慢 1.9 倍」（19.26ms → 36.61ms）。
@@ -1907,7 +2179,10 @@ export class SnipingService {
       _count: { _all: true },
     });
 
-    const out = new Map<string, { name: string; kills: number; lastAt: Date | null }>();
+    const out = new Map<
+      string,
+      { name: string; kills: number; lastAt: Date | null }
+    >();
     for (const r of rows) {
       if (!r.killerId) continue;
       out.set(r.killerId, {
@@ -1952,7 +2227,16 @@ export class SnipingService {
     return (parts as any[]).flat() as T[];
   }
 
-  async board(targetId: number, opts: { level?: string; limit?: number; sort?: string; from?: string; to?: string } = {}) {
+  async board(
+    targetId: number,
+    opts: {
+      level?: string;
+      limit?: number;
+      sort?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ) {
     // level === 'all' 表示「三类可疑档混在一起看」，**不含 normal**。
     //
     // 曾经为了修「数据量小时四个 tab 全 0」把它改成含 normal，
@@ -1967,7 +2251,12 @@ export class SnipingService {
       // 把档位直接传给 listInRange —— 它在查 evidence 之前就先按 level 筛人，
       // 只搬这几百人的证据。原来是不带档位查全部（15.5 万行）再在内存里 filter，
       // 90 天要 4.7 秒。
-      const list0 = await this.listInRange(targetId, opts.from, opts.to, opts.level);
+      const list0 = await this.listInRange(
+        targetId,
+        opts.from,
+        opts.to,
+        opts.level,
+      );
       let list = list0;
       // 排序键：
       //   rangeLlr（默认，有范围时）— 本段证据度，用这段日期内的证据重算
@@ -1981,10 +2270,17 @@ export class SnipingService {
       const key = opts.sort || 'rangeLlr';
       list = list.sort((a, b) => {
         if (key === 'llr') return b.llr - a.llr || b.rangeLlr - a.rangeLlr;
-        if (key === 'rangeMatches') return b.rangeMatches - a.rangeMatches || b.rangeLlr - a.rangeLlr;
-        if (key === 'rangeTop1') return b.rangeTop1 - a.rangeTop1 || b.rangeLlr - a.rangeLlr;
-        if (key === 'rangeDrop') return b.rangeDrop - a.rangeDrop || b.rangeLlr - a.rangeLlr;
-        if (key === 'recent') return +new Date(b.rangeLast || b.lastSeenAt) - +new Date(a.rangeLast || a.lastSeenAt);
+        if (key === 'rangeMatches')
+          return b.rangeMatches - a.rangeMatches || b.rangeLlr - a.rangeLlr;
+        if (key === 'rangeTop1')
+          return b.rangeTop1 - a.rangeTop1 || b.rangeLlr - a.rangeLlr;
+        if (key === 'rangeDrop')
+          return b.rangeDrop - a.rangeDrop || b.rangeLlr - a.rangeLlr;
+        if (key === 'recent')
+          return (
+            +new Date(b.rangeLast || b.lastSeenAt) -
+            +new Date(a.rangeLast || a.lastSeenAt)
+          );
         // 默认：本段证据度
         return b.rangeLlr - a.rangeLlr || b.llr - a.llr;
       });
@@ -2010,14 +2306,21 @@ export class SnipingService {
       })) as Array<Record<string, any>>;
     } else {
       // 「全部」= 三类可疑档：分档查再合并（见 queryByLevels 的注释）
-      rows = await this.queryByLevels<Record<string, any>>(targetId, orderBy, cap0);
+      rows = await this.queryByLevels<Record<string, any>>(
+        targetId,
+        orderBy,
+        cap0,
+      );
       rows.sort((a, b) => (b.llr || 0) - (a.llr || 0));
       if (rows.length > cap0) rows.length = cap0;
     }
 
     // 叠加「击杀硬规则」：被同一账号击杀 >=2 次 → 至少进 prelim 档。
     // 这类人可能因远距离狙杀而完全没有贴近证据（LLR≈0），必须单独捞出来。
-    const target = await this.prisma.sniperTarget.findUnique({ where: { id: targetId }, select: { userId: true } });
+    const target = await this.prisma.sniperTarget.findUnique({
+      where: { id: targetId },
+      select: { userId: true },
+    });
     if (target) {
       const kills = await this.killCounts(target.userId);
       const seen = new Set(rows.map((r) => r.suspectUserId));
@@ -2035,7 +2338,9 @@ export class SnipingService {
       // 按 alarm/watch 筛选时绝不能混入其他档位的人，否则会污染统计排序。
       const mayPromote = !opts.level || opts.level === 'prelim';
       const missing = mayPromote
-        ? [...kills.entries()].filter(([id, k]) => k.kills >= 2 && !seen.has(id)).map(([id]) => id)
+        ? [...kills.entries()]
+            .filter(([id, k]) => k.kills >= 2 && !seen.has(id))
+            .map(([id]) => id)
         : [];
       if (missing.length) {
         const extra = (await this.prisma.sniperSuspect.findMany({
@@ -2059,7 +2364,11 @@ export class SnipingService {
       // 仅「落点预警」档按击杀优先（该档本就是弱证据清单，硬事件更该先看）；
       // 预警/观察档必须保持 LLR 统计排序，不能被击杀数打乱。
       if (opts.level === 'prelim') {
-        rows.sort((a, b) => (b.targetKills || 0) - (a.targetKills || 0) || (b.llr || 0) - (a.llr || 0));
+        rows.sort(
+          (a, b) =>
+            (b.targetKills || 0) - (a.targetKills || 0) ||
+            (b.llr || 0) - (a.llr || 0),
+        );
       }
 
       // 硬规则并入的人可能让结果超出 limit（实测 limit=5 返回 139 条），
@@ -2087,15 +2396,18 @@ export class SnipingService {
    * 目的：区分「还没生成死亡笔记」和「有对局但分析没跑过」——
    * 后者是可以在管理端触发修复的，前者只能先走生成流程。
    */
-  async diagnoseMissingTarget(
-    nickname: string,
-  ): Promise<{ hasDeathNote: boolean; matchCount: number; isGenerated: boolean }> {
+  async diagnoseMissingTarget(nickname: string): Promise<{
+    hasDeathNote: boolean;
+    matchCount: number;
+    isGenerated: boolean;
+  }> {
     try {
       const user = await this.prisma.user.findFirst({
         where: { nickname: { equals: nickname } },
         select: { pubgId: true },
       });
-      if (!user) return { hasDeathNote: false, matchCount: 0, isGenerated: false };
+      if (!user)
+        return { hasDeathNote: false, matchCount: 0, isGenerated: false };
 
       const [gen, matchCount] = await Promise.all([
         this.prisma.deathNoteGeneration.findUnique({
@@ -2138,7 +2450,12 @@ export class SnipingService {
       where: { targetId },
       _count: { _all: true },
     });
-    const out: Record<string, number> = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
+    const out: Record<string, number> = {
+      alarm: 0,
+      watch: 0,
+      prelim: 0,
+      normal: 0,
+    };
     for (const r of rows) out[r.level] = r._count._all;
     return out;
   }
@@ -2195,7 +2512,9 @@ export class SnipingService {
     });
     if (!hist) return null;
     const row = await this.prisma.sniperSuspect.findUnique({
-      where: { targetId_suspectUserId: { targetId, suspectUserId: hist.pubgId } },
+      where: {
+        targetId_suspectUserId: { targetId, suspectUserId: hist.pubgId },
+      },
     });
     if (!row) return null;
     const [withNames] = await this.attachFormerNames([{ ...row }]);

@@ -1,6 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 
-export function validatePaginationParams(page?: string, pageSize?: string): { page: number; pageSize: number } {
+export function validatePaginationParams(
+  page?: string,
+  pageSize?: string,
+): { page: number; pageSize: number } {
   const pageNum = page ? parseInt(page, 10) : 1;
   const pageSizeNum = pageSize ? parseInt(pageSize, 10) : 10;
 
@@ -46,6 +49,8 @@ export function validateDate(dateStr: string, fieldName = 'date'): void {
 
 export function validateMatchId(matchId: string, minLength = 32): void {
   if (!matchId || typeof matchId !== 'string' || matchId.length < minLength) {
-    throw new BadRequestException(`Invalid match ID format. Must be at least ${minLength} characters.`);
+    throw new BadRequestException(
+      `Invalid match ID format. Must be at least ${minLength} characters.`,
+    );
   }
 }

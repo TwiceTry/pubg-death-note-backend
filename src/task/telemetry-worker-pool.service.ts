@@ -55,7 +55,11 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   /** 进行中的请求，按 id 索引 */
   private readonly pending = new Map<
     number,
-    { resolve: (v: unknown[]) => void; reject: (e: Error) => void; worker: Worker }
+    {
+      resolve: (v: unknown[]) => void;
+      reject: (e: Error) => void;
+      worker: Worker;
+    }
   >();
 
   private seq = 0;
@@ -91,20 +95,24 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     //
     // 代价参考：每个 worker 处理 30MB 数组时约占 100~150MB 堆。
     const HARD_LIMIT = 8;
-    this.size = configured > 0
-      ? Math.max(1, Math.min(configured, HARD_LIMIT))
-      : auto;
+    this.size =
+      configured > 0 ? Math.max(1, Math.min(configured, HARD_LIMIT)) : auto;
 
     this.timeoutMs = Number(process.env.TELEMETRY_WORKER_TIMEOUT_MS ?? 120_000);
 
     this.logger.log(
       `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms`,
     );
-
   }
 
   /** 给监控/日志用 */
-  get stats(): { size: number; alive: number; idle: number; waiting: number; inflight: number } {
+  get stats(): {
+    size: number;
+    alive: number;
+    idle: number;
+    waiting: number;
+    inflight: number;
+  } {
     return {
       size: this.size,
       alive: this.workers.size,
@@ -128,7 +136,8 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     if (ready) return this.runOn(ready, filePath);
 
     // ② 还没到并发上限，新建一个
-    if (this.workers.size < this.size) return this.runOn(this.create(), filePath);
+    if (this.workers.size < this.size)
+      return this.runOn(this.create(), filePath);
 
     // ③ 都在忙 —— 排队
     return new Promise<unknown[]>((resolve, reject) => {
@@ -149,7 +158,9 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     }
     this.pending.clear();
 
-    await Promise.all([...this.workers].map((w) => w.terminate().catch(() => undefined)));
+    await Promise.all(
+      [...this.workers].map((w) => w.terminate().catch(() => undefined)),
+    );
     this.workers.clear();
     this.idle = [];
   }
@@ -164,22 +175,29 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
 
     this.workers.add(worker);
 
-    worker.on('message', (msg: {
-      id: number; ok: boolean; events?: unknown[]; error?: string; detail?: string;
-    }) => {
-      const req = this.pending.get(msg.id);
-      if (!req) return; // 超时后迟到的响应，忽略
-      this.pending.delete(msg.id);
+    worker.on(
+      'message',
+      (msg: {
+        id: number;
+        ok: boolean;
+        events?: unknown[];
+        error?: string;
+        detail?: string;
+      }) => {
+        const req = this.pending.get(msg.id);
+        if (!req) return; // 超时后迟到的响应，忽略
+        this.pending.delete(msg.id);
 
-      // detail 只在 READ_PROFILE=1 时由 worker 填，平时是 undefined
-      if (msg.detail) this.logger.log(`[worker 分段] ${msg.detail}`);
+        // detail 只在 READ_PROFILE=1 时由 worker 填，平时是 undefined
+        if (msg.detail) this.logger.log(`[worker 分段] ${msg.detail}`);
 
-      if (msg.ok) req.resolve(msg.events ?? []);
-      else req.reject(new Error(msg.error || '未知解析错误'));
+        if (msg.ok) req.resolve(msg.events ?? []);
+        else req.reject(new Error(msg.error || '未知解析错误'));
 
-      // 延后释放，避免「release → 立刻处理下一个 → 同步递归」把栈打深
-      setImmediate(() => this.release(worker));
-    });
+        // 延后释放，避免「release → 立刻处理下一个 → 同步递归」把栈打深
+        setImmediate(() => this.release(worker));
+      },
+    );
 
     worker.on('error', (err) => {
       this.logger.error(`worker 运行时错误：${err.message}`);
@@ -210,7 +228,11 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     worker.terminate().catch(() => undefined);
 
     // 还有人在排队、且池没满 → 补一个继续干活
-    if (!this.destroying && this.waiting.length > 0 && this.workers.size < this.size) {
+    if (
+      !this.destroying &&
+      this.waiting.length > 0 &&
+      this.workers.size < this.size
+    ) {
       const next = this.waiting.shift()!;
       this.runOn(this.create(), next.filePath).then(next.resolve, next.reject);
     }
@@ -236,7 +258,10 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
         // 超时的 worker 状态不可信，直接杀掉重建
-        this.failWorker(worker, new Error(`解析超时（>${this.timeoutMs}ms）：${filePath}`));
+        this.failWorker(
+          worker,
+          new Error(`解析超时（>${this.timeoutMs}ms）：${filePath}`),
+        );
       }, this.timeoutMs);
 
       this.pending.set(id, {

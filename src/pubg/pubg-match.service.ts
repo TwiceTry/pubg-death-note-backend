@@ -6,7 +6,11 @@ import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from './pubg-api.service';
 import { PubgUserService } from './pubg-user.service';
-import { MatchDataResult, TelemetryKillEventV2, TelemetryEvent } from './pubg.interfaces';
+import {
+  MatchDataResult,
+  TelemetryKillEventV2,
+  TelemetryEvent,
+} from './pubg.interfaces';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
@@ -33,7 +37,10 @@ interface MatchPaths {
 @Injectable()
 export class PubgMatchService {
   /** 某天本地文件明细的短期缓存（展开/收起会反复请求） */
-  private readonly localDetailCache = new Map<string, { at: number; rows: any[] }>();
+  private readonly localDetailCache = new Map<
+    string,
+    { at: number; rows: any[] }
+  >();
   private readonly matchBaseDir: string;
   private readonly telemetryBaseDir: string;
 
@@ -53,7 +60,10 @@ export class PubgMatchService {
     private scheduler: TaskScheduler,
     private telemetryReader: TelemetryReaderService,
   ) {
-    const gameDataDir = this.configService.get<string>('GAME_DATA_DIR', './game-data');
+    const gameDataDir = this.configService.get<string>(
+      'GAME_DATA_DIR',
+      './game-data',
+    );
     this.matchBaseDir = path.join(gameDataDir, 'match-data');
     this.telemetryBaseDir = path.join(gameDataDir, 'telemetry-data');
   }
@@ -64,11 +74,11 @@ export class PubgMatchService {
 
   /**
    * 获取比赛原始数据
-   * 
+   *
    * 功能说明：
    * - 优先从本地缓存读取
    * - 本地不存在则调用 PUBG API 获取并缓存
-   * 
+   *
    * @param matchId - 比赛 ID
    * @returns 比赛原始数据
    */
@@ -98,17 +108,18 @@ export class PubgMatchService {
 
   /**
    * 强制从 API 获取比赛原始数据（跳过本地缓存）
-   * 
+   *
    * 功能说明：
    * - 从 PUBG API 获取比赛数据
    * - 提取遥测 URL 并获取遥测事件
    * - 按日期分目录缓存到本地
-   * 
+   *
    * @param matchId - 比赛 ID
    * @returns 比赛原始数据
    */
   async fetchMatchDataFromApi(matchId: string): Promise<MatchDataResult> {
-    const { matchData, telemetryEvents } = await this.pubgApi.getMatchWithTelemetry(matchId);
+    const { matchData, telemetryEvents } =
+      await this.pubgApi.getMatchWithTelemetry(matchId);
 
     const dateStr = this.extractDateFromMatchData(matchData);
     const datedPaths = this.getMatchPaths(matchId, dateStr);
@@ -156,14 +167,19 @@ export class PubgMatchService {
    * 所有"衍生分析"（狙击、未来的弹道/物资等）都从这里统一触发，
    * 具体有哪些模块、什么顺序，由 AnalysisModule 注册决定。
    */
-  async analyzeMatch(matchId: string, matchData: MatchDataResult): Promise<void> {
-    const created = (matchData as any)?.attributes?.createdAt ?? (matchData as any)?.data?.attributes?.createdAt;
+  async analyzeMatch(
+    matchId: string,
+    matchData: MatchDataResult,
+  ): Promise<void> {
+    const created =
+      (matchData as any)?.attributes?.createdAt ??
+      (matchData as any)?.data?.attributes?.createdAt;
     const playedAt = created ? Date.parse(created) : null;
     await this.analysisRunner.runAll({
       matchId,
       matchData,
       telemetryEvents: matchData.telemetryEvents || [],
-      playedAt: Number.isNaN(playedAt as number) ? null : playedAt,
+      playedAt: Number.isNaN(playedAt) ? null : playedAt,
       // 给 async 模块用：它们执行时遥测已清空，只能按路径自己读盘
       dataPath: (matchData as any)?.dataPath ?? null,
     });
@@ -218,12 +234,17 @@ export class PubgMatchService {
    *
    * 代价是遥测要在内存里多留一会儿（分析完才清），单场 30MB，可接受。
    */
-  async finalizeMatchProcessing(matchId: string, matchData: MatchDataResult): Promise<void> {
+  async finalizeMatchProcessing(
+    matchId: string,
+    matchData: MatchDataResult,
+  ): Promise<void> {
     const events = matchData.telemetryEvents;
 
     // ① 击杀入库（保留遥测给下一步分析用）
     if (events?.length) {
-      await this.parseAndSaveKillEvents(matchId, events, { keepTelemetry: true });
+      await this.parseAndSaveKillEvents(matchId, events, {
+        keepTelemetry: true,
+      });
     }
 
     // ② 分析（此时 userMatch 已就绪，markAnalyzed 能生效）
@@ -263,15 +284,17 @@ export class PubgMatchService {
 
   /**
    * 从比赛数据中提取所有参与者信息
-   * 
+   *
    * 功能说明：
    * - 解析 roster 获取队伍排名和胜利信息
    * - 通过 participant 映射到玩家 ID
-   * 
+   *
    * @param matchData - 比赛原始数据
    * @returns 玩家 ID 到排名和胜利信息的映射
    */
-  extractParticipants(matchData: MatchDataResult): Map<string, { ranking: number; won: boolean }> {
+  extractParticipants(
+    matchData: MatchDataResult,
+  ): Map<string, { ranking: number; won: boolean }> {
     const participants = new Map<string, { ranking: number; won: boolean }>();
 
     const included = (matchData as any).included;
@@ -280,12 +303,16 @@ export class PubgMatchService {
     }
 
     // 步骤 1：建立 participantId -> { rank, won } 的映射
-    const participantInfoMap = new Map<string, { rank: number; won: boolean }>();
+    const participantInfoMap = new Map<
+      string,
+      { rank: number; won: boolean }
+    >();
     for (const item of included) {
       if (item.type === 'roster' && item.id) {
         const rank = item.attributes?.stats?.rank;
-        const won = item.attributes?.won === 'true' || item.attributes?.won === true;
-        
+        const won =
+          item.attributes?.won === 'true' || item.attributes?.won === true;
+
         // 获取该 roster 下的所有 participant id
         const participantIds = item.relationships?.participants?.data;
         if (Array.isArray(participantIds)) {
@@ -321,7 +348,7 @@ export class PubgMatchService {
 
   /**
    * 保存/更新比赛信息到 Match 表
-   * 
+   *
    * @param matchId - 比赛 ID
    * @param matchData - 比赛原始数据
    * @returns 保存后的比赛记录
@@ -348,12 +375,12 @@ export class PubgMatchService {
 
   /**
    * 解析遥测数据中的击杀事件并保存到 KillEvent 表
-   * 
+   *
    * 功能说明：
    * - 过滤击杀事件（LogPlayerKillV2 / LogPlayerKill）
    * - 解析后清空 telemetryEvents 数组释放内存
    * - 使用事务批量 upsert，避免重复数据
-   * 
+   *
    * @param matchId - 比赛 ID
    * @param telemetryEvents - 遥测事件数组（会被清空）
    */
@@ -362,8 +389,8 @@ export class PubgMatchService {
     telemetryEvents: TelemetryEvent[],
     opts: { keepTelemetry?: boolean } = {},
   ): Promise<void> {
-    const killEvents = telemetryEvents.filter(event =>
-      event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill'
+    const killEvents = telemetryEvents.filter(
+      (event) => event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
     ) as TelemetryKillEventV2[];
 
     // ⚠️ 默认就地清空调用方传入的数组（遥测可达几十 MB）。
@@ -377,8 +404,10 @@ export class PubgMatchService {
     }
 
     const parsedEvents = killEvents
-      .map(event => this.parseKillEvent(event))
-      .filter((parsed): parsed is NonNullable<typeof parsed> => parsed !== null);
+      .map((event) => this.parseKillEvent(event))
+      .filter(
+        (parsed): parsed is NonNullable<typeof parsed> => parsed !== null,
+      );
 
     if (parsedEvents.length === 0) {
       this.logger.log(`No valid kill events found for match ${matchId}`);
@@ -413,7 +442,7 @@ export class PubgMatchService {
       });
 
       await tx.killEvent.createMany({
-        data: uniqueEvents.map(parsed => ({
+        data: uniqueEvents.map((parsed) => ({
           matchId,
           killerId: parsed.killerId,
           killerName: parsed.killerName,
@@ -427,7 +456,9 @@ export class PubgMatchService {
       });
     });
 
-    this.logger.log(`Successfully saved ${uniqueEvents.length} kill events for match ${matchId}`);
+    this.logger.log(
+      `Successfully saved ${uniqueEvents.length} kill events for match ${matchId}`,
+    );
   }
 
   // ============================================================
@@ -436,11 +467,11 @@ export class PubgMatchService {
 
   /**
    * 获取本地所有 matchId
-   * 
+   *
    * 功能说明：
    * - 支持日期子目录（YYYY-MM-DD）和根目录
    * - 返回所有 .json 文件名（不含扩展名）
-   * 
+   *
    * @returns 比赛 ID 列表
    */
   /**
@@ -538,9 +569,7 @@ export class PubgMatchService {
    *
    * 每天 10~20 个文件，逐个解析约几十毫秒，加 5 分钟缓存避免反复展开时重读。
    */
-  async getLocalMatchDetail(
-    date: string,
-  ): Promise<
+  async getLocalMatchDetail(date: string): Promise<
     Array<{
       matchId: string;
       playedAt: string | null;
@@ -590,7 +619,14 @@ export class PubgMatchService {
       } catch {
         /* 文件损坏：仍列出来，字段留空 */
       }
-      return { matchId: ids[i], playedAt, mapName, gameMode, playerCount, inDb: dbSet.has(ids[i]) };
+      return {
+        matchId: ids[i],
+        playedAt,
+        mapName,
+        gameMode,
+        playerCount,
+        inDb: dbSet.has(ids[i]),
+      };
     });
 
     // 按比赛时间倒序（readdir 是文件名字典序，和实际时间无关）
@@ -619,8 +655,8 @@ export class PubgMatchService {
       if (stat.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry)) {
         const files = fs.readdirSync(fullPath);
         files
-          .filter(file => file.endsWith('.json'))
-          .forEach(file => matchIds.push(file.replace('.json', '')));
+          .filter((file) => file.endsWith('.json'))
+          .forEach((file) => matchIds.push(file.replace('.json', '')));
       } else if (stat.isFile() && entry.endsWith('.json')) {
         matchIds.push(entry.replace('.json', ''));
       }
@@ -635,7 +671,7 @@ export class PubgMatchService {
 
   /**
    * 检查比赛是否存在
-   * 
+   *
    * @param matchId - 比赛 ID
    * @returns 是否存在
    */
@@ -649,11 +685,11 @@ export class PubgMatchService {
 
   /**
    * 获取用户历史比赛 ID 列表（最近 14 天）
-   * 
+   *
    * 功能说明：
    * - 通过 PUBG API 查询玩家信息
    * - 返回玩家最近 14 天的比赛 ID 列表
-   * 
+   *
    * @param userId - 玩家 ID
    * @returns 比赛 ID 列表
    */
@@ -668,13 +704,13 @@ export class PubgMatchService {
 
   /**
    * 同步本地所有 match 数据到数据库
-   * 
+   *
    * 功能说明：
    * - 遍历本地 game-data 目录
    * - 将 match/userMatch/killEvent 同步到数据库
    * - 所有操作使用 upsert，重复数据不会重复添加
    * - 同步完成后清除受影响用户的缓存
-   * 
+   *
    * @returns 同步结果统计
    */
   @ExecutableTask({
@@ -682,36 +718,64 @@ export class PubgMatchService {
     async: true,
     buildResult: (result) => ({
       success: true,
-      message: (result as { message?: string })?.message || 'Local match sync completed',
+      message:
+        (result as { message?: string })?.message ||
+        'Local match sync completed',
       ...(result as Record<string, unknown>),
     }),
   })
-  async syncLocalMatches(userIds?: string[]): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; newMatches: number; updatedMatches: number; newUserMatches: number; pendingKillEvents: number; awaitingParse: number }> {
+  async syncLocalMatches(userIds?: string[]): Promise<{
+    success: boolean;
+    message: string;
+    totalMatches: number;
+    processedMatches: number;
+    newMatches: number;
+    updatedMatches: number;
+    newUserMatches: number;
+    pendingKillEvents: number;
+    awaitingParse: number;
+  }> {
     const localMatchIds = this.getLocalMatchFiles();
     const totalMatches = localMatchIds.length;
 
     if (totalMatches === 0) {
-      return { success: true, message: 'No local match files found', totalMatches: 0, processedMatches: 0, newMatches: 0, updatedMatches: 0, newUserMatches: 0, pendingKillEvents: 0, awaitingParse: 0 };
+      return {
+        success: true,
+        message: 'No local match files found',
+        totalMatches: 0,
+        processedMatches: 0,
+        newMatches: 0,
+        updatedMatches: 0,
+        newUserMatches: 0,
+        pendingKillEvents: 0,
+        awaitingParse: 0,
+      };
     }
 
     // 不筛 isGenerated：新建的玩家（只有记录、还没数据）也要能用本地文件补齐。
     // 之前只处理 isGenerated=true，导致「先新建再同步」永远同步不了——
     // 而 isGenerated 恰恰要等同步出数据后才置位，是同一个死锁模式。
     const deathNoteUsers = await this.generationService.findAll();
-    const pendingUsers = deathNoteUsers.filter((u) => !u.isGenerated).map((u) => u.userId);
+    const pendingUsers = deathNoteUsers
+      .filter((u) => !u.isGenerated)
+      .map((u) => u.userId);
 
     // 指定了玩家就只同步他们（行内「同步本地」用这个路径）；
     // 没指定则是全局同步（数据页的「同步本地数据」按钮）。
     const onlyUsers = userIds?.filter(Boolean) ?? [];
     const scoped = onlyUsers.length > 0;
     const deathNoteUserIds = new Set(
-      scoped ? onlyUsers.filter((u) => deathNoteUsers.some((g) => g.userId === u)) : deathNoteUsers.map((u) => u.userId),
+      scoped
+        ? onlyUsers.filter((u) => deathNoteUsers.some((g) => g.userId === u))
+        : deathNoteUsers.map((u) => u.userId),
     );
     if (scoped) {
-      this.logger.log(`[同步] 限定玩家 ${deathNoteUserIds.size} 人：${onlyUsers.map((x) => x.slice(0, 14)).join(', ')}`);
+      this.logger.log(
+        `[同步] 限定玩家 ${deathNoteUserIds.size} 人：${onlyUsers.map((x) => x.slice(0, 14)).join(', ')}`,
+      );
     }
 
-    let processedMatches = 0;
+    const processedMatches = 0;
     let newMatches = 0;
     let updatedMatches = 0;
     let newUserMatches = 0;
@@ -726,10 +790,14 @@ export class PubgMatchService {
     // 用全局判据会把新玩家的场次全跳过——那些场次在库里确实"完整"，
     // 但不包含新玩家，同步就永远建不出他的记录。
     const alreadyDone = scoped
-      ? await this.findAlreadySyncedForUsers(localMatchIds, [...deathNoteUserIds])
+      ? await this.findAlreadySyncedForUsers(localMatchIds, [
+          ...deathNoteUserIds,
+        ])
       : await this.findAlreadySynced(localMatchIds);
     if (alreadyDone.size) {
-      this.logger.log(`Skip ${alreadyDone.size}/${totalMatches} matches already synced for target users`);
+      this.logger.log(
+        `Skip ${alreadyDone.size}/${totalMatches} matches already synced for target users`,
+      );
     }
 
     // 入队 → 逐条消费。跳过项标 skipped，不计入「已完成」的语义混乱
@@ -746,7 +814,10 @@ export class PubgMatchService {
         if (alreadyDone.has(item.key)) return { status: 'skipped' as const };
 
         try {
-          const result = await this.processSingleMatchSync(item.key, deathNoteUserIds);
+          const result = await this.processSingleMatchSync(
+            item.key,
+            deathNoteUserIds,
+          );
           processedSinceFlush++;
           if (processedSinceFlush % 100 === 0) {
             await this.sniping.flushAllStates().catch(() => undefined);
@@ -757,7 +828,10 @@ export class PubgMatchService {
           pendingKillEvents += result.pendingKillEvents;
           return { status: 'done' as const };
         } catch (error) {
-          return { status: 'failed' as const, error: (error as Error)?.message ?? String(error) };
+          return {
+            status: 'failed' as const,
+            error: (error as Error)?.message ?? String(error),
+          };
         }
       },
       { phase: '同步比赛文件' },
@@ -777,7 +851,9 @@ export class PubgMatchService {
         data: { isGenerated: true },
       });
       promoted++;
-      this.logger.log(`[同步] ${uid.slice(0, 18)} 本地数据补齐 ${n} 场，标记为已生成`);
+      this.logger.log(
+        `[同步] ${uid.slice(0, 18)} 本地数据补齐 ${n} 场，标记为已生成`,
+      );
     }
 
     // 清除所有受影响用户的死亡笔记缓存
@@ -805,13 +881,13 @@ export class PubgMatchService {
 
   /**
    * 重解析单场比赛遥测数据
-   * 
+   *
    * 功能说明：
    * - **默认保留本地缓存**：有本地文件就用本地重解析（不联网）
    * - 仅当 forceRefresh=true 时，把旧文件改名备份后从 API 重新下载
    * - 遥测是官方只保留 14~30 天的唯一长期证据，删了补不回来
    * - 重新解析击杀事件
-   * 
+   *
    * @param matchId - 比赛 ID
    * @returns 重解析结果
    */
@@ -864,7 +940,10 @@ export class PubgMatchService {
       const dataFileName = `${matchId}.json`;
 
       const matchFile = this.findMatchFile(this.matchBaseDir, dataFileName);
-      const telemetryFile = this.findMatchFile(this.telemetryBaseDir, dataFileName);
+      const telemetryFile = this.findMatchFile(
+        this.telemetryBaseDir,
+        dataFileName,
+      );
 
       // 默认**不删除**本地缓存：有本地文件就本地重解析（不联网、不破坏历史数据）。
       // 只有显式 forceRefresh 时，才把旧文件**改名备份**（而非删除），再从 API 重新下载。
@@ -873,10 +952,14 @@ export class PubgMatchService {
         for (const f of [matchFile, telemetryFile]) {
           if (f) fs.renameSync(f, `${f}.bak.${stamp}`);
         }
-        this.logger.log(`[reparse] ${matchId} 强制刷新：本地缓存已备份为 .bak.${stamp}（未删除）`);
+        this.logger.log(
+          `[reparse] ${matchId} 强制刷新：本地缓存已备份为 .bak.${stamp}（未删除）`,
+        );
       }
       const useLocal = !!matchFile && !!telemetryFile && !forceRefresh;
-      this.logger.log(`[reparse] ${matchId} 数据来源：${useLocal ? '本地缓存' : 'PUBG API'}`);
+      this.logger.log(
+        `[reparse] ${matchId} 数据来源：${useLocal ? '本地缓存' : 'PUBG API'}`,
+      );
 
       const tRead0 = Date.now();
       const matchData = await this.getMatchOriginalData(matchId);
@@ -895,19 +978,26 @@ export class PubgMatchService {
 
       return { success: true, matchId, message: '单场重解析完成' };
     } catch (error) {
-      this.logger.error(`Error reparsing match telemetry for ${matchId}:`, error);
-      return { success: false, matchId, message: error.message || 'Unknown error' };
-  }
+      this.logger.error(
+        `Error reparsing match telemetry for ${matchId}:`,
+        error,
+      );
+      return {
+        success: false,
+        matchId,
+        message: error.message || 'Unknown error',
+      };
+    }
   }
 
   /**
    * 重解析用户所有比赛遥测数据（带进度回调）
-   * 
+   *
    * 功能说明：
    * - 获取用户所有比赛 ID
    * - 批量重解析遥测数据
    * - 支持任务取消和进度更新
-   * 
+   *
    * @param userId - 玩家 ID
    * @returns 重解析结果统计
    */
@@ -917,11 +1007,20 @@ export class PubgMatchService {
     async: true,
     buildResult: (result) => ({
       success: true,
-      message: (result as { message?: string })?.message || '该玩家遥测重解析完成',
+      message:
+        (result as { message?: string })?.message || '该玩家遥测重解析完成',
       ...(result as Record<string, unknown>),
     }),
   })
-  async reparseUserTelemetryWithProgress(userId: string): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number; userId: string }> {
+  async reparseUserTelemetryWithProgress(userId: string): Promise<{
+    success: boolean;
+    message: string;
+    totalMatches: number;
+    processedMatches: number;
+    successMatches: number;
+    failedMatches: number;
+    userId: string;
+  }> {
     // 同 `reparseAllTelemetryWithProgress`：场次从数据库取，不走 API。
     // `getUserMatchHistory()` 调的是 `players/{id}`，其 `matches` 关系只含
     // 最近 14 天 —— 用它会让「重解析该玩家全部对局」只跑最近十几天的。
@@ -935,11 +1034,22 @@ export class PubgMatchService {
     );
     const matchIds = userMatchRows.map((r) => r.matchId);
 
-    this.logger.log(`[重解析玩家] ${userId.slice(0, 18)} 从数据库取到 ${matchIds.length} 场`);
+    this.logger.log(
+      `[重解析玩家] ${userId.slice(0, 18)} 从数据库取到 ${matchIds.length} 场`,
+    );
 
-    const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds, { type: 'reparse_user' });
+    const { totalMatches, processedMatches, successMatches, failedMatches } =
+      await this.reparseMatchesBatch(matchIds, { type: 'reparse_user' });
 
-    return { success: true, message: `该玩家遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches, userId };
+    return {
+      success: true,
+      message: `该玩家遥测重解析完成：${successMatches}/${totalMatches} 场`,
+      totalMatches,
+      processedMatches,
+      successMatches,
+      failedMatches,
+      userId,
+    };
   }
 
   /**
@@ -1033,7 +1143,10 @@ export class PubgMatchService {
             return { status: 'done' as const };
           } catch (e) {
             failed++;
-            return { status: 'failed' as const, error: (e as Error)?.message ?? String(e) };
+            return {
+              status: 'failed' as const,
+              error: (e as Error)?.message ?? String(e),
+            };
           }
         },
         { phase: '重建狙击分析' },
@@ -1044,7 +1157,9 @@ export class PubgMatchService {
 
     this.releaseSnipingCaches();
     await this.invalidateDeathNoteCache();
-    this.logger.log(`[重建] 完成：${processed}/${matchIds.length} 场，失败 ${failed}`);
+    this.logger.log(
+      `[重建] 完成：${processed}/${matchIds.length} 场，失败 ${failed}`,
+    );
 
     // 重建是写密集操作（3600 场 × 每场几十行 UPSERT），WAL 会涨到几百 MB。
     // 这里顺手截断，理由有三个，按重要性排：
@@ -1062,17 +1177,26 @@ export class PubgMatchService {
       >('PRAGMA wal_checkpoint(TRUNCATE)');
       const st = r?.[0];
       if (st && Number(st.busy) === 0) {
-        this.logger.log(`[重建] WAL 已截断（合并 ${Number(st.checkpointed)} 帧）`);
+        this.logger.log(
+          `[重建] WAL 已截断（合并 ${Number(st.checkpointed)} 帧）`,
+        );
       } else {
         this.logger.warn(
           `[重建] WAL 截断被占用（busy=${Number(st?.busy ?? -1)}），数据已提交，可稍后手动 checkpoint`,
         );
       }
     } catch (e) {
-      this.logger.warn(`[重建] WAL checkpoint 失败（不影响结果）：${(e as Error)?.message}`);
+      this.logger.warn(
+        `[重建] WAL checkpoint 失败（不影响结果）：${(e as Error)?.message}`,
+      );
     }
 
-    return { targets: reset.targets, totalMatches: matchIds.length, processed, failed };
+    return {
+      targets: reset.targets,
+      totalMatches: matchIds.length,
+      processed,
+      failed,
+    };
   }
 
   /**
@@ -1091,11 +1215,19 @@ export class PubgMatchService {
     async: true,
     buildResult: (result) => ({
       success: true,
-      message: (result as { message?: string })?.message || '全部遥测重解析完成',
+      message:
+        (result as { message?: string })?.message || '全部遥测重解析完成',
       ...(result as Record<string, unknown>),
     }),
   })
-  async reparseAllTelemetryWithProgress(): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
+  async reparseAllTelemetryWithProgress(): Promise<{
+    success: boolean;
+    message: string;
+    totalMatches: number;
+    processedMatches: number;
+    successMatches: number;
+    failedMatches: number;
+  }> {
     // ## 场次必须从数据库取，不能用 PUBG API
     //
     // 原来写的是：
@@ -1126,9 +1258,17 @@ export class PubgMatchService {
 
     this.logger.log(`[重解析全部] 从数据库取到 ${matchIds.length} 场`);
 
-    const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds, { type: 'reparse_all' });
+    const { totalMatches, processedMatches, successMatches, failedMatches } =
+      await this.reparseMatchesBatch(matchIds, { type: 'reparse_all' });
 
-    return { success: true, message: `全部遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches };
+    return {
+      success: true,
+      message: `全部遥测重解析完成：${successMatches}/${totalMatches} 场`,
+      totalMatches,
+      processedMatches,
+      successMatches,
+      failedMatches,
+    };
   }
 
   /**
@@ -1178,43 +1318,47 @@ export class PubgMatchService {
     });
     const matchIds = userMatchRows.map((r) => r.matchId);
 
-      // 入队后由 TaskRunner 逐条消费（可暂停、可续跑、进度从表统计）
-      await this.taskRunner.enqueue(
-        getCurrentTaskContext()?.taskId ?? 'no-task',
-        matchIds.map((matchId) => ({ key: matchId })),
-      );
+    // 入队后由 TaskRunner 逐条消费（可暂停、可续跑、进度从表统计）
+    await this.taskRunner.enqueue(
+      getCurrentTaskContext()?.taskId ?? 'no-task',
+      matchIds.map((matchId) => ({ key: matchId })),
+    );
     const totalMatches = matchIds.length;
 
-      let successMatches = 0;
-      let failedMatches = 0;
-      let totalKillEvents = 0;
+    let successMatches = 0;
+    let failedMatches = 0;
+    let totalKillEvents = 0;
 
-      const stats = await this.taskRunner.drain(
-        getCurrentTaskContext()?.taskId ?? 'no-task',
-        async (item) => {
-          try {
-            const data = await this.getMatchOriginalData(item.key);
-            const events = data.telemetryEvents ?? [];
+    const stats = await this.taskRunner.drain(
+      getCurrentTaskContext()?.taskId ?? 'no-task',
+      async (item) => {
+        try {
+          const data = await this.getMatchOriginalData(item.key);
+          const events = data.telemetryEvents ?? [];
 
-            if (events.length) {
-              // 只做一件事：击杀入库。不调 analyzeMatch。
-              await this.parseAndSaveKillEvents(item.key, events, { keepTelemetry: true });
-              totalKillEvents += events.filter(
-                (e) => e._T === 'LogPlayerKillV2' || e._T === 'LogPlayerKill',
-              ).length;
-              // parseAndSaveKillEvents 默认会清空数组，这里 keepTelemetry 了，手动释放
-              events.length = 0;
-            }
-            successMatches++;
-            return { status: 'done' as const };
-          } catch (e) {
-            failedMatches++;
-            return { status: 'failed' as const, error: (e as Error)?.message ?? String(e) };
+          if (events.length) {
+            // 只做一件事：击杀入库。不调 analyzeMatch。
+            await this.parseAndSaveKillEvents(item.key, events, {
+              keepTelemetry: true,
+            });
+            totalKillEvents += events.filter(
+              (e) => e._T === 'LogPlayerKillV2' || e._T === 'LogPlayerKill',
+            ).length;
+            // parseAndSaveKillEvents 默认会清空数组，这里 keepTelemetry 了，手动释放
+            events.length = 0;
           }
-        },
-        { phase: '解析击杀事件' },
-      );
-
+          successMatches++;
+          return { status: 'done' as const };
+        } catch (e) {
+          failedMatches++;
+          return {
+            status: 'failed' as const,
+            error: (e as Error)?.message ?? String(e),
+          };
+        }
+      },
+      { phase: '解析击杀事件' },
+    );
 
     await this.invalidateDeathNoteCache();
     this.logger.log(
@@ -1236,10 +1380,9 @@ export class PubgMatchService {
   // 私有方法 - 本地文件操作
   // ============================================================
 
-
   /**
    * 构建比赛文件路径
-   * 
+   *
    * @param matchId - 比赛 ID
    * @param dateStr - 可选，格式 YYYY-MM-DD，用于按日期分目录存储
    * @returns 文件路径对象
@@ -1270,11 +1413,11 @@ export class PubgMatchService {
 
   /**
    * 查找比赛文件
-   * 
+   *
    * 功能说明：
    * - 优先在根目录查找
    * - 再遍历日期子目录查找
-   * 
+   *
    * @param baseDir - 基础目录
    * @param fileName - 文件名
    * @returns 文件路径，不存在返回 null
@@ -1295,9 +1438,11 @@ export class PubgMatchService {
       return null;
     }
 
-    const dateDirs = fs.readdirSync(baseDir).filter(f => {
+    const dateDirs = fs.readdirSync(baseDir).filter((f) => {
       const fullPath = path.join(baseDir, f);
-      return fs.statSync(fullPath).isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(f);
+      return (
+        fs.statSync(fullPath).isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(f)
+      );
     });
 
     for (const dateDir of dateDirs) {
@@ -1314,10 +1459,13 @@ export class PubgMatchService {
 
   /**
    * 确保 match 和 telemetry 目录存在
-   * 
+   *
    * @param paths - 包含 matchDir 和 telemetryDir 的路径对象
    */
-  private ensureDirectoriesExist(paths: { matchDir: string; telemetryDir: string }): void {
+  private ensureDirectoriesExist(paths: {
+    matchDir: string;
+    telemetryDir: string;
+  }): void {
     if (!fs.existsSync(paths.matchDir)) {
       fs.mkdirSync(paths.matchDir, { recursive: true });
     }
@@ -1328,7 +1476,7 @@ export class PubgMatchService {
 
   /**
    * 从比赛数据中提取日期字符串 (YYYY-MM-DD)
-   * 
+   *
    * @param matchData - 比赛原始数据
    * @returns 日期字符串，失败返回空字符串
    */
@@ -1359,15 +1507,24 @@ export class PubgMatchService {
 
   /**
    * 读取本地缓存的比赛数据
-   * 
+   *
    * @param matchId - 比赛 ID
    * @param paths - 文件路径对象
    * @returns 存在则返回 MatchDataResult，不存在返回 null
    */
-  private async readLocalMatchData(matchId: string, paths: MatchPaths): Promise<MatchDataResult | null> {
+  private async readLocalMatchData(
+    matchId: string,
+    paths: MatchPaths,
+  ): Promise<MatchDataResult | null> {
     try {
-      const matchFile = this.findMatchFile(this.matchBaseDir, paths.dataFileName);
-      const telemetryFile = this.findMatchFile(this.telemetryBaseDir, paths.dataFileName);
+      const matchFile = this.findMatchFile(
+        this.matchBaseDir,
+        paths.dataFileName,
+      );
+      const telemetryFile = this.findMatchFile(
+        this.telemetryBaseDir,
+        paths.dataFileName,
+      );
 
       if (matchFile && telemetryFile) {
         // 异步读取：`gunzip` 走 libuv 线程池，不占主线程。
@@ -1395,19 +1552,26 @@ export class PubgMatchService {
       }
       return null;
     } catch (error) {
-      this.logger.warn(`Failed to read local match data for ${matchId}:`, error);
+      this.logger.warn(
+        `Failed to read local match data for ${matchId}:`,
+        error,
+      );
       return null;
     }
   }
 
   /**
    * 保存比赛数据和遥测数据到本地 JSON 文件
-   * 
+   *
    * @param matchData - 比赛原始数据
    * @param telemetryEvents - 遥测事件数组
    * @param paths - 文件路径对象
    */
-  private async saveMatchData(matchData: any, telemetryEvents: any[], paths: MatchPaths): Promise<void> {
+  private async saveMatchData(
+    matchData: any,
+    telemetryEvents: any[],
+    paths: MatchPaths,
+  ): Promise<void> {
     // 比赛元数据很小（约 150KB），保持可读的缩进格式便于排查
     // 原子写（tmp + rename）：与遥测同理，避免中途被 kill 留下半截 JSON
     const tmpMatch = `${paths.matchFilePath}.tmp`;
@@ -1416,7 +1580,11 @@ export class PubgMatchService {
 
     // 遥测是唯一的长期证据（官方只保留 14~30 天），必须永久保存。
     // 转为「紧凑 JSON + gzip」：实测体积约为原来的 1/8~1/10，文件名不变。
-    const { raw, stored, path: writtenPath } = writeTelemetryFile(paths.telemetryFilePath, telemetryEvents);
+    const {
+      raw,
+      stored,
+      path: writtenPath,
+    } = writeTelemetryFile(paths.telemetryFilePath, telemetryEvents);
     this.logger.debug(
       `遥测已压缩落盘 ${writtenPath}: ${(raw / 1048576).toFixed(1)}MB → ${(stored / 1048576).toFixed(1)}MB（${((stored / Math.max(raw, 1)) * 100).toFixed(1)}%）`,
     );
@@ -1428,10 +1596,10 @@ export class PubgMatchService {
 
   /**
    * 解析单个击杀事件
-   * 
+   *
    * 功能说明：
    * - 兼容 LogPlayerKillV2 和 LogPlayerKill 两种格式
-   * 
+   *
    * @param event - 遥测击杀事件
    * @returns 解析后的击杀事件，victimId 为空时返回 null
    */
@@ -1459,16 +1627,27 @@ export class PubgMatchService {
       killerName = event.killer?.name || null;
       victimId = event.victim?.accountId || '';
       victimName = event.victim?.name || '';
-      weaponId = PubgMatchService.getFirstDefined(event.killerDamageInfo?.damageCauserName, event.finishDamageInfo?.damageCauserName);
-      distance = event.killerDamageInfo?.distance || event.finishDamageInfo?.distance || 0;
-      isHeadshot = event.killerDamageInfo?.damageReason === 'HeadShot' || event.finishDamageInfo?.damageReason === 'HeadShot';
+      weaponId = PubgMatchService.getFirstDefined(
+        event.killerDamageInfo?.damageCauserName,
+        event.finishDamageInfo?.damageCauserName,
+      );
+      distance =
+        event.killerDamageInfo?.distance ||
+        event.finishDamageInfo?.distance ||
+        0;
+      isHeadshot =
+        event.killerDamageInfo?.damageReason === 'HeadShot' ||
+        event.finishDamageInfo?.damageReason === 'HeadShot';
       timestamp = new Date(event._D);
     } else {
       killerId = event.character?.accountId || null;
       killerName = event.character?.name || null;
       victimId = event.victim?.accountId || '';
       victimName = event.victim?.name || '';
-      weaponId = PubgMatchService.getFirstDefined(event.weapon?.weaponId, event.weapon?.weaponClass);
+      weaponId = PubgMatchService.getFirstDefined(
+        event.weapon?.weaponId,
+        event.weapon?.weaponClass,
+      );
       distance = event.distance || 0;
       isHeadshot = event.isHeadshot || false;
       timestamp = new Date(event.timestamp || event._D);
@@ -1479,20 +1658,33 @@ export class PubgMatchService {
     }
 
     if (!killerId) {
-      weaponId = PubgMatchService.getFirstDefined(event.finishDamageInfo?.damageTypeCategory, event.killerDamageInfo?.damageTypeCategory, weaponId);
+      weaponId = PubgMatchService.getFirstDefined(
+        event.finishDamageInfo?.damageTypeCategory,
+        event.killerDamageInfo?.damageTypeCategory,
+        weaponId,
+      );
     }
 
-    return { killerId, killerName, victimId, victimName, weaponId, distance, isHeadshot, timestamp };
+    return {
+      killerId,
+      killerName,
+      victimId,
+      victimName,
+      weaponId,
+      distance,
+      isHeadshot,
+      timestamp,
+    };
   }
 
   /**
    * 返回第一个非空字符串
-   * 
+   *
    * @param values - 待检查的字符串列表
    * @returns 第一个非空字符串，都为空时返回 'Unknown'
    */
   private static getFirstDefined(...values: (string | undefined)[]): string {
-    return values.find(v => v !== undefined && v !== '') || 'Unknown';
+    return values.find((v) => v !== undefined && v !== '') || 'Unknown';
   }
 
   // ============================================================
@@ -1501,13 +1693,13 @@ export class PubgMatchService {
 
   /**
    * 处理单场比赛同步
-   * 
+   *
    * 功能说明：
    * - 获取比赛数据（本地缓存或 API）
    * - 保存到 Match 表
    * - 关联已生成死亡笔记的用户到 UserMatch 表
    * - 解析击杀事件到 KillEvent 表
-   * 
+   *
    * @param matchId - 比赛 ID
    * @param deathNoteUserIds - 已生成死亡笔记的用户 ID 集合
    * @returns 同步结果统计
@@ -1557,7 +1749,9 @@ export class PubgMatchService {
         });
         for (const r of rows) done.add(r.id);
       } catch (e) {
-        this.logger.warn(`findAlreadySyncedForUsers failed: ${(e as Error)?.message ?? e}`);
+        this.logger.warn(
+          `findAlreadySyncedForUsers failed: ${(e as Error)?.message ?? e}`,
+        );
       }
     }
     return done;
@@ -1587,7 +1781,9 @@ export class PubgMatchService {
         });
         for (const r of rows) done.add(r.id);
       } catch (e) {
-        this.logger.warn(`findAlreadySynced chunk failed: ${(e as Error)?.message ?? e}`);
+        this.logger.warn(
+          `findAlreadySynced chunk failed: ${(e as Error)?.message ?? e}`,
+        );
       }
     }
     return done;
@@ -1596,15 +1792,21 @@ export class PubgMatchService {
   private async processSingleMatchSync(
     matchId: string,
     deathNoteUserIds: Set<string>,
-  ): Promise<{ newMatches: number; updatedMatches: number; newUserMatches: number; pendingKillEvents: number }> {
+  ): Promise<{
+    newMatches: number;
+    updatedMatches: number;
+    newUserMatches: number;
+    pendingKillEvents: number;
+  }> {
     const matchData = await this.getMatchOriginalData(matchId);
     const existingMatch = await this.existsInDatabase(matchId);
 
     await this.saveMatch(matchId, matchData);
 
     const participants = this.extractParticipants(matchData);
-    const matchedUsers = Array.from(participants.entries())
-      .filter(([userId]) => deathNoteUserIds.has(userId));
+    const matchedUsers = Array.from(participants.entries()).filter(([userId]) =>
+      deathNoteUserIds.has(userId),
+    );
 
     let newUserMatches = 0;
     for (const [userId, { ranking, won }] of matchedUsers) {
@@ -1647,7 +1849,7 @@ export class PubgMatchService {
 
   /**
    * 清除所有已生成死亡笔记的用户的缓存
-   * 
+   *
    * 功能说明：
    * - 遍历所有已生成死亡笔记的用户
    * - 获取用户昵称
@@ -1670,15 +1872,17 @@ export class PubgMatchService {
 
   /**
    * 批量获取多个用户的比赛ID列表
-   * 
+   *
    * 功能说明：
    * - 复用 getPlayersByIds 的批量查询能力
    * - 每批最多 10 个用户
-   * 
+   *
    * @param playerIds - 玩家 ID 列表
    * @returns 玩家 ID 到比赛 ID 列表的映射
    */
-  private async getPlayersMatchesBatch(playerIds: string[]): Promise<Map<string, string[]>> {
+  private async getPlayersMatchesBatch(
+    playerIds: string[],
+  ): Promise<Map<string, string[]>> {
     const result = new Map<string, string[]>();
 
     for (let i = 0; i < playerIds.length; i += 10) {
@@ -1699,109 +1903,119 @@ export class PubgMatchService {
 
   /**
    * 批量重解析比赛遥测数据
-   * 
+   *
    * 功能说明：
    * - 遍历比赛 ID 列表，逐个重解析遥测数据
    * - 支持任务取消检查
    * - 实时更新进度
-   * 
+   *
    * @param matchIds - 待重解析的比赛 ID 列表
    * @returns 重解析结果统计
    */
-    /**
-     * 批量重解析：**入队 → 逐条消费**，由 `TaskRunner` 统一实现。
-     *
-     * 原来这里是内存里的 for 循环，四个问题（重启丢进度、看不见剩什么、
-     * 不能只补跑失败的、不能暂停）都由队列解决 —— 见 `TaskRunner` 的注释。
-     *
-     * 消费顺序按 `seq` 升序，也就是 matchIds 数组的顺序（调用方已按
-     * playedAt 排好序，保证「按时间先后分析」的可重现性）。
-     */
-    /**
-     * 批量重解析：入队 → 逐条消费，由 `TaskRunner` 统一实现。
-     *
-     * ## 续跑（resume）
-     *
-     * 传了 `type` 且 `resume !== false` 时，会跳过「最近 24 小时内、
-     * 同类型任务里已经 done 的场次」。
-     *
-     * 为什么需要：一条任务被重启打断后，队列里还剩几千个 pending。
-     * 用户重新点「重解析全部」，如果从头开始，那已完成的几千场就白跑了。
-     *
-     * 想强制全量重跑：调用方传 `{ resume: false }`。
-     */
-    private async reparseMatchesBatch(
-      matchIds: string[],
-      opts: { type?: string; resume?: boolean } = {},
-    ): Promise<{ totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
-      const ctx = getCurrentTaskContext();
-      const taskId = ctx?.taskId ?? 'no-task';
+  /**
+   * 批量重解析：**入队 → 逐条消费**，由 `TaskRunner` 统一实现。
+   *
+   * 原来这里是内存里的 for 循环，四个问题（重启丢进度、看不见剩什么、
+   * 不能只补跑失败的、不能暂停）都由队列解决 —— 见 `TaskRunner` 的注释。
+   *
+   * 消费顺序按 `seq` 升序，也就是 matchIds 数组的顺序（调用方已按
+   * playedAt 排好序，保证「按时间先后分析」的可重现性）。
+   */
+  /**
+   * 批量重解析：入队 → 逐条消费，由 `TaskRunner` 统一实现。
+   *
+   * ## 续跑（resume）
+   *
+   * 传了 `type` 且 `resume !== false` 时，会跳过「最近 24 小时内、
+   * 同类型任务里已经 done 的场次」。
+   *
+   * 为什么需要：一条任务被重启打断后，队列里还剩几千个 pending。
+   * 用户重新点「重解析全部」，如果从头开始，那已完成的几千场就白跑了。
+   *
+   * 想强制全量重跑：调用方传 `{ resume: false }`。
+   */
+  private async reparseMatchesBatch(
+    matchIds: string[],
+    opts: { type?: string; resume?: boolean } = {},
+  ): Promise<{
+    totalMatches: number;
+    processedMatches: number;
+    successMatches: number;
+    failedMatches: number;
+  }> {
+    const ctx = getCurrentTaskContext();
+    const taskId = ctx?.taskId ?? 'no-task';
 
-      // 续跑：剔除最近已完成的工作项
-      let todo = matchIds;
-      if (opts.type && opts.resume !== false) {
-        const done = await this.recentlyDoneKeys(opts.type);
-        if (done.size) {
-          const before = todo.length;
-          todo = todo.filter((id) => !done.has(id));
-          const skipped = before - todo.length;
-          if (skipped > 0) {
-            this.logger.log(
-              `[重解析] 续跑：跳过 ${skipped} 场（最近 24h 内已完成），本次处理 ${todo.length}/${before} 场`,
-            );
-          }
+    // 续跑：剔除最近已完成的工作项
+    let todo = matchIds;
+    if (opts.type && opts.resume !== false) {
+      const done = await this.recentlyDoneKeys(opts.type);
+      if (done.size) {
+        const before = todo.length;
+        todo = todo.filter((id) => !done.has(id));
+        const skipped = before - todo.length;
+        if (skipped > 0) {
+          this.logger.log(
+            `[重解析] 续跑：跳过 ${skipped} 场（最近 24h 内已完成），本次处理 ${todo.length}/${before} 场`,
+          );
         }
       }
+    }
 
-      if (!todo.length) {
-        this.logger.log('[重解析] 没有需要处理的场次');
-        return { totalMatches: 0, processedMatches: 0, successMatches: 0, failedMatches: 0 };
-      }
-
-      // 进程崩溃后遗留的 running 行先标成 failed，否则会永远卡在「运行中」
-      const zombies = await this.taskRunner.reapZombies(taskId);
-      if (zombies > 0) {
-        this.logger.warn(`[重解析] 清理 ${zombies} 个上次中断遗留的工作项`);
-      }
-
-      const written = await this.taskRunner.enqueue(
-        taskId,
-        todo.map((matchId) => ({ key: matchId })),
-      );
-      this.logger.log(`[重解析] 入队 ${written} 场`);
-
-      const stats = await this.taskRunner.drain(
-        taskId,
-        async (item) => {
-          const result = await this.reparseMatchTelemetryDirect(item.key);
-          return result.success
-            ? { status: 'done' as const }
-            : { status: 'failed' as const, error: result.message };
-        },
-        { phase: '重解析遥测' },
-      );
-
+    if (!todo.length) {
+      this.logger.log('[重解析] 没有需要处理的场次');
       return {
-        totalMatches: stats.total,
-        processedMatches: stats.done + stats.failed + stats.skipped,
-        successMatches: stats.done,
-        failedMatches: stats.failed,
+        totalMatches: 0,
+        processedMatches: 0,
+        successMatches: 0,
+        failedMatches: 0,
       };
     }
 
-    /**
-     * 最近 24 小时内、指定任务类型里已经 done 的工作项 key。
-     *
-     * 用于续跑时跳过已完成的场次。24 小时是个经验值：
-     * 更久之前的「完成」可能是用旧算法跑的，不该当作已完成。
-     */
-    private async recentlyDoneKeys(type: string): Promise<Set<string>> {
-      const since = new Date(Date.now() - 24 * 3600 * 1000);
-      const rows = await this.prisma.client.taskItem.findMany({
-        where: { status: 'done', finishedAt: { gte: since }, task: { type } },
-        select: { key: true },
-        take: 20000,
-      });
-      return new Set(rows.map((r) => r.key));
+    // 进程崩溃后遗留的 running 行先标成 failed，否则会永远卡在「运行中」
+    const zombies = await this.taskRunner.reapZombies(taskId);
+    if (zombies > 0) {
+      this.logger.warn(`[重解析] 清理 ${zombies} 个上次中断遗留的工作项`);
     }
+
+    const written = await this.taskRunner.enqueue(
+      taskId,
+      todo.map((matchId) => ({ key: matchId })),
+    );
+    this.logger.log(`[重解析] 入队 ${written} 场`);
+
+    const stats = await this.taskRunner.drain(
+      taskId,
+      async (item) => {
+        const result = await this.reparseMatchTelemetryDirect(item.key);
+        return result.success
+          ? { status: 'done' as const }
+          : { status: 'failed' as const, error: result.message };
+      },
+      { phase: '重解析遥测' },
+    );
+
+    return {
+      totalMatches: stats.total,
+      processedMatches: stats.done + stats.failed + stats.skipped,
+      successMatches: stats.done,
+      failedMatches: stats.failed,
+    };
+  }
+
+  /**
+   * 最近 24 小时内、指定任务类型里已经 done 的工作项 key。
+   *
+   * 用于续跑时跳过已完成的场次。24 小时是个经验值：
+   * 更久之前的「完成」可能是用旧算法跑的，不该当作已完成。
+   */
+  private async recentlyDoneKeys(type: string): Promise<Set<string>> {
+    const since = new Date(Date.now() - 24 * 3600 * 1000);
+    const rows = await this.prisma.client.taskItem.findMany({
+      where: { status: 'done', finishedAt: { gte: since }, task: { type } },
+      select: { key: true },
+      take: 20000,
+    });
+    return new Set(rows.map((r) => r.key));
+  }
 }

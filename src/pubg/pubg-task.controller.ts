@@ -24,7 +24,11 @@ import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
-import { validateNickname, validateUserId, validateMatchId } from '../common/validation.utils';
+import {
+  validateNickname,
+  validateUserId,
+  validateMatchId,
+} from '../common/validation.utils';
 
 /** 异步任务装饰器返回类型 */
 type AsyncTaskResult = { taskId: string };
@@ -53,7 +57,10 @@ export class PubgTaskController {
    * @param message 可选的成功消息
    * @returns 标准成功响应对象
    */
-  private successResponse(data: Record<string, any>, message?: string): Record<string, any> {
+  private successResponse(
+    data: Record<string, any>,
+    message?: string,
+  ): Record<string, any> {
     return {
       success: true,
       ...(message && { message }),
@@ -108,7 +115,10 @@ export class PubgTaskController {
     message: string,
     detail?: Record<string, any>,
   ): never {
-    throw new HttpException({ success: false, error: code, code, message, detail: detail ?? null }, status);
+    throw new HttpException(
+      { success: false, error: code, code, message, detail: detail ?? null },
+      status,
+    );
   }
 
   /** 该玩家已有未结束的任务？有就抛 409（带上挡住的那个任务，供前端跳转/取消） */
@@ -123,7 +133,10 @@ export class PubgTaskController {
     });
   }
 
-  private taskCreatedResponse(taskId: string, message: string = 'Task created successfully'): Record<string, any> {
+  private taskCreatedResponse(
+    taskId: string,
+    message: string = 'Task created successfully',
+  ): Record<string, any> {
     this.logger.log(`Created task: ${taskId} ${message}`);
     return {
       success: true,
@@ -142,14 +155,22 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/reparse/user/:userId
    */
   @Post('reparse/user/:userId')
-  async createUserReparseTask(@Param('userId') userId: string): Promise<Record<string, any>> {
+  async createUserReparseTask(
+    @Param('userId') userId: string,
+  ): Promise<Record<string, any>> {
     validateUserId(userId);
 
     await this.throwIfRunning(userId);
 
-    const result = await this.pubgMatchService.reparseUserTelemetryWithProgress(userId) as unknown as AsyncTaskResult;
+    const result =
+      (await this.pubgMatchService.reparseUserTelemetryWithProgress(
+        userId,
+      )) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'User telemetry reparse task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      'User telemetry reparse task created',
+    );
   }
 
   /**
@@ -158,9 +179,13 @@ export class PubgTaskController {
    */
   @Post('reparse/all')
   async createGlobalReparseTask(): Promise<Record<string, any>> {
-    const result = await this.pubgMatchService.reparseAllTelemetryWithProgress() as unknown as AsyncTaskResult;
+    const result =
+      (await this.pubgMatchService.reparseAllTelemetryWithProgress()) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'All match telemetry reparse task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      'All match telemetry reparse task created',
+    );
   }
 
   /**
@@ -179,7 +204,8 @@ export class PubgTaskController {
    */
   @Post('kill-events/reparse')
   async createKillEventsReparseTask(): Promise<Record<string, any>> {
-    const result = (await this.pubgMatchService.reparseKillEventsAll()) as unknown as AsyncTaskResult;
+    const result =
+      (await this.pubgMatchService.reparseKillEventsAll()) as unknown as AsyncTaskResult;
 
     return this.taskCreatedResponse(result.taskId, '击杀事件重算任务已创建');
   }
@@ -197,11 +223,16 @@ export class PubgTaskController {
 
     // 默认用本地缓存重解析；传 forceRefresh=true 才备份旧文件并从 API 重新下载
     const refresh = forceRefresh === 'true' || forceRefresh === '1';
-    const result = await this.pubgMatchService.reparseMatchTelemetry(matchId, refresh) as unknown as AsyncTaskResult;
+    const result = (await this.pubgMatchService.reparseMatchTelemetry(
+      matchId,
+      refresh,
+    )) as unknown as AsyncTaskResult;
 
     return this.taskCreatedResponse(
       result.taskId,
-      refresh ? 'Match telemetry re-download task created' : 'Match telemetry reparse task created',
+      refresh
+        ? 'Match telemetry re-download task created'
+        : 'Match telemetry reparse task created',
     );
   }
 
@@ -217,7 +248,8 @@ export class PubgTaskController {
   @Get('local-matches')
   async localMatches() {
     const rows = await this.pubgMatchService.getLocalMatchStats();
-    const sum = (k: string) => rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
+    const sum = (k: string) =>
+      rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
     return this.successResponse({
       items: rows,
       totalDates: rows.length,
@@ -227,7 +259,8 @@ export class PubgTaskController {
       totalBytes: sum('matchBytes') + sum('telemetryBytes'),
       // 异常日：入库数少于文件数（缺入库），或遥测数少于比赛数（缺遥测）
       missingDb: rows.filter((r: any) => r.inDb < r.matchFiles).length,
-      missingTelemetry: rows.filter((r: any) => r.telemetryFiles < r.matchFiles).length,
+      missingTelemetry: rows.filter((r: any) => r.telemetryFiles < r.matchFiles)
+        .length,
       range: rows.length
         ? { from: rows[rows.length - 1].date, to: rows[0].date }
         : null,
@@ -258,20 +291,30 @@ export class PubgTaskController {
    * 全程零 API 消耗。昵称到 accountId 的解析只查本地库。
    */
   @Post('death-note/:nickname/init')
-  async initDeathNote(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+  async initDeathNote(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
     try {
       const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
-      return this.successResponse(r, `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`);
+      return this.successResponse(
+        r,
+        `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`,
+      );
     } catch (e) {
       // 原来这里 return { success:false } —— HTTP 200 的"失败"，
       // 前端必须同时判 res.ok 和 body.success。失败就该是失败的状态码。
-      this.fail(HttpStatus.BAD_REQUEST, 'INIT_FAILED', (e as Error)?.message ?? String(e));
+      this.fail(
+        HttpStatus.BAD_REQUEST,
+        'INIT_FAILED',
+        (e as Error)?.message ?? String(e),
+      );
     }
   }
 
   @Post('rebuild-sniping')
   async rebuildSniping(): Promise<Record<string, any>> {
-    const result = (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
+    const result =
+      (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
     return this.successResponse(result, '狙击分析重建任务已创建');
   }
 
@@ -316,7 +359,8 @@ export class PubgTaskController {
 
     const cacheKey = `nicknames:${kw}:${changedOnly}:${p}:${l}`;
     const cached = nicknamesCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < 60_000) return this.successResponse(cached.value);
+    if (cached && Date.now() - cached.at < 60_000)
+      return this.successResponse(cached.value);
 
     const t0 = Date.now();
     // isCurrent 让主查询直接走索引，不再对 13 万行做 GROUP BY（原来 1.1 秒）
@@ -341,26 +385,28 @@ export class PubgTaskController {
           _count: { _all: true },
         })
       : [];
-      const countMap = new Map(
+    const countMap = new Map(
       (countRows as any[]).map((r) => [r.pubgId, Number(r._count?._all ?? 0)]),
-      );
+    );
 
     const checks = ids.length
-      ? await prisma.nicknameCheckState.findMany({ where: { pubgId: { in: ids } } })
+      ? await prisma.nicknameCheckState.findMany({
+          where: { pubgId: { in: ids } },
+        })
       : [];
     const checkMap = new Map(checks.map((c: any) => [c.pubgId, c]));
     const ms = Date.now() - t0;
 
     const items = rows.map((r) => {
-        const c: any = checkMap.get(r.pubgId);
-        return {
-          pubgId: r.pubgId,
-          nickname: r.nickname,
-          namesCount: countMap.get(r.pubgId) ?? 1,
-          lastSeenAt: toIsoString(r.lastSeenAt),
-          lastCheckedAt: c?.lastCheckedAt ?? null,
-          changeCount: c?.changeCount ?? 0,
-        };
+      const c: any = checkMap.get(r.pubgId);
+      return {
+        pubgId: r.pubgId,
+        nickname: r.nickname,
+        namesCount: countMap.get(r.pubgId) ?? 1,
+        lastSeenAt: toIsoString(r.lastSeenAt),
+        lastCheckedAt: c?.lastCheckedAt ?? null,
+        changeCount: c?.changeCount ?? 0,
+      };
     });
     const payload = {
       ...this.paged(items, p, l, Number(totalRow[0]?.n ?? 0)),
@@ -374,11 +420,18 @@ export class PubgTaskController {
 
   /** 某个 id 的全部昵称（含当前） */
   @Get('nicknames/:pubgId/history')
-  async nicknameHistory(@Param('pubgId') pubgId: string): Promise<Record<string, any>> {
+  async nicknameHistory(
+    @Param('pubgId') pubgId: string,
+  ): Promise<Record<string, any>> {
     const prisma = (this.pubgMatchService as any).prisma;
     const rows = await prisma.client.nicknameHistory.findMany({
       where: { pubgId },
-      select: { nickname: true, firstSeenAt: true, lastSeenAt: true, isCurrent: true },
+      select: {
+        nickname: true,
+        firstSeenAt: true,
+        lastSeenAt: true,
+        isCurrent: true,
+      },
       orderBy: [{ isCurrent: 'desc' }, { lastSeenAt: 'desc' }],
     });
     return this.successResponse({
@@ -412,199 +465,206 @@ export class PubgTaskController {
    * 分开查要 5 个请求，管理后台首屏没必要这么碎。
    */
   @Get('overview')
-    async overview(): Promise<Record<string, any>> {
-      const prisma = (this.pubgMatchService as any).prisma;
+  async overview(): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
 
-      const [players, matches, targets, runningTasks] = await Promise.all([
-        prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
-        prisma.match.count(),
-        prisma.sniperTarget.count(),
-        prisma.task.count({ where: { status: { in: ['pending', 'running'] } } }),
-      ]);
+    const [players, matches, targets, runningTasks] = await Promise.all([
+      prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
+      prisma.match.count(),
+      prisma.sniperTarget.count(),
+      prisma.task.count({ where: { status: { in: ['pending', 'running'] } } }),
+    ]);
 
-      // ## 为什么每个档位要返回两个数
-      //
-      // `sniper_suspects` 的唯一键是 `(targetId, suspectUserId)` —— 同一个人
-      // 在不同 target 下是两条记录。所以 `count()` 数的是**判定记录数**，
-      // 不是**人数**：
-      //
-      //     实测 alarm  34 行 / 33 个账号
-      //          watch 150 行 / 150 个账号
-      //          prelim 375 行 / 368 个账号
-      //
-      // 「高度可疑 34」到底在说什么？界面上必须交代清楚，否则管理员会
-      // 把记录数当人数（target 越多偏差越大）。
-      const levels = await this.countSuspectLevels(prisma);
+    // ## 为什么每个档位要返回两个数
+    //
+    // `sniper_suspects` 的唯一键是 `(targetId, suspectUserId)` —— 同一个人
+    // 在不同 target 下是两条记录。所以 `count()` 数的是**判定记录数**，
+    // 不是**人数**：
+    //
+    //     实测 alarm  34 行 / 33 个账号
+    //          watch 150 行 / 150 个账号
+    //          prelim 375 行 / 368 个账号
+    //
+    // 「高度可疑 34」到底在说什么？界面上必须交代清楚，否则管理员会
+    // 把记录数当人数（target 越多偏差越大）。
+    const levels = await this.countSuspectLevels(prisma);
 
+    return this.successResponse({
+      players,
+      matches,
+      targets,
+      levels,
+      runningTasks,
+    });
+  }
+
+  /**
+   * 每个档位的「判定记录数」与「不同账号数」。
+   *
+   * ## 为什么不用 raw SQL
+   *
+   * Prisma 的 `groupBy` 没有 `COUNT(DISTINCT ...)`，最省事的写法是一条
+   * raw SQL（1 次往返、返回 3 行）。但**全项目的业务代码已经做到零 raw**
+   * （只剩 `PRAGMA wal_checkpoint` 这种 Prisma 确实做不到的基础设施调用），
+   * 为了这一点性能重新开一个口子不值得。
+   *
+   * 两次 `groupBy` 可以达到同样效果：
+   *
+   *   ① `by: ['level']`            → 每个档位的记录数
+   *   ② `by: ['level','suspectUserId']`  → 每个档位的不同账号（去重后逐个数）
+   *
+   * 实测：raw 37.2ms / 本写法 43.8ms —— 差 6.6ms，换来零 raw。
+   */
+  private async countSuspectLevels(
+    prisma: any,
+  ): Promise<Record<string, { rows: number; accounts: number }>> {
+    const LEVELS = ['alarm', 'watch', 'prelim'] as const;
+
+    const [rowGroups, distinctPairs] = await Promise.all([
+      prisma.sniperSuspect.groupBy({
+        by: ['level'],
+        where: { level: { in: [...LEVELS] } },
+        _count: { _all: true },
+      }),
+      prisma.sniperSuspect.groupBy({
+        by: ['level', 'suspectUserId'],
+        where: { level: { in: [...LEVELS] } },
+      }),
+    ]);
+
+    const out: Record<string, { rows: number; accounts: number }> = {
+      alarm: { rows: 0, accounts: 0 },
+      watch: { rows: 0, accounts: 0 },
+      prelim: { rows: 0, accounts: 0 },
+    };
+
+    for (const g of rowGroups) {
+      out[g.level] = { ...out[g.level], rows: Number(g._count?._all ?? 0) };
+    }
+    // 每一对 (level, suspectUserId) 是一条去重后的记录，数个数就是人数
+    for (const pair of distinctPairs) {
+      out[pair.level].accounts += 1;
+    }
+    return out;
+  }
+
+  /**
+   * 某个玩家（target）自己的嫌疑人名单。
+   *
+   * 与 `listSuspects` 的区别：那个是**跨 target 的汇总**（管理端概览下钻用），
+   * 这个是**单个玩家视角**——「针对他，都有谁可疑」。
+   *
+   * 数据本来就是按 target 隔离的（唯一键 `(targetId, suspectUserId)`），
+   * 所以同一个账号在两个玩家的名单里会是两条独立记录、可能档位不同。
+   */
+  @Get('player/:nickname/suspects')
+  async playerSuspects(
+    @Param('nickname') nickname: string,
+    @Query('level') level?: string,
+    @Query('limit') limit = '20',
+  ): Promise<Record<string, any>> {
+    const target = await this.snipingService.findTargetByNickname(nickname);
+    if (!target) {
       return this.successResponse({
-        players,
-        matches,
-        targets,
-        levels,
-        runningTasks,
+        nickname,
+        targetId: null,
+        items: [],
+        total: 0,
       });
     }
-
-    /**
-     * 每个档位的「判定记录数」与「不同账号数」。
-     *
-     * ## 为什么不用 raw SQL
-     *
-     * Prisma 的 `groupBy` 没有 `COUNT(DISTINCT ...)`，最省事的写法是一条
-     * raw SQL（1 次往返、返回 3 行）。但**全项目的业务代码已经做到零 raw**
-     * （只剩 `PRAGMA wal_checkpoint` 这种 Prisma 确实做不到的基础设施调用），
-     * 为了这一点性能重新开一个口子不值得。
-     *
-     * 两次 `groupBy` 可以达到同样效果：
-     *
-     *   ① `by: ['level']`            → 每个档位的记录数
-     *   ② `by: ['level','suspectUserId']`  → 每个档位的不同账号（去重后逐个数）
-     *
-     * 实测：raw 37.2ms / 本写法 43.8ms —— 差 6.6ms，换来零 raw。
-     */
-    private async countSuspectLevels(
-      prisma: any,
-    ): Promise<Record<string, { rows: number; accounts: number }>> {
-      const LEVELS = ['alarm', 'watch', 'prelim'] as const;
-
-      const [rowGroups, distinctPairs] = await Promise.all([
-        prisma.sniperSuspect.groupBy({
-          by: ['level'],
-          where: { level: { in: [...LEVELS] } },
-          _count: { _all: true },
-        }),
-        prisma.sniperSuspect.groupBy({
-          by: ['level', 'suspectUserId'],
-          where: { level: { in: [...LEVELS] } },
-        }),
-      ]);
-
-      const out: Record<string, { rows: number; accounts: number }> = {
-        alarm: { rows: 0, accounts: 0 },
-        watch: { rows: 0, accounts: 0 },
-        prelim: { rows: 0, accounts: 0 },
-      };
-
-      for (const g of rowGroups) {
-        out[g.level] = { ...out[g.level], rows: Number(g._count?._all ?? 0) };
-      }
-      // 每一对 (level, suspectUserId) 是一条去重后的记录，数个数就是人数
-      for (const pair of distinctPairs) {
-        out[pair.level].accounts += 1;
-      }
-      return out;
-    }
-
-    /**
-     * 某个玩家（target）自己的嫌疑人名单。
-     *
-     * 与 `listSuspects` 的区别：那个是**跨 target 的汇总**（管理端概览下钻用），
-     * 这个是**单个玩家视角**——「针对他，都有谁可疑」。
-     *
-     * 数据本来就是按 target 隔离的（唯一键 `(targetId, suspectUserId)`），
-     * 所以同一个账号在两个玩家的名单里会是两条独立记录、可能档位不同。
-     */
-    @Get('player/:nickname/suspects')
-    async playerSuspects(
-      @Param('nickname') nickname: string,
-      @Query('level') level?: string,
-      @Query('limit') limit = '20',
-    ): Promise<Record<string, any>> {
-      const target = await this.snipingService.findTargetByNickname(nickname);
-      if (!target) {
-        return this.successResponse({ nickname, targetId: null, items: [], total: 0 });
-      }
-      const prisma = (this.pubgMatchService as any).prisma;
-      const where = level && level !== 'all'
+    const prisma = (this.pubgMatchService as any).prisma;
+    const where =
+      level && level !== 'all'
         ? { targetId: target.id, level }
         : { targetId: target.id, level: { in: ['alarm', 'watch', 'prelim'] } };
 
-      const [rows, total] = await Promise.all([
-        this.snipingService.board(target.id, {
-          level: level && level !== 'all' ? level : undefined,
-          limit: Math.min(200, Math.max(1, Number(limit) || 20)),
-          sort: 'llr',
-        }),
-        // `board` 返回的是截断后的数组，不能用它的 length 当总数
-        prisma.sniperSuspect.count({ where }),
-      ]);
+    const [rows, total] = await Promise.all([
+      this.snipingService.board(target.id, {
+        level: level && level !== 'all' ? level : undefined,
+        limit: Math.min(200, Math.max(1, Number(limit) || 20)),
+        sort: 'llr',
+      }),
+      // `board` 返回的是截断后的数组，不能用它的 length 当总数
+      prisma.sniperSuspect.count({ where }),
+    ]);
 
-      return this.successResponse({
-        nickname: target.nickname,
-        targetId: target.id,
-        items: rows,
-        total,
-      });
-    }
+    return this.successResponse({
+      nickname: target.nickname,
+      targetId: target.id,
+      items: rows,
+      total,
+    });
+  }
 
-    /**
-     * 嫌疑人下钻列表。
-     *
-     * 每行都带 `targetNickname` —— 因为这个列表是**跨 target** 的汇总，
-     * 不标明归属的话，「某个账号为什么是高度可疑」就没有答案。
-     */
-    @Get('suspects')
-    async listSuspects(
-      @Query('level') level?: string,
-      @Query('page') page = '1',
-      @Query('limit') limit = '50',
-    ): Promise<Record<string, any>> {
-      const prisma = (this.pubgMatchService as any).prisma;
-      const p = Math.max(1, Number(page) || 1);
-      const l = Math.min(200, Math.max(1, Number(limit) || 50));
+  /**
+   * 嫌疑人下钻列表。
+   *
+   * 每行都带 `targetNickname` —— 因为这个列表是**跨 target** 的汇总，
+   * 不标明归属的话，「某个账号为什么是高度可疑」就没有答案。
+   */
+  @Get('suspects')
+  async listSuspects(
+    @Query('level') level?: string,
+    @Query('page') page = '1',
+    @Query('limit') limit = '50',
+  ): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma;
+    const p = Math.max(1, Number(page) || 1);
+    const l = Math.min(200, Math.max(1, Number(limit) || 50));
 
-      const where = level && level !== 'all'
+    const where =
+      level && level !== 'all'
         ? { level }
         : { level: { in: ['alarm', 'watch', 'prelim'] } };
 
-      const [rows, total, accounts] = await Promise.all([
-        prisma.sniperSuspect.findMany({
-          where,
-          orderBy: [{ level: 'asc' }, { llr: 'desc' }],
-          skip: (p - 1) * l,
-          take: l,
-          select: {
-            id: true,
-            targetId: true,
-            suspectUserId: true,
-            nickname: true,
-            level: true,
-            llr: true,
-            matches: true,
-            kills: true,
-            farKills: true,
-            lastSeenAt: true,
-            target: { select: { nickname: true } },
-          },
-        }),
-        prisma.sniperSuspect.count({ where }),
-        // 同上：用 groupBy 代替 COUNT(DISTINCT)
-        prisma.sniperSuspect.groupBy({
-          by: ['suspectUserId'],
-          where: { level: { in: ['alarm', 'watch', 'prelim'] } },
-        }),
-      ]);
+    const [rows, total, accounts] = await Promise.all([
+      prisma.sniperSuspect.findMany({
+        where,
+        orderBy: [{ level: 'asc' }, { llr: 'desc' }],
+        skip: (p - 1) * l,
+        take: l,
+        select: {
+          id: true,
+          targetId: true,
+          suspectUserId: true,
+          nickname: true,
+          level: true,
+          llr: true,
+          matches: true,
+          kills: true,
+          farKills: true,
+          lastSeenAt: true,
+          target: { select: { nickname: true } },
+        },
+      }),
+      prisma.sniperSuspect.count({ where }),
+      // 同上：用 groupBy 代替 COUNT(DISTINCT)
+      prisma.sniperSuspect.groupBy({
+        by: ['suspectUserId'],
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+      }),
+    ]);
 
-      return this.successResponse({
-        items: rows.map((r: any) => ({
-          id: r.id,
-          targetId: r.targetId,
-          targetNickname: r.target?.nickname ?? '',
-          suspectUserId: r.suspectUserId,
-          nickname: r.nickname,
-          level: r.level,
-          llr: Number(r.llr ?? 0),
-          matches: r.matches,
-          kills: r.kills,
-          farKills: r.farKills,
-          lastSeenAt: r.lastSeenAt,
-        })),
-        page: p,
-        pageSize: l,
-        total,
-        totalAccounts: (accounts as unknown[]).length,
-      });
-    }
+    return this.successResponse({
+      items: rows.map((r: any) => ({
+        id: r.id,
+        targetId: r.targetId,
+        targetNickname: r.target?.nickname ?? '',
+        suspectUserId: r.suspectUserId,
+        nickname: r.nickname,
+        level: r.level,
+        llr: Number(r.llr ?? 0),
+        matches: r.matches,
+        kills: r.kills,
+        farKills: r.farKills,
+        lastSeenAt: r.lastSeenAt,
+      })),
+      page: p,
+      pageSize: l,
+      total,
+      totalAccounts: (accounts as unknown[]).length,
+    });
+  }
 
   @Get('list')
   async getAllTasks(
@@ -617,11 +677,18 @@ export class PubgTaskController {
     // nicknames 有 Math.min(...,200)、analysis/jobs 有 Math.min(...,100)，
     // 只有这里漏了。
     const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 100);
-    const result = await this.taskService.getAllTasks(pageNum, pageSize, undefined, status);
+    const result = await this.taskService.getAllTasks(
+      pageNum,
+      pageSize,
+      undefined,
+      status,
+    );
 
     // 给「还在跑」的任务补上队列统计（done/pending/failed）。
     // 只对这些行查：通常 1~2 条，不然每页 20 行各查一次 groupBy 就成 N+1 了。
-    const tasks = (result.tasks ?? []).map((t) => ({ ...t })) as Array<Record<string, any>>;
+    const tasks = (result.tasks ?? []).map((t) => ({ ...t })) as Array<
+      Record<string, any>
+    >;
     await Promise.all(
       tasks
         .filter((t) => t.status === 'running' || t.status === 'pending')
@@ -664,18 +731,30 @@ export class PubgTaskController {
    */
   @Post(':taskId/cancel')
   @HttpCode(HttpStatus.OK)
-  async cancelTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
+  async cancelTask(
+    @Param('taskId') taskId: string,
+  ): Promise<Record<string, any>> {
     const r = await this.taskService.requestCancel(taskId);
     if (!r.ok) {
       if (r.reason === 'not_found') {
-        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', {
+          taskId,
+        });
       }
-      this.fail(HttpStatus.CONFLICT, 'TASK_ALREADY_FINISHED', '任务已经结束，无法取消', {
-        taskId,
-        status: r.task?.status,
-      });
+      this.fail(
+        HttpStatus.CONFLICT,
+        'TASK_ALREADY_FINISHED',
+        '任务已经结束，无法取消',
+        {
+          taskId,
+          status: r.task?.status,
+        },
+      );
     }
-    return this.successResponse({ task: r.task }, '已取消，执行侧会在下一个检查点停止');
+    return this.successResponse(
+      { task: r.task },
+      '已取消，执行侧会在下一个检查点停止',
+    );
   }
 
   /**
@@ -689,18 +768,30 @@ export class PubgTaskController {
    */
   @Post(':taskId/pause')
   @HttpCode(HttpStatus.OK)
-  async pauseTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
+  async pauseTask(
+    @Param('taskId') taskId: string,
+  ): Promise<Record<string, any>> {
     const r = await this.taskService.setPaused(taskId, true);
     if (!r.ok) {
       if (r.reason === 'not_found') {
-        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', {
+          taskId,
+        });
       }
-      this.fail(HttpStatus.CONFLICT, 'TASK_NOT_RUNNING', '任务已结束，无法暂停', {
-        taskId,
-        status: r.task?.status,
-      });
+      this.fail(
+        HttpStatus.CONFLICT,
+        'TASK_NOT_RUNNING',
+        '任务已结束，无法暂停',
+        {
+          taskId,
+          status: r.task?.status,
+        },
+      );
     }
-    return this.successResponse({ task: r.task }, '已暂停，当前这一项跑完后停止');
+    return this.successResponse(
+      { task: r.task },
+      '已暂停，当前这一项跑完后停止',
+    );
   }
 
   /**
@@ -710,16 +801,25 @@ export class PubgTaskController {
    */
   @Post(':taskId/resume')
   @HttpCode(HttpStatus.OK)
-  async resumeTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
+  async resumeTask(
+    @Param('taskId') taskId: string,
+  ): Promise<Record<string, any>> {
     const r = await this.taskService.setPaused(taskId, false);
     if (!r.ok) {
       if (r.reason === 'not_found') {
-        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+        this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', {
+          taskId,
+        });
       }
-      this.fail(HttpStatus.CONFLICT, 'TASK_NOT_RUNNING', '任务已结束，无法继续', {
-        taskId,
-        status: r.task?.status,
-      });
+      this.fail(
+        HttpStatus.CONFLICT,
+        'TASK_NOT_RUNNING',
+        '任务已结束，无法继续',
+        {
+          taskId,
+          status: r.task?.status,
+        },
+      );
     }
     return this.successResponse({ task: r.task }, '已继续');
   }
@@ -748,10 +848,15 @@ export class PubgTaskController {
    */
   @Post('pause-all')
   @HttpCode(HttpStatus.OK)
-  async pauseAll(@Body() body: { paused?: boolean }): Promise<Record<string, any>> {
+  async pauseAll(
+    @Body() body: { paused?: boolean },
+  ): Promise<Record<string, any>> {
     const paused = body?.paused !== false;
     this.scheduler.setGlobalPaused(paused);
-    return this.successResponse({ globalPaused: paused }, paused ? '已全局暂停' : '已全局恢复');
+    return this.successResponse(
+      { globalPaused: paused },
+      paused ? '已全局暂停' : '已全局恢复',
+    );
   }
 
   /**
@@ -763,7 +868,9 @@ export class PubgTaskController {
     const task = await this.taskService.getTask(taskId);
 
     if (!task) {
-      this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', { taskId });
+      this.fail(HttpStatus.NOT_FOUND, 'TASK_NOT_FOUND', '任务不存在', {
+        taskId,
+      });
     }
 
     // 阶段明细在进程内，跟任务一起返回：单任务轮询也能显示「解析 120/3917」
@@ -789,7 +896,9 @@ export class PubgTaskController {
    * GET /api/v1/pubg/tasks/user/:userId
    */
   @Get('user/:userId')
-  async getUserTasks(@Param('userId') userId: string): Promise<Record<string, any>> {
+  async getUserTasks(
+    @Param('userId') userId: string,
+  ): Promise<Record<string, any>> {
     validateUserId(userId);
 
     const tasks = await this.taskService.getTasksByUserId(userId);
@@ -802,13 +911,18 @@ export class PubgTaskController {
    * GET /api/v1/pubg/tasks/user/:userId/latest
    */
   @Get('user/:userId/latest')
-  async getUserLatestTask(@Param('userId') userId: string): Promise<Record<string, any>> {
+  async getUserLatestTask(
+    @Param('userId') userId: string,
+  ): Promise<Record<string, any>> {
     validateUserId(userId);
 
     const task = await this.taskService.getLatestTaskByUserId(userId);
 
     if (!task) {
-      return this.successResponse({ task: null }, 'No task found for this user');
+      return this.successResponse(
+        { task: null },
+        'No task found for this user',
+      );
     }
 
     return this.successResponse({ task });
@@ -819,7 +933,9 @@ export class PubgTaskController {
    * GET /api/v1/pubg/tasks/users/nickname/:nickname/task-status
    */
   @Get('users/nickname/:nickname/task-status')
-  async getLatestTaskByNickname(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+  async getLatestTaskByNickname(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
     try {
@@ -832,7 +948,10 @@ export class PubgTaskController {
       const task = await this.taskService.getLatestTaskByUserId(user.id);
 
       if (!task) {
-        return this.successResponse({ task: null }, 'No task found for this user');
+        return this.successResponse(
+          { task: null },
+          'No task found for this user',
+        );
       }
 
       return this.successResponse({ task });
@@ -840,8 +959,14 @@ export class PubgTaskController {
       if (error instanceof HttpException) {
         throw error;
       }
-      this.logger.error(`Error getting task status for nickname ${nickname}:`, error);
-      throw new HttpException('Internal server error', HttpStatus.INTERNAL_SERVER_ERROR);
+      this.logger.error(
+        `Error getting task status for nickname ${nickname}:`,
+        error,
+      );
+      throw new HttpException(
+        'Internal server error',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
 
@@ -854,7 +979,9 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/death-note/generate/:nickname
    */
   @Post('death-note/generate/:nickname')
-  async createDeathNoteGenerateTask(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+  async createDeathNoteGenerateTask(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
     let userInfo;
@@ -862,7 +989,10 @@ export class PubgTaskController {
       userInfo = await this.pubgUserService.getUserByNickname(nickname);
     } catch (error) {
       if (error.response?.status === 404 || error.message?.includes('404')) {
-        throw new HttpException(`Player "${nickname}" not found in PUBG API`, HttpStatus.BAD_REQUEST);
+        throw new HttpException(
+          `Player "${nickname}" not found in PUBG API`,
+          HttpStatus.BAD_REQUEST,
+        );
       }
       throw error;
     }
@@ -881,9 +1011,15 @@ export class PubgTaskController {
       );
     }
 
-    const result = await this.pubgDeathNoteService.requestDeathNoteGenerationByUserId(userInfo.id) as unknown as AsyncTaskResult;
+    const result =
+      (await this.pubgDeathNoteService.requestDeathNoteGenerationByUserId(
+        userInfo.id,
+      )) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Death note generation task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      'Death note generation task created',
+    );
   }
 
   /**
@@ -891,26 +1027,41 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/death-note/incremental/:nickname
    */
   @Post('death-note/incremental/:nickname')
-  async createDeathNoteIncrementalTask(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+  async createDeathNoteIncrementalTask(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
-    const userId = await this.pubgDeathNoteService.getUserIdByNickname(nickname);
+    const userId =
+      await this.pubgDeathNoteService.getUserIdByNickname(nickname);
 
     if (!userId) {
-      throw new HttpException(`Player "${nickname}" not found in database, please generate death note first`, HttpStatus.BAD_REQUEST);
+      throw new HttpException(
+        `Player "${nickname}" not found in database, please generate death note first`,
+        HttpStatus.BAD_REQUEST,
+      );
     }
 
-    const hasGeneration = await this.pubgDeathNoteService.hasDeathNoteGeneration(userId);
+    const hasGeneration =
+      await this.pubgDeathNoteService.hasDeathNoteGeneration(userId);
 
     if (!hasGeneration) {
-      throw new HttpException(`Death note not yet generated for player "${nickname}", please generate first`, HttpStatus.BAD_REQUEST);
+      throw new HttpException(
+        `Death note not yet generated for player "${nickname}", please generate first`,
+        HttpStatus.BAD_REQUEST,
+      );
     }
 
     await this.throwIfRunning(userId);
 
-    const result = await this.pubgDeathNoteService.incrementalUpdate(userId) as unknown as AsyncTaskResult;
+    const result = (await this.pubgDeathNoteService.incrementalUpdate(
+      userId,
+    )) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Death note incremental update task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      'Death note incremental update task created',
+    );
   }
 
   /**
@@ -919,18 +1070,29 @@ export class PubgTaskController {
    * POST /api/v1/pubg/tasks/death-note/force-generate/:nickname
    */
   @Post('death-note/force-generate/:nickname')
-  async createDeathNoteForceGenerateTask(@Param('nickname') nickname: string): Promise<Record<string, any>> {
+  async createDeathNoteForceGenerateTask(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
-    const userId = await this.pubgDeathNoteService.getUserIdByNickname(nickname);
+    const userId =
+      await this.pubgDeathNoteService.getUserIdByNickname(nickname);
 
     if (!userId) {
-      throw new HttpException(`Player "${nickname}" not found in database`, HttpStatus.BAD_REQUEST);
+      throw new HttpException(
+        `Player "${nickname}" not found in database`,
+        HttpStatus.BAD_REQUEST,
+      );
     }
 
-    const result = await this.pubgDeathNoteService.forceGenerateDeathNote(userId) as unknown as AsyncTaskResult;
+    const result = (await this.pubgDeathNoteService.forceGenerateDeathNote(
+      userId,
+    )) as unknown as AsyncTaskResult;
 
-    return this.taskCreatedResponse(result.taskId, 'Death note force generation task created');
+    return this.taskCreatedResponse(
+      result.taskId,
+      'Death note force generation task created',
+    );
   }
 
   /**
@@ -951,7 +1113,9 @@ export class PubgTaskController {
     @Query('type') type?: string,
     @Query('wins') wins?: string,
   ) {
-    const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
+    const user = await this.pubgUserService
+      .getUserByNickname(nickname)
+      .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
 
     const prisma = (this.pubgMatchService as any).prisma;
@@ -959,25 +1123,28 @@ export class PubgTaskController {
       where: { userId: user.id },
       select: { id: true },
     });
-    const gen = await prisma.deathNoteGeneration.findUnique({ where: { userId: user.id } });
+    const gen = await prisma.deathNoteGeneration.findUnique({
+      where: { userId: user.id },
+    });
 
     const p = Math.max(Number(page) || 1, 1);
     const l = Math.min(Number(limit) || 30, 100);
-    const { rows, total, counts, facets } = await this.userMatchService.listMatchesWithModules(
-      user.id,
-      target?.id ?? null,
-      p,
-      l,
-      filter || 'all',
-      {
-        from: from || undefined,
-        to: to || undefined,
-        team: team || undefined,
-        view: view || undefined,
-        type: type || undefined,
-        onlyWins: wins === '1',
-      },
-    );
+    const { rows, total, counts, facets } =
+      await this.userMatchService.listMatchesWithModules(
+        user.id,
+        target?.id ?? null,
+        p,
+        l,
+        filter || 'all',
+        {
+          from: from || undefined,
+          to: to || undefined,
+          team: team || undefined,
+          view: view || undefined,
+          type: type || undefined,
+          onlyWins: wins === '1',
+        },
+      );
 
     return this.successResponse({
       nickname: user.name,
@@ -998,7 +1165,9 @@ export class PubgTaskController {
   /** 删除某个玩家的死亡笔记（共享的比赛与狙击数据保留） */
   @Delete('death-note/:nickname')
   async deleteDeathNote(@Param('nickname') nickname: string) {
-    const user = await this.pubgUserService.getUserByNickname(nickname).catch(() => null);
+    const user = await this.pubgUserService
+      .getUserByNickname(nickname)
+      .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
     const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);
     return this.successResponse({ ...result, nickname });
@@ -1008,7 +1177,10 @@ export class PubgTaskController {
   async getDeathNoteList(): Promise<Record<string, any>> {
     const deathNotes = await this.pubgDeathNoteService.getAllDeathNotes();
     // 统一列表字段名 items（原 data）
-    return this.successResponse({ items: deathNotes, total: deathNotes.length });
+    return this.successResponse({
+      items: deathNotes,
+      total: deathNotes.length,
+    });
   }
 
   // ============================================================
@@ -1024,7 +1196,9 @@ export class PubgTaskController {
   async createSyncLocalMatchesTask(
     @Body() body?: { userIds?: string[] },
   ): Promise<Record<string, any>> {
-    const userIds = Array.isArray(body?.userIds) ? body!.userIds!.filter(Boolean) : undefined;
+    const userIds = Array.isArray(body?.userIds)
+      ? body.userIds.filter(Boolean)
+      : undefined;
     const result = (await this.pubgMatchService.syncLocalMatches(
       userIds?.length ? userIds : undefined,
     )) as unknown as AsyncTaskResult;
@@ -1044,7 +1218,8 @@ export class PubgTaskController {
  */
 function toIsoString(v: any): string | null {
   if (v === null || v === undefined) return null;
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (v instanceof Date)
+    return Number.isNaN(v.getTime()) ? null : v.toISOString();
   if (typeof v === 'number') return new Date(v).toISOString();
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();

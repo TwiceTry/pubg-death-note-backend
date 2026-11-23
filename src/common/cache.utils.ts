@@ -61,7 +61,8 @@ export class SimpleCache {
     // 超上限就按 LRU 淘汰到放得下为止
     while (
       this.store.size > 0 &&
-      (this.store.size >= this.maxEntries || this.totalBytes() + size > this.maxBytes)
+      (this.store.size >= this.maxEntries ||
+        this.totalBytes() + size > this.maxBytes)
     ) {
       const victim = this.lruKey();
       if (!victim) break;
@@ -134,7 +135,12 @@ export class SimpleCache {
   }
 
   /** 供诊断接口读取 */
-  stats(): { entries: number; bytes: number; maxEntries: number; maxBytes: number } {
+  stats(): {
+    entries: number;
+    bytes: number;
+    maxEntries: number;
+    maxBytes: number;
+  } {
     return {
       entries: this.store.size,
       bytes: this.totalBytes(),
@@ -189,7 +195,8 @@ export function estimateSize(value: unknown, depth = 0): number {
         let sum = 32;
         // 大数组只抽样前 20 个估算，再按比例放大
         const sample = Math.min(value.length, 20);
-        for (let i = 0; i < sample; i++) sum += estimateSize(value[i], depth + 1);
+        for (let i = 0; i < sample; i++)
+          sum += estimateSize(value[i], depth + 1);
         return Math.round((sum / sample) * value.length);
       }
       let sum = 32;

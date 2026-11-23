@@ -16,7 +16,7 @@ import {
 } from './death-note.types';
 
 /** 共享的空明细数组：每场都新建两个 [] 的话，几千场下来光是数组对象就很可观 */
-const EMPTY_DETAILS = Object.freeze([]) as unknown as any[]
+const EMPTY_DETAILS = Object.freeze([]) as unknown as any[];
 
 @Injectable()
 export class DeathNoteService {
@@ -37,17 +37,20 @@ export class DeathNoteService {
 
   /**
    * 查询当前用户是否击杀过指定昵称的玩家，返回击杀详情
-   * 
+   *
    * 功能说明：
    * - 查询两个玩家之间的击杀记录
    * - 同时查询反向死亡记录
    * - 仅查询本地数据库，不调用 PUBG API
-   * 
+   *
    * @param nickname - 当前用户昵称
    * @param victimNickname - 目标玩家昵称
    * @returns 击杀历史记录，包含击杀详情和统计数据
    */
-  async getVictimKillHistory(nickname: string, victimNickname: string): Promise<VictimKillHistoryResponse> {
+  async getVictimKillHistory(
+    nickname: string,
+    victimNickname: string,
+  ): Promise<VictimKillHistoryResponse> {
     const [cachedKiller, cachedVictim] = await Promise.all([
       this.pubgUserService.findUserByNickname(nickname),
       this.pubgUserService.findUserByNickname(victimNickname),
@@ -68,7 +71,7 @@ export class DeathNoteService {
       ),
     ]);
 
-    const killDetails = killEvents.map(event => ({
+    const killDetails = killEvents.map((event) => ({
       matchId: event.matchId,
       matchTime: event.match?.playedAt ?? null,
       mapName: event.match?.mapName ?? null,
@@ -86,7 +89,9 @@ export class DeathNoteService {
     return {
       userId: cachedKiller?.pubgId || 'unknown',
       nickname: cachedKiller?.nickname || nickname,
-      targetId: cachedVictim?.pubgId || (killEvents.length > 0 ? killEvents[0].victimId : 'unknown'),
+      targetId:
+        cachedVictim?.pubgId ||
+        (killEvents.length > 0 ? killEvents[0].victimId : 'unknown'),
       targetNickname: cachedVictim?.nickname || victimNickname,
       killDetails,
     };
@@ -94,17 +99,20 @@ export class DeathNoteService {
 
   /**
    * 查询指定昵称的玩家是否击杀过当前用户，返回死亡详情
-   * 
+   *
    * 功能说明：
    * - 查询两个玩家之间的反向击杀记录
    * - 同时查询正向击杀记录
    * - 仅查询本地数据库，不调用 PUBG API
-   * 
+   *
    * @param nickname - 当前用户昵称
    * @param killerNickname - 击杀者昵称
    * @returns 被击杀历史记录，包含死亡详情和统计数据
    */
-  async getKilledByHistory(nickname: string, killerNickname: string): Promise<VictimKillHistoryResponse> {
+  async getKilledByHistory(
+    nickname: string,
+    killerNickname: string,
+  ): Promise<VictimKillHistoryResponse> {
     const [cachedVictim, cachedKiller] = await Promise.all([
       this.pubgUserService.findUserByNickname(nickname),
       this.pubgUserService.findUserByNickname(killerNickname),
@@ -125,7 +133,7 @@ export class DeathNoteService {
       ),
     ]);
 
-    const killDetails = deathEvents.map(event => ({
+    const killDetails = deathEvents.map((event) => ({
       matchId: event.matchId,
       matchTime: event.match?.playedAt ?? null,
       mapName: event.match?.mapName ?? null,
@@ -143,7 +151,11 @@ export class DeathNoteService {
     return {
       userId: cachedVictim?.pubgId || 'unknown',
       nickname: cachedVictim?.nickname || nickname,
-      targetId: cachedKiller?.pubgId || (deathEvents.length > 0 ? (deathEvents[0].killerId ?? 'unknown') : 'unknown'),
+      targetId:
+        cachedKiller?.pubgId ||
+        (deathEvents.length > 0
+          ? (deathEvents[0].killerId ?? 'unknown')
+          : 'unknown'),
       targetNickname: cachedKiller?.nickname || killerNickname,
       killDetails,
     };
@@ -155,12 +167,12 @@ export class DeathNoteService {
 
   /**
    * 分页查询死亡笔记数据，按天分组
-   * 
+   *
    * 功能说明：
    * - 数据库层面分页：先获取日期列表分页，再只查询对应日期的数据
    * - 按天分组展示比赛数据
    * - 包含缓存机制提高查询性能
-   * 
+   *
    * @param nickname - 用户昵称
    * @param page - 页码（从 1 开始）
    * @param pageSize - 每页天数
@@ -193,7 +205,13 @@ export class DeathNoteService {
     const paginatedDates = allDates.slice(startIndex, startIndex + pageSize);
 
     if (paginatedDates.length === 0) {
-      return this.createEmptyPaginatedResponse(cachedUser.nickname, validPage, pageSize, totalDays, totalPages);
+      return this.createEmptyPaginatedResponse(
+        cachedUser.nickname,
+        validPage,
+        pageSize,
+        totalDays,
+        totalPages,
+      );
     }
 
     const startDate = paginatedDates[paginatedDates.length - 1];
@@ -202,11 +220,18 @@ export class DeathNoteService {
     const startDateTime = this.dayBounds(startDate).start;
     const endDateTime = this.dayBounds(endDate).end;
 
-    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
-    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
+    const killEvents = await this.killEventService.findByUserIdAndDateRange(
+      userId,
+      startDateTime,
+      endDateTime,
+    );
+    const matchMap = await this.killEventService.groupEventsByMatch(
+      killEvents,
+      userId,
+    );
 
     const pageMatches = Array.from(matchMap.values())
-      .filter(match => match.kills > 0 || match.deaths > 0)
+      .filter((match) => match.kills > 0 || match.deaths > 0)
       .sort((a, b) => {
         const timeA = a.matchTime?.getTime() || 0;
         const timeB = b.matchTime?.getTime() || 0;
@@ -214,9 +239,10 @@ export class DeathNoteService {
       });
 
     const pageDays = this.killEventService.groupMatchesByDay(pageMatches);
-    const { startDate: globalStartDate, endDate: globalEndDate } = this.killEventService.calculateDateRange(
-      allDates.map(date => ({ date, matches: [], kills: 0, deaths: 0 })),
-    );
+    const { startDate: globalStartDate, endDate: globalEndDate } =
+      this.killEventService.calculateDateRange(
+        allDates.map((date) => ({ date, matches: [], kills: 0, deaths: 0 })),
+      );
 
     const lifetime = await this.computeLifetimeTotals(userId, allDates);
 
@@ -242,18 +268,22 @@ export class DeathNoteService {
 
   /**
    * 获取有数据的日期列表（用于日历绿点显示）
-   * 
+   *
    * 功能说明：
    * - 获取用户所有有击杀/死亡数据的日期
    * - 获取用户吃鸡的日期列表
    * - 包含缓存机制提高查询性能
-   * 
+   *
    * @param nickname - 用户昵称
    * @returns 有数据的日期列表和吃鸡日期列表
    */
-  async getAvailableDates(nickname: string): Promise<{ dates: string[]; winDates: string[] }> {
+  async getAvailableDates(
+    nickname: string,
+  ): Promise<{ dates: string[]; winDates: string[] }> {
     const cacheKey = `deathnote:${this.time.timezone}:${nickname}:dates`;
-    const cached = await cache.get<{ dates: string[]; winDates: string[] }>(cacheKey);
+    const cached = await cache.get<{ dates: string[]; winDates: string[] }>(
+      cacheKey,
+    );
     if (cached) {
       return cached;
     }
@@ -276,12 +306,12 @@ export class DeathNoteService {
 
   /**
    * 按日期查询死亡笔记数据
-   * 
+   *
    * 功能说明：
    * - 数据库层面过滤：只查询指定日期的数据
    * - 按天分组展示比赛数据
    * - 包含缓存机制提高查询性能
-   * 
+   *
    * @param nickname - 用户昵称
    * @param date - 日期字符串（YYYY-MM-DD）
    * @returns 指定日期的死亡笔记数据，包含比赛分组和统计信息
@@ -307,11 +337,18 @@ export class DeathNoteService {
     const startDateTime = this.dayBounds(date).start;
     const endDateTime = this.dayBounds(date).end;
 
-    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
-    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
+    const killEvents = await this.killEventService.findByUserIdAndDateRange(
+      userId,
+      startDateTime,
+      endDateTime,
+    );
+    const matchMap = await this.killEventService.groupEventsByMatch(
+      killEvents,
+      userId,
+    );
 
     const dayMatches = Array.from(matchMap.values())
-      .filter(match => match.kills > 0 || match.deaths > 0)
+      .filter((match) => match.kills > 0 || match.deaths > 0)
       .sort((a, b) => {
         const timeA = a.matchTime?.getTime() || 0;
         const timeB = b.matchTime?.getTime() || 0;
@@ -321,13 +358,14 @@ export class DeathNoteService {
     const totalKills = dayMatches.reduce((sum, m) => sum + m.kills, 0);
     const totalDeaths = dayMatches.reduce((sum, m) => sum + m.deaths, 0);
 
-    const dayData = dayMatches.length > 0
-      ? { date, matches: dayMatches, kills: totalKills, deaths: totalDeaths }
-      : null;
+    const dayData =
+      dayMatches.length > 0
+        ? { date, matches: dayMatches, kills: totalKills, deaths: totalDeaths }
+        : null;
 
     const allDates = await this.killEventService.getMatchDates(userId);
     const { startDate, endDate } = this.killEventService.calculateDateRange(
-      allDates.map(d => ({ date: d, matches: [], kills: 0, deaths: 0 })),
+      allDates.map((d) => ({ date: d, matches: [], kills: 0, deaths: 0 })),
     );
 
     const result: DeathNotePaginatedResponse = {
@@ -419,23 +457,36 @@ export class DeathNoteService {
           mapName: true,
           gameMode: true,
           matchType: true,
-          userMatches: { where: { userId }, select: { ranking: true, won: true } },
+          userMatches: {
+            where: { userId },
+            select: { ranking: true, won: true },
+          },
         },
       }),
       this.prisma.client.killEvent.groupBy({
         by: ['matchId'],
-        where: { killerId: userId, timestamp: { gte: startDateTime, lte: endDateTime } },
+        where: {
+          killerId: userId,
+          timestamp: { gte: startDateTime, lte: endDateTime },
+        },
         _count: { _all: true },
       }),
       this.prisma.client.killEvent.groupBy({
         by: ['matchId'],
-        where: { victimId: userId, timestamp: { gte: startDateTime, lte: endDateTime } },
+        where: {
+          victimId: userId,
+          timestamp: { gte: startDateTime, lte: endDateTime },
+        },
         _count: { _all: true },
       }),
     ]);
 
-    const killsByMatch = new Map(killGroups.map((g) => [g.matchId, g._count._all]));
-    const deathsByMatch = new Map(deathGroups.map((g) => [g.matchId, g._count._all]));
+    const killsByMatch = new Map(
+      killGroups.map((g) => [g.matchId, g._count._all]),
+    );
+    const deathsByMatch = new Map(
+      deathGroups.map((g) => [g.matchId, g._count._all]),
+    );
     const summaryRows = matchedMatches.map((m) => {
       const um = m.userMatches[0];
       return {
@@ -466,14 +517,20 @@ export class DeathNoteService {
       // 与旧实现一致：只保留有击杀或死亡的对局
       if (kills === 0 && deaths === 0) continue;
 
-      const matchTime = r.playedAt === null || r.playedAt === undefined ? null : new Date(Number(r.playedAt));
+      const matchTime =
+        r.playedAt === null || r.playedAt === undefined
+          ? null
+          : new Date(Number(r.playedAt));
       const base = {
         matchId,
         matchTime,
         mapName: r.mapName ?? null,
         gameMode: r.gameMode ?? null,
         matchType: r.matchType ?? null,
-        ranking: r.ranking === null || r.ranking === undefined ? null : Number(r.ranking),
+        ranking:
+          r.ranking === null || r.ranking === undefined
+            ? null
+            : Number(r.ranking),
         won: Number(r.won) === 1,
         kills,
         deaths,
@@ -485,7 +542,11 @@ export class DeathNoteService {
       // 3450 场就是 6900 个空数组对象，V8 每个至少占 32 字节，
       // 光这一项就 200KB+；共享后是 2 个。
 
-      dayMatches.push({ ...base, killDetails: EMPTY_DETAILS, deathDetails: EMPTY_DETAILS } as MatchGroup);
+      dayMatches.push({
+        ...base,
+        killDetails: EMPTY_DETAILS,
+        deathDetails: EMPTY_DETAILS,
+      });
     }
 
     dayMatches.sort((a, b) => {
@@ -500,9 +561,10 @@ export class DeathNoteService {
     const dayGroups = this.killEventService.groupMatchesByDay(dayMatches);
 
     const allDates = await this.killEventService.getMatchDates(userId);
-    const { startDate: globalStartDate, endDate: globalEndDate } = this.killEventService.calculateDateRange(
-      allDates.map(d => ({ date: d, matches: [], kills: 0, deaths: 0 })),
-    );
+    const { startDate: globalStartDate, endDate: globalEndDate } =
+      this.killEventService.calculateDateRange(
+        allDates.map((d) => ({ date: d, matches: [], kills: 0, deaths: 0 })),
+      );
 
     const result: DeathNotePaginatedResponse = {
       userId,
@@ -523,7 +585,6 @@ export class DeathNoteService {
     await cache.set(cacheKey, result, this.CACHE_TTL);
     return result;
   }
-
 
   /**
    * 单场的击杀/死亡明细（按需加载）。
@@ -580,18 +641,21 @@ export class DeathNoteService {
 
   /**
    * 狙击查询：统计与指定目标玩家的相互击杀互动次数
-   * 
+   *
    * 功能说明：
    * - 统计击杀当前玩家 2 次以上的玩家
    * - 按击杀次数排名，返回前 5 名
    * - 支持指定目标玩家进行精确查询
    * - 包含缓存机制提高查询性能
-   * 
+   *
    * @param nickname - 用户昵称
    * @param targetNickname - 目标玩家昵称（可选）
    * @returns 狙击手列表，包含相互击杀统计数据
    */
-  async getSniperList(nickname: string, targetNickname?: string): Promise<SniperQueryResponse> {
+  async getSniperList(
+    nickname: string,
+    targetNickname?: string,
+  ): Promise<SniperQueryResponse> {
     const cacheKey = `deathnote:${this.time.timezone}:${nickname}:snipers:${targetNickname || 'all'}`;
     const cached = await cache.get<SniperQueryResponse>(cacheKey);
     if (cached) {
@@ -610,7 +674,7 @@ export class DeathNoteService {
       userId,
       nickname: cachedUser.nickname,
       totalSnipers: result.totalSnipers,
-      snipers: result.snipers.map(s => ({
+      snipers: result.snipers.map((s) => ({
         killerName: s.killerName,
         killerId: s.killerId,
         killsByThem: s.killsByThem,
@@ -629,11 +693,11 @@ export class DeathNoteService {
 
   /**
    * 创建空的分页响应
-   * 
+   *
    * 功能说明：
    * - 当用户不存在或无数据时返回空响应
    * - 保持响应格式一致性
-   * 
+   *
    * @param nickname - 用户昵称
    * @param page - 页码
    * @param pageSize - 每页大小
@@ -771,9 +835,18 @@ export class DeathNoteService {
     // 按**请求时区**切天（与分组名同口径）；allDates 上面已判非空
     const startDateTime = this.dayBounds(allDates[allDates.length - 1]).start;
     const endDateTime = this.dayBounds(allDates[0]).end;
-    const killEvents = await this.killEventService.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
-    const matchMap = await this.killEventService.groupEventsByMatch(killEvents, userId);
-    const matches = Array.from(matchMap.values()).filter((m) => m.kills > 0 || m.deaths > 0);
+    const killEvents = await this.killEventService.findByUserIdAndDateRange(
+      userId,
+      startDateTime,
+      endDateTime,
+    );
+    const matchMap = await this.killEventService.groupEventsByMatch(
+      killEvents,
+      userId,
+    );
+    const matches = Array.from(matchMap.values()).filter(
+      (m) => m.kills > 0 || m.deaths > 0,
+    );
     // 吃鸡 / AI 击杀 / 被狙击局数也一并按全量算。
     // KPI 面板是并排展示的，三项累计三项当天会让人以为数据错了
     // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
@@ -790,7 +863,7 @@ export class DeathNoteService {
         where: { killerId: userId, victimId: { startsWith: 'ai' } },
       }),
       targetId ? this.countSniperMatches(targetId) : Promise.resolve(0),
-      ]);
+    ]);
 
     return {
       totalKills: matches.reduce((sum, m) => sum + m.kills, 0),
@@ -806,23 +879,30 @@ export class DeathNoteService {
 
   /**
    * 从日期列表获取比赛 ID 列表
-   * 
+   *
    * 功能说明：
    * - 根据日期范围查询击杀事件
    * - 提取并去重比赛 ID
-   * 
+   *
    * @param userId - 用户 ID
    * @param dates - 日期列表（YYYY-MM-DD 格式）
    * @returns 比赛 ID 列表（去重）
    */
-  private async getMatchIdsFromDates(userId: string, dates: string[]): Promise<string[]> {
+  private async getMatchIdsFromDates(
+    userId: string,
+    dates: string[],
+  ): Promise<string[]> {
     if (dates.length === 0) return [];
 
     // 按**请求时区**切天（与分组名同口径）；dates 上面已判非空
     const startDate = this.dayBounds(dates[dates.length - 1]).start;
     const endDate = this.dayBounds(dates[0]).end;
 
-    const matches = await this.killEventService.findByUserIdAndDateRange(userId, startDate, endDate);
-    return [...new Set(matches.map(m => m.matchId))];
+    const matches = await this.killEventService.findByUserIdAndDateRange(
+      userId,
+      startDate,
+      endDate,
+    );
+    return [...new Set(matches.map((m) => m.matchId))];
   }
 }

@@ -55,7 +55,9 @@ export class AnalysisRunnerService {
   register(analyzer: MatchAnalyzer): void {
     this.analyzers.push(analyzer);
     this.analyzers.sort((a, b) => a.order - b.order);
-    this.logger.log(`[分析管线] 动态注册 ${analyzer.name}（order=${analyzer.order}）`);
+    this.logger.log(
+      `[分析管线] 动态注册 ${analyzer.name}（order=${analyzer.order}）`,
+    );
   }
 
   list(): Array<{ name: string; order: number; enabled: boolean }> {
@@ -86,16 +88,28 @@ export class AnalysisRunnerService {
         results.push({ name: a.name, ok: true, ms: Date.now() - t0 });
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
-        results.push({ name: a.name, ok: false, ms: Date.now() - t0, error: msg });
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: Date.now() - t0,
+          error: msg,
+        });
         // 带上调用栈：Prisma 的参数错误常常只有 "Code: N/A / Message: N/A"，
         // 不打印栈就不知道是哪条查询炸的。
-        const stack = ((e as Error)?.stack ?? '').split('\n').slice(1, 5).join(' | ');
-        this.logger.warn(`[分析管线] ${a.name} 失败（不影响主流程）：${msg}${stack ? ' @ ' + stack : ''}`);
+        const stack = ((e as Error)?.stack ?? '')
+          .split('\n')
+          .slice(1, 5)
+          .join(' | ');
+        this.logger.warn(
+          `[分析管线] ${a.name} 失败（不影响主流程）：${msg}${stack ? ' @ ' + stack : ''}`,
+        );
       }
     }
 
     if (results.length) {
-      const brief = results.map((r) => `${r.name}${r.ok ? '' : '✗'}(${r.ms}ms)`).join(' ');
+      const brief = results
+        .map((r) => `${r.name}${r.ok ? '' : '✗'}(${r.ms}ms)`)
+        .join(' ');
       this.logger.log(`[分析管线] ${ctx.matchId.slice(0, 8)} 完成：${brief}`);
     }
     return results;

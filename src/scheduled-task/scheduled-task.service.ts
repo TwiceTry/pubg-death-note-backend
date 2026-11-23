@@ -21,9 +21,15 @@ import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
  *   昵称巡检对三类都成立，但 roster_all 一轮要 25 小时（见 README 里的额度账）
  *   重建狙击分析是全局操作，不需要选人
  */
-const TASK_SCOPES: Record<string, { categories: string[]; userSelectable: boolean }> = {
+const TASK_SCOPES: Record<
+  string,
+  { categories: string[]; userSelectable: boolean }
+> = {
   daily_incremental: { categories: ['death_note'], userSelectable: true },
-  nickname_refresh: { categories: ['sniper_leveled', 'death_note', 'roster_all'], userSelectable: false },
+  nickname_refresh: {
+    categories: ['sniper_leveled', 'death_note', 'roster_all'],
+    userSelectable: false,
+  },
 };
 
 const USER_INCREMENTAL_TIMEOUT_MS = 20 * 60 * 1000;
@@ -78,7 +84,12 @@ export class ScheduledTaskService implements OnModuleInit {
     });
     if (!nickCfg) {
       nickCfg = await this.prisma.scheduledTaskConfig.create({
-        data: { id: 'nickname_refresh', type: 'nickname_refresh', cron: '30 3 * * *', enabled: true },
+        data: {
+          id: 'nickname_refresh',
+          type: 'nickname_refresh',
+          cron: '30 3 * * *',
+          enabled: true,
+        },
       });
     }
     if (nickCfg.enabled) {
@@ -90,9 +101,15 @@ export class ScheduledTaskService implements OnModuleInit {
 
   private scheduleDailyIncremental(cron: string) {
     this.cronJobs.get('daily_incremental')?.stop();
-    const job = new CronJob(cron, async () => {
-      await this.executeDailyIncremental();
-    }, null, false, 'Asia/Shanghai');
+    const job = new CronJob(
+      cron,
+      async () => {
+        await this.executeDailyIncremental();
+      },
+      null,
+      false,
+      'Asia/Shanghai',
+    );
 
     job.start();
     this.cronJobs.set('daily_incremental', job);
@@ -152,16 +169,22 @@ export class ScheduledTaskService implements OnModuleInit {
       };
     },
   })
-  async refreshNicknamesTask(batchSize = 800): Promise<{ changed: number; checked: number }> {
+  async refreshNicknamesTask(
+    batchSize = 800,
+  ): Promise<{ changed: number; checked: number }> {
     return this.executeNicknameRefresh(batchSize);
   }
 
-  async executeNicknameRefresh(batchSize = 800): Promise<{ changed: number; checked: number }> {
+  async executeNicknameRefresh(
+    batchSize = 800,
+  ): Promise<{ changed: number; checked: number }> {
     // 和增量更新共用同一个 Bottleneck（每个 token 一个）。
     // 巡检不是实时需求，增量在跑就让路——否则两边排队，
     // 用户看着"增量跑了一半卡住"，实际在等巡检的 80 个请求。
     if (this.dailyIncrementalRunning) {
-      this.logger.warn('Nickname refresh skipped: incremental update is running');
+      this.logger.warn(
+        'Nickname refresh skipped: incremental update is running',
+      );
       return { changed: 0, checked: 0 };
     }
 
@@ -180,7 +203,10 @@ export class ScheduledTaskService implements OnModuleInit {
     // 巡检范围由配置的类别决定（resolveTargetUsers 里已有同一套口径，
     // 这里直接拼 SQL 是为了顺便把 nickname 一起取出来，省一次 13 万行的 IN）
     const cfg = await this.ensureConfig('nickname_refresh', '30 3 * * *');
-    const cat = cfg.scopeType === 'category' ? cfg.scopeCategory || 'sniper_leveled' : 'sniper_leveled';
+    const cat =
+      cfg.scopeType === 'category'
+        ? cfg.scopeCategory || 'sniper_leveled'
+        : 'sniper_leveled';
 
     // 原来是「动态拼 sourceSql + LEFT JOIN nickname_check_state
     //        + ORDER BY COALESCE(s.lastCheckedAt, 0) ASC + LIMIT」。
@@ -195,7 +221,9 @@ export class ScheduledTaskService implements OnModuleInit {
     const rows = await this.fetchRefreshCandidates(cat, batchSize);
 
     if (!rows.length) return { changed: 0, checked: 0 };
-    this.logger.log(`Nickname refresh: checking ${rows.length} accounts (rotating by lastCheckedAt)`);
+    this.logger.log(
+      `Nickname refresh: checking ${rows.length} accounts (rotating by lastCheckedAt)`,
+    );
 
     let changed = 0;
     const BATCH = 10;
@@ -209,18 +237,25 @@ export class ScheduledTaskService implements OnModuleInit {
       ctx?.checkCancelled();
       batchIndex++;
       if (ctx && batchIndex % 5 === 0) {
-        await ctx.updateProgress(Math.round((batchIndex / totalBatches) * 100), {
-          phase: '巡检昵称',
-          done: Math.min(batchIndex * BATCH, rows.length),
-          total: rows.length,
-        });
+        await ctx.updateProgress(
+          Math.round((batchIndex / totalBatches) * 100),
+          {
+            phase: '巡检昵称',
+            done: Math.min(batchIndex * BATCH, rows.length),
+            total: rows.length,
+          },
+        );
       }
       const batch = rows.slice(i, i + BATCH);
       let players: Array<{ id: string; name: string }> = [];
       try {
-        players = await this.pubgApi.getPlayersByAccountIds(batch.map((r) => r.pubgId));
+        players = await this.pubgApi.getPlayersByAccountIds(
+          batch.map((r) => r.pubgId),
+        );
       } catch (e) {
-        this.logger.warn(`Nickname refresh batch failed: ${(e as Error)?.message ?? e}`);
+        this.logger.warn(
+          `Nickname refresh batch failed: ${(e as Error)?.message ?? e}`,
+        );
         continue;
       }
       const byId = new Map(players.map((p) => [p.id, p.name]));
@@ -247,7 +282,9 @@ export class ScheduledTaskService implements OnModuleInit {
           //    昵称打比赛的时间」。刷成 now 的后果是：旧名和新名的时间戳完全相同，
           //    按时间裁决谁是当前昵称时就分不出高低，只能靠 id 兜底。
           await tx.nicknameHistory.upsert({
-            where: { pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname } },
+            where: {
+              pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname },
+            },
             create: {
               pubgId: r.pubgId,
               nickname: r.nickname,
@@ -261,7 +298,12 @@ export class ScheduledTaskService implements OnModuleInit {
           //    天然晚于旧名的最后一场比赛时间，所以下面的按时间裁决一定选它。
           await tx.nicknameHistory.upsert({
             where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
-            create: { pubgId: r.pubgId, nickname: cur, firstSeenAt: now, lastSeenAt: now },
+            create: {
+              pubgId: r.pubgId,
+              nickname: cur,
+              firstSeenAt: now,
+              lastSeenAt: now,
+            },
             update: { lastSeenAt: now },
           });
 
@@ -285,7 +327,11 @@ export class ScheduledTaskService implements OnModuleInit {
               changedAt: new Date(),
               changeCount: 1,
             },
-            update: { nickname: cur, changedAt: new Date(), changeCount: { increment: 1 } },
+            update: {
+              nickname: cur,
+              changedAt: new Date(),
+              changeCount: { increment: 1 },
+            },
           });
         });
       }
@@ -361,7 +407,9 @@ export class ScheduledTaskService implements OnModuleInit {
   /** 各类别的人数（给前端下拉显示） */
   async categorySizes(): Promise<Record<string, number>> {
     const [deathNote, sniperLeveled, rosterAll] = await Promise.all([
-      this.prisma.client.deathNoteGeneration.count({ where: { isGenerated: true } }),
+      this.prisma.client.deathNoteGeneration.count({
+        where: { isGenerated: true },
+      }),
       this.prisma.client.sniperSuspect.count({
         where: { level: { in: ['alarm', 'watch', 'prelim'] } },
       }),
@@ -369,15 +417,27 @@ export class ScheduledTaskService implements OnModuleInit {
         where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
       }),
     ]);
-    return { death_note: deathNote, sniper_leveled: sniperLeveled, roster_all: rosterAll };
+    return {
+      death_note: deathNote,
+      sniper_leveled: sniperLeveled,
+      roster_all: rosterAll,
+    };
   }
 
   /** 读取配置，不存在则按默认值创建 */
   private async ensureConfig(type: string, defaultCron: string) {
-    let cfg = await this.prisma.scheduledTaskConfig.findUnique({ where: { type } });
+    let cfg = await this.prisma.scheduledTaskConfig.findUnique({
+      where: { type },
+    });
     if (!cfg) {
       cfg = await this.prisma.scheduledTaskConfig.create({
-        data: { id: type, type, cron: defaultCron, enabled: true, scopeType: 'all' },
+        data: {
+          id: type,
+          type,
+          cron: defaultCron,
+          enabled: true,
+          scopeType: 'all',
+        },
       });
     }
     return cfg;
@@ -456,7 +516,10 @@ export class ScheduledTaskService implements OnModuleInit {
       const rows = await this.prisma.client.nicknameHistory.findMany({
         where: {
           isCurrent: true,
-          pubgId: { not: { startsWith: 'Monster.' }, ...(excludeIds.length ? { notIn: excludeIds } : {}) },
+          pubgId: {
+            not: { startsWith: 'Monster.' },
+            ...(excludeIds.length ? { notIn: excludeIds } : {}),
+          },
         },
         select: { pubgId: true },
         // 旧 SQL 走 (isCurrent, pubgId) 覆盖索引，天然按 pubgId 有序 ——
@@ -485,7 +548,9 @@ export class ScheduledTaskService implements OnModuleInit {
       this.prisma.client.sniperSuspect.findMany({
         where: {
           level: { in: ['alarm', 'watch'] },
-          ...(excludeIds.length ? { suspectUserId: { notIn: excludeIds } } : {}),
+          ...(excludeIds.length
+            ? { suspectUserId: { notIn: excludeIds } }
+            : {}),
         },
         select: { suspectUserId: true },
         distinct: ['suspectUserId'],
@@ -499,7 +564,10 @@ export class ScheduledTaskService implements OnModuleInit {
         distinct: ['userId'],
       }),
     ]);
-    const set = new Set([...lvRows.map((x) => x.suspectUserId), ...genRows.map((x) => x.userId)]);
+    const set = new Set([
+      ...lvRows.map((x) => x.suspectUserId),
+      ...genRows.map((x) => x.userId),
+    ]);
     return [...set].sort().slice(0, take);
   }
 
@@ -513,7 +581,10 @@ export class ScheduledTaskService implements OnModuleInit {
 
     if (cat === 'roster_all') {
       const rows = await this.prisma.client.nicknameHistory.findMany({
-        where: { isCurrent: true, pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } } },
+        where: {
+          isCurrent: true,
+          pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } },
+        },
         select: { pubgId: true },
         distinct: ['pubgId'],
       });
@@ -533,7 +604,10 @@ export class ScheduledTaskService implements OnModuleInit {
 
     const [lvRows, genRows] = await Promise.all([
       this.prisma.client.sniperSuspect.findMany({
-        where: { level: { in: ['alarm', 'watch'] }, suspectUserId: { in: orderedIds } },
+        where: {
+          level: { in: ['alarm', 'watch'] },
+          suspectUserId: { in: orderedIds },
+        },
         select: { suspectUserId: true },
         distinct: ['suspectUserId'],
       }),
@@ -543,7 +617,10 @@ export class ScheduledTaskService implements OnModuleInit {
         distinct: ['userId'],
       }),
     ]);
-    const ok = new Set([...lvRows.map((x) => x.suspectUserId), ...genRows.map((x) => x.userId)]);
+    const ok = new Set([
+      ...lvRows.map((x) => x.suspectUserId),
+      ...genRows.map((x) => x.userId),
+    ]);
     return orderedIds.filter((id) => ok.has(id)).slice(0, need);
   }
 
@@ -564,7 +641,8 @@ export class ScheduledTaskService implements OnModuleInit {
       orderBy: { lastSeenAt: 'desc' },
     });
     const best = new Map<string, string>();
-    for (const h of hist) if (!best.has(h.pubgId)) best.set(h.pubgId, h.nickname);
+    for (const h of hist)
+      if (!best.has(h.pubgId)) best.set(h.pubgId, h.nickname);
     return ids.map((id) => ({ pubgId: id, nickname: best.get(id) ?? '' }));
   }
 
@@ -587,7 +665,8 @@ export class ScheduledTaskService implements OnModuleInit {
     let picked: string[] = [];
     try {
       const parsed = JSON.parse(cfg.scopeUsers);
-      if (Array.isArray(parsed)) picked = parsed.filter((x) => typeof x === 'string');
+      if (Array.isArray(parsed))
+        picked = parsed.filter((x) => typeof x === 'string');
     } catch {
       /* 配置坏了就退回全部，避免静默一个都不跑 */
       return allIds;
@@ -603,7 +682,9 @@ export class ScheduledTaskService implements OnModuleInit {
       this.ensureConfig('daily_incremental', '0 * * * *'),
       this.ensureConfig('nickname_refresh', '30 3 * * *'),
     ]);
-    const configs = await this.prisma.scheduledTaskConfig.findMany({ orderBy: { type: 'asc' } });
+    const configs = await this.prisma.scheduledTaskConfig.findMany({
+      orderBy: { type: 'asc' },
+    });
     const users = await this.prisma.deathNoteGeneration.findMany({
       where: { isGenerated: true },
       select: { userId: true, isGenerated: true },
@@ -684,7 +765,13 @@ export class ScheduledTaskService implements OnModuleInit {
   private computeNextRun(cron: string, enabled: boolean): Date | null {
     if (!enabled || !cron) return null;
     try {
-      const job = new CronJob(cron, () => undefined, null, false, 'Asia/Shanghai');
+      const job = new CronJob(
+        cron,
+        () => undefined,
+        null,
+        false,
+        'Asia/Shanghai',
+      );
       const next = job.nextDate();
       return typeof next?.toJSDate === 'function' ? next.toJSDate() : null;
     } catch {
@@ -720,31 +807,44 @@ export class ScheduledTaskService implements OnModuleInit {
         throw new Error(`cron 表达式无效：${patch.cron}`);
       }
     }
-    if (patch.scopeType && !['all', 'category', 'selected'].includes(patch.scopeType)) {
+    if (
+      patch.scopeType &&
+      !['all', 'category', 'selected'].includes(patch.scopeType)
+    ) {
       throw new Error('scopeType 只能是 all / category / selected');
     }
     if (
       patch.scopeCategory &&
-      !['death_note', 'sniper_leveled', 'roster_all'].includes(patch.scopeCategory)
+      !['death_note', 'sniper_leveled', 'roster_all'].includes(
+        patch.scopeCategory,
+      )
     ) {
-      throw new Error('scopeCategory 只能是 death_note / sniper_leveled / roster_all');
+      throw new Error(
+        'scopeCategory 只能是 death_note / sniper_leveled / roster_all',
+      );
     }
 
     const data: Record<string, any> = {};
     if (patch.cron !== undefined) data.cron = patch.cron;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
     if (patch.scopeType !== undefined) data.scopeType = patch.scopeType;
-    if (patch.scopeCategory !== undefined) data.scopeCategory = patch.scopeCategory;
-    if (patch.scopeUsers !== undefined) data.scopeUsers = JSON.stringify(patch.scopeUsers);
+    if (patch.scopeCategory !== undefined)
+      data.scopeCategory = patch.scopeCategory;
+    if (patch.scopeUsers !== undefined)
+      data.scopeUsers = JSON.stringify(patch.scopeUsers);
 
-    const cfg = await this.prisma.scheduledTaskConfig.update({ where: { type }, data });
+    const cfg = await this.prisma.scheduledTaskConfig.update({
+      where: { type },
+      data,
+    });
 
     // 重建定时器：先停旧的，再按新配置决定是否注册
     this.cronJobs.get(type)?.stop();
     this.cronJobs.delete(type);
     if (cfg.enabled) {
       if (type === 'daily_incremental') this.scheduleDailyIncremental(cfg.cron);
-      else if (type === 'nickname_refresh') this.scheduleNicknameRefresh(cfg.cron);
+      else if (type === 'nickname_refresh')
+        this.scheduleNicknameRefresh(cfg.cron);
     }
 
     this.logger.log(
@@ -756,7 +856,8 @@ export class ScheduledTaskService implements OnModuleInit {
   /** 管理端：立即执行一次（不等待完成） */
   async runNow(type: string) {
     if (type === 'daily_incremental') {
-      if (this.dailyIncrementalRunning) return { started: false, reason: 'already-running' };
+      if (this.dailyIncrementalRunning)
+        return { started: false, reason: 'already-running' };
       void this.executeDailyIncremental();
       return { started: true };
     }
@@ -806,7 +907,9 @@ export class ScheduledTaskService implements OnModuleInit {
           }
 
           // async 装饰器：拿到的是 taskId，任务在后台跑
-          const ret = (await (this.pubgDeathNoteService as any).incrementalUpdate(userId)) as {
+          const ret = (await (
+            this.pubgDeathNoteService as any
+          ).incrementalUpdate(userId)) as {
             taskId?: string;
           };
           const taskId = ret?.taskId;
@@ -817,12 +920,18 @@ export class ScheduledTaskService implements OnModuleInit {
 
           // 关键：等这个用户真正跑完，再进下一个。
           // 否则又退回"全部并发"的老问题。
-          const outcome = await this.waitForTask(taskId, USER_INCREMENTAL_TIMEOUT_MS);
+          const outcome = await this.waitForTask(
+            taskId,
+            USER_INCREMENTAL_TIMEOUT_MS,
+          );
           if (outcome === 'completed') successCount++;
           else if (outcome === 'timeout') timeoutCount++;
           else failCount++;
         } catch (error) {
-          this.logger.error(`Daily incremental failed for user ${userId}:`, error);
+          this.logger.error(
+            `Daily incremental failed for user ${userId}:`,
+            error,
+          );
           failCount++;
         }
       }
@@ -858,9 +967,12 @@ export class ScheduledTaskService implements OnModuleInit {
       const task = await this.taskService.getTask(taskId).catch(() => null);
       if (!task) return 'failed';
       if (task.status === 'completed') return 'completed';
-      if (task.status === 'failed' || task.status === 'cancelled') return 'failed';
+      if (task.status === 'failed' || task.status === 'cancelled')
+        return 'failed';
     }
-    this.logger.warn(`Task ${taskId} exceeded ${Math.round(timeoutMs / 60000)}min, cancelling`);
+    this.logger.warn(
+      `Task ${taskId} exceeded ${Math.round(timeoutMs / 60000)}min, cancelling`,
+    );
     await this.taskService.setTaskCancelled(taskId).catch(() => undefined);
     return 'timeout';
   }
@@ -879,7 +991,9 @@ export class ScheduledTaskService implements OnModuleInit {
         select: { id: true },
       });
       if (!stale.length) return;
-      this.logger.warn(`Cleaning ${stale.length} orphaned incremental tasks from previous run`);
+      this.logger.warn(
+        `Cleaning ${stale.length} orphaned incremental tasks from previous run`,
+      );
       await this.prisma.task.updateMany({
         where: { id: { in: stale.map((t) => t.id) } },
         data: {
@@ -889,8 +1003,9 @@ export class ScheduledTaskService implements OnModuleInit {
         },
       });
     } catch (e) {
-      this.logger.warn(`resumeOrphanedTasks failed: ${(e as Error)?.message ?? e}`);
+      this.logger.warn(
+        `resumeOrphanedTasks failed: ${(e as Error)?.message ?? e}`,
+      );
     }
   }
-
 }

@@ -5,10 +5,19 @@
 // ==========================================
 
 // 游戏模式类型
-export type GameMode = 'solo' | 'solo-fpp' | 'duo' | 'duo-fpp' | 'squad' | 'squad-fpp';
+export type GameMode =
+  'solo' | 'solo-fpp' | 'duo' | 'duo-fpp' | 'squad' | 'squad-fpp';
 
 // 地图名称类型
-export type MapName = 'Erangel' | 'Miramar' | 'Sanhok' | 'Vikendi' | 'Karakin' | 'Haven' | 'Paramo' | 'Deston';
+export type MapName =
+  | 'Erangel'
+  | 'Miramar'
+  | 'Sanhok'
+  | 'Vikendi'
+  | 'Karakin'
+  | 'Haven'
+  | 'Paramo'
+  | 'Deston';
 
 // 比赛类型
 export type MatchType = 'ranked' | 'unranked';
@@ -17,13 +26,31 @@ export type MatchType = 'ranked' | 'unranked';
 export type Platform = 'pc' | 'xbox' | 'psn';
 
 // 平台分片类型
-export type PlatformShard = 'kakao' | 'stadia' | 'steam' | 'tournament' | 'psn' | 'xbox' | 'console';
+export type PlatformShard =
+  'kakao' | 'stadia' | 'steam' | 'tournament' | 'psn' | 'xbox' | 'console';
 
 // 平台-区域分片类型
-export type PlatformRegionShard = 
-  | 'pc-as' | 'pc-eu' | 'pc-jp' | 'pc-kakao' | 'pc-krjp' | 'pc-na' | 'pc-oc' | 'pc-ru' | 'pc-sa' | 'pc-sea' | 'pc-tournament'
-  | 'psn-as' | 'psn-eu' | 'psn-na' | 'psn-oc'
-  | 'xbox-as' | 'xbox-eu' | 'xbox-na' | 'xbox-oc' | 'xbox-sa';
+export type PlatformRegionShard =
+  | 'pc-as'
+  | 'pc-eu'
+  | 'pc-jp'
+  | 'pc-kakao'
+  | 'pc-krjp'
+  | 'pc-na'
+  | 'pc-oc'
+  | 'pc-ru'
+  | 'pc-sa'
+  | 'pc-sea'
+  | 'pc-tournament'
+  | 'psn-as'
+  | 'psn-eu'
+  | 'psn-na'
+  | 'psn-oc'
+  | 'xbox-as'
+  | 'xbox-eu'
+  | 'xbox-na'
+  | 'xbox-oc'
+  | 'xbox-sa';
 
 // 服务器分片 ID
 export type ShardId = PlatformShard | PlatformRegionShard;
@@ -32,10 +59,20 @@ export type ShardId = PlatformShard | PlatformRegionShard;
 export type SeasonState = 'preseason' | 'inprogress' | 'completed';
 
 // 伤害类型分类
-export type DamageTypeCategory = 'Damage_Gun' | 'Damage_Explosion' | 'Damage_Melee' | 'Damage_BlueZone' | 'Damage_RedZone' | 'Damage_Fall' | 'Damage_Vehicle' | 'Damage_Drown' | 'Damage_Environment';
+export type DamageTypeCategory =
+  | 'Damage_Gun'
+  | 'Damage_Explosion'
+  | 'Damage_Melee'
+  | 'Damage_BlueZone'
+  | 'Damage_RedZone'
+  | 'Damage_Fall'
+  | 'Damage_Vehicle'
+  | 'Damage_Drown'
+  | 'Damage_Environment';
 
 // 伤害原因
-export type DamageReason = 'HeadShot' | 'TorsoShot' | 'ArmShot' | 'LegShot' | 'Unknown';
+export type DamageReason =
+  'HeadShot' | 'TorsoShot' | 'ArmShot' | 'LegShot' | 'Unknown';
 
 // ==========================================
 // 2. PUBG API HTTP 响应结构 (JSON:API 标准)

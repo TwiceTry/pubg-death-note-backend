@@ -103,7 +103,8 @@ port.on('message', async (req: ParseRequest) => {
 
     // 按魔数判断是否需要解压（和解压前的实现保持一致：
     // 历史遗留的明文 .json 仍然可读）
-    const isGz = buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
+    const isGz =
+      buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
     const raw = isGz ? await gunzipAsync(buf) : buf;
     tick('t2');
 

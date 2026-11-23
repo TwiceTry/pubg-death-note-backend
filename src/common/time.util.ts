@@ -30,8 +30,7 @@ export class TimeUtil {
   private readonly tz: string;
 
   constructor(@Optional() config?: ConfigService) {
-    this.tz =
-      config?.get<string>('TZ') ?? process.env.TZ ?? 'Asia/Shanghai';
+    this.tz = config?.get<string>('TZ') ?? process.env.TZ ?? 'Asia/Shanghai';
   }
 
   /**
@@ -46,7 +45,10 @@ export class TimeUtil {
    */
   private readonly fmtCache = new Map<string, Intl.DateTimeFormat>();
 
-  private formatter(kind: 'day' | 'clock' | 'offset', tz: string): Intl.DateTimeFormat {
+  private formatter(
+    kind: 'day' | 'clock' | 'offset',
+    tz: string,
+  ): Intl.DateTimeFormat {
     const key = `${kind}|${tz}`;
     let f = this.fmtCache.get(key);
     if (!f) {
@@ -54,7 +56,12 @@ export class TimeUtil {
         kind === 'day'
           ? { year: 'numeric', month: '2-digit', day: '2-digit' }
           : kind === 'clock'
-            ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }
+            ? {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false,
+              }
             : {
                 hourCycle: 'h23',
                 year: 'numeric',

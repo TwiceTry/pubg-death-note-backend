@@ -134,7 +134,10 @@ export const LLR_WATCH = 15;
 const MU_DROP = 0.0863;
 
 function lgamma(z: number): number {
-  const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  const g = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091,
+    -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
   let y = z;
   let t = z + 5.5;
   t -= (z + 0.5) * Math.log(t);
@@ -181,7 +184,13 @@ function betacf(a: number, b: number, x: number): number {
 function ibeta(x: number, a: number, b: number): number {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
-  const bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  const bt = Math.exp(
+    lgamma(a + b) -
+      lgamma(a) -
+      lgamma(b) +
+      a * Math.log(x) +
+      b * Math.log(1 - x),
+  );
   if (x < (a + 1) / (a + b + 2)) return (bt * betacf(a, b, x)) / a;
   return 1 - (bt * betacf(b, a, 1 - x)) / b;
 }
@@ -194,15 +203,28 @@ function ibeta(x: number, a: number, b: number): number {
  * 排到长期狙击者前面。似然比是"这个结果在 θ̂ 下比在 μ 下可能性大多少"，
  * 对 n 小天然给出小值（1/2 只有 1.3 nats，7/16 有 12 nats），量纲统一。
  */
-export function postLlr(k: number, n: number, mu: number, strength = PRIOR_STRENGTH): number {
+export function postLlr(
+  k: number,
+  n: number,
+  mu: number,
+  strength = PRIOR_STRENGTH,
+): number {
   if (n <= 0 || mu <= 0 || mu >= 1) return 0;
-  const m = Math.min(Math.max((mu * strength + k) / (strength + n), 1e-6), 1 - 1e-6);
+  const m = Math.min(
+    Math.max((mu * strength + k) / (strength + n), 1e-6),
+    1 - 1e-6,
+  );
   const v = k * Math.log(m / mu) + (n - k) * Math.log((1 - m) / (1 - mu));
   return Math.max(0, v);
 }
 
 /** P(θ > 基线)，θ ~ Beta(mu*S + k, (1-mu)*S + n - k) */
-export function postProbAbove(k: number, n: number, mu: number, strength = PRIOR_STRENGTH): number {
+export function postProbAbove(
+  k: number,
+  n: number,
+  mu: number,
+  strength = PRIOR_STRENGTH,
+): number {
   if (n <= 0) return 0;
   const a = mu * strength + k;
   const b = (1 - mu) * strength + (n - k);
@@ -433,7 +455,16 @@ export interface OnlineState {
 }
 
 export type OnlineEvent =
-  | { type: 'candidate'; userId: string; nickname: string; matchIndex: number; at: string; sessionMatches: number; sessionContacts: number; llr: number }
+  | {
+      type: 'candidate';
+      userId: string;
+      nickname: string;
+      matchIndex: number;
+      at: string;
+      sessionMatches: number;
+      sessionContacts: number;
+      llr: number;
+    }
   | {
       type: 'alarm';
       userId: string;
@@ -525,7 +556,10 @@ function nearest(list: PosSample[], t: number, tol: number): PosSample | null {
 }
 
 /** 单场：算出所有与目标发生接触/落点重合的玩家（队友已排除） */
-export function computeMatchContacts(signals: MatchSignals, targetId: string): Map<string, MatchContact> {
+export function computeMatchContacts(
+  signals: MatchSignals,
+  targetId: string,
+): Map<string, MatchContact> {
   const out = new Map<string, MatchContact>();
   const vp = signals.positions.get(targetId) || [];
   if (vp.length < 5) return out;
@@ -537,12 +571,15 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
   if (victimLanding) {
     for (const [pid, xy] of signals.landing) {
       if (pid === targetId || pid.toLowerCase().startsWith('ai.')) continue;
-      if (targetTeam !== null && signals.teams.get(pid) === targetTeam) continue;
+      if (targetTeam !== null && signals.teams.get(pid) === targetTeam)
+        continue;
       landingDist.set(pid, toM(xy.x - victimLanding.x, xy.y - victimLanding.y));
     }
   }
   const landingRank = new Map<string, number>();
-  [...landingDist.entries()].sort((a, b) => a[1] - b[1]).forEach(([pid], i) => landingRank.set(pid, i + 1));
+  [...landingDist.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .forEach(([pid], i) => landingRank.set(pid, i + 1));
 
   for (const [pid, series] of signals.positions) {
     if (pid === targetId) continue;
@@ -572,7 +609,8 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
         epLast = b.t;
       }
     }
-    if (epStart !== null && epLast !== null && epLast - epStart >= 20_000) episodes++;
+    if (epStart !== null && epLast !== null && epLast - epStart >= 20_000)
+      episodes++;
 
     // 落点跟随：只比距离会把"都跳 P 城"当成跟随，必须带上落地时间差
     const victimLandingAt = signals.landingAt?.get(targetId) ?? null;
@@ -584,9 +622,13 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
 
     const dmg = signals.damagePair.get(`${pid}>${targetId}`) || 0;
     // 取本场所有击杀记录：复活赛可能同场多次击杀，距离取最远那一枪
-    const killRecs = signals.kills.filter((k) => k.killer === pid && k.victim === targetId);
+    const killRecs = signals.kills.filter(
+      (k) => k.killer === pid && k.victim === targetId,
+    );
     const killed = killRecs.length > 0;
-    const killDistM = killRecs.length ? Math.max(...killRecs.map((k) => k.dist ?? 0)) : null;
+    const killDistM = killRecs.length
+      ? Math.max(...killRecs.map((k) => k.dist ?? 0))
+      : null;
     const outOfZoneKill = killRecs.some((k) => k.killerOutsideZone);
 
     // 目标死亡后 25 秒内、200 米内的两种「反常收尾」：
@@ -599,7 +641,9 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     const AFTER_TARGET_MS = 25_000;
     const AFTER_TARGET_M = 200;
 
-    const targetDeaths = signals.kills.filter((k) => k.victim === targetId && !k.isSuicide);
+    const targetDeaths = signals.kills.filter(
+      (k) => k.victim === targetId && !k.isSuicide,
+    );
     const myPos = signals.positions.get(pid) || [];
 
     const nearAfterTarget = (t: number): boolean => {
@@ -609,7 +653,8 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
         if (dt <= 0 || dt > AFTER_TARGET_MS) continue;
         const dp = nearest(vp, d.t, tol);
         const sp = nearest(myPos, t, tol);
-        if (dp && sp && toM(dp.x - sp.x, dp.y - sp.y) <= AFTER_TARGET_M) return true;
+        if (dp && sp && toM(dp.x - sp.x, dp.y - sp.y) <= AFTER_TARGET_M)
+          return true;
       }
       return false;
     };
@@ -626,16 +671,24 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
 
     // ② 用武器自杀（不含单纯掉线）
     const suicideAfterTarget = (() => {
-      const mine = signals.kills.filter((k) => k.suicideWithWeapon && k.victim === pid);
+      const mine = signals.kills.filter(
+        (k) => k.suicideWithWeapon && k.victim === pid,
+      );
       return mine.some((k) => nearAfterTarget(k.t));
     })();
-    const died = signals.kills.some((k) => k.killer === targetId && k.victim === pid);
+    const died = signals.kills.some(
+      (k) => k.killer === targetId && k.victim === pid,
+    );
 
     const dist = landingDist.get(pid) ?? null;
     const rank = landingRank.get(pid) ?? null;
     const dropOverlap =
-      (rank !== null && rank <= VERDICT_RULES.DROP_TOP_RANK) || (dist !== null && dist <= VERDICT_RULES.DROP_DISTANCE_M);
-    const contact = killed || dmg >= VERDICT_RULES.CONTACT_DAMAGE || prox >= VERDICT_RULES.CONTACT_SECONDS;
+      (rank !== null && rank <= VERDICT_RULES.DROP_TOP_RANK) ||
+      (dist !== null && dist <= VERDICT_RULES.DROP_DISTANCE_M);
+    const contact =
+      killed ||
+      dmg >= VERDICT_RULES.CONTACT_DAMAGE ||
+      prox >= VERDICT_RULES.CONTACT_SECONDS;
 
     // 目标死后附近自杀的人往往没有过接触（他可能全程在远处，等你死了才凑过来），
     // 所以这条要单独放行，否则判定根本进不到下游
@@ -730,7 +783,8 @@ export class OnlineDetector {
 
   /** 衰减因子 */
   private decayFactor(dtMs: number): number {
-    if (!this.state.halflifeDays || this.state.halflifeDays <= 0 || dtMs <= 0) return 1;
+    if (!this.state.halflifeDays || this.state.halflifeDays <= 0 || dtMs <= 0)
+      return 1;
     return Math.pow(2, -dtMs / (this.state.halflifeDays * 86_400_000));
   }
 
@@ -768,7 +822,10 @@ export class OnlineDetector {
     signals: MatchSignals,
     playedAtMs: number | null,
     matchId?: string,
-    precomputed?: { spec?: Map<string, SpecSig>; contacts?: Map<string, MatchContact> },
+    precomputed?: {
+      spec?: Map<string, SpecSig>;
+      contacts?: Map<string, MatchContact>;
+    },
   ): OnlineEvent[] {
     const s = this.state;
 
@@ -788,7 +845,10 @@ export class OnlineDetector {
 
     // ---------- 时段切分（迟到场次不改变时钟，只并入最近时段） ----------
     if (!late) {
-      if (s.lastMatchAt === null || now - s.lastMatchAt > s.gapMinutes * 60_000) {
+      if (
+        s.lastMatchAt === null ||
+        now - s.lastMatchAt > s.gapMinutes * 60_000
+      ) {
         // 只推进全局时段号，**不再遍历所有嫌疑人清零**。
         //
         // 原来这里要 for (Object.values(s.suspects)) —— 21.5 万个对象。
@@ -810,10 +870,13 @@ export class OnlineDetector {
     const gainHit = llrPerContact(s.config);
     const gainMiss = llrPerMiss(s.config);
 
-    const contacts = precomputed?.contacts ?? computeMatchContacts(signals, s.targetUserId);
+    const contacts =
+      precomputed?.contacts ?? computeMatchContacts(signals, s.targetUserId);
     const targetTeam = signals.teams.get(s.targetUserId) ?? null;
     // 共同存活期的定向性信号 + 零时延对照（改动 8 + 改动 1）
-    const spec = precomputed?.spec ?? computeCoAliveSpec(signals, s.targetUserId, { nearM: s.nearM });
+    const spec =
+      precomputed?.spec ??
+      computeCoAliveSpec(signals, s.targetUserId, { nearM: s.nearM });
 
     // 本场跳点热门度：贴近者里有多少人也落在那儿（作为该场落点维度的零假设）
     let specCount = 0;
@@ -827,7 +890,8 @@ export class OnlineDetector {
 
     for (const [pid, name] of signals.names) {
       if (pid === s.targetUserId) continue;
-      if (targetTeam !== null && signals.teams.get(pid) === targetTeam) continue;
+      if (targetTeam !== null && signals.teams.get(pid) === targetTeam)
+        continue;
 
       // 每个同场玩家都必须记一次（无论有没有接触）：
       // 否则"miss"会被漏记，导致"撞了 100 次只接触 1 次"被算成 1/1 完美命中。
@@ -836,62 +900,60 @@ export class OnlineDetector {
       const c = contacts.get(pid);
       const existed = s.suspects[pid];
 
-      const st: SuspectState =
-        existed ||
-        {
-          userId: pid,
-          nickname: name,
-          matches: 0,
-          contacts: 0,
-          dropOverlaps: 0,
-          proximitySeconds: 0,
-          damage: 0,
-          kills: 0,
-          deaths: 0,
-          llr: 0,
-          llrAt: now,
-          peakLlr: 0,
-          nearTargetSec: 0,
-          nearOthersSec: 0,
-          top1Count: 0,
-          specMatches: 0,
-          pList: [],
-          specP: 1,
-          jointCount: 0,
-          jointMatches: 0,
-          jointPList: [],
-          jointP: 1,
-          earlyDropHits: 0,
-          outOfZoneKills: 0,
-          suicideAfterTargets: 0,
-          logoutAfterTargets: 0,
-          encounter3Matches: 0,
-          followLandings: 0,
-          landingSamples: 0,
-          dropHitCount: 0,
-          dropPList: [],
-          lagPassCount: 0,
-          lagRatioSum: 0,
-          lagRatioN: 0,
-          dwellSec: 0,
-          dwellEpisodes: 0,
-          dwellShareSum: 0,
-          dwellShareN: 0,
-          closingMax: 0,
-          closeBySuspectTotal: 0,
-          closeByTargetTotal: 0,
-          towardSum: 0,
-          towardN: 0,
-          turnFollow: 0,
-          sessionId: s.sessionId,
-          sessionMatches: 0,
-          sessionContacts: 0,
-          maxSessionMatches: 0,
-          firstSeenAt: at,
-          lastSeenAt: at,
-          firstCandidateAt: null,
-          firstAlarmAt: null,
-        };
+      const st: SuspectState = existed || {
+        userId: pid,
+        nickname: name,
+        matches: 0,
+        contacts: 0,
+        dropOverlaps: 0,
+        proximitySeconds: 0,
+        damage: 0,
+        kills: 0,
+        deaths: 0,
+        llr: 0,
+        llrAt: now,
+        peakLlr: 0,
+        nearTargetSec: 0,
+        nearOthersSec: 0,
+        top1Count: 0,
+        specMatches: 0,
+        pList: [],
+        specP: 1,
+        jointCount: 0,
+        jointMatches: 0,
+        jointPList: [],
+        jointP: 1,
+        earlyDropHits: 0,
+        outOfZoneKills: 0,
+        suicideAfterTargets: 0,
+        logoutAfterTargets: 0,
+        encounter3Matches: 0,
+        followLandings: 0,
+        landingSamples: 0,
+        dropHitCount: 0,
+        dropPList: [],
+        lagPassCount: 0,
+        lagRatioSum: 0,
+        lagRatioN: 0,
+        dwellSec: 0,
+        dwellEpisodes: 0,
+        dwellShareSum: 0,
+        dwellShareN: 0,
+        closingMax: 0,
+        closeBySuspectTotal: 0,
+        closeByTargetTotal: 0,
+        towardSum: 0,
+        towardN: 0,
+        turnFollow: 0,
+        sessionId: s.sessionId,
+        sessionMatches: 0,
+        sessionContacts: 0,
+        maxSessionMatches: 0,
+        firstSeenAt: at,
+        lastSeenAt: at,
+        firstCandidateAt: null,
+        firstAlarmAt: null,
+      };
       if (!existed) s.suspects[pid] = st;
 
       // 时段切换的惰性处理：这个嫌疑人上次活跃在旧时段，先清零会话计数。
@@ -905,7 +967,8 @@ export class OnlineDetector {
       // 先衰减推进，再叠加本场证据（顺序很重要）
       this.bringForward(st, now);
       // 证据时间取最大，与解析顺序无关
-      if (!st.lastEvidenceAt || now > st.lastEvidenceAt) st.lastEvidenceAt = now;
+      if (!st.lastEvidenceAt || now > st.lastEvidenceAt)
+        st.lastEvidenceAt = now;
 
       // 只在「不早于已记录时间」时覆盖：乱序解析时，晚到的旧场次
       // 不能把已记录的新昵称/新时间冲掉（可交换性的必要条件）。
@@ -931,17 +994,25 @@ export class OnlineDetector {
         st.damage += c.damageToTarget;
         if (c.killedTarget) {
           st.kills++;
-          if ((c.killDistM ?? 0) >= VERDICT_RULES.FAR_KILL_M) st.farKills = (st.farKills ?? 0) + 1;
+          if ((c.killDistM ?? 0) >= VERDICT_RULES.FAR_KILL_M)
+            st.farKills = (st.farKills ?? 0) + 1;
           if (c.outOfZoneKill) st.outOfZoneKills = (st.outOfZoneKills ?? 0) + 1;
-          if (c.suicideAfterTarget) st.suicideAfterTargets = (st.suicideAfterTargets ?? 0) + 1;
-          if (c.logoutAfterTarget) st.logoutAfterTargets = (st.logoutAfterTargets ?? 0) + 1;
+          if (c.suicideAfterTarget)
+            st.suicideAfterTargets = (st.suicideAfterTargets ?? 0) + 1;
+          if (c.logoutAfterTarget)
+            st.logoutAfterTargets = (st.logoutAfterTargets ?? 0) + 1;
         }
         if (c.killedByTarget) st.deaths++;
         // 「分开又重逢」与「跟跳」：只做证据展示，不参与 LLR（NOTES §39）
-        if ((c.encounters ?? 0) >= 3) st.encounter3Matches = (st.encounter3Matches ?? 0) + 1;
+        if ((c.encounters ?? 0) >= 3)
+          st.encounter3Matches = (st.encounter3Matches ?? 0) + 1;
         if (c.landingDelayS !== null && c.landingDelayS !== undefined) {
           st.landingSamples = (st.landingSamples ?? 0) + 1;
-          if (c.landingDelayS >= 5 && c.landingDelayS <= 120 && (c.landingDistM ?? Infinity) <= 200) {
+          if (
+            c.landingDelayS >= 5 &&
+            c.landingDelayS <= 120 &&
+            (c.landingDistM ?? Infinity) <= 200
+          ) {
             st.followLandings = (st.followLandings ?? 0) + 1;
           }
         }
@@ -1062,7 +1133,10 @@ export class OnlineDetector {
       // L2 确认：**定向性检验**取代原先的 Λ 阈值
       // H0：目标只是他邻居中的普通一个 => 每场成为第一名概率 = 1/邻居数
       // 用 Poisson-二项分布精确算 P(X >= top1Count)，因为每场邻居数不同
-      if (st.specMatches >= s.spec.minMatches && st.pList.length === st.specMatches) {
+      if (
+        st.specMatches >= s.spec.minMatches &&
+        st.pList.length === st.specMatches
+      ) {
         st.specP = poissonBinomTail(st.top1Count, st.pList);
       }
 
@@ -1075,8 +1149,10 @@ export class OnlineDetector {
 
       {
         const lagOk = st.lagPassCount >= s.spec.minLagPass;
-        const jointAlarm = st.jointMatches >= s.joint.minHits && st.jointP < s.spec.alpha;
-        const rankAlarm = st.specMatches >= s.spec.minMatches && st.specP < s.spec.alpha;
+        const jointAlarm =
+          st.jointMatches >= s.joint.minHits && st.jointP < s.spec.alpha;
+        const rankAlarm =
+          st.specMatches >= s.spec.minMatches && st.specP < s.spec.alpha;
         if (st.firstAlarmAt === null && (jointAlarm || rankAlarm) && lagOk) {
           st.firstAlarmAt = s.processed;
           events.push({
@@ -1111,17 +1187,22 @@ export class OnlineDetector {
   llrOf(st: SuspectState): number {
     const n = st.specMatches;
     if (!n) return 0;
-    const muTop = st.pList.length ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length : 1;
+    const muTop = st.pList.length
+      ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length
+      : 1;
     const muJoint = st.jointPList.length
       ? st.jointPList.reduce((x, y) => x + y, 0) / st.jointPList.length
       : 1;
     const llrPos = Math.max(
       postLlr(st.top1Count, n, muTop),
-      st.jointMatches >= 2 ? postLlr(st.jointCount, st.jointMatches, muJoint) : 0,
+      st.jointMatches >= 2
+        ? postLlr(st.jointCount, st.jointMatches, muJoint)
+        : 0,
     );
-    const muDrop = st.dropPList && st.dropPList.length
-      ? st.dropPList.reduce((x, y) => x + y, 0) / st.dropPList.length
-      : MU_DROP;
+    const muDrop =
+      st.dropPList && st.dropPList.length
+        ? st.dropPList.reduce((x, y) => x + y, 0) / st.dropPList.length
+        : MU_DROP;
     return llrPos + postLlr(st.dropHitCount ?? 0, n, Math.max(muDrop, 0.01));
   }
 
@@ -1132,7 +1213,10 @@ export class OnlineDetector {
       snaps.push(this.buildSnapshot(st));
     }
     // 榜单按倍数排序（不饱和），同倍数再看分数与份额
-    snaps.sort((a, b) => b.llr - a.llr || b.score - a.score || b.shareTarget - a.shareTarget);
+    snaps.sort(
+      (a, b) =>
+        b.llr - a.llr || b.score - a.score || b.shareTarget - a.shareTarget,
+    );
     return snaps.slice(0, limit);
   }
 
@@ -1155,7 +1239,9 @@ export class OnlineDetector {
   /** 单个嫌疑人的指标计算（snapshot 与 snapshotOf 共用） */
   private buildSnapshot(st: SuspectState): SuspectSnapshot {
     const at = this.state.clockAt;
-    const meanP0 = st.pList.length ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length : 1;
+    const meanP0 = st.pList.length
+      ? st.pList.reduce((a, b) => a + b, 0) / st.pList.length
+      : 1;
     const totalSec = st.nearTargetSec + st.nearOthersSec;
     // 单一分数：排名维度与联合维度取较高者（都是"高于基线"的后验概率）
     const muTop = meanP0;
@@ -1164,12 +1250,17 @@ export class OnlineDetector {
       : 1;
     const score = Math.max(
       postProbAbove(st.top1Count, st.specMatches, muTop),
-      st.jointMatches >= 2 ? postProbAbove(st.jointCount, st.jointMatches, muJoint) : 0,
+      st.jointMatches >= 2
+        ? postProbAbove(st.jointCount, st.jointMatches, muJoint)
+        : 0,
     );
     // 证据强度（nats）= 排名/联合维度取较高者 + 落点维度（可加，实测互不替代）
     // 落点基线 8.63%（人群），单次落点重合 LR≈9，是当前最强也最"零成本"的一维。
     const llrTop1 = postLlr(st.top1Count, st.specMatches, muTop);
-    const llrJoint = st.jointMatches >= 2 ? postLlr(st.jointCount, st.jointMatches, muJoint) : 0;
+    const llrJoint =
+      st.jointMatches >= 2
+        ? postLlr(st.jointCount, st.jointMatches, muJoint)
+        : 0;
     const llrPos = Math.max(llrTop1, llrJoint);
     // 说明：llr 与 llrOf() 必须等价（档位与排序同一口径）
     // 落点维度的零假设用**逐场基准的均值**（不是全局常数，也不是逐场累加）。
@@ -1180,14 +1271,21 @@ export class OnlineDetector {
       st.dropPList && st.dropPList.length
         ? st.dropPList.reduce((x, y) => x + y, 0) / st.dropPList.length
         : MU_DROP;
-    const llrDrop = postLlr(st.dropHitCount ?? 0, st.specMatches, Math.max(muDrop, 0.01));
+    const llrDrop = postLlr(
+      st.dropHitCount ?? 0,
+      st.specMatches,
+      Math.max(muDrop, 0.01),
+    );
     const llr = llrPos + llrDrop;
     // 有效值 = 完整 llr × 自最后证据起的衰减。
     // 用 lastEvidenceAt（max，可交换）而不是 st.llr 的滚动缓存——
     // 滚动值依赖推进顺序，同一份数据换解析顺序会得到不同结果。
     const evidenceAt = st.lastEvidenceAt ?? st.llrAt;
-    const eff = llr * this.decayFactor(Math.max(0, (at ?? evidenceAt) - evidenceAt));
-    const jointOk = st.jointMatches >= this.state.joint.minHits && st.jointP < this.state.spec.alpha;
+    const eff =
+      llr * this.decayFactor(Math.max(0, (at ?? evidenceAt) - evidenceAt));
+    const jointOk =
+      st.jointMatches >= this.state.joint.minHits &&
+      st.jointP < this.state.spec.alpha;
     // 档位统一按 llr 切（与排序同一口径）。阈值来自人工标签实测（NOTES §24）：
     //   llr>=30 → 11 人 / 精度 73% ；llr>=15 → 19 人 / 精度 58% / 召回 52%
     // 统计显著性（specP/jointP）保留为证据字段，不再单独决定档位。
@@ -1281,10 +1379,12 @@ export class OnlineDetector {
       shareTarget: totalSec > 0 ? st.nearTargetSec / totalSec : 0,
       meanLagRatio: st.lagRatioN > 0 ? st.lagRatioSum / st.lagRatioN : null,
       meanTowardRate: st.towardN > 0 ? st.towardSum / st.towardN : null,
-      meanDwellShare: st.dwellShareN > 0 ? st.dwellShareSum / st.dwellShareN : null,
+      meanDwellShare:
+        st.dwellShareN > 0 ? st.dwellShareSum / st.dwellShareN : null,
       approachShare:
         st.closeBySuspectTotal + st.closeByTargetTotal > 0
-          ? st.closeBySuspectTotal / (st.closeBySuspectTotal + st.closeByTargetTotal)
+          ? st.closeBySuspectTotal /
+            (st.closeBySuspectTotal + st.closeByTargetTotal)
           : null,
       level,
       levelReasons,

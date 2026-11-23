@@ -31,7 +31,10 @@
  * @param raw 数据库读出来的原始字符串（可能是 null / undefined / ''）
  * @param fallback 解析失败时的默认值
  */
-export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+export function safeJsonParse<T>(
+  raw: string | null | undefined,
+  fallback: T,
+): T {
   if (!raw) return fallback;
   try {
     const parsed = JSON.parse(raw);

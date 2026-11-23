@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpException, HttpStatus, Param, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpException,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { ScheduledTaskService } from './scheduled-task.service';
 
@@ -83,7 +93,9 @@ export class ScheduledTaskController {
     return {
       success: r.started,
       started: r.started,
-      message: r.started ? '每日增量已启动' : `未启动：${(r as any).reason ?? '已有增量任务在运行'}`,
+      message: r.started
+        ? '每日增量已启动'
+        : `未启动：${(r as any).reason ?? '已有增量任务在运行'}`,
     };
   }
 }

@@ -44,13 +44,17 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   /** matchData 有两种形状（原始 data.attributes / 已展开的 attributes），都兼容 */
   private getGameMode(matchData: any): string {
     const raw =
-      matchData?.attributes?.gameMode ?? matchData?.data?.attributes?.gameMode ?? '';
+      matchData?.attributes?.gameMode ??
+      matchData?.data?.attributes?.gameMode ??
+      '';
     return String(raw || '');
   }
 
   private getMatchType(matchData: any): string {
     const raw =
-      matchData?.attributes?.matchType ?? matchData?.data?.attributes?.matchType ?? '';
+      matchData?.attributes?.matchType ??
+      matchData?.data?.attributes?.matchType ??
+      '';
     return String(raw || '');
   }
 
@@ -89,7 +93,9 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     // 正确语义：参与本场、且已建立死亡笔记的用户，就是要监控的目标。
     // 缺 target 就地创建（ensureTarget 是幂等的）。
     const participantIds = participants.map((x) => x.userId);
-    const nicknameById = new Map(participants.map((x) => [x.userId, x.nickname]));
+    const nicknameById = new Map(
+      participants.map((x) => [x.userId, x.nickname]),
+    );
 
     const existing = await this.prisma.sniperTarget.findMany({
       where: { userId: { in: participantIds } },
@@ -139,7 +145,10 @@ export class SnipingAnalyzer implements MatchAnalyzer {
         this.logger.log(
           `[狙击] ${t.nickname} 分析后档位变化：` +
             r.transitions
-              .map((x) => `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`)
+              .map(
+                (x) =>
+                  `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`,
+              )
               .join('，'),
         );
       }

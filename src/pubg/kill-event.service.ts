@@ -1,7 +1,13 @@
 // src/pubg/kill-event.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { DeathNoteDataResult, KillHistoryResult, SniperStatsResult, DeathNoteDataGroupedResult, MatchGroup } from './pubg-death-note.types';
+import {
+  DeathNoteDataResult,
+  KillHistoryResult,
+  SniperStatsResult,
+  DeathNoteDataGroupedResult,
+  MatchGroup,
+} from './pubg-death-note.types';
 import { UserMatchService } from './user-match.service';
 import { TimeUtil } from '../common/time.util';
 
@@ -26,12 +32,12 @@ export class KillEventService {
 
   /**
    * 查询用户所有击杀事件（带比赛信息）
-   * 
+   *
    * 功能说明：
    * - 查询用户作为击杀者或被击杀者的所有事件
    * - 包含关联的比赛信息（时间、地图、模式）
    * - 按时间倒序排列
-   * 
+   *
    * @param userId - 用户 ID
    * @returns 击杀事件列表
    */
@@ -43,7 +49,12 @@ export class KillEventService {
       orderBy: { timestamp: 'desc' },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+          select: {
+            playedAt: true,
+            mapName: true,
+            gameMode: true,
+            matchType: true,
+          },
         },
       },
     });
@@ -51,19 +62,23 @@ export class KillEventService {
 
   /**
    * 按用户 ID 和日期范围查询击杀事件
-   * 
+   *
    * 功能说明：
    * - 查询指定日期范围内的击杀事件
    * - 包含关联的比赛信息
    * - 按时间倒序排列
    * - 使用 UNION ALL 方式查询，提高索引利用率
-   * 
+   *
    * @param userId - 用户 ID
    * @param startDate - 开始日期
    * @param endDate - 结束日期
    * @returns 击杀事件列表
    */
-  async findByUserIdAndDateRange(userId: string, startDate: Date, endDate: Date) {
+  async findByUserIdAndDateRange(
+    userId: string,
+    startDate: Date,
+    endDate: Date,
+  ) {
     // 分别查询击杀事件和死亡事件，避免 OR 条件导致全表扫描
     const killerEvents = await this.prisma.killEvent.findMany({
       where: {
@@ -77,7 +92,12 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+          select: {
+            playedAt: true,
+            mapName: true,
+            gameMode: true,
+            matchType: true,
+          },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -95,7 +115,12 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+          select: {
+            playedAt: true,
+            mapName: true,
+            gameMode: true,
+            matchType: true,
+          },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -104,26 +129,28 @@ export class KillEventService {
     // 合并并去重（处理同一事件既是击杀者又是受害者的情况）
     const allEvents = [...killerEvents, ...victimEvents];
     const seen = new Set<string>();
-    
-    return allEvents.filter(event => {
-      // 使用事件唯一标识去重
-      const key = `${event.matchId}-${event.victimId}-${event.timestamp.getTime()}`;
-      if (seen.has(key)) {
-        return false;
-      }
-      seen.add(key);
-      return true;
-    }).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+
+    return allEvents
+      .filter((event) => {
+        // 使用事件唯一标识去重
+        const key = `${event.matchId}-${event.victimId}-${event.timestamp.getTime()}`;
+        if (seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
   }
 
   /**
    * 查询特定击杀者对特定受害者的击杀记录
-   * 
+   *
    * 功能说明：
    * - 查询两个玩家之间的单向击杀记录
    * - 包含关联的比赛信息
    * - 按时间倒序排列
-   * 
+   *
    * @param killerId - 击杀者 ID
    * @param victimId - 受害者 ID
    * @returns 击杀事件列表
@@ -136,7 +163,12 @@ export class KillEventService {
       },
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+          select: {
+            playedAt: true,
+            mapName: true,
+            gameMode: true,
+            matchType: true,
+          },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -145,12 +177,12 @@ export class KillEventService {
 
   /**
    * 按击杀者/受害者 ID 或昵称查询击杀记录（支持混合查询）
-   * 
+   *
    * 功能说明：
    * - 支持 ID 和昵称混合查询
    * - 优先使用 ID，ID 为空时使用昵称
    * - 包含关联的比赛信息
-   * 
+   *
    * @param killerId - 击杀者 ID（可选）
    * @param killerName - 击杀者昵称（可选）
    * @param victimId - 受害者 ID（可选）
@@ -181,7 +213,12 @@ export class KillEventService {
       where,
       include: {
         match: {
-          select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+          select: {
+            playedAt: true,
+            mapName: true,
+            gameMode: true,
+            matchType: true,
+          },
         },
       },
       orderBy: { timestamp: 'desc' },
@@ -190,17 +227,18 @@ export class KillEventService {
 
   /**
    * 查询指定日期的击杀事件
-   * 
+   *
    * 功能说明：
    * - 查询用户在某一天（00:00:00 - 23:59:59）的击杀事件
-   * 
+   *
    * @param userId - 用户 ID
    * @param date - 日期字符串（YYYY-MM-DD）
    * @returns 击杀事件列表
    */
   async getKillEventsByDate(userId: string, date: string) {
     // 按**请求时区**切天（原写法是 UTC 边界，跨天比赛会归错组）
-    const { start: startDateTime, end: endDateTime } = this.time.dayBounds(date);
+    const { start: startDateTime, end: endDateTime } =
+      this.time.dayBounds(date);
 
     return this.findByUserIdAndDateRange(userId, startDateTime, endDateTime);
   }
@@ -211,12 +249,12 @@ export class KillEventService {
 
   /**
    * 查询用户被击杀记录（排除 TDM 模式）
-   * 
+   *
    * 功能说明：
    * - 查询用户作为受害者的记录
    * - 排除 TDM（团队死斗）模式
    * - 可选择指定击杀者
-   * 
+   *
    * @param userId - 用户 ID
    * @param targetKillerId - 指定击杀者 ID（可选）
    * @returns 被击杀记录列表（包含击杀者信息）
@@ -247,12 +285,12 @@ export class KillEventService {
 
   /**
    * 查询用户击杀记录（排除 TDM 模式）
-   * 
+   *
    * 功能说明：
    * - 查询用户作为击杀者的记录
    * - 排除 TDM（团队死斗）模式
    * - 可选择指定受害者
-   * 
+   *
    * @param userId - 用户 ID
    * @param targetVictimId - 指定受害者 ID（可选）
    * @returns 击杀记录列表（包含受害者信息）
@@ -286,17 +324,21 @@ export class KillEventService {
 
   /**
    * 统计用户击杀数
-   * 
+   *
    * 功能说明：
    * - 统计用户作为击杀者的事件数量
    * - 可选择日期范围
-   * 
+   *
    * @param userId - 用户 ID
    * @param startDate - 开始日期（可选）
    * @param endDate - 结束日期（可选）
    * @returns 击杀数量
    */
-  async countKillsByUserId(userId: string, startDate?: Date, endDate?: Date): Promise<number> {
+  async countKillsByUserId(
+    userId: string,
+    startDate?: Date,
+    endDate?: Date,
+  ): Promise<number> {
     const where: any = { killerId: userId };
 
     if (startDate && endDate) {
@@ -313,17 +355,21 @@ export class KillEventService {
 
   /**
    * 统计用户死亡数
-   * 
+   *
    * 功能说明：
    * - 统计用户作为受害者的事件数量
    * - 可选择日期范围
-   * 
+   *
    * @param userId - 用户 ID
    * @param startDate - 开始日期（可选）
    * @param endDate - 结束日期（可选）
    * @returns 死亡数量
    */
-  async countDeathsByUserId(userId: string, startDate?: Date, endDate?: Date): Promise<number> {
+  async countDeathsByUserId(
+    userId: string,
+    startDate?: Date,
+    endDate?: Date,
+  ): Promise<number> {
     const where: any = { victimId: userId };
 
     if (startDate && endDate) {
@@ -344,11 +390,11 @@ export class KillEventService {
 
   /**
    * 获取用户所有有击杀/死亡数据的比赛日期
-   * 
+   *
    * 功能说明：
    * - 查询用户参与过的所有有击杀事件的日期
    * - 按日期去重并降序排列
-   * 
+   *
    * @param userId - 用户 ID
    * @returns 比赛日期列表（YYYY-MM-DD 格式，降序）
    */
@@ -397,12 +443,12 @@ export class KillEventService {
 
   /**
    * 将击杀事件按比赛分组
-   * 
+   *
    * 功能说明：
    * - 将击杀事件列表按比赛 ID 分组
    * - 包含每场比赛的击杀/死亡统计
    * - 包含比赛排名和是否吃鸡信息
-   * 
+   *
    * @param killEvents - 击杀事件列表
    * @param userId - 用户 ID
    * @returns 按比赛分组的 Map
@@ -428,18 +474,22 @@ export class KillEventService {
     userId: string,
   ): Promise<Map<string, MatchGroup>> {
     const matchMap = new Map<string, MatchGroup>();
-    const matchIds = [...new Set(killEvents.map(e => e.matchId))];
+    const matchIds = [...new Set(killEvents.map((e) => e.matchId))];
 
-    const userMatches = await this.userMatchService.findMatchesByUserIdAndMatchIds(userId, matchIds);
+    const userMatches =
+      await this.userMatchService.findMatchesByUserIdAndMatchIds(
+        userId,
+        matchIds,
+      );
 
     const rankingMap = new Map<string, number | null>();
     const wonMap = new Map<string, boolean>();
-    userMatches.forEach(um => {
+    userMatches.forEach((um) => {
       rankingMap.set(um.matchId, um.ranking);
       wonMap.set(um.matchId, um.won);
     });
 
-    killEvents.forEach(event => {
+    killEvents.forEach((event) => {
       const matchId = event.matchId;
 
       if (!matchMap.has(matchId)) {
@@ -500,19 +550,19 @@ export class KillEventService {
 
   /**
    * 将比赛按天分组
-   * 
+   *
    * 功能说明：
    * - 将比赛列表按日期分组
    * - 统计每天的击杀/死亡总数
    * - 按日期降序排列
-   * 
+   *
    * @param matches - 比赛列表
    * @returns 按天分组的列表
    */
   groupMatchesByDay(matches: MatchGroup[]): DayMatchGroup[] {
     const dayMap = new Map<string, DayMatchGroup>();
 
-    matches.forEach(match => {
+    matches.forEach((match) => {
       // 按配置时区分天（原来 toISOString 是 UTC）
       const matchDate = match.matchTime
         ? this.time.dayKey(new Date(match.matchTime))
@@ -542,20 +592,26 @@ export class KillEventService {
 
   /**
    * 计算数据起止日期
-   * 
+   *
    * 功能说明：
    * - 从按天分组的列表中提取最早和最晚日期
-   * 
+   *
    * @param allDays - 所有天的列表
    * @returns 起止日期
    */
-  calculateDateRange(allDays: DayMatchGroup[]): { startDate: string | null; endDate: string | null } {
+  calculateDateRange(allDays: DayMatchGroup[]): {
+    startDate: string | null;
+    endDate: string | null;
+  } {
     if (allDays.length === 0) {
       return { startDate: null, endDate: null };
     }
 
     const endDate = allDays[0].date === 'unknown' ? null : allDays[0].date;
-    const startDate = allDays[allDays.length - 1].date === 'unknown' ? null : allDays[allDays.length - 1].date;
+    const startDate =
+      allDays[allDays.length - 1].date === 'unknown'
+        ? null
+        : allDays[allDays.length - 1].date;
 
     return { startDate, endDate };
   }
@@ -566,17 +622,20 @@ export class KillEventService {
 
   /**
    * 获取死亡笔记数据
-   * 
+   *
    * 功能说明：
    * - 获取用户完整的死亡笔记数据
    * - 包含击杀/死亡统计和详细事件列表
    * - 包含生成时间戳
-   * 
+   *
    * @param userId - 用户 ID
    * @param generationCreatedAt - 生成时间
    * @returns 死亡笔记数据结果
    */
-  async getDeathNoteData(userId: string, generationCreatedAt: Date): Promise<DeathNoteDataResult> {
+  async getDeathNoteData(
+    userId: string,
+    generationCreatedAt: Date,
+  ): Promise<DeathNoteDataResult> {
     const user = await this.prisma.user.findFirst({
       where: { pubgId: userId },
     });
@@ -587,8 +646,8 @@ export class KillEventService {
 
     const killEvents = await this.findByUserId(userId);
 
-    const totalKills = killEvents.filter(e => e.killerId === userId).length;
-    const totalDeaths = killEvents.filter(e => e.victimId === userId).length;
+    const totalKills = killEvents.filter((e) => e.killerId === userId).length;
+    const totalDeaths = killEvents.filter((e) => e.victimId === userId).length;
 
     return {
       userId,
@@ -602,19 +661,22 @@ export class KillEventService {
 
   /**
    * 获取按比赛分组的死亡笔记数据
-   * 
+   *
    * 功能说明：
    * - 获取用户完整的死亡笔记数据
    * - 按比赛分组，包含每场比赛的击杀/死亡统计
    * - 包含详细的击杀和死亡事件列表
    * - 一次查询完成分组，避免二次处理
    * - 包含比赛排名和是否吃鸡信息
-   * 
+   *
    * @param userId - 用户 ID
    * @param generationCreatedAt - 生成时间
    * @returns 按比赛分组的死亡笔记数据结果
    */
-  async getDeathNoteDataGroupedByMatch(userId: string, generationCreatedAt: Date): Promise<DeathNoteDataGroupedResult> {
+  async getDeathNoteDataGroupedByMatch(
+    userId: string,
+    generationCreatedAt: Date,
+  ): Promise<DeathNoteDataGroupedResult> {
     const user = await this.prisma.user.findFirst({
       where: { pubgId: userId },
     });
@@ -625,22 +687,26 @@ export class KillEventService {
 
     const killEvents = await this.findByUserId(userId);
 
-    const matchIds = [...new Set(killEvents.map(e => e.matchId))];
-    const userMatches = await this.userMatchService.findMatchesByUserIdAndMatchIds(userId, matchIds);
+    const matchIds = [...new Set(killEvents.map((e) => e.matchId))];
+    const userMatches =
+      await this.userMatchService.findMatchesByUserIdAndMatchIds(
+        userId,
+        matchIds,
+      );
 
     const rankingMap = new Map<string, number | null>();
     const wonMap = new Map<string, boolean>();
-    userMatches.forEach(um => {
+    userMatches.forEach((um) => {
       rankingMap.set(um.matchId, um.ranking);
       wonMap.set(um.matchId, um.won);
     });
 
     const matchMap = await this.groupEventsByMatch(killEvents, userId);
 
-    const totalKills = killEvents.filter(e => e.killerId === userId).length;
-    const totalDeaths = killEvents.filter(e => e.victimId === userId).length;
+    const totalKills = killEvents.filter((e) => e.killerId === userId).length;
+    const totalDeaths = killEvents.filter((e) => e.victimId === userId).length;
 
-    const matches = Array.from(matchMap.values()).map(group => ({
+    const matches = Array.from(matchMap.values()).map((group) => ({
       matchId: group.matchId,
       matchTime: group.matchTime,
       mapName: group.mapName,
@@ -666,12 +732,12 @@ export class KillEventService {
 
   /**
    * 查询两个玩家间的击杀历史
-   * 
+   *
    * 功能说明：
    * - 并行查询两个方向的击杀记录
    * - 返回详细的击杀信息（武器、距离、爆头等）
    * - 包含双方击杀/死亡统计
-   * 
+   *
    * @param killerId - 击杀者 ID
    * @param killerNickname - 击杀者昵称
    * @param victimId - 受害者 ID
@@ -689,7 +755,7 @@ export class KillEventService {
       this.findByKillerAndVictim(victimId, killerId),
     ]);
 
-    const killDetails = killEvents.map(event => ({
+    const killDetails = killEvents.map((event) => ({
       matchId: event.matchId,
       matchTime: event.match?.playedAt ?? null,
       mapName: event.match?.mapName ?? null,
@@ -713,49 +779,61 @@ export class KillEventService {
 
   /**
    * 获取狙击统计（互动次数 2 次及以上的玩家榜单）
-   * 
+   *
    * 功能说明：
    * - 统计与当前玩家互动次数达到 2 次及以上的所有玩家
    * - 互动包括：对方击杀当前玩家、当前玩家击杀对方
    * - 按总互动次数降序排列，返回全部结果
-   * 
+   *
    * @param userId - 用户 ID
    * @param targetUserId - 指定目标玩家 ID（可选）
    * @returns 狙击统计结果
    */
-  async getSniperStats(userId: string, targetUserId?: string): Promise<SniperStatsResult> {
+  async getSniperStats(
+    userId: string,
+    targetUserId?: string,
+  ): Promise<SniperStatsResult> {
     const killedByEvents = await this.findKilledByUser(userId, targetUserId);
     const myKillEvents = await this.findKillsByUser(userId, targetUserId);
 
     const killsByThemMap = new Map<string, { name: string; count: number }>();
-    killedByEvents.forEach(event => {
+    killedByEvents.forEach((event) => {
       if (event.killerId) {
         const existing = killsByThemMap.get(event.killerId);
         if (existing) {
           existing.count++;
         } else {
-          killsByThemMap.set(event.killerId, { name: event.killerName ?? 'Unknown', count: 1 });
+          killsByThemMap.set(event.killerId, {
+            name: event.killerName ?? 'Unknown',
+            count: 1,
+          });
         }
       }
     });
 
     const killsByMeMap = new Map<string, { name: string; count: number }>();
-    myKillEvents.forEach(event => {
+    myKillEvents.forEach((event) => {
       if (event.victimId) {
         const existing = killsByMeMap.get(event.victimId);
         if (existing) {
           existing.count++;
         } else {
-          killsByMeMap.set(event.victimId, { name: event.victimName ?? 'Unknown', count: 1 });
+          killsByMeMap.set(event.victimId, {
+            name: event.victimName ?? 'Unknown',
+            count: 1,
+          });
         }
       }
     });
 
-    const allPlayerIds = new Set([...killsByThemMap.keys(), ...killsByMeMap.keys()]);
+    const allPlayerIds = new Set([
+      ...killsByThemMap.keys(),
+      ...killsByMeMap.keys(),
+    ]);
 
     const snipers = Array.from(allPlayerIds)
-      .filter(playerId => !playerId.toLowerCase().startsWith('ai'))
-      .map(playerId => {
+      .filter((playerId) => !playerId.toLowerCase().startsWith('ai'))
+      .map((playerId) => {
         const themData = killsByThemMap.get(playerId);
         const meData = killsByMeMap.get(playerId);
         const killsByThem = themData?.count ?? 0;
@@ -768,7 +846,7 @@ export class KillEventService {
           totalInteractions: killsByThem + killsByMe,
         };
       })
-      .filter(s => s.totalInteractions >= 2)
+      .filter((s) => s.totalInteractions >= 2)
       .sort((a, b) => b.totalInteractions - a.totalInteractions);
 
     return {

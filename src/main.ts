@@ -12,9 +12,10 @@ import compression from 'compression';
 // 常量
 // ============================================================
 
-const ADMIN_TOKEN_FILE = process.env.NODE_ENV === 'production'
-  ? join('/app/data', '.admin-token')
-  : join(process.cwd(), '.admin-token');
+const ADMIN_TOKEN_FILE =
+  process.env.NODE_ENV === 'production'
+    ? join('/app/data', '.admin-token')
+    : join(process.cwd(), '.admin-token');
 
 // ============================================================
 // 辅助函数
@@ -26,7 +27,10 @@ const ADMIN_TOKEN_FILE = process.env.NODE_ENV === 'production'
 function loadOrGenerateAdminToken(logger: DualOutputLoggerService): string {
   if (process.env.ADMIN_API_TOKEN) {
     writeFileSync(ADMIN_TOKEN_FILE, process.env.ADMIN_API_TOKEN);
-    logger.log('Admin API token loaded from environment and saved to file', 'Bootstrap');
+    logger.log(
+      'Admin API token loaded from environment and saved to file',
+      'Bootstrap',
+    );
     return process.env.ADMIN_API_TOKEN;
   }
 
@@ -58,19 +62,21 @@ async function bootstrap() {
   });
 
   const enableCompression = process.env.ENABLE_COMPRESSION !== 'false';
-  
+
   if (enableCompression) {
-    app.use(compression({
-      threshold: 1024,
-      level: parseInt(process.env.COMPRESSION_LEVEL || '6', 10),
-      filter: (req, res) => {
-        if (req.headers['x-no-compression']) {
-          return false;
-        }
-        const compress = compression.filter(req, res);
-        return compress;
-      },
-    }));
+    app.use(
+      compression({
+        threshold: 1024,
+        level: parseInt(process.env.COMPRESSION_LEVEL || '6', 10),
+        filter: (req, res) => {
+          if (req.headers['x-no-compression']) {
+            return false;
+          }
+          const compress = compression.filter(req, res);
+          return compress;
+        },
+      }),
+    );
   }
 
   const publicPath = join(__dirname, '..', 'public');
@@ -100,7 +106,10 @@ async function bootstrap() {
         return original(body);
       }
       // 已有统一格式，不再套
-      if (typeof body.success === 'boolean' && ('data' in body || 'error' in body)) {
+      if (
+        typeof body.success === 'boolean' &&
+        ('data' in body || 'error' in body)
+      ) {
         return original(body);
       }
       // NestJS 的异常响应（带 statusCode）原样返回，避免被包成 success
@@ -118,22 +127,28 @@ async function bootstrap() {
     next();
   });
 
-
   const httpAdapter = app.getHttpAdapter();
   // SPA 回退：客户端的子路由（如 /n/:nickname/victim、/n/:nickname/sniping）也必须能直接打开，
   // 否则刷新或分享深链会 404。这里统一用通配匹配。
-  const sendIndex = (_req: any, res: any) => res.sendFile(join(publicPath, 'index.html'));
+  const sendIndex = (_req: any, res: any) =>
+    res.sendFile(join(publicPath, 'index.html'));
   httpAdapter.get('/n/:nickname', sendIndex);
   httpAdapter.get('/n/:nickname/*splat', sendIndex);
   // 管理后台同样要能直接打开/刷新，之前漏了这两条，导致 /admin/* 全部 404
   httpAdapter.get('/admin', sendIndex);
   httpAdapter.get('/admin/*splat', sendIndex);
 
-  logger.log(`Starting server on port ${process.env.PORT ?? 3000}`, 'Bootstrap');
+  logger.log(
+    `Starting server on port ${process.env.PORT ?? 3000}`,
+    'Bootstrap',
+  );
 
   await app.listen(process.env.PORT ?? 3000);
 
-  logger.log(`Server is running on http://localhost:${process.env.PORT ?? 3000}/api/v1`, 'Bootstrap');
+  logger.log(
+    `Server is running on http://localhost:${process.env.PORT ?? 3000}/api/v1`,
+    'Bootstrap',
+  );
 }
 
 bootstrap();

@@ -94,7 +94,10 @@ export function buildSaveSuspectStatesOps(
     }));
     ops.push(
       client.sniperSuspectState.deleteMany({
-        where: { targetId, suspectUserId: { in: chunk.map((st) => st.userId) } },
+        where: {
+          targetId,
+          suspectUserId: { in: chunk.map((st) => st.userId) },
+        },
       }),
     );
     ops.push(client.sniperSuspectState.createMany({ data: payload }));
@@ -106,14 +109,20 @@ export function buildSaveSuspectStatesOps(
 export function buildSaveDetectorStatsOp(
   client: any,
   targetId: number,
-  st: { processed: number; sessionId: number; lastMatchAt: number | null; clockAt: number | null },
+  st: {
+    processed: number;
+    sessionId: number;
+    lastMatchAt: number | null;
+    clockAt: number | null;
+  },
 ): any {
   // 原来手写 UPSERT。改成 Prisma upsert —— BigInt 列直接传 number 会被拒，
   // 需要转成 BigInt 或用 null。
   const data = {
     processed: st.processed,
     sessionId: st.sessionId,
-    lastMatchAt: st.lastMatchAt === null ? null : BigInt(Math.trunc(st.lastMatchAt)),
+    lastMatchAt:
+      st.lastMatchAt === null ? null : BigInt(Math.trunc(st.lastMatchAt)),
     clockAt: st.clockAt === null ? null : BigInt(Math.trunc(st.clockAt)),
   };
   return client.sniperDetectorStats.upsert({
@@ -139,8 +148,13 @@ export function buildMarkIngestedOp(
 }
 
 /** 清空某 target 的全部状态（重建/删除玩家时用） */
-export async function clearSuspectStates(prisma: PrismaService, targetId: number): Promise<number> {
-  const r = await prisma.client.sniperSuspectState.deleteMany({ where: { targetId } });
+export async function clearSuspectStates(
+  prisma: PrismaService,
+  targetId: number,
+): Promise<number> {
+  const r = await prisma.client.sniperSuspectState.deleteMany({
+    where: { targetId },
+  });
   return r.count;
 }
 
@@ -157,8 +171,15 @@ export async function clearSuspectStates(prisma: PrismaService, targetId: number
 export async function loadDetectorStats(
   prisma: PrismaService,
   targetId: number,
-): Promise<{ processed: number; sessionId: number; lastMatchAt: number | null; clockAt: number | null } | null> {
-  const r = await prisma.client.sniperDetectorStats.findUnique({ where: { targetId } });
+): Promise<{
+  processed: number;
+  sessionId: number;
+  lastMatchAt: number | null;
+  clockAt: number | null;
+} | null> {
+  const r = await prisma.client.sniperDetectorStats.findUnique({
+    where: { targetId },
+  });
   if (!r) return null;
   // BigInt → number：毫秒时间戳（1.7e12）在 Number 的安全整数范围内
   return {
@@ -173,12 +194,18 @@ export async function loadDetectorStats(
 export async function saveDetectorStats(
   prisma: PrismaService,
   targetId: number,
-  st: { processed: number; sessionId: number; lastMatchAt: number | null; clockAt: number | null },
+  st: {
+    processed: number;
+    sessionId: number;
+    lastMatchAt: number | null;
+    clockAt: number | null;
+  },
 ): Promise<void> {
   const data = {
     processed: st.processed,
     sessionId: st.sessionId,
-    lastMatchAt: st.lastMatchAt === null ? null : BigInt(Math.trunc(st.lastMatchAt)),
+    lastMatchAt:
+      st.lastMatchAt === null ? null : BigInt(Math.trunc(st.lastMatchAt)),
     clockAt: st.clockAt === null ? null : BigInt(Math.trunc(st.clockAt)),
   };
   await prisma.client.sniperDetectorStats.upsert({
@@ -214,7 +241,12 @@ export async function markMatchIngested(
 }
 
 /** 清空幂等集合（重建时） */
-export async function clearIngested(prisma: PrismaService, targetId: number): Promise<number> {
-  const r = await prisma.client.sniperIngested.deleteMany({ where: { targetId } });
+export async function clearIngested(
+  prisma: PrismaService,
+  targetId: number,
+): Promise<number> {
+  const r = await prisma.client.sniperIngested.deleteMany({
+    where: { targetId },
+  });
   return r.count;
 }

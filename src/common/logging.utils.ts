@@ -11,7 +11,8 @@ export function formatLogMessage(context: LogContext, message: string): string {
     .filter(([_, value]) => value !== undefined && value !== null)
     .map(([key, value]) => `${key}=${value}`);
 
-  const contextStr = contextParts.length > 0 ? ` [${contextParts.join(', ')}]` : '';
+  const contextStr =
+    contextParts.length > 0 ? ` [${contextParts.join(', ')}]` : '';
   return `${message}${contextStr}`;
 }
 

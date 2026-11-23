@@ -11,8 +11,14 @@ export class DualOutputLoggerService implements LoggerService {
   private maxFiles = 5;
 
   constructor(@Optional() configService?: ConfigService) {
-    this.logDir = configService?.get<string>('LOG_DIR', './logs') ?? process.env.LOG_DIR ?? './logs';
-    this.timezone = configService?.get<string>('TZ', 'Asia/Shanghai') ?? process.env.TZ ?? 'Asia/Shanghai';
+    this.logDir =
+      configService?.get<string>('LOG_DIR', './logs') ??
+      process.env.LOG_DIR ??
+      './logs';
+    this.timezone =
+      configService?.get<string>('TZ', 'Asia/Shanghai') ??
+      process.env.TZ ??
+      'Asia/Shanghai';
     this.ensureLogDirectory();
   }
 
@@ -39,10 +45,11 @@ export class DualOutputLoggerService implements LoggerService {
       second: '2-digit',
       hour12: false,
     });
-    
+
     const parts = formatter.formatToParts(now);
-    const getPart = (type: string) => parts.find(p => p.type === type)?.value || '';
-    
+    const getPart = (type: string) =>
+      parts.find((p) => p.type === type)?.value || '';
+
     return `${getPart('year')}-${getPart('month')}-${getPart('day')}T${getPart('hour')}:${getPart('minute')}:${getPart('second')}`;
   }
 
@@ -55,33 +62,37 @@ export class DualOutputLoggerService implements LoggerService {
 
     for (let i = 0; i < stackLines.length; i++) {
       const line = stackLines[i];
-      
+
       if (line.includes('dual-output-logger.service')) {
         continue;
       }
-      
+
       const match = line.match(/at\s+(?:.*\s+)?\(?(.+?):(\d+):(\d+)\)?/);
       if (match) {
         let filePath = match[1];
         const lineNum = match[2];
-        
+
         if (filePath.startsWith(projectRoot)) {
           filePath = filePath.substring(projectRoot.length + 1);
         } else if (filePath.includes('/src/')) {
           const srcIndex = filePath.indexOf('/src/');
           filePath = filePath.substring(srcIndex + 1);
         }
-        
+
         filePath = filePath.replace(/\.js$/, '.ts');
-        
+
         return `[${filePath}:${lineNum}]`;
       }
     }
-    
+
     return '';
   }
 
-  private formatMessage(level: string, message: string, context?: string): string {
+  private formatMessage(
+    level: string,
+    message: string,
+    context?: string,
+  ): string {
     const timestamp = this.formatTimestamp();
     const callerInfo = this.getCallerInfo();
     const ctx = context ? `[${context}]` : '';
@@ -112,8 +123,9 @@ export class DualOutputLoggerService implements LoggerService {
   private cleanupOldFiles(basePath: string): void {
     const dir = path.dirname(basePath);
     const baseName = path.basename(basePath);
-    const files = fs.readdirSync(dir)
-      .filter(f => f.startsWith(baseName))
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.startsWith(baseName))
       .sort()
       .reverse();
 
@@ -135,7 +147,7 @@ export class DualOutputLoggerService implements LoggerService {
     const formatted = this.formatMessage('ERROR', message, context);
     const traceStr = trace instanceof Error ? trace.stack : trace;
     const fullMessage = traceStr ? `${formatted}\n${traceStr}` : formatted;
-    
+
     console.error(fullMessage);
     this.writeToFile(this.getLogFilePath('app'), fullMessage);
     this.writeToFile(this.getLogFilePath('error'), fullMessage);

@@ -85,7 +85,9 @@ export class ApiKeyPool {
     /** 每个 key 每分钟允许的请求数 */
     private readonly quotaPerMinute = 10,
   ) {
-    this.keys = tokens.map((token, i) => this.buildKey(`env:${i}`, token, 'env', null));
+    this.keys = tokens.map((token, i) =>
+      this.buildKey(`env:${i}`, token, 'env', null),
+    );
   }
 
   /**
@@ -121,7 +123,7 @@ export class ApiKeyPool {
         lastUsedAt: null,
         lastError: null,
       },
-    } as KeyState;
+    };
   }
 
   /**
@@ -197,7 +199,10 @@ export class ApiKeyPool {
       if (remaining <= 0) continue;
 
       const oldest = k.window.length ? k.window[0] : 0;
-      if (remaining > bestRemaining || (remaining === bestRemaining && oldest < bestOldest)) {
+      if (
+        remaining > bestRemaining ||
+        (remaining === bestRemaining && oldest < bestOldest)
+      ) {
         best = i;
         bestRemaining = remaining;
         bestOldest = oldest;
@@ -257,7 +262,10 @@ export class ApiKeyPool {
   reportRateLimited(index: number, retryAfterSec?: number): void {
     const k = this.keys[index];
     if (!k) return;
-    const sec = Number.isFinite(retryAfterSec) && (retryAfterSec as number) > 0 ? (retryAfterSec as number) : 60;
+    const sec =
+      Number.isFinite(retryAfterSec) && (retryAfterSec as number) > 0
+        ? (retryAfterSec as number)
+        : 60;
     k.cooldownUntil = Date.now() + sec * 1000;
     k.stats.limited += 1;
     k.stats.lastError = `429 (cooldown ${sec}s)`;

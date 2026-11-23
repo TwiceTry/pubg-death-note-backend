@@ -26,7 +26,10 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { TaskService, TaskResult } from './task.service';
 import { TaskType } from './task.types';
-import { getGlobalScheduler, type TaskResource } from './task-scheduler.service';
+import {
+  getGlobalScheduler,
+  type TaskResource,
+} from './task-scheduler.service';
 import { resourceOf } from './task.resources';
 import { cache } from '../common/cache.utils';
 
@@ -213,20 +216,26 @@ function invalidateCachesAfterTask(type: TaskType): void {
   const removed = cache.invalidatePrefix('deathnote:');
   if (removed > 0) {
     // 不引入 logger 依赖（装饰器层拿不到实例），靠调用方可观测
-    // eslint-disable-next-line no-console
+
     console.log(`[cache] 任务 ${type} 完成，失效 ${removed} 条死亡笔记缓存`);
   }
 }
 
 export function ExecutableTask(options: TaskDecoratorOptions) {
-  return function (target: unknown, propertyKey: string, descriptor: PropertyDescriptor): void {
+  return function (
+    target: unknown,
+    propertyKey: string,
+    descriptor: PropertyDescriptor,
+  ): void {
     const originalMethod = descriptor.value;
 
     descriptor.value = async function (...args: unknown[]): Promise<unknown> {
       const taskService = this.taskService as TaskService | undefined;
 
       if (!taskService) {
-        throw new Error('ExecutableTask requires taskService property on the class');
+        throw new Error(
+          'ExecutableTask requires taskService property on the class',
+        );
       }
 
       const userId = options.getUserId?.(args);
@@ -243,7 +252,9 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
       if (options.forceCancelRunningTask && userId) {
         const cancelledCount = await taskService.cancelRunningTasks(userId);
         if (cancelledCount > 0) {
-          this.logger?.log?.(`Cancelled ${cancelledCount} running task(s) for user ${userId}`);
+          this.logger?.log?.(
+            `Cancelled ${cancelledCount} running task(s) for user ${userId}`,
+          );
         }
       }
 
@@ -288,7 +299,9 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
             ? options.buildResult(result, args)
             : {
                 success: true,
-                message: (result as Record<string, unknown>)?.message as string | undefined || 'Task completed successfully',
+                message:
+                  ((result as Record<string, unknown>)?.message as
+                    string | undefined) || 'Task completed successfully',
                 ...(result as Record<string, unknown>),
               };
 

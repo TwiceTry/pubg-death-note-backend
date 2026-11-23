@@ -49,7 +49,10 @@
  * @param client PrismaService 实例或事务内的 tx
  * @param pubgId 要重算的账号 id
  */
-export async function refreshCurrentNicknameOps(client: any, pubgId: string): Promise<any[]> {
+export async function refreshCurrentNicknameOps(
+  client: any,
+  pubgId: string,
+): Promise<any[]> {
   // 原来是两条手写 SQL：
   //   ① UPDATE ... SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1
   //   ② UPDATE ... SET isCurrent = 1 WHERE id = (SELECT id ... ORDER BY lastSeenAt DESC, id DESC LIMIT 1)

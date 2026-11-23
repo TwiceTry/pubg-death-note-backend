@@ -97,7 +97,14 @@ export class TaskRunner {
       where: { taskId },
       _count: { _all: true },
     });
-    const out: TaskQueueStats = { total: 0, done: 0, failed: 0, skipped: 0, pending: 0, running: 0 };
+    const out: TaskQueueStats = {
+      total: 0,
+      done: 0,
+      failed: 0,
+      skipped: 0,
+      pending: 0,
+      running: 0,
+    };
     for (const r of rows) {
       const n = Number(r._count?._all ?? 0);
       out.total += n;
@@ -136,13 +143,19 @@ export class TaskRunner {
    */
   async drain(
     taskId: string,
-    handler: (item: { id: number; key: string; seq: number }) => Promise<TaskItemOutcome>,
+    handler: (item: {
+      id: number;
+      key: string;
+      seq: number;
+    }) => Promise<TaskItemOutcome>,
     opts: { phase?: string; progressEvery?: number } = {},
   ): Promise<TaskQueueStats> {
     const phase = opts.phase ?? '处理中';
     const progressEvery = opts.progressEvery ?? 5;
 
-    const total = await this.prisma.client.taskItem.count({ where: { taskId } });
+    const total = await this.prisma.client.taskItem.count({
+      where: { taskId },
+    });
     let processed = 0;
 
     while (true) {
@@ -173,7 +186,10 @@ export class TaskRunner {
       try {
         outcome = await handler(item);
       } catch (error) {
-        outcome = { status: 'failed', error: (error as Error)?.message ?? String(error) };
+        outcome = {
+          status: 'failed',
+          error: (error as Error)?.message ?? String(error),
+        };
       }
 
       await this.prisma.client.taskItem.update({
@@ -208,7 +224,12 @@ export class TaskRunner {
   async retryFailed(taskId: string): Promise<number> {
     const r = await this.prisma.client.taskItem.updateMany({
       where: { taskId, status: { in: ['failed', 'skipped'] } },
-      data: { status: 'pending', error: null, startedAt: null, finishedAt: null },
+      data: {
+        status: 'pending',
+        error: null,
+        startedAt: null,
+        finishedAt: null,
+      },
     });
     return r.count;
   }
@@ -217,7 +238,11 @@ export class TaskRunner {
   async reapZombies(taskId: string): Promise<number> {
     const r = await this.prisma.client.taskItem.updateMany({
       where: { taskId, status: 'running' },
-      data: { status: 'failed', error: '进程中断（未完成）', finishedAt: new Date() },
+      data: {
+        status: 'failed',
+        error: '进程中断（未完成）',
+        finishedAt: new Date(),
+      },
     });
     return r.count;
   }

@@ -18,11 +18,11 @@ export class DeathNoteProgressService {
 
   /**
    * 获取用户死亡笔记生成进度
-   * 
+   *
    * 功能说明：
    * - 查询用户的进度记录
    * - 自动解析 JSON 字段为对象
-   * 
+   *
    * @param userId - 用户 ID
    * @returns 进度数据，不存在时返回 null
    */
@@ -53,13 +53,13 @@ export class DeathNoteProgressService {
 
   /**
    * 保存用户死亡笔记生成进度
-   * 
+   *
    * 功能说明：
    * - 使用 upsert 保证记录唯一性
    * - 自动计算进度百分比
    * - 同步更新任务进度和心跳
    * - 并行执行数据库操作提高性能
-   * 
+   *
    * @param userId - 用户 ID
    * @param taskId - 任务 ID
    * @param processedIds - 已处理的比赛 ID 集合
@@ -106,11 +106,11 @@ export class DeathNoteProgressService {
 
   /**
    * 清理用户进度记录
-   * 
+   *
    * 功能说明：
    * - 删除用户的进度数据
    * - 在生成完成后调用
-   * 
+   *
    * @param userId - 用户 ID
    */
   async cleanupProgress(userId: string): Promise<void> {

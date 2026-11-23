@@ -94,7 +94,9 @@ export class TaskService {
       },
     });
 
-    this.logger.task(`Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`);
+    this.logger.task(
+      `Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`,
+    );
     return task.id;
   }
 
@@ -125,7 +127,11 @@ export class TaskService {
       updateData.startedAt = new Date();
     }
 
-    if (status === TaskStatus.COMPLETED || status === TaskStatus.FAILED || status === TaskStatus.CANCELLED) {
+    if (
+      status === TaskStatus.COMPLETED ||
+      status === TaskStatus.FAILED ||
+      status === TaskStatus.CANCELLED
+    ) {
       updateData.completedAt = new Date();
     }
 
@@ -135,7 +141,11 @@ export class TaskService {
     });
 
     // 终态之后阶段明细就没意义了，立刻释放
-    if (status === TaskStatus.COMPLETED || status === TaskStatus.FAILED || status === TaskStatus.CANCELLED) {
+    if (
+      status === TaskStatus.COMPLETED ||
+      status === TaskStatus.FAILED ||
+      status === TaskStatus.CANCELLED
+    ) {
       taskProgress.clear(taskId);
     }
   }
@@ -197,7 +207,8 @@ export class TaskService {
   ): Promise<void> {
     if (await this.isTaskCancelled(taskId)) return;
 
-    if (detail) taskProgress.set(taskId, detail.phase, detail.done, detail.total);
+    if (detail)
+      taskProgress.set(taskId, detail.phase, detail.done, detail.total);
 
     // 顺手续心跳。
     //
@@ -281,13 +292,17 @@ export class TaskService {
    * 附带进程内的阶段明细（`phase / done / total`），以及「心跳是否已经陈旧」，
    * 让前端能区分「在跑」和「卡住但还没到超时阈值」。
    */
-  async getActiveTasks(): Promise<Array<TaskInfo & {
-    phase?: string;
-    done?: number;
-    total?: number;
-    elapsedMs: number;
-    heartbeatAgeMs: number | null;
-  }>> {
+  async getActiveTasks(): Promise<
+    Array<
+      TaskInfo & {
+        phase?: string;
+        done?: number;
+        total?: number;
+        elapsedMs: number;
+        heartbeatAgeMs: number | null;
+      }
+    >
+  > {
     const tasks = await this.prisma.task.findMany({
       where: { status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] } },
       orderBy: { createdAt: 'asc' },
@@ -299,14 +314,17 @@ export class TaskService {
       const info = this.mapTaskToInfo(task);
       const detail = taskProgress.get(task.id);
       const startedAt = task.startedAt ?? task.createdAt;
-      const heartbeat = task.heartbeat ? new Date(task.heartbeat).getTime() : null;
+      const heartbeat = task.heartbeat
+        ? new Date(task.heartbeat).getTime()
+        : null;
       return {
         ...info,
         phase: detail?.phase,
         done: detail?.done,
         total: detail?.total,
         elapsedMs: Math.max(0, now - new Date(startedAt).getTime()),
-        heartbeatAgeMs: heartbeat === null ? null : Math.max(0, now - heartbeat),
+        heartbeatAgeMs:
+          heartbeat === null ? null : Math.max(0, now - heartbeat),
       };
     });
   }
@@ -337,13 +355,23 @@ export class TaskService {
    * 状态写 DB 而不是内存：重启后暂停应该还在 —— 否则用户点过暂停的任务
    * 会因为进程重启自己又跑起来。
    */
-  async setPaused(taskId: string, paused: boolean): Promise<{ ok: boolean; reason?: string; task?: TaskInfo }> {
+  async setPaused(
+    taskId: string,
+    paused: boolean,
+  ): Promise<{ ok: boolean; reason?: string; task?: TaskInfo }> {
     const task = await this.prisma.task.findUnique({ where: { id: taskId } });
     if (!task) return { ok: false, reason: 'not_found' };
 
     // 只有还在跑的才谈得上暂停；已完成/失败/取消的没有可暂停的东西
-    if (task.status !== TaskStatus.PENDING && task.status !== TaskStatus.RUNNING) {
-      return { ok: false, reason: 'not_running', task: this.mapTaskToInfo(task) };
+    if (
+      task.status !== TaskStatus.PENDING &&
+      task.status !== TaskStatus.RUNNING
+    ) {
+      return {
+        ok: false,
+        reason: 'not_running',
+        task: this.mapTaskToInfo(task),
+      };
     }
 
     const updated = await this.prisma.task.update({
@@ -353,7 +381,9 @@ export class TaskService {
     return { ok: true, task: this.mapTaskToInfo(updated) };
   }
 
-  async requestCancel(taskId: string): Promise<
+  async requestCancel(
+    taskId: string,
+  ): Promise<
     | { ok: true; task: TaskInfo }
     | { ok: false; reason: 'not_found' | 'already_finished'; task?: TaskInfo }
   > {
@@ -361,7 +391,10 @@ export class TaskService {
     if (!task) return { ok: false, reason: 'not_found' };
 
     const info = this.mapTaskToInfo(task);
-    if (task.status !== TaskStatus.PENDING && task.status !== TaskStatus.RUNNING) {
+    if (
+      task.status !== TaskStatus.PENDING &&
+      task.status !== TaskStatus.RUNNING
+    ) {
       return { ok: false, reason: 'already_finished', task: info };
     }
 
@@ -384,7 +417,7 @@ export class TaskService {
       where: { id: taskId },
       select: { status: true },
     });
-    return task?.status as TaskStatus | null ?? null;
+    return (task?.status as TaskStatus | null) ?? null;
   }
 
   /**
@@ -401,7 +434,9 @@ export class TaskService {
    * @param timeoutMs 超时时间（毫秒），默认 5 分钟
    * @returns 清理的任务数量
    */
-  async cleanupStaleTasks(timeoutMs: number = TASK.STALE_TIMEOUT_MS): Promise<number> {
+  async cleanupStaleTasks(
+    timeoutMs: number = TASK.STALE_TIMEOUT_MS,
+  ): Promise<number> {
     const threshold = new Date(Date.now() - timeoutMs);
 
     const staleTasks = await this.prisma.task.findMany({
@@ -410,10 +445,7 @@ export class TaskService {
         OR: [
           { heartbeat: { lt: threshold } },
           {
-            AND: [
-              { heartbeat: null },
-              { startedAt: { lt: threshold } },
-            ],
+            AND: [{ heartbeat: null }, { startedAt: { lt: threshold } }],
           },
         ],
       },
@@ -422,7 +454,7 @@ export class TaskService {
     if (staleTasks.length > 0) {
       await this.prisma.task.updateMany({
         where: {
-          id: { in: staleTasks.map(t => t.id) },
+          id: { in: staleTasks.map((t) => t.id) },
         },
         data: {
           status: TaskStatus.FAILED,
@@ -443,7 +475,7 @@ export class TaskService {
     });
     if (stalePending.length > 0) {
       await this.prisma.task.updateMany({
-        where: { id: { in: stalePending.map(t => t.id) } },
+        where: { id: { in: stalePending.map((t) => t.id) } },
         data: {
           status: TaskStatus.FAILED,
           error: '任务在队列中滞留过久，可能服务重启导致丢失',
@@ -487,17 +519,28 @@ export class TaskService {
     const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
     const r = await this.prisma.task.deleteMany({
       where: {
-        status: { in: [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED] },
-        OR: [{ completedAt: { lt: cutoff } }, { completedAt: null, updatedAt: { lt: cutoff } }],
+        status: {
+          in: [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED],
+        },
+        OR: [
+          { completedAt: { lt: cutoff } },
+          { completedAt: null, updatedAt: { lt: cutoff } },
+        ],
       },
     });
     if (r.count > 0) {
-      this.logger.log(`Purged ${r.count} task records older than ${retentionDays} days`);
+      this.logger.log(
+        `Purged ${r.count} task records older than ${retentionDays} days`,
+      );
     }
     return r.count;
   }
 
-  async completeTaskWithData(taskId: string, message: string, data: Record<string, any>): Promise<void> {
+  async completeTaskWithData(
+    taskId: string,
+    message: string,
+    data: Record<string, any>,
+  ): Promise<void> {
     await this.setTaskResult(taskId, {
       success: true,
       message,
@@ -571,12 +614,15 @@ export class TaskService {
     ]);
 
     // 各状态的条数（给页签上的数字用）
-    const grouped = await this.prisma.task.groupBy({ by: ['status'], _count: { _all: true } });
+    const grouped = await this.prisma.task.groupBy({
+      by: ['status'],
+      _count: { _all: true },
+    });
     const counts: Record<string, number> = {};
     for (const g of grouped) counts[g.status] = g._count._all;
 
     return {
-      tasks: tasks.map(task => this.mapTaskToInfo(task)),
+      tasks: tasks.map((task) => this.mapTaskToInfo(task)),
       total,
       counts,
       page,
@@ -610,9 +656,12 @@ export class TaskService {
    * @param types 任务类型列表（可选）
    * @returns 最新任务信息
    */
-  async getLatestTaskByUserId(userId: string, types?: string[]): Promise<TaskInfo | null> {
+  async getLatestTaskByUserId(
+    userId: string,
+    types?: string[],
+  ): Promise<TaskInfo | null> {
     const where: any = { userId };
-    
+
     if (types && types.length > 0) {
       where.type = { in: types };
     }
@@ -631,9 +680,12 @@ export class TaskService {
    * @param types 任务类型列表（可选）
    * @returns 任务列表
    */
-  async getTasksByUserId(userId: string, types?: string[]): Promise<TaskInfo[]> {
+  async getTasksByUserId(
+    userId: string,
+    types?: string[],
+  ): Promise<TaskInfo[]> {
     const where: any = { userId };
-    
+
     if (types && types.length > 0) {
       where.type = { in: types };
     }
@@ -643,14 +695,20 @@ export class TaskService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return tasks.map(task => this.mapTaskToInfo(task));
+    return tasks.map((task) => this.mapTaskToInfo(task));
   }
 
   /**
    * 获取已完成的死亡笔记任务（用于计算预估耗时）
    * @returns 任务列表，包含开始时间、完成时间和结果
    */
-  async getCompletedDeathNoteTasks(): Promise<Array<{ startedAt: Date | null; completedAt: Date | null; result: string | null }>> {
+  async getCompletedDeathNoteTasks(): Promise<
+    Array<{
+      startedAt: Date | null;
+      completedAt: Date | null;
+      result: string | null;
+    }>
+  > {
     return this.prisma.task.findMany({
       where: {
         status: TaskStatus.COMPLETED,
@@ -669,7 +727,10 @@ export class TaskService {
    * @param taskId 任务ID
    * @param taskFn 任务执行函数
    */
-  async executeTask(taskId: string, taskFn: (taskId: string) => Promise<TaskResult>): Promise<void> {
+  async executeTask(
+    taskId: string,
+    taskFn: (taskId: string) => Promise<TaskResult>,
+  ): Promise<void> {
     try {
       await this.setTaskRunning(taskId, 0);
       this.logger.task(`Task ${taskId} started`);
@@ -677,7 +738,9 @@ export class TaskService {
       const result = await taskFn(taskId);
 
       if (await this.isTaskCancelled(taskId)) {
-        this.logger.task(`Task ${taskId} was cancelled, skipping result update`);
+        this.logger.task(
+          `Task ${taskId} was cancelled, skipping result update`,
+        );
         return;
       }
 
@@ -689,9 +752,11 @@ export class TaskService {
         return;
       }
 
-      const errorMessage = error instanceof Error ? error.message : String(error);
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
       await this.setTaskFailed(taskId, errorMessage);
-      this.logger.task(`Task ${taskId} failed: ${errorMessage}`); this.logger.error(`Task ${taskId} failed: ${errorMessage}`);
+      this.logger.task(`Task ${taskId} failed: ${errorMessage}`);
+      this.logger.error(`Task ${taskId} failed: ${errorMessage}`);
     }
   }
 }

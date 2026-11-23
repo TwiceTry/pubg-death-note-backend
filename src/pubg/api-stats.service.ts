@@ -41,7 +41,8 @@ export class ApiStatsService implements OnModuleDestroy {
       void this.flush();
     }, FLUSH_INTERVAL_MS);
     // 不阻止进程退出
-    if (typeof (this.timer as any).unref === 'function') (this.timer as any).unref();
+    if (typeof (this.timer as any).unref === 'function')
+      (this.timer as any).unref();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -98,7 +99,9 @@ export class ApiStatsService implements OnModuleDestroy {
             failureCount: d.failure,
             rateLimitCount: d.rateLimited,
             totalResponseTime: d.totalResponseTime,
-            avgResponseTime: Math.round(d.totalResponseTime / Math.max(d.total, 1)),
+            avgResponseTime: Math.round(
+              d.totalResponseTime / Math.max(d.total, 1),
+            ),
             lastRequestAt: new Date(),
           },
           update: {
@@ -134,7 +137,9 @@ export class ApiStatsService implements OnModuleDestroy {
   async getStats(endpoint?: string) {
     const rows = endpoint
       ? await this.prisma.apiStats.findMany({ where: { endpoint } })
-      : await this.prisma.apiStats.findMany({ orderBy: { totalRequests: 'desc' } });
+      : await this.prisma.apiStats.findMany({
+          orderBy: { totalRequests: 'desc' },
+        });
 
     const merged = rows.map((r) => {
       const d = this.pending.get(r.endpoint);
@@ -168,7 +173,7 @@ export class ApiStatsService implements OnModuleDestroy {
         lastRequestAt: new Date(),
         createdAt: new Date(),
         updatedAt: new Date(),
-      } as any);
+      });
     }
 
     // 一律返回数组。

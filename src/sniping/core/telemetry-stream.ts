@@ -46,7 +46,9 @@ export async function* streamJsonArray(
 ): AsyncGenerator<ISnipingTelemetryEvent> {
   // 遥测以「紧凑 JSON + gzip」保存（体积约 1/8）。明文历史文件同样可读。
   const raw = createReadStream(filePath, { highWaterMark: 1 << 20 });
-  const stream = (isGzipFile(filePath) ? raw.pipe(createGunzip()) : raw).setEncoding('utf8');
+  const stream = (
+    isGzipFile(filePath) ? raw.pipe(createGunzip()) : raw
+  ).setEncoding('utf8');
 
   let buffer = '';
   let depth = 0;
@@ -133,7 +135,8 @@ interface ExtractOptions {
    * 上游 pubg 流程在 saveMatchData 时 telemetryEvents 已在内存里，
    * 走这个入口可省掉一次 30MB+ 的读盘与解析。
    */
-  events?: Iterable<ISnipingTelemetryEvent> | AsyncIterable<ISnipingTelemetryEvent>;
+  events?:
+    Iterable<ISnipingTelemetryEvent> | AsyncIterable<ISnipingTelemetryEvent>;
   /** 需要保留"攻击/载具"细节的账号（嫌疑人 + 目标），其他人的位置仍然全部保留 */
   interesting: Set<string>;
   signal?: AbortSignal;
@@ -348,7 +351,9 @@ const POS_WINDOW_MS = 8_000;
 function markZoneKills(signals: MatchSignals): void {
   if (!signals.circle.length || !signals.kills.length) return;
 
-  const circleAt = (t: number): { cx: number; cy: number; r: number } | null => {
+  const circleAt = (
+    t: number,
+  ): { cx: number; cy: number; r: number } | null => {
     let lo = 0;
     let hi = signals.circle.length - 1;
     let best: { cx: number; cy: number; r: number } | null = null;
@@ -386,8 +391,10 @@ function markZoneKills(signals: MatchSignals): void {
     return Math.abs(s.t - t) <= window ? s : null;
   };
 
-  const outside = (p: { x: number; y: number }, c: { cx: number; cy: number; r: number }) =>
-    Math.hypot(p.x - c.cx, p.y - c.cy) > c.r;
+  const outside = (
+    p: { x: number; y: number },
+    c: { cx: number; cy: number; r: number },
+  ) => Math.hypot(p.x - c.cx, p.y - c.cy) > c.r;
 
   for (const k of signals.kills) {
     const c = circleAt(k.t);
@@ -400,7 +407,11 @@ function markZoneKills(signals: MatchSignals): void {
 
     k.killerOutsideZone = true;
     // 30 秒前还在圈内 → 是"专门跑出来"，不是一直趴圈外蹲人
-    const prev = posAt(k.killer, k.t - ZONE_LOOKBACK_MS, ZONE_LOOKBACK_MS + POS_WINDOW_MS);
+    const prev = posAt(
+      k.killer,
+      k.t - ZONE_LOOKBACK_MS,
+      ZONE_LOOKBACK_MS + POS_WINDOW_MS,
+    );
     k.cameFromInside = prev ? !outside(prev, c) : false;
   }
 }

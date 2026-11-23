@@ -14,7 +14,10 @@ import {
   PubgPlayerInfo,
   PubgSeason,
 } from './pubg.interfaces';
-import { PUBG_API_MAX_BATCH_SIZE, PUBG_API_MIN_REQUEST_INTERVAL } from './pubg.constants';
+import {
+  PUBG_API_MAX_BATCH_SIZE,
+  PUBG_API_MIN_REQUEST_INTERVAL,
+} from './pubg.constants';
 
 // 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代
 
@@ -62,7 +65,9 @@ export class PubgApiService implements OnModuleInit {
   /** 从 api_keys 表加载所有启用的 key，追加到内存池 */
   private async loadDbKeys(): Promise<void> {
     try {
-      const rows = await this.prisma.client.apiKey.findMany({ where: { enabled: true } });
+      const rows = await this.prisma.client.apiKey.findMany({
+        where: { enabled: true },
+      });
       for (const r of rows) {
         this.keyPool?.addKey(`db:${r.id}`, r.token, r.label);
       }
@@ -81,9 +86,16 @@ export class PubgApiService implements OnModuleInit {
    * 只写库不更新池子的话，要等下次重启才生效 —— 管理端点了「添加」
    * 却没有任何变化，用户会以为没成功。
    */
-  async addRuntimeKey(token: string, label: string | null): Promise<{ id: number }> {
+  async addRuntimeKey(
+    token: string,
+    label: string | null,
+  ): Promise<{ id: number }> {
     const row = await this.prisma.client.apiKey.create({
-      data: { token: token.trim(), label: label?.trim() || null, enabled: true },
+      data: {
+        token: token.trim(),
+        label: label?.trim() || null,
+        enabled: true,
+      },
     });
     this.keyPool?.addKey(`db:${row.id}`, row.token, row.label);
     this.logger.log(`[API Key] 新增 key db:${row.id}（${label || '无备注'}）`);
@@ -94,7 +106,10 @@ export class PubgApiService implements OnModuleInit {
   async setRuntimeKeyEnabled(id: number, enabled: boolean): Promise<boolean> {
     const row = await this.prisma.client.apiKey.findUnique({ where: { id } });
     if (!row) return false;
-    await this.prisma.client.apiKey.update({ where: { id }, data: { enabled } });
+    await this.prisma.client.apiKey.update({
+      where: { id },
+      data: { enabled },
+    });
     const keyId = `db:${id}`;
     if (enabled) {
       // 停用后再启用：池子里可能已经没有它（被 removeKey 摘掉了），补回来
@@ -118,17 +133,21 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 获取或创建 Axios 实例
-   * 
+   *
    * 功能说明：
    * - 如果已存在缓存实例且配置相同，则返回缓存实例
    * - 如果配置变化或不存在缓存，则创建新实例并缓存
    * - 支持自定义配置（超时、代理等）
-   * 
+   *
    * @param options - 可选的实例配置
    * @returns Axios 实例
    */
   getOrCreateAxiosInstance(options?: AxiosInstanceOptions): AxiosInstance {
-    if (this.cachedAxiosInstance && this.cachedAxiosOptions && this.isOptionsEqual(options, this.cachedAxiosOptions)) {
+    if (
+      this.cachedAxiosInstance &&
+      this.cachedAxiosOptions &&
+      this.isOptionsEqual(options, this.cachedAxiosOptions)
+    ) {
       return this.cachedAxiosInstance;
     }
 
@@ -142,7 +161,9 @@ export class PubgApiService implements OnModuleInit {
         'Accept-Encoding': 'gzip,deflate',
       },
       decompress: true,
-      timeout: options?.timeout || this.configService.get<number>('PUBG_TELEMETRY_TIMEOUT', 120000),
+      timeout:
+        options?.timeout ||
+        this.configService.get<number>('PUBG_TELEMETRY_TIMEOUT', 120000),
       httpAgent: new http.Agent({ keepAlive: true, maxSockets: 10 }),
       httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 10 }),
     };
@@ -160,13 +181,17 @@ export class PubgApiService implements OnModuleInit {
   /**
    * 比较两个配置对象是否相等
    */
-  private isOptionsEqual(options1?: AxiosInstanceOptions, options2?: AxiosInstanceOptions): boolean {
+  private isOptionsEqual(
+    options1?: AxiosInstanceOptions,
+    options2?: AxiosInstanceOptions,
+  ): boolean {
     if (!options1 && !options2) return true;
     if (!options1 || !options2) return false;
-    
+
     const timeoutEqual = options1.timeout === options2.timeout;
-    const proxyEqual = JSON.stringify(options1.proxy) === JSON.stringify(options2.proxy);
-    
+    const proxyEqual =
+      JSON.stringify(options1.proxy) === JSON.stringify(options2.proxy);
+
     return timeoutEqual && proxyEqual;
   }
 
@@ -176,7 +201,7 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 初始化 API Token 列表
-   * 
+   *
    * 功能说明：
    * - 按优先级读取配置：PUBG_API_KEY_N > PUBG_API_KEYS > PUBG_API_KEY
    * - 为每个 Token 创建独立的限流器
@@ -221,12 +246,18 @@ export class PubgApiService implements OnModuleInit {
       throw new Error('No PUBG API keys configured');
     }
 
-    const quota = Number(this.configService.get<string>('PUBG_API_QUOTA_PER_MINUTE') ?? 10) || 10;
+    const quota =
+      Number(
+        this.configService.get<string>('PUBG_API_QUOTA_PER_MINUTE') ?? 10,
+      ) || 10;
     this.keyPool = new ApiKeyPool(tokens, quota);
 
     // 每个 key 一个 limiter：只保证「同一个 key 的请求不会太密集」，
     // 真正的总量控制交给 keyPool 的滑窗配额。
-    const minInterval = Number(this.configService.get<string>('PUBG_API_MIN_INTERVAL_MS') ?? 1000) || 1000;
+    const minInterval =
+      Number(
+        this.configService.get<string>('PUBG_API_MIN_INTERVAL_MS') ?? 1000,
+      ) || 1000;
     tokens.forEach((_, i) => {
       this.keyLimiters.set(
         i,
@@ -289,7 +320,10 @@ export class PubgApiService implements OnModuleInit {
       const startTime = Date.now();
       const reqConfig = {
         ...config,
-        headers: { ...(config.headers || {}), Authorization: `Bearer ${lease.token}` },
+        headers: {
+          ...(config.headers || {}),
+          Authorization: `Bearer ${lease.token}`,
+        },
       };
 
       try {
@@ -299,41 +333,81 @@ export class PubgApiService implements OnModuleInit {
 
         const responseTime = Date.now() - startTime;
         pool.reportOk(lease.index);
-        this.record(endpoint, url, lease.masked, responseTime, true, undefined, response, rateLimited);
+        this.record(
+          endpoint,
+          url,
+          lease.masked,
+          responseTime,
+          true,
+          undefined,
+          response,
+          rateLimited,
+        );
         return response;
       } catch (error) {
         const responseTime = Date.now() - startTime;
-        const status = (error as any)?.response?.status;
-        const errorMessage = (error as any)?.response
-          ? `${status} ${(error as any).response.statusText ?? ''}`.trim()
-          : (error as Error)?.message ?? String(error);
+        const status = error?.response?.status;
+        const errorMessage = error?.response
+          ? `${status} ${error.response.statusText ?? ''}`.trim()
+          : ((error as Error)?.message ?? String(error));
         lastError = error;
 
         // 429：给这个 key 打冷却，立刻换下一个，不在这里睡
         if (status === 429) {
           rateLimited = true;
-          const retryAfter = Number((error as any)?.response?.headers?.['retry-after']);
+          const retryAfter = Number(error?.response?.headers?.['retry-after']);
           pool.reportRateLimited(lease.index, retryAfter);
           this.logger.warn(
             `API rate limited on key #${lease.index} ${lease.masked}, switching key (${attempt}/${retryCount})`,
           );
-          this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, true);
+          this.record(
+            endpoint,
+            url,
+            lease.masked,
+            responseTime,
+            false,
+            errorMessage,
+            undefined,
+            true,
+          );
           continue;
         }
 
         // 401/403：key 本身无效，永久踢出轮询
         if (status === 401 || status === 403) {
           pool.reportAuthFail(lease.index, `${status} ${errorMessage}`);
-          this.logger.error(`API key #${lease.index} ${lease.masked} rejected (${status}), disabled`);
-          this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, rateLimited);
+          this.logger.error(
+            `API key #${lease.index} ${lease.masked} rejected (${status}), disabled`,
+          );
+          this.record(
+            endpoint,
+            url,
+            lease.masked,
+            responseTime,
+            false,
+            errorMessage,
+            undefined,
+            rateLimited,
+          );
           continue;
         }
 
         pool.reportFail(lease.index, errorMessage);
-        this.record(endpoint, url, lease.masked, responseTime, false, errorMessage, undefined, rateLimited);
+        this.record(
+          endpoint,
+          url,
+          lease.masked,
+          responseTime,
+          false,
+          errorMessage,
+          undefined,
+          rateLimited,
+        );
 
         if (attempt >= retryCount) break;
-        this.logger.warn(`API request failed, retrying (${attempt}/${retryCount})...`);
+        this.logger.warn(
+          `API request failed, retrying (${attempt}/${retryCount})...`,
+        );
         await sleep(1000 * attempt);
       }
     }
@@ -359,12 +433,19 @@ export class PubgApiService implements OnModuleInit {
       if (endpoint === 'match') {
         responseData = JSON.stringify({ matchId: response?.data?.id });
       } else if (endpoint === 'telemetry') {
-        responseData = JSON.stringify({ telemetrySize: response?.data?.length || 0 });
+        responseData = JSON.stringify({
+          telemetrySize: response?.data?.length || 0,
+        });
       } else {
         responseData = JSON.stringify(response.data).substring(0, 1000);
       }
     }
-    void this.apiStatsService.recordRequest(endpoint, responseTime, success, rateLimited);
+    void this.apiStatsService.recordRequest(
+      endpoint,
+      responseTime,
+      success,
+      rateLimited,
+    );
     void this.apiRequestDetailService.recordRequest(
       url,
       'GET',
@@ -379,13 +460,13 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 执行直接请求（不限流）
-   * 
+   *
    * 功能说明：
    * - 不使用 Bottleneck 限流器
    * - 支持自动重试
    * - 记录请求详情
    * - 支持自定义 axios 实例（用于遥测数据等特殊场景）
-   * 
+   *
    * @param url - 请求 URL
    * @param config - Axios 配置
    * @param retryCount - 重试次数
@@ -393,50 +474,83 @@ export class PubgApiService implements OnModuleInit {
    * @param axiosInstance - 可选的自定义 axios 实例
    * @returns Axios 响应
    */
-  private async makeDirectRequest<T>(url: string, config: any, retryCount: number, endpoint: string, axiosInstance: AxiosInstance = axios): Promise<any> {
+  private async makeDirectRequest<T>(
+    url: string,
+    config: any,
+    retryCount: number,
+    endpoint: string,
+    axiosInstance: AxiosInstance = axios,
+  ): Promise<any> {
     let attempts = 0;
     const startTime = Date.now();
     const isTelemetry = endpoint === 'telemetry';
-    
+
     while (attempts < retryCount) {
       try {
         const response = await axiosInstance.get<T>(url, config);
         const responseTime = Date.now() - startTime;
-        
+
         let responseData: string | undefined;
         if (endpoint === 'match') {
-          responseData = JSON.stringify({ matchId: (response.data as any)?.data?.id });
+          responseData = JSON.stringify({
+            matchId: (response.data as any)?.data?.id,
+          });
         } else if (endpoint === 'telemetry') {
-          responseData = JSON.stringify({ telemetrySize: (response.data as any)?.length || 0 });
+          responseData = JSON.stringify({
+            telemetrySize: (response.data as any)?.length || 0,
+          });
         } else {
           responseData = JSON.stringify(response.data).substring(0, 1000);
         }
-        
+
         await this.apiRequestDetailService.recordRequest(
-          url, 'GET', 'direct', responseTime, true, endpoint, undefined, responseData
+          url,
+          'GET',
+          'direct',
+          responseTime,
+          true,
+          endpoint,
+          undefined,
+          responseData,
         );
-        
+
         if (isTelemetry) {
-          const eventCount = Array.isArray(response.data) ? response.data.length : 0;
-          this.logger.log(`Telemetry downloaded in ${responseTime}ms: ${eventCount} events`);
+          const eventCount = Array.isArray(response.data)
+            ? response.data.length
+            : 0;
+          this.logger.log(
+            `Telemetry downloaded in ${responseTime}ms: ${eventCount} events`,
+          );
         }
-        
+
         return response;
       } catch (error) {
         attempts++;
         if (attempts >= retryCount) {
           const responseTime = Date.now() - startTime;
-          const errorMessage = error.response ? `${error.response.status} ${error.response.statusText}` : error.message;
-          
+          const errorMessage = error.response
+            ? `${error.response.status} ${error.response.statusText}`
+            : error.message;
+
           await this.apiRequestDetailService.recordRequest(
-            url, 'GET', 'direct', responseTime, false, endpoint, errorMessage
+            url,
+            'GET',
+            'direct',
+            responseTime,
+            false,
+            endpoint,
+            errorMessage,
           );
-          
+
           throw error;
         }
-        const delay = isTelemetry ? Math.min(5000 * attempts, 30000) : 1000 * attempts;
-        this.logger.warn(`Direct request failed, retrying (${attempts}/${retryCount})...`);
-        await new Promise(resolve => setTimeout(resolve, delay));
+        const delay = isTelemetry
+          ? Math.min(5000 * attempts, 30000)
+          : 1000 * attempts;
+        this.logger.warn(
+          `Direct request failed, retrying (${attempts}/${retryCount})...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
     throw new Error('Max retries exceeded');
@@ -448,73 +562,100 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 获取比赛数据
-   * 
+   *
    * 功能说明：
    * - 从 PUBG API 获取指定比赛的详细信息
    * - 返回完整的 API 响应数据
-   * 
+   *
    * @param matchId - 比赛 ID
    * @param axiosInstance - 可选的自定义 axios 实例（用于代理共享等场景）
    * @returns 完整的 match API 响应
    */
-  async getMatch(matchId: string, axiosInstance?: AxiosInstance): Promise<PubgMatchResponse> {
+  async getMatch(
+    matchId: string,
+    axiosInstance?: AxiosInstance,
+  ): Promise<PubgMatchResponse> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
 
     const matchUrl = `https://api.pubg.com/shards/${region}/matches/${matchId}`;
 
-    const response = await this.makeDirectRequest<PubgMatchResponse>(matchUrl, {
-      headers: { Accept: 'application/vnd.api+json' },
-      timeout,
-    }, retryCount, 'match', axiosInstance);
+    const response = await this.makeDirectRequest<PubgMatchResponse>(
+      matchUrl,
+      {
+        headers: { Accept: 'application/vnd.api+json' },
+        timeout,
+      },
+      retryCount,
+      'match',
+      axiosInstance,
+    );
 
     return response.data;
   }
 
   /**
    * 获取比赛遥测数据
-   * 
+   *
    * 功能说明：
    * - 从遥测 URL 获取比赛事件数据
    * - 独立超时配置（默认 120 秒）
-   * 
+   *
    * @param telemetryUrl - 遥测数据 URL
    * @param axiosInstance - 可选的自定义 axios 实例（用于代理共享等场景）
    * @returns 遥测事件列表
    */
-  async getMatchTelemetry(telemetryUrl: string, axiosInstance?: AxiosInstance): Promise<TelemetryEvent[]> {
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+  async getMatchTelemetry(
+    telemetryUrl: string,
+    axiosInstance?: AxiosInstance,
+  ): Promise<TelemetryEvent[]> {
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
 
-    const response = await this.makeDirectRequest<TelemetryEvent[]>(telemetryUrl, {
-      maxContentLength: Infinity,
-      maxBodyLength: Infinity,
-      headers: { 'Accept-Encoding': 'gzip,deflate' },
-    }, retryCount, 'telemetry', axiosInstance);
+    const response = await this.makeDirectRequest<TelemetryEvent[]>(
+      telemetryUrl,
+      {
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity,
+        headers: { 'Accept-Encoding': 'gzip,deflate' },
+      },
+      retryCount,
+      'telemetry',
+      axiosInstance,
+    );
 
     return response.data;
   }
 
   /**
    * 获取比赛数据及遥测数据（原子操作）
-   * 
+   *
    * 功能说明：
    * - 严格按照 PUBG API 规范，先获取 match 数据，再获取遥测数据
    * - 保证同一比赛的 match 与 telemetry 按顺序连续请求
    * - 遥测 URL 从 match 数据的 included assets 中提取
    * - 内部使用同一个 axios 实例（便于网络代理共享）
-   * 
+   *
    * @param matchId - 比赛 ID
    * @returns 包含完整 match 数据和遥测事件的结果
    */
-  async getMatchWithTelemetry(matchId: string): Promise<{ matchData: PubgMatchResponse; telemetryEvents: TelemetryEvent[] }> {
+  async getMatchWithTelemetry(matchId: string): Promise<{
+    matchData: PubgMatchResponse;
+    telemetryEvents: TelemetryEvent[];
+  }> {
     const axiosInstance = this.getOrCreateAxiosInstance();
 
     const matchData = await this.getMatch(matchId, axiosInstance);
 
-    const telemetryUrl = (matchData.included || [])
-      .find(item => item.type === 'asset' && item.attributes?.name === 'telemetry')
-      ?.attributes?.URL;
+    const telemetryUrl = (matchData.included || []).find(
+      (item) => item.type === 'asset' && item.attributes?.name === 'telemetry',
+    )?.attributes?.URL;
 
     const telemetryEvents = telemetryUrl
       ? await this.getMatchTelemetry(telemetryUrl, axiosInstance)
@@ -532,37 +673,47 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 通过昵称查询玩家（支持批量查询，最多 10 个）
-   * 
+   *
    * 功能说明：
    * - 支持单个昵称或昵称数组
    * - 自动分批处理（每批最多 10 个）
    * - 返回所有匹配的玩家信息
-   * 
+   *
    * @param nicknames - 用户昵称（单个字符串或字符串数组）
    * @returns 玩家信息列表
    */
-  async getPlayersByNicknames(nicknames: string | string[]): Promise<PubgPlayerInfo[]> {
+  async getPlayersByNicknames(
+    nicknames: string | string[],
+  ): Promise<PubgPlayerInfo[]> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
 
     const userSearchUrl = `https://api.pubg.com/shards/${region}/players`;
 
     const nicknameList = Array.isArray(nicknames) ? nicknames : [nicknames];
-    
+
     const batches: string[][] = [];
     for (let i = 0; i < nicknameList.length; i += this.MAX_BATCH_SIZE) {
       batches.push(nicknameList.slice(i, i + this.MAX_BATCH_SIZE));
     }
 
     const allResults: PubgPlayerInfo[] = [];
-    
+
     for (const batch of batches) {
-      const response = await this.makeApiRequest<any>(userSearchUrl, {
-        headers: { Accept: 'application/vnd.api+json' },
-        params: { 'filter[playerNames]': batch.join(',') },
-        timeout,
-      }, retryCount, 'player');
+      const response = await this.makeApiRequest<any>(
+        userSearchUrl,
+        {
+          headers: { Accept: 'application/vnd.api+json' },
+          params: { 'filter[playerNames]': batch.join(',') },
+          timeout,
+        },
+        retryCount,
+        'player',
+      );
 
       if (response.data.data && response.data.data.length > 0) {
         const players = response.data.data.map((user: any) => ({
@@ -570,7 +721,8 @@ export class PubgApiService implements OnModuleInit {
           name: user.attributes.name,
           clanId: user.attributes.clanId,
           shardId: user.attributes.shardId,
-          matches: user.relationships?.matches?.data?.map((m: any) => m.id) || [],
+          matches:
+            user.relationships?.matches?.data?.map((m: any) => m.id) || [],
         }));
         allResults.push(...players);
       }
@@ -590,7 +742,10 @@ export class PubgApiService implements OnModuleInit {
   async getPlayersByAccountIds(ids: string[]): Promise<PubgPlayerInfo[]> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
     const url = `https://api.pubg.com/shards/${region}/players`;
 
     const list = [...new Set(ids.filter(Boolean))];
@@ -616,12 +771,15 @@ export class PubgApiService implements OnModuleInit {
             name: u.attributes.name,
             clanId: u.attributes.clanId,
             shardId: u.attributes.shardId,
-            matches: u.relationships?.matches?.data?.map((m: any) => m.id) || [],
+            matches:
+              u.relationships?.matches?.data?.map((m: any) => m.id) || [],
           });
         }
       } catch (e) {
         // 单批失败不影响其他批
-        this.logger?.warn?.(`getPlayersByAccountIds batch failed: ${(e as Error)?.message ?? e}`);
+        this.logger?.warn?.(
+          `getPlayersByAccountIds batch failed: ${(e as Error)?.message ?? e}`,
+        );
       }
     }
     return out;
@@ -629,13 +787,13 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 通过昵称查询单个玩家（兼容旧接口）
-   * 
+   *
    * @param nickname - 用户昵称
    * @returns 玩家信息
    */
   async getPlayerByNickname(nickname: string): Promise<PubgPlayerInfo> {
     const players = await this.getPlayersByNicknames(nickname);
-    
+
     if (players.length === 0) {
       throw new Error(`User with nickname "${nickname}" not found`);
     }
@@ -645,27 +803,35 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 通过玩家 ID 查询单个玩家
-   * 
+   *
    * 功能说明：
    * - 返回单个玩家对象，不是数组
-   * 
+   *
    * @param playerId - 玩家 ID
    * @returns 玩家信息
    */
   async getPlayerById(playerId: string): Promise<PubgPlayerInfo> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
 
     const userUrl = `https://api.pubg.com/shards/${region}/players/${playerId}`;
 
-    const response = await this.makeApiRequest<any>(userUrl, {
-      headers: { Accept: 'application/vnd.api+json' },
-      timeout,
-    }, retryCount, 'player');
+    const response = await this.makeApiRequest<any>(
+      userUrl,
+      {
+        headers: { Accept: 'application/vnd.api+json' },
+        timeout,
+      },
+      retryCount,
+      'player',
+    );
 
     const user = response.data.data;
-    
+
     return {
       id: user.id,
       name: user.attributes.name,
@@ -677,37 +843,47 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 通过玩家 ID 批量查询玩家信息（支持批量查询，最多 10 个）
-   * 
+   *
    * 功能说明：
    * - 支持单个 ID 或 ID 数组
    * - 自动分批处理（每批最多 10 个）
    * - 返回所有匹配的玩家信息
-   * 
+   *
    * @param playerIds - 玩家 ID 列表（支持单个或多个）
    * @returns 玩家信息列表
    */
-  async getPlayersByIds(playerIds: string | string[]): Promise<PubgPlayerInfo[]> {
+  async getPlayersByIds(
+    playerIds: string | string[],
+  ): Promise<PubgPlayerInfo[]> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
 
     const userSearchUrl = `https://api.pubg.com/shards/${region}/players`;
 
     const playerIdList = Array.isArray(playerIds) ? playerIds : [playerIds];
-    
+
     const batches: string[][] = [];
     for (let i = 0; i < playerIdList.length; i += this.MAX_BATCH_SIZE) {
       batches.push(playerIdList.slice(i, i + this.MAX_BATCH_SIZE));
     }
 
     const allResults: PubgPlayerInfo[] = [];
-    
+
     for (const batch of batches) {
-      const response = await this.makeApiRequest<any>(userSearchUrl, {
-        headers: { Accept: 'application/vnd.api+json' },
-        params: { 'filter[playerIds]': batch.join(',') },
-        timeout,
-      }, retryCount, 'player');
+      const response = await this.makeApiRequest<any>(
+        userSearchUrl,
+        {
+          headers: { Accept: 'application/vnd.api+json' },
+          params: { 'filter[playerIds]': batch.join(',') },
+          timeout,
+        },
+        retryCount,
+        'player',
+      );
 
       if (response.data.data && response.data.data.length > 0) {
         const players = response.data.data.map((user: any) => ({
@@ -715,7 +891,8 @@ export class PubgApiService implements OnModuleInit {
           name: user.attributes.name,
           clanId: user.attributes.clanId,
           shardId: user.attributes.shardId,
-          matches: user.relationships?.matches?.data?.map((m: any) => m.id) || [],
+          matches:
+            user.relationships?.matches?.data?.map((m: any) => m.id) || [],
         }));
         allResults.push(...players);
       }
@@ -730,24 +907,32 @@ export class PubgApiService implements OnModuleInit {
 
   /**
    * 获取所有赛季列表
-   * 
+   *
    * 功能说明：
    * - 从 PUBG API 获取指定区域的所有赛季
    * - 返回赛季 ID、是否当前赛季、开始/结束时间
-   * 
+   *
    * @returns 赛季列表
    */
   async getAllSeasons(): Promise<PubgSeason[]> {
     const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
-    const retryCount = this.configService.get<number>('PUBG_API_RETRY_COUNT', 3);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
 
     const seasonsUrl = `https://api.pubg.com/shards/${region}/seasons`;
 
-    const response = await this.makeApiRequest<any>(seasonsUrl, {
-      headers: { Accept: 'application/vnd.api+json' },
-      timeout,
-    }, retryCount, 'season');
+    const response = await this.makeApiRequest<any>(
+      seasonsUrl,
+      {
+        headers: { Accept: 'application/vnd.api+json' },
+        timeout,
+      },
+      retryCount,
+      'season',
+    );
 
     const seasons = response.data.data.map((s: any) => ({
       id: s.id,

@@ -18,11 +18,11 @@ export class UserMatchService {
 
   /**
    * 查询用户所有比赛记录
-   * 
+   *
    * 功能说明：
    * - 获取用户参与的所有比赛
    * - 包含排名和是否吃鸡信息
-   * 
+   *
    * @param userId - 用户 ID
    * @returns 用户比赛信息列表
    */
@@ -36,31 +36,34 @@ export class UserMatchService {
 
   /**
    * 查询用户所有比赛 ID 列表
-   * 
+   *
    * 功能说明：
    * - 仅返回比赛 ID，不包含其他信息
    * - 适用于只需要 ID 列表的场景
-   * 
+   *
    * @param userId - 用户 ID
    * @returns 比赛 ID 列表
    */
   async findMatchIdsByUserId(userId: string): Promise<string[]> {
     const userMatches = await this.findAllByUserId(userId);
-    return userMatches.map(m => m.matchId);
+    return userMatches.map((m) => m.matchId);
   }
 
   /**
    * 根据比赛 ID 列表查询用户比赛记录
-   * 
+   *
    * 功能说明：
    * - 批量查询指定比赛的用户记录
    * - 包含排名和是否吃鸡信息
-   * 
+   *
    * @param userId - 用户 ID
    * @param matchIds - 比赛 ID 列表
    * @returns 匹配的比赛信息列表
    */
-  async findMatchesByUserIdAndMatchIds(userId: string, matchIds: string[]): Promise<UserMatchInfo[]> {
+  async findMatchesByUserIdAndMatchIds(
+    userId: string,
+    matchIds: string[],
+  ): Promise<UserMatchInfo[]> {
     return this.prisma.userMatch.findMany({
       where: {
         userId,
@@ -72,18 +75,23 @@ export class UserMatchService {
 
   /**
    * 获取用户吃鸡的比赛日期
-   * 
+   *
    * 功能说明：
    * - 根据比赛 ID 列表查询用户吃鸡的比赛
    * - 返回吃鸡日期列表（去重、降序）
-   * 
+   *
    * @param userId - 用户 ID
    * @param matchIds - 比赛 ID 列表
    * @returns 吃鸡日期列表（YYYY-MM-DD 格式，降序）
    */
   async getWinDates(userId: string, matchIds: string[]): Promise<string[]> {
-    const userMatches = await this.findMatchesByUserIdAndMatchIds(userId, matchIds);
-    const winMatchIds = userMatches.filter(um => um.won).map(um => um.matchId);
+    const userMatches = await this.findMatchesByUserIdAndMatchIds(
+      userId,
+      matchIds,
+    );
+    const winMatchIds = userMatches
+      .filter((um) => um.won)
+      .map((um) => um.matchId);
 
     const matchDates = await this.prisma.match.findMany({
       where: {
@@ -92,13 +100,15 @@ export class UserMatchService {
       select: { id: true, playedAt: true },
     });
 
-    return [...new Set(
-      matchDates
-        .filter(m => winMatchIds.includes(m.id) && m.playedAt)
-        // 按配置时区分天。原来用 toISOString().split('T')[0] 是 UTC 口径，
-        // 与「日期筛选」的 +8 口径不一致 —— 同一场比赛可能落在不同的天。
-        .map(m => this.time.dayKey(new Date(m.playedAt!)))
-        )].sort((a, b) => b.localeCompare(a));
+    return [
+      ...new Set(
+        matchDates
+          .filter((m) => winMatchIds.includes(m.id) && m.playedAt)
+          // 按配置时区分天。原来用 toISOString().split('T')[0] 是 UTC 口径，
+          // 与「日期筛选」的 +8 口径不一致 —— 同一场比赛可能落在不同的天。
+          .map((m) => this.time.dayKey(new Date(m.playedAt))),
+      ),
+    ].sort((a, b) => b.localeCompare(a));
   }
 
   // ============================================================
@@ -107,18 +117,23 @@ export class UserMatchService {
 
   /**
    * 创建或更新用户比赛记录
-   * 
+   *
    * 功能说明：
    * - 使用 upsert 保证记录唯一性
    * - 记录存在时更新排名和吃鸡状态
    * - 记录不存在时创建新记录
-   * 
+   *
    * @param userId - 用户 ID
    * @param matchId - 比赛 ID
    * @param ranking - 排名
    * @param won - 是否吃鸡
    */
-  async upsert(userId: string, matchId: string, ranking: number, won: boolean): Promise<void> {
+  async upsert(
+    userId: string,
+    matchId: string,
+    ranking: number,
+    won: boolean,
+  ): Promise<void> {
     await this.prisma.userMatch.upsert({
       where: { userId_matchId: { userId, matchId } },
       update: { ranking, won },
@@ -128,22 +143,30 @@ export class UserMatchService {
 
   /**
    * 批量创建用户比赛记录
-   * 
+   *
    * 功能说明：
    * - 使用 createMany 提高批量插入性能
    * - 适用于初始化或恢复数据场景
-   * 
+   *
    * @param userId - 用户 ID
    * @param matches - 比赛信息列表
    */
-  async createManyWithInfo(userId: string, matches: UserMatchInfo[]): Promise<void> {
-    const data = matches.map(m => ({ userId, matchId: m.matchId, ranking: m.ranking, won: m.won }));
+  async createManyWithInfo(
+    userId: string,
+    matches: UserMatchInfo[],
+  ): Promise<void> {
+    const data = matches.map((m) => ({
+      userId,
+      matchId: m.matchId,
+      ranking: m.ranking,
+      won: m.won,
+    }));
     await this.prisma.userMatch.createMany({ data });
   }
 
   /**
    * 删除用户所有比赛记录
-   * 
+   *
    * @param userId - 用户 ID
    */
   /**
@@ -199,7 +222,10 @@ export class UserMatchService {
    * 超过 SQLite 的参数上限，而且否定条件让 Prisma 无法自动拆批（P2029）。
    * 求差集在这里做，结果通常只有个位数，用 `in` 更省。
    */
-  private async findMatchesWithoutEvidence(userId: string, targetId: number): Promise<string[]> {
+  private async findMatchesWithoutEvidence(
+    userId: string,
+    targetId: number,
+  ): Promise<string[]> {
     const [analyzed, withEvidence] = await Promise.all([
       this.prisma.client.userMatch.findMany({
         where: { userId, analyzedAt: { not: null } },
@@ -273,7 +299,11 @@ export class UserMatchService {
       // 而拒绝（P2029: negation filters used prevent the query from being split）。
       //
       // 换成在 JS 里求差集：这 8 条结果本身很小，用 `in` 反而更省。
-      baseParts.push({ matchId: { in: await this.findMatchesWithoutEvidence(userId, targetId) } });
+      baseParts.push({
+        matchId: {
+          in: await this.findMatchesWithoutEvidence(userId, targetId),
+        },
+      });
     }
 
     // 维度条件：可切换。分面统计不能用它们（否则选了「单排」后其它档会变 0）
@@ -294,7 +324,9 @@ export class UserMatchService {
       dimParts.push({ won: true });
     }
 
-    const where: Prisma.UserMatchWhereInput = { AND: [...baseParts, ...dimParts] };
+    const where: Prisma.UserMatchWhereInput = {
+      AND: [...baseParts, ...dimParts],
+    };
 
     const [pageRows, total] = await Promise.all([
       this.prisma.client.userMatch.findMany({
@@ -305,7 +337,12 @@ export class UserMatchService {
           won: true,
           analyzedAt: true,
           match: {
-            select: { playedAt: true, mapName: true, gameMode: true, matchType: true },
+            select: {
+              playedAt: true,
+              mapName: true,
+              gameMode: true,
+              matchType: true,
+            },
           },
         },
         // 等价于旧 SQL 的 ORDER BY m.playedAt DESC（match 是必填关系）
@@ -335,7 +372,8 @@ export class UserMatchService {
           _count: { _all: true },
         }),
       ]);
-      for (const g of killGroups) killBy.set(g.matchId, { k: g._count._all, d: 0 });
+      for (const g of killGroups)
+        killBy.set(g.matchId, { k: g._count._all, d: 0 });
       for (const g of deathGroups) {
         const cur = killBy.get(g.matchId);
         if (cur) cur.d = g._count._all;
@@ -424,7 +462,10 @@ export class UserMatchService {
         // 一个参数都不用，语义完全等价：
         //   已解析 AND NOT EXISTS (evidence WHERE targetId = ?)
         targetId
-          ? c({ analyzedAt: { not: null }, match: { evidence: { none: { targetId } } } })
+          ? c({
+              analyzedAt: { not: null },
+              match: { evidence: { none: { targetId } } },
+            })
           : Promise.resolve(0),
       ]);
 
@@ -471,7 +512,8 @@ export class UserMatchService {
       viewFacet[view] = (viewFacet[view] ?? 0) + 1;
       // 原 SQL 对 k 为 NULL 的分组直接跳过（matchType 可能为空）
       const mt = r.match.matchType;
-      if (mt !== null && mt !== undefined) typeFacet[mt] = (typeFacet[mt] ?? 0) + 1;
+      if (mt !== null && mt !== undefined)
+        typeFacet[mt] = (typeFacet[mt] ?? 0) + 1;
       if (r.won) winCount += 1;
     }
 

@@ -61,7 +61,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     //        加 `playedAt >= 2000-01-01` 后只剩 425 条（恰好是升级后新写的）。
     //
     // 这个错误不会报任何异常，只会让查询结果变少 —— 极难发现。
-    const adapter = new PrismaBetterSqlite3({ url }, { timestampFormat: 'unixepoch-ms' });
+    const adapter = new PrismaBetterSqlite3(
+      { url },
+      { timestampFormat: 'unixepoch-ms' },
+    );
 
     this.prisma = new PrismaClient({
       adapter,
@@ -107,7 +110,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const normalize = (key: string, v: unknown): string => {
       const s = String(v).toLowerCase();
       if (key === 'synchronous') {
-        return ({ '0': 'off', '1': 'normal', '2': 'full', '3': 'extra' } as Record<string, string>)[s] ?? s;
+        return (
+          (
+            { '0': 'off', '1': 'normal', '2': 'full', '3': 'extra' } as Record<
+              string,
+              string
+            >
+          )[s] ?? s
+        );
       }
       return s;
     };
@@ -118,12 +128,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         const back = await this.prisma.$queryRawUnsafe<any[]>(`PRAGMA ${key}`);
         const actual = Object.values(back?.[0] ?? {})[0];
         if (normalize(key, actual) !== normalize(key, value)) {
-          // eslint-disable-next-line no-console
-          console.warn(`[prisma] PRAGMA ${key} 未生效：期望 ${value}，实际 ${actual}`);
+          console.warn(
+            `[prisma] PRAGMA ${key} 未生效：期望 ${value}，实际 ${actual}`,
+          );
         }
       } catch (e) {
-        // eslint-disable-next-line no-console
-        console.warn(`[prisma] PRAGMA ${key}=${value} 设置失败：${(e as Error)?.message}`);
+        console.warn(
+          `[prisma] PRAGMA ${key}=${value} 设置失败：${(e as Error)?.message}`,
+        );
       }
     }
   }
@@ -175,7 +187,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   /** 原生写入（UPSERT 等 Prisma 表达不了的语句）。同样自动适配占位符。 */
   rawExecute(sql: string, ...params: any[]): Promise<number> {
-    return this.prisma.$executeRawUnsafe(this.adaptPlaceholders(sql), ...params);
+    return this.prisma.$executeRawUnsafe(
+      this.adaptPlaceholders(sql),
+      ...params,
+    );
   }
 
   /**

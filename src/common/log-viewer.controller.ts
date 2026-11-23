@@ -1,5 +1,12 @@
 // src/common/log-viewer.controller.ts
-import { Controller, Get, Query, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  UseGuards,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AdminAuthGuard } from './admin-auth.guard';
@@ -21,7 +28,10 @@ const CHANNELS = ['app', 'error', 'api', 'task'] as const;
 type Channel = (typeof CHANNELS)[number];
 
 /** 频道的展示信息 */
-const CHANNEL_META: Record<string, { label: string; format: 'text' | 'jsonl'; desc: string }> = {
+const CHANNEL_META: Record<
+  string,
+  { label: string; format: 'text' | 'jsonl'; desc: string }
+> = {
   app: { label: '应用', format: 'text', desc: '常规流程日志' },
   error: { label: '错误', format: 'text', desc: '仅错误与堆栈' },
   api: { label: 'API', format: 'jsonl', desc: 'PUBG API 请求明细' },
@@ -46,7 +56,10 @@ export class LogViewerController {
         channel: ch,
         ...CHANNEL_META[ch],
         // 日期倒序，最近的在前面
-        dates: files.map((f) => f.date).sort().reverse(),
+        dates: files
+          .map((f) => f.date)
+          .sort()
+          .reverse(),
         totalBytes: files.reduce((a, f) => a + f.size, 0),
         latest: files.length ? files[0].date : null,
       };
@@ -89,7 +102,10 @@ export class LogViewerController {
 
     const target = date ? files.find((f) => f.date === date) : files[0];
     if (!target) {
-      throw new HttpException(`没有 ${channel} 频道 ${date} 的日志`, HttpStatus.NOT_FOUND);
+      throw new HttpException(
+        `没有 ${channel} 频道 ${date} 的日志`,
+        HttpStatus.NOT_FOUND,
+      );
     }
 
     const limit = Math.min(Math.max(Number(limitStr) || 500, 1), 5000);
@@ -140,13 +156,20 @@ export class LogViewerController {
    * 列出某频道的文件（含轮转出来的 .log.<ts>）。
    * 同名日期有多份时（轮转过），取最新那份。
    */
-  private listFiles(channel: Channel): Array<{ date: string; path: string; size: number }> {
+  private listFiles(
+    channel: Channel,
+  ): Array<{ date: string; path: string; size: number }> {
     if (!fs.existsSync(this.logDir)) return [];
 
     const prefix = `${channel}-`;
-    const entries = fs.readdirSync(this.logDir).filter((f) => f.startsWith(prefix) && f.includes('.log'));
+    const entries = fs
+      .readdirSync(this.logDir)
+      .filter((f) => f.startsWith(prefix) && f.includes('.log'));
 
-    const byDate = new Map<string, { path: string; size: number; mtime: number }>();
+    const byDate = new Map<
+      string,
+      { path: string; size: number; mtime: number }
+    >();
 
     for (const name of entries) {
       // app-2026-11-17.log  /  app-2026-11-17.log.1731234567890

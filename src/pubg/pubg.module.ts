@@ -20,7 +20,12 @@ import { AnalysisModule } from '../analysis/analysis.module';
 
 @Module({
   imports: [TaskModule, SnipingModule, AnalysisModule],
-  controllers: [PubgMatchController, PubgTaskController, ApiMonitorController, LogViewerController],
+  controllers: [
+    PubgMatchController,
+    PubgTaskController,
+    ApiMonitorController,
+    LogViewerController,
+  ],
   providers: [
     PubgApiService,
     PubgUserService,

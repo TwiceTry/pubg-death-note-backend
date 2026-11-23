@@ -65,9 +65,22 @@ export interface MaxStatResult {
   /** 观测 min-p 的族系 p 值（置换比例） */
   familyP: number;
   /** 每个嫌疑人的单点 p 值（Poisson-二项精确尾） */
-  perSuspect: Array<{ userId: string; nickname: string; k: number; n: number; p: number; expected: number }>;
+  perSuspect: Array<{
+    userId: string;
+    nickname: string;
+    k: number;
+    n: number;
+    p: number;
+    expected: number;
+  }>;
   /** 零分布分位（用于展示"最可疑的无辜者能有多可疑"） */
-  nullQuantiles: { p50: number; p75: number; p90: number; p95: number; p99: number };
+  nullQuantiles: {
+    p50: number;
+    p75: number;
+    p90: number;
+    p95: number;
+    p99: number;
+  };
 }
 
 /**
@@ -75,7 +88,11 @@ export interface MaxStatResult {
  * @param suspects 族系（应只含满足"最少证据"门槛的嫌疑人）
  * @param rounds 置换次数（决定最小可分辨 p；建议 >= 2000）
  */
-export function maxStatistic(suspects: SuspectInput[], rounds = 5000, seed = 20261108): MaxStatResult {
+export function maxStatistic(
+  suspects: SuspectInput[],
+  rounds = 5000,
+  seed = 20261108,
+): MaxStatResult {
   const perSuspect: MaxStatResult['perSuspect'] = [];
   const tails: Float64Array[] = [];
 
@@ -98,7 +115,7 @@ export function maxStatistic(suspects: SuspectInput[], rounds = 5000, seed = 202
 
   // 置换：每个嫌疑人各抽一个 H0 下的计数，取其 p 值，记录全体最小
   let x = seed;
-  const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const rnd = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
   const mins: number[] = [];
   for (let b = 0; b < rounds; b++) {
     let minP = 1;
@@ -113,8 +130,10 @@ export function maxStatistic(suspects: SuspectInput[], rounds = 5000, seed = 202
   }
   mins.sort((a, b) => a - b);
 
-  const q = (p: number) => mins[Math.min(mins.length - 1, Math.floor(mins.length * p))];
-  const familyP = (1 + mins.filter((v) => v <= observedMinP).length) / (rounds + 1);
+  const q = (p: number) =>
+    mins[Math.min(mins.length - 1, Math.floor(mins.length * p))];
+  const familyP =
+    (1 + mins.filter((v) => v <= observedMinP).length) / (rounds + 1);
 
   return {
     familySize: suspects.length,
@@ -124,13 +143,21 @@ export function maxStatistic(suspects: SuspectInput[], rounds = 5000, seed = 202
     threshold01: q(0.01),
     familyP,
     perSuspect: perSuspect.sort((a, b) => a.p - b.p),
-    nullQuantiles: { p50: q(0.5), p75: q(0.75), p90: q(0.9), p95: q(0.95), p99: q(0.99) },
+    nullQuantiles: {
+      p50: q(0.5),
+      p75: q(0.75),
+      p90: q(0.9),
+      p95: q(0.95),
+      p99: q(0.99),
+    },
   };
 }
 
 /** Benjamini–Hochberg q 值（用于与 FWER 方案对照） */
 export function bhQ(pValues: number[]): number[] {
-  const idx = pValues.map((p, i) => [p, i] as [number, number]).sort((a, b) => a[0] - b[0]);
+  const idx = pValues
+    .map((p, i) => [p, i] as [number, number])
+    .sort((a, b) => a[0] - b[0]);
   const m = pValues.length;
   const q = new Array(m).fill(1);
   let prev = 1;

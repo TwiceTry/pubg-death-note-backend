@@ -65,7 +65,11 @@ export class AppBootstrapService implements OnModuleInit {
     // 工作项同理：标成 failed 而不是删掉，保留「做到哪了」的信息
     const itemResult = await this.prisma.client.taskItem.updateMany({
       where: { status: 'running' },
-      data: { status: 'failed', error: '服务重启，工作项中断', finishedAt: new Date() },
+      data: {
+        status: 'failed',
+        error: '服务重启，工作项中断',
+        finishedAt: new Date(),
+      },
     });
 
     if (taskResult.count > 0 || itemResult.count > 0) {
@@ -119,7 +123,10 @@ export class AppBootstrapService implements OnModuleInit {
    * 只在启动时清不够：服务连续跑几周，中间产生的增量更新任务就一直堆着。
    */
   private startTaskPurger(): void {
-    const timer = setInterval(() => void this.purgeOldTasks(), 6 * 60 * 60 * 1000);
+    const timer = setInterval(
+      () => void this.purgeOldTasks(),
+      6 * 60 * 60 * 1000,
+    );
     timer.unref?.();
   }
 
@@ -130,7 +137,10 @@ export class AppBootstrapService implements OnModuleInit {
     const cleanedCount = await this.taskService.cleanupStaleTasks();
 
     if (cleanedCount > 0) {
-      this.logger.log(`Cleaned up ${cleanedCount} stale running tasks`, 'Bootstrap');
+      this.logger.log(
+        `Cleaned up ${cleanedCount} stale running tasks`,
+        'Bootstrap',
+      );
     }
   }
 
@@ -139,20 +149,27 @@ export class AppBootstrapService implements OnModuleInit {
    */
   private async resumeIncompleteTasks(): Promise<void> {
     const generations = await this.generationService.findAll();
-    const incompleteGenerations = generations.filter(g => !g.isGenerated);
+    const incompleteGenerations = generations.filter((g) => !g.isGenerated);
 
     if (incompleteGenerations.length === 0) {
       this.logger.log('No incomplete generations to resume', 'Bootstrap');
       return;
     }
 
-    this.logger.log(`Found ${incompleteGenerations.length} incomplete generations, resuming...`, 'Bootstrap');
+    this.logger.log(
+      `Found ${incompleteGenerations.length} incomplete generations, resuming...`,
+      'Bootstrap',
+    );
 
     for (const generation of incompleteGenerations) {
       try {
         await this.resumeSingleUser(generation.userId);
       } catch (error) {
-        this.logger.error(`Failed to resume user ${generation.userId}:`, error, 'Bootstrap');
+        this.logger.error(
+          `Failed to resume user ${generation.userId}:`,
+          error,
+          'Bootstrap',
+        );
       }
     }
   }
@@ -164,16 +181,25 @@ export class AppBootstrapService implements OnModuleInit {
     const progress = await this.progressService.getProgress(userId);
 
     if (!progress) {
-      this.logger.warn(`No progress record for user ${userId}, waiting for user to retry`, 'Bootstrap');
+      this.logger.warn(
+        `No progress record for user ${userId}, waiting for user to retry`,
+        'Bootstrap',
+      );
       return;
     }
 
     const processedCount = progress.processedMatches.length;
-    this.logger.log(`Resuming user ${userId}: ${processedCount} matches already processed`, 'Bootstrap');
+    this.logger.log(
+      `Resuming user ${userId}: ${processedCount} matches already processed`,
+      'Bootstrap',
+    );
 
     const hasRunning = await this.taskService.getRunningTask(userId);
     if (hasRunning) {
-      this.logger.log(`User ${userId} already has running task, skipping`, 'Bootstrap');
+      this.logger.log(
+        `User ${userId} already has running task, skipping`,
+        'Bootstrap',
+      );
       return;
     }
 

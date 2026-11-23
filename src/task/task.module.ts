@@ -21,7 +21,21 @@ import { PrismaModule } from '../prisma/prisma.module';
  */
 @Module({
   imports: [PrismaModule],
-  providers: [TaskService, TaskRunner, TaskScheduler, TaskRegistry, TelemetryWorkerPool, TelemetryReaderService],
-  exports: [TaskService, TaskRunner, TaskScheduler, TaskRegistry, TelemetryWorkerPool, TelemetryReaderService],
+  providers: [
+    TaskService,
+    TaskRunner,
+    TaskScheduler,
+    TaskRegistry,
+    TelemetryWorkerPool,
+    TelemetryReaderService,
+  ],
+  exports: [
+    TaskService,
+    TaskRunner,
+    TaskScheduler,
+    TaskRegistry,
+    TelemetryWorkerPool,
+    TelemetryReaderService,
+  ],
 })
 export class TaskModule {}

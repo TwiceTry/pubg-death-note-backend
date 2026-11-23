@@ -78,7 +78,8 @@ export interface SpecSig {
   targetMoved: number;
 }
 
-const toM = (a: PosSample, b: PosSample): number => Math.hypot(a.x - b.x, a.y - b.y) / 100;
+const toM = (a: PosSample, b: PosSample): number =>
+  Math.hypot(a.x - b.x, a.y - b.y) / 100;
 
 /**
  * 两点距离的平方（单位 cm²），**不开方**。
@@ -99,7 +100,12 @@ const dist2 = (a: PosSample, b: PosSample): number => {
 /** 米 → 厘米的平方阈值，避免每次乘法。 */
 const meterSqToCmSq = (m: number): number => m * 100 * (m * 100);
 
-function nearest(list: PosSample[], times: number[], t: number, tol: number): PosSample | null {
+function nearest(
+  list: PosSample[],
+  times: number[],
+  t: number,
+  tol: number,
+): PosSample | null {
   if (!list || !list.length) return null;
   let lo = 0;
   let hi = list.length - 1;
@@ -197,7 +203,11 @@ function unit(dx: number, dy: number): { x: number; y: number } | null {
   return { x: dx / n, y: dy / n };
 }
 
-export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts: CoAliveOptions = {}): Map<string, SpecSig> {
+export function computeCoAliveSpec(
+  signals: MatchSignals,
+  targetId: string,
+  opts: CoAliveOptions = {},
+): Map<string, SpecSig> {
   const out = new Map<string, SpecSig>();
   const tol = opts.tolMs ?? 6000;
   const nearM = opts.nearM ?? SNIPING.NEAR_M;
@@ -223,7 +233,10 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
     if (list.length < 3) continue;
     others.push(pid);
     oSeries.set(pid, list);
-    oTimes.set(pid, list.map((p) => p.t));
+    oTimes.set(
+      pid,
+      list.map((p) => p.t),
+    );
   }
   if (!others.length) return out;
 
@@ -289,11 +302,17 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
       if (vm <= INTENT.STEP_MAX_PLAUSIBLE_M) targetMovedTotal += vm;
     }
     // 只保留近 60s 的转向记录
-    while (targetTurns.length && t - targetTurns[0] > 60_000) targetTurns.shift();
+    while (targetTurns.length && t - targetTurns[0] > 60_000)
+      targetTurns.shift();
 
     const present: Array<{ pid: string; pos: PosSample }> = [];
     for (const pid of others) {
-      const p = nearest(oSeries.get(pid) as PosSample[], oTimes.get(pid) as number[], t, tol);
+      const p = nearest(
+        oSeries.get(pid) as PosSample[],
+        oTimes.get(pid) as number[],
+        t,
+        tol,
+      );
       if (p) present.push({ pid, pos: p });
     }
 
@@ -332,7 +351,8 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
         for (const { pid: uid, pos: upos } of present) {
           if (uid === pid) continue;
           const d2 = dist2(pos, upos);
-          if (dt > 0 && d2 <= near2) a.perU.set(uid, (a.perU.get(uid) || 0) + dt);
+          if (dt > 0 && d2 <= near2)
+            a.perU.set(uid, (a.perU.get(uid) || 0) + dt);
           if (dwellActive && d2 <= dwellNear2) {
             a.perUDwell.set(uid, (a.perUDwell.get(uid) || 0) + dt);
           }
@@ -363,26 +383,40 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
         // 所以同时要求"单步位移合理"与"速度上限"。
         if (a.prevDist !== null && a.prevDist > dT) {
           const close = (a.prevDist - dT) / dt;
-          if (close > a.closingMax && close <= INTENT.CLOSING_MAX_PLAUSIBLE && stepM <= INTENT.STEP_MAX_PLAUSIBLE_M) {
+          if (
+            close > a.closingMax &&
+            close <= INTENT.CLOSING_MAX_PLAUSIBLE &&
+            stepM <= INTENT.STEP_MAX_PLAUSIBLE_M
+          ) {
             a.closingMax = close;
           }
         }
 
         // ③ 朝向目标移动（远距离）
-        if (h && speed >= INTENT.TOWARD_MIN_SPEED && dT > INTENT.TOWARD_MIN_DIST_M) {
+        if (
+          h &&
+          speed >= INTENT.TOWARD_MIN_SPEED &&
+          dT > INTENT.TOWARD_MIN_DIST_M
+        ) {
           const dirToTarget = unit(vNow.x - pos.x, vNow.y - pos.y);
           if (dirToTarget) {
             a.towardN += 1;
-            if (h.x * dirToTarget.x + h.y * dirToTarget.y >= INTENT.TOWARD_COS) a.towardHit += 1;
+            if (h.x * dirToTarget.x + h.y * dirToTarget.y >= INTENT.TOWARD_COS)
+              a.towardHit += 1;
           }
         }
 
         // ④ 转向响应：目标在 10~30s 前急转，本步自身也急转
         if (h && a.lastHeading) {
           const cos = h.x * a.lastHeading.x + h.y * a.lastHeading.y;
-          const deg = (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+          const deg =
+            (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
           if (deg >= INTENT.TURN_SUSPECT_DEG) {
-            const hit = targetTurns.some((tt) => t - tt >= INTENT.TURN_LAG_MIN * 1000 && t - tt <= INTENT.TURN_LAG_MAX * 1000);
+            const hit = targetTurns.some(
+              (tt) =>
+                t - tt >= INTENT.TURN_LAG_MIN * 1000 &&
+                t - tt <= INTENT.TURN_LAG_MAX * 1000,
+            );
             if (hit) a.turnFollow += 1;
           }
         }
@@ -402,7 +436,10 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
           const dvx = (vNow.x - vPrevPos.x) / 100;
           const dvy = (vNow.y - vPrevPos.y) / 100;
           // 双方移动幅度都合理时才计入（排除跳伞/跳变）
-          if (Math.hypot(dsx, dsy) <= INTENT.STEP_MAX_PLAUSIBLE_M && Math.hypot(dvx, dvy) <= INTENT.STEP_MAX_PLAUSIBLE_M) {
+          if (
+            Math.hypot(dsx, dsy) <= INTENT.STEP_MAX_PLAUSIBLE_M &&
+            Math.hypot(dvx, dvy) <= INTENT.STEP_MAX_PLAUSIBLE_M
+          ) {
             const cS = dsx * u.x + dsy * u.y; // 他朝目标移动的米数
             const cV = -(dvx * u.x + dvy * u.y); // 目标朝他移动的米数
             if (cS > 0) a.closeBySuspect += cS;
@@ -460,13 +497,20 @@ export function computeCoAliveSpec(signals: MatchSignals, targetId: string, opts
         lagTau = tau;
       }
     }
-    const lagRatio = d0Median !== null && dLagBest !== null && d0Median > 0 ? dLagBest / d0Median : null;
-    const lagPass = lagRatio !== null && lagRatio <= lagRatioMax && (dLagBest as number) <= lagDistMaxM;
+    const lagRatio =
+      d0Median !== null && dLagBest !== null && d0Median > 0
+        ? dLagBest / d0Median
+        : null;
+    const lagPass =
+      lagRatio !== null &&
+      lagRatio <= lagRatioMax &&
+      (dLagBest as number) <= lagDistMaxM;
 
     let dwellOther = 0;
     for (const [u, v] of a.perUDwell) if (u !== targetId) dwellOther += v;
     const dwellTgt = a.perUDwell.get(targetId) || 0;
-    const dwellShare = dwellTgt + dwellOther > 0 ? dwellTgt / (dwellTgt + dwellOther) : null;
+    const dwellShare =
+      dwellTgt + dwellOther > 0 ? dwellTgt / (dwellTgt + dwellOther) : null;
 
     out.set(pid, {
       targetSec: a.tSec,

@@ -203,13 +203,17 @@ export function runSprt(flags: MatchFlag[], cfg: SprtConfig): SprtResult {
  */
 export function matchesNeeded(res: SprtResult, cfg: SprtConfig): number | null {
   if (res.verdict === 'alarm') return 0;
-  const expectedGain = cfg.p1 * llrPerContact(cfg) + (1 - cfg.p1) * llrPerMiss(cfg);
+  const expectedGain =
+    cfg.p1 * llrPerContact(cfg) + (1 - cfg.p1) * llrPerMiss(cfg);
   if (expectedGain <= 0) return null; // 参数下 H1 反而不如 H0，模型无意义
   return Math.max(0, Math.ceil((res.upper - res.llr) / expectedGain));
 }
 
 /** 由经验数据估计 p0：只取"最不可能是狙击"的那一档（单时段同局最少的候选） */
-export function estimateP0FromFlags(rows: Array<{ flags: MatchFlag[] }>): { p0: number; n: number } {
+export function estimateP0FromFlags(rows: Array<{ flags: MatchFlag[] }>): {
+  p0: number;
+  n: number;
+} {
   let k = 0;
   let n = 0;
   for (const r of rows) {
