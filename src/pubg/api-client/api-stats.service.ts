@@ -1,6 +1,6 @@
 // src/pubg/api-stats.service.ts
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../../prisma/prisma.service';
 
 /**
  * API 端点数**聚合统计**：内存累加 + 定时批量落库。

@@ -1,9 +1,9 @@
 // src/pubg/user-match.service.ts
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { TimeUtil } from '../common/time.util';
+import { PrismaService } from '../../prisma/prisma.service';
+import { TimeUtil } from '../../common/time.util';
 import { Prisma } from '@prisma/client';
-import { UserMatchInfo } from './pubg-death-note.types';
+import { UserMatchInfo } from '../death-note/pubg-death-note.types';
 
 @Injectable()
 export class UserMatchService {

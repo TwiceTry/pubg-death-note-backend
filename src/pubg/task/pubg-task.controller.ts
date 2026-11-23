@@ -12,22 +12,22 @@ import {
   UseGuards,
   Body,
 } from '@nestjs/common';
-import { PubgMatchService } from './pubg-match.service';
-import { PubgDeathNoteService } from './pubg-death-note.service';
-import { PubgUserService } from './pubg-user.service';
-import { UserMatchService } from './user-match.service';
-import { SnipingService } from '../sniping/sniping.service';
-import { TaskService } from '../task/task.service';
-import { TaskRegistry } from '../task/task.registry';
-import { TaskRunner } from '../task/task-runner.service';
-import { TaskScheduler } from '../task/task-scheduler.service';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { AdminAuthGuard } from '../common/admin-auth.guard';
+import { PubgMatchService } from '../match/pubg-match.service';
+import { PubgDeathNoteService } from '../death-note/pubg-death-note.service';
+import { PubgUserService } from '../user/pubg-user.service';
+import { UserMatchService } from '../match/user-match.service';
+import { SnipingService } from '../../sniping/sniping.service';
+import { TaskService } from '../../task/task.service';
+import { TaskRegistry } from '../../task/task.registry';
+import { TaskRunner } from '../../task/task-runner.service';
+import { TaskScheduler } from '../../task/task-scheduler.service';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
+import { AdminAuthGuard } from '../../common/admin-auth.guard';
 import {
   validateNickname,
   validateUserId,
   validateMatchId,
-} from '../common/validation.utils';
+} from '../../common/validation.utils';
 
 /** 异步任务装饰器返回类型 */
 type AsyncTaskResult = { taskId: string };

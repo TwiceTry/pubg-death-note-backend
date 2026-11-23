@@ -1,27 +1,27 @@
 // src/pubg/pubg-death-note.service.ts
 import { Injectable } from '@nestjs/common';
-import { PubgMatchService } from './pubg-match.service';
-import { PubgUserService } from './pubg-user.service';
-import { TaskService } from '../task/task.service';
-import { TaskRunner } from '../task/task-runner.service';
+import { PubgMatchService } from '../match/pubg-match.service';
+import { PubgUserService } from '../user/pubg-user.service';
+import { TaskService } from '../../task/task.service';
+import { TaskRunner } from '../../task/task-runner.service';
 import {
   ExecutableTask,
   getCurrentTaskContext,
   isTaskCancelled,
-} from '../task/task.decorator';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { DEATH_NOTE } from '../constants';
-import { cache } from '../common/cache.utils';
+} from '../../task/task.decorator';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
+import { DEATH_NOTE } from '../../constants';
+import { cache } from '../../common/cache.utils';
 import {
   DeathNoteGenerationResult,
   FailedMatch,
 } from './pubg-death-note.types';
-import { MatchDataResult } from './pubg.interfaces';
+import { MatchDataResult } from '../pubg.interfaces';
 import { DeathNoteProgressService } from './pubg-death-note-progress.service';
 import { DeathNoteGenerationService } from './death-note-generation.service';
-import { UserMatchService } from './user-match.service';
-import { KillEventService } from './kill-event.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { UserMatchService } from '../match/user-match.service';
+import { KillEventService } from '../match/kill-event.service';
+import { PrismaService } from '../../prisma/prisma.service';
 
 // ============================================================
 // 类型定义

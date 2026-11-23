@@ -1,8 +1,8 @@
 // src/death-note/death-note.service.ts
 import { Injectable } from '@nestjs/common';
-import { PubgUserService } from '../pubg/pubg-user.service';
-import { KillEventService } from '../pubg/kill-event.service';
-import { UserMatchService } from '../pubg/user-match.service';
+import { PubgUserService } from '../pubg/user/pubg-user.service';
+import { KillEventService } from '../pubg/match/kill-event.service';
+import { UserMatchService } from '../pubg/match/user-match.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { PrismaService } from '../prisma/prisma.service';

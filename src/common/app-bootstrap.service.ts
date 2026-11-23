@@ -1,9 +1,9 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
-import { DeathNoteProgressService } from '../pubg/pubg-death-note-progress.service';
-import { DeathNoteGenerationService } from '../pubg/death-note-generation.service';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { PubgDeathNoteService } from '../pubg/death-note/pubg-death-note.service';
+import { DeathNoteProgressService } from '../pubg/death-note/pubg-death-note-progress.service';
+import { DeathNoteGenerationService } from '../pubg/death-note/death-note-generation.service';
+import { DualOutputLoggerService } from './dual-output-logger.service';
 import { TaskService } from '../task/task.service';
 import { cache } from './cache.utils';
 

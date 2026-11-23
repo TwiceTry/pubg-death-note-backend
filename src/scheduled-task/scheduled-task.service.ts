@@ -3,9 +3,9 @@ import { CronJob } from 'cron';
 import { PrismaService } from '../prisma/prisma.service';
 import { safeJsonStringArray } from '../common/safe-json';
 import { TaskService } from '../task/task.service';
-import { PubgDeathNoteService } from '../pubg/pubg-death-note.service';
+import { PubgDeathNoteService } from '../pubg/death-note/pubg-death-note.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { PubgApiService } from '../pubg/pubg-api.service';
+import { PubgApiService } from '../pubg/api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 

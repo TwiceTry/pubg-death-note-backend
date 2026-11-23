@@ -1,8 +1,8 @@
 // src/pubg/pubg-death-note-progress.service.ts
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { safeJsonParse } from '../common/safe-json';
-import { TaskService } from '../task/task.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { safeJsonParse } from '../../common/safe-json';
+import { TaskService } from '../../task/task.service';
 import { FailedMatch, DeathNoteProgressData } from './pubg-death-note.types';
 
 @Injectable()

@@ -5,8 +5,8 @@ import axios, { AxiosInstance } from 'axios';
 import * as http from 'http';
 import * as https from 'https';
 import Bottleneck from 'bottleneck';
-import { PrismaService } from '../prisma/prisma.service';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiKeyPool } from './api-key-pool';
 import { ApiRequestDetailService } from './api-request-detail.service';
@@ -15,8 +15,8 @@ import {
   TelemetryEvent,
   PubgPlayerInfo,
   PubgSeason,
-} from './pubg.interfaces';
-import { PUBG_API_MAX_BATCH_SIZE } from './pubg.constants';
+} from '../pubg.interfaces';
+import { PUBG_API_MAX_BATCH_SIZE } from '../pubg.constants';
 
 // 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代
 

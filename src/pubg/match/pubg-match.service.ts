@@ -3,27 +3,27 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
-import { PrismaService } from '../prisma/prisma.service';
-import { PubgApiService } from './pubg-api.service';
-import { PubgUserService } from './pubg-user.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { PubgApiService } from '../api-client/pubg-api.service';
+import { PubgUserService } from '../user/pubg-user.service';
 import {
   MatchDataResult,
   TelemetryKillEventV2,
   TelemetryEvent,
-} from './pubg.interfaces';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { TimeUtil } from '../common/time.util';
-import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { writeTelemetryFile } from '../common/telemetry-io';
+} from '../pubg.interfaces';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
+import { TimeUtil } from '../../common/time.util';
+import { AnalysisRunnerService } from '../../analysis/analysis-runner.service';
+import { writeTelemetryFile } from '../../common/telemetry-io';
 import { readFile } from 'fs/promises';
-import { SnipingService } from '../sniping/sniping.service';
-import { TaskService } from '../task/task.service';
-import { TaskRunner } from '../task/task-runner.service';
-import { TaskScheduler } from '../task/task-scheduler.service';
-import { TelemetryReaderService } from '../task/telemetry-reader.service';
-import { cache } from '../common/cache.utils';
-import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
-import { DeathNoteGenerationService } from './death-note-generation.service';
+import { SnipingService } from '../../sniping/sniping.service';
+import { TaskService } from '../../task/task.service';
+import { TaskRunner } from '../../task/task-runner.service';
+import { TaskScheduler } from '../../task/task-scheduler.service';
+import { TelemetryReaderService } from '../../task/telemetry-reader.service';
+import { cache } from '../../common/cache.utils';
+import { ExecutableTask, getCurrentTaskContext } from '../../task/task.decorator';
+import { DeathNoteGenerationService } from '../death-note/death-note-generation.service';
 import { UserMatchService } from './user-match.service';
 
 interface MatchPaths {

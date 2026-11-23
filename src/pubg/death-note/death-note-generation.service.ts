@@ -1,7 +1,7 @@
 // src/pubg/death-note-generation.service.ts
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { PubgUserService } from './pubg-user.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { PubgUserService } from '../user/pubg-user.service';
 import {
   DeathNoteStatusResult,
   DeathNoteOverview,

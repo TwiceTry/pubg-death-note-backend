@@ -1,15 +1,15 @@
 // src/pubg/kill-event.service.ts
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../../prisma/prisma.service';
 import {
   DeathNoteDataResult,
   KillHistoryResult,
   SniperStatsResult,
   DeathNoteDataGroupedResult,
   MatchGroup,
-} from './pubg-death-note.types';
+} from '../death-note/pubg-death-note.types';
 import { UserMatchService } from './user-match.service';
-import { TimeUtil } from '../common/time.util';
+import { TimeUtil } from '../../common/time.util';
 
 export interface DayMatchGroup {
   date: string;

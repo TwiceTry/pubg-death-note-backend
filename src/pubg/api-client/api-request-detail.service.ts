@@ -1,6 +1,6 @@
 // src/pubg/api-request-detail.service.ts
 import { Injectable } from '@nestjs/common';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
 
 /**
  * API 请求明细：**只存在内存里，不落库**。

@@ -13,12 +13,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { AdminAuthGuard } from '../common/admin-auth.guard';
+import { AdminAuthGuard } from '../../common/admin-auth.guard';
 import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
-import { cache } from '../common/cache.utils';
-import { SnipingService } from '../sniping/sniping.service';
+import { cache } from '../../common/cache.utils';
+import { SnipingService } from '../../sniping/sniping.service';
 
 /**
  * PUBG API 监控。

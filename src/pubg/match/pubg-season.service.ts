@@ -1,10 +1,10 @@
 // src/pubg/pubg-season.service.ts
 import { Injectable } from '@nestjs/common';
-import { PubgApiService } from './pubg-api.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { PubgSeason } from './pubg.interfaces';
-import { SEASON_CACHE_EXPIRY_MS } from './pubg.constants';
+import { PubgApiService } from '../api-client/pubg-api.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
+import { PubgSeason } from '../pubg.interfaces';
+import { SEASON_CACHE_EXPIRY_MS } from '../pubg.constants';
 
 @Injectable()
 export class PubgSeasonService {

@@ -1,9 +1,9 @@
 // src/pubg/pubg-user.service.ts
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { PubgApiService } from './pubg-api.service';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { USER_CACHE_EXPIRY_MS } from './pubg.constants';
+import { PrismaService } from '../../prisma/prisma.service';
+import { PubgApiService } from '../api-client/pubg-api.service';
+import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
+import { USER_CACHE_EXPIRY_MS } from '../pubg.constants';
 
 @Injectable()
 export class PubgUserService {
