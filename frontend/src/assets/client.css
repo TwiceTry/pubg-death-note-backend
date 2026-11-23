@@ -208,7 +208,7 @@ body[data-area='client'] h1 {
  *
  * 管理端没有 `.panel` 这个类（它用 AdCard），所以不需要前缀。
  */
-.panel {
+body[data-area='client'] .panel {
   display: none;
   background: rgba(20, 20, 20, 0.9);
   border: 1px solid var(--c-brand-hover);
@@ -216,7 +216,7 @@ body[data-area='client'] h1 {
   padding: 20px;
 }
 
-.panel.active {
+body[data-area='client'] .panel.active {
   display: block;
 }
 
@@ -521,7 +521,7 @@ body[data-area='client'] input[type="date"]:focus {
 
 /* ==================== 结果区域 ==================== */
 
-.result {
+body[data-area='client'] .result {
   margin-top: 15px;
   padding: 15px;
   background: rgba(0, 0, 0, 0.4);
@@ -530,15 +530,15 @@ body[data-area='client'] input[type="date"]:focus {
   display: none;
 }
 
-.result.show {
+body[data-area='client'] .result.show {
   display: block;
 }
 
-.result.error {
+body[data-area='client'] .result.error {
   border-left-color: var(--c-negative);
 }
 
-.result.success {
+body[data-area='client'] .result.success {
   border-left-color: var(--c-ok);
 }
 
@@ -1035,7 +1035,7 @@ body[data-area='client'] input[type="date"]:focus {
     font-size: var(--fs-label);
   }
 
-  .panel {
+  body[data-area='client'] .panel {
     padding: 15px;
   }
 
