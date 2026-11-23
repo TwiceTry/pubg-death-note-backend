@@ -935,7 +935,7 @@ export class PubgMatchService {
 
     this.logger.log(`[重解析玩家] ${userId.slice(0, 18)} 从数据库取到 ${matchIds.length} 场`);
 
-    const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds);
+    const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds, { type: 'reparse_user' });
 
     return { success: true, message: `该玩家遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches, userId };
   }
@@ -1124,7 +1124,7 @@ export class PubgMatchService {
 
     this.logger.log(`[重解析全部] 从数据库取到 ${matchIds.length} 场`);
 
-    const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds);
+    const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds, { type: 'reparse_all' });
 
     return { success: true, message: `全部遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches };
   }
@@ -1704,11 +1704,46 @@ export class PubgMatchService {
      * 消费顺序按 `seq` 升序，也就是 matchIds 数组的顺序（调用方已按
      * playedAt 排好序，保证「按时间先后分析」的可重现性）。
      */
+    /**
+     * 批量重解析：入队 → 逐条消费，由 `TaskRunner` 统一实现。
+     *
+     * ## 续跑（resume）
+     *
+     * 传了 `type` 且 `resume !== false` 时，会跳过「最近 24 小时内、
+     * 同类型任务里已经 done 的场次」。
+     *
+     * 为什么需要：一条任务被重启打断后，队列里还剩几千个 pending。
+     * 用户重新点「重解析全部」，如果从头开始，那已完成的几千场就白跑了。
+     *
+     * 想强制全量重跑：调用方传 `{ resume: false }`。
+     */
     private async reparseMatchesBatch(
       matchIds: string[],
+      opts: { type?: string; resume?: boolean } = {},
     ): Promise<{ totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
       const ctx = getCurrentTaskContext();
       const taskId = ctx?.taskId ?? 'no-task';
+
+      // 续跑：剔除最近已完成的工作项
+      let todo = matchIds;
+      if (opts.type && opts.resume !== false) {
+        const done = await this.recentlyDoneKeys(opts.type);
+        if (done.size) {
+          const before = todo.length;
+          todo = todo.filter((id) => !done.has(id));
+          const skipped = before - todo.length;
+          if (skipped > 0) {
+            this.logger.log(
+              `[重解析] 续跑：跳过 ${skipped} 场（最近 24h 内已完成），本次处理 ${todo.length}/${before} 场`,
+            );
+          }
+        }
+      }
+
+      if (!todo.length) {
+        this.logger.log('[重解析] 没有需要处理的场次');
+        return { totalMatches: 0, processedMatches: 0, successMatches: 0, failedMatches: 0 };
+      }
 
       // 进程崩溃后遗留的 running 行先标成 failed，否则会永远卡在「运行中」
       const zombies = await this.taskRunner.reapZombies(taskId);
@@ -1718,23 +1753,17 @@ export class PubgMatchService {
 
       const written = await this.taskRunner.enqueue(
         taskId,
-        matchIds.map((matchId) => ({ key: matchId })),
+        todo.map((matchId) => ({ key: matchId })),
       );
       this.logger.log(`[重解析] 入队 ${written} 场`);
-
-      let successMatches = 0;
-      let failedMatches = 0;
 
       const stats = await this.taskRunner.drain(
         taskId,
         async (item) => {
           const result = await this.reparseMatchTelemetryDirect(item.key);
-          if (result.success) {
-            successMatches++;
-            return { status: 'done' as const };
-          }
-          failedMatches++;
-          return { status: 'failed' as const, error: result.message };
+          return result.success
+            ? { status: 'done' as const }
+            : { status: 'failed' as const, error: result.message };
         },
         { phase: '重解析遥测' },
       );
@@ -1742,9 +1771,24 @@ export class PubgMatchService {
       return {
         totalMatches: stats.total,
         processedMatches: stats.done + stats.failed + stats.skipped,
-        successMatches,
-        failedMatches,
+        successMatches: stats.done,
+        failedMatches: stats.failed,
       };
     }
 
+    /**
+     * 最近 24 小时内、指定任务类型里已经 done 的工作项 key。
+     *
+     * 用于续跑时跳过已完成的场次。24 小时是个经验值：
+     * 更久之前的「完成」可能是用旧算法跑的，不该当作已完成。
+     */
+    private async recentlyDoneKeys(type: string): Promise<Set<string>> {
+      const since = new Date(Date.now() - 24 * 3600 * 1000);
+      const rows = await this.prisma.client.taskItem.findMany({
+        where: { status: 'done', finishedAt: { gte: since }, task: { type } },
+        select: { key: true },
+        take: 20000,
+      });
+      return new Set(rows.map((r) => r.key));
+    }
 }

@@ -19,11 +19,61 @@ export class AppBootstrapService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    // 顺序很重要：先把上次残留的 running 标掉，再谈别的
+    await this.failInterruptedTasks();
     await this.cleanupStaleTasks();
     await this.purgeOldTasks();
     await this.resumeIncompleteTasks();
     this.startCacheSweeper();
     this.startTaskPurger();
+  }
+
+  /**
+   * 启动时把所有「还在 running」的任务标为中断。
+   *
+   * ## 为什么不能只靠 `cleanupStaleTasks`
+   *
+   * 那个方法要求「心跳超过 5 分钟」。但重启的瞬间心跳才几秒前 ——
+   * 于是刚被进程重启杀掉的任务**恰好逃过检查**，之后再也没有机会被清理
+   * （`cleanupStaleTasks` 只在启动时跑一次）。
+   *
+   * 实测事故：2026-11-23 17:48 重启服务，一条 reparse_all 的心跳停在
+   * 17:48:23，任务状态却一直是 running。用户在页面上看到「运行中 37%」，
+   * 实际三个小时零推进 —— 因为消费循环随进程一起没了。
+   *
+   * ## 判据用什么
+   *
+   * **不用心跳，用「进程刚启动」这个事实**：
+   * 单进程部署下，进程重启就意味着所有 in-process 的任务必然已死。
+   * 这比「多久没心跳」更直接、更不可能误判。
+   *
+   * ## 队列保留
+   *
+   * 只改任务和工作项的状态，**不删 `task_items`** —— 里面的 pending
+   * 是宝贵进度，重跑时可以据此跳过已完成的场次。
+   */
+  private async failInterruptedTasks(): Promise<void> {
+    const taskResult = await this.prisma.client.task.updateMany({
+      where: { status: { in: ['running', 'pending'] } },
+      data: {
+        status: 'failed',
+        error: '服务重启，任务被中断（消费循环随进程结束）',
+        completedAt: new Date(),
+      },
+    });
+
+    // 工作项同理：标成 failed 而不是删掉，保留「做到哪了」的信息
+    const itemResult = await this.prisma.client.taskItem.updateMany({
+      where: { status: 'running' },
+      data: { status: 'failed', error: '服务重启，工作项中断', finishedAt: new Date() },
+    });
+
+    if (taskResult.count > 0 || itemResult.count > 0) {
+      this.logger.log(
+        `中断清理：${taskResult.count} 个任务 / ${itemResult.count} 个工作项标记为失败（队列保留可续跑）`,
+        'Bootstrap',
+      );
+    }
   }
 
   /**
