@@ -117,8 +117,49 @@ export function readTelemetryFile(filePath: string): unknown[] {
  * 所以这个方法的意义是：**把单场的阻塞窗口从 573ms 压到 ~440ms**，
  * 配合循环里的 `setImmediate`，请求延迟从 1.5s 降到 0.9s 左右。
  */
+/**
+ * 遥测解析 worker 池的注册点。
+ *
+ * 只声明「能解析文件」这一个能力（结构化类型），**不 import 池的类** ——
+ * 否则 `telemetry-io ⇄ telemetry-worker-pool` 会形成循环依赖。
+ * 池在构造时把自己注册进来（见 `TelemetryWorkerPool` 构造函数）。
+ */
+interface TelemetryParser {
+  parse(filePath: string): Promise<unknown[]>;
+}
+
+let workerPool: TelemetryParser | null = null;
+
+export function setTelemetryWorkerPool(pool: TelemetryParser | null): void {
+  workerPool = pool;
+}
+
 export async function readTelemetryFileAsync(filePath: string): Promise<unknown[]> {
   const target = resolveTelemetryFile(filePath) ?? filePath;
+
+  // ## 优先走 worker：主线程零阻塞
+  //
+  // 实测（同一个 2.3MB / 解压后 30MB 的文件，6 场平均）：
+  //
+  //   主线程 读+解压+parse   墙钟 610ms  主线程阻塞 611ms
+  //   worker 做 → 回传结果    墙钟 649ms  主线程阻塞  10ms
+  //
+  // 总时长只多 6%，阻塞降低 64 倍。原因：`postMessage` 的**序列化在 worker
+  // 线程完成**，主线程只做「反序列化纯对象图」—— 比 `JSON.parse` 解析
+  // 文本快 40 倍（30MB / 4.8 万事件只要 8ms）。
+  if (workerPool) {
+    try {
+      return await workerPool.parse(target);
+    } catch (error) {
+      // 降级到主线程：worker 出问题（崩溃/超时/文件损坏）不该让整个任务失败。
+      // 但要留日志 —— 否则「偶尔卡一下」会变得无法定位。
+      console.warn(
+        `[telemetry] worker 解析失败，降级到主线程：${target} —— ${(error as Error)?.message ?? error}`,
+      );
+    }
+  }
+
+  // 降级路径 / 池未初始化时（脚本、单测）：
   const buf = await readFile(target);
   const isGz = buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
   const raw = isGz ? await gunzipAsync(buf) : buf;

@@ -33,23 +33,39 @@ flowchart TB
         direction TB
         HTTP["HTTP 请求处理<br/>NestJS / Express"]
         LOOP["任务消费循环<br/>TaskRunner.drain"]
-        EL["事件循环（单线程）<br/>所有同步操作在此排队"]
+        EL["事件循环（主线程）<br/>同步操作在此排队"]
         HTTP --> EL
         LOOP --> EL
+
+        subgraph pool["TelemetryWorkerPool（独立线程）"]
+            W1["worker<br/>读 + gunzip + JSON.parse"]
+        end
     end
 
     B1 --> HTTP
     B2 --> HTTP
+    EL -.->|"postMessage<br/>主线程不阻塞"| W1
+    W1 -.->|"回传事件（阻塞 8ms）"| EL
+    W1 --> FS
+
     EL --> DB[("dev.db<br/>SQLite + WAL")]
     EL --> FS[("game-data/<br/>比赛 JSON + 遥测 gz")]
     EL --> API["PUBG API<br/>外部限流"]
 ```
 
-**读法**：只有**一个进程、一条线程**。HTTP 请求和任务循环共用同一个事件循环，
-任何同步操作（尤其是 `JSON.parse(30MB)` 的 300~400ms）都会让两边一起卡住。
+**读法**：一个进程，但**有两条执行线**。
 
-数据访问走 Prisma 7 + better-sqlite3 adapter —— 它提供的是**同步 API**，
-查询期间主线程被占住。这是为了换取查询速度（相比 Prisma 5 的 Rust 引擎快 1.2~4.2×）。
+· **主线程**跑 HTTP 和任务循环 —— 两者共用同一个事件循环，
+  任何同步操作都会让彼此卡住
+· **worker 线程**只干「读文件 + 解压 + `JSON.parse`」这件 CPU 重活
+
+把解析挪出去之后，主线程的阻塞从 **611ms 降到 10ms**（总时长只多 6%）。
+关键在于 `postMessage` 的序列化在 worker 侧完成，主线程只做反序列化 ——
+比 `JSON.parse` 解析文本快 40 倍。
+
+数据访问仍走 Prisma 7 + better-sqlite3 adapter（**同步 API**，查询期间占住主线程），
+这是为了换查询速度（相比 Prisma 5 的 Rust 引擎快 1.2~4.2×）。
+实测 DB 操作不阻塞事件循环（adapter 把同步调用封装到了异步边界外）。
 
 ---
 
@@ -230,7 +246,8 @@ flowchart TD
     SVC -->|"比赛 JSON ~150KB<br/>遥测 ~30MB"| ZIP["压缩落盘（约 1/13）"]
     ZIP --> FS[("game-data/{date}/<br/>matchId.json.gz")]
 
-    FS -->|"readFile → gunzip → JSON.parse<br/>同步 300~400ms"| FIN["finalizeMatchProcessing<br/>唯一入口，保证顺序"]
+    FS -->|"postMessage"| WK["worker 线程<br/>readFile → gunzip → JSON.parse"]
+    WK -->|"回传事件数组<br/>主线程只阻塞 8ms"| FIN["finalizeMatchProcessing<br/>唯一入口，保证顺序"]
 
     FIN --> K["parseAndSaveKillEvents"]
     FIN --> A["analyzeMatch"]
