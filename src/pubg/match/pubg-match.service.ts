@@ -6,11 +6,8 @@ import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { PubgUserService } from '../user/pubg-user.service';
-import {
-  MatchDataResult,
-  TelemetryKillEventV2,
-  TelemetryEvent,
-} from '../pubg.interfaces';
+import type { MatchDataResult } from './types';
+import type { TelemetryEvent, TelemetryKillEventV2 } from '../telemetry.types';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
 import { TimeUtil } from '../../common/time.util';
 import { AnalysisRunnerService } from '../../analysis/analysis-runner.service';

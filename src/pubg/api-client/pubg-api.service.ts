@@ -10,12 +10,8 @@ import { DualOutputLoggerService } from '../../common/dual-output-logger.service
 import { ApiStatsService } from './api-stats.service';
 import { ApiKeyPool } from './api-key-pool';
 import { ApiRequestDetailService } from './api-request-detail.service';
-import {
-  PubgMatchResponse,
-  TelemetryEvent,
-  PubgPlayerInfo,
-  PubgSeason,
-} from '../pubg.interfaces';
+import { PubgMatchResponse, PubgPlayerInfo, PubgSeason } from './types';
+import type { TelemetryEvent } from '../telemetry.types';
 import { PUBG_API_MAX_BATCH_SIZE } from '../pubg.constants';
 
 // 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代

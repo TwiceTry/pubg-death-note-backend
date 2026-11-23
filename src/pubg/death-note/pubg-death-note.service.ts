@@ -16,7 +16,7 @@ import {
   DeathNoteGenerationResult,
   FailedMatch,
 } from './pubg-death-note.types';
-import { MatchDataResult } from '../pubg.interfaces';
+import type { MatchDataResult } from '../match/types';
 import { DeathNoteProgressService } from './pubg-death-note-progress.service';
 import { DeathNoteGenerationService } from '../shared/death-note-generation.service';
 import { UserMatchService } from '../match/user-match.service';
