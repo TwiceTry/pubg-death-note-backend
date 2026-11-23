@@ -67,6 +67,16 @@ const clamped = computed(() => Math.min(100, Math.max(0, Math.round(props.percen
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * `lime` **只能用在深色底上**。
+ *
+ * #c2ef4e 在 --night(#150f23) 上是 14:1，很亮眼；
+ * 但放在浅色内容区（--canvas #f7f7fa）只有 **1.25:1** ——
+ * 远低于 WCAG 非文本对比度的 3:1，进度条基本看不见。
+ *
+ * 所以浅色页面上的进度用 `night`（近黑，17.5:1）或默认 violet（6.6:1）。
+ * lime 留给侧边栏、日志面板这类深色区域。
+ */
 .ad-progress--lime .ad-progress__fill {
   background: var(--lime);
 }

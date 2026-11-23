@@ -26,7 +26,7 @@
 
         <!-- 进度：阶段 + 数量 + 取消。切到别的页面时，进度条在左下角继续可见 -->
         <div v-if="syncRunning" class="run">
-          <AdProgress :percent="syncProgress" tone="lime" show-label />
+          <AdProgress :percent="syncProgress" tone="night" show-label />
           <div class="run__row">
             <span class="ad-hint">{{ syncProgressText }}</span>
             <AdButton size="sm" variant="ghost" @click="syncCancel">取消</AdButton>
@@ -66,7 +66,7 @@
           </AdButton>
         </div>
         <div v-if="reparseRunning" class="run">
-          <AdProgress :percent="reparseProgress" tone="lime" show-label />
+          <AdProgress :percent="reparseProgress" tone="night" show-label />
           <div class="run__row">
             <span class="ad-hint">{{ reparseProgressText }}</span>
             <AdButton size="sm" variant="ghost" @click="reparseCancel">取消</AdButton>

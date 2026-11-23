@@ -14,7 +14,7 @@
 
     <!-- 行内动作（增量 / 同步）的进度：不属于「新建」，单独一条，可取消 -->
     <div v-if="running" class="run">
-      <AdProgress :percent="progress" tone="lime" show-label />
+      <AdProgress :percent="progress" tone="night" show-label />
       <span class="ad-hint">{{ progressText }}</span>
       <AdButton size="sm" variant="ghost" @click="cancelTask">取消</AdButton>
     </div>
