@@ -96,17 +96,31 @@
           <span
             class="kb-note warn"
             v-if="(suspect.suicideAfterTargets ?? 0) > 0"
-          >{{ suspect.suicideAfterTargets }} 次在你死后 15 秒内、附近自杀</span>
+          >{{ suspect.suicideAfterTargets }} 次在你死后 25 秒内、200 米内用武器自杀</span>
           <span
             class="kb-note warn"
             v-if="(suspect.logoutAfterTargets ?? 0) > 0"
-          >{{ suspect.logoutAfterTargets }} 次在你死后 15 秒内、附近直接退出游戏</span>
+          >{{ suspect.logoutAfterTargets }} 次在你死后 25 秒内、200 米内还活着就退出游戏</span>
         </div>
         <div class="kb-row" v-if="(suspect.deaths ?? 0) > 0">
           <span class="kb-k">你击杀他</span>
           <span class="kb-v">{{ suspect.deaths }} 次</span>
           <span class="kb-note">双方有来有往，更可能是长期对手</span>
         </div>
+      </div>
+
+      <!-- 局内行为（证据补充，不参与档位；NOTES §39） -->
+      <div
+        class="intra"
+        v-if="(suspect.encounter3Matches ?? 0) > 0 || (suspect.followLandings ?? 0) > 0"
+      >
+        <span class="it-title">局内行为</span>
+        <span v-if="(suspect.encounter3Matches ?? 0) > 0">
+          同一局里分开又重逢 3 次以上：{{ suspect.encounter3Matches }} 场
+        </span>
+        <span v-if="(suspect.followLandings ?? 0) > 0">
+          比你晚落地 5–120 秒且落点 200 米内：{{ suspect.followLandings }} 次
+        </span>
       </div>
 
       <!-- 逐场记录 -->
@@ -154,6 +168,20 @@
             <span v-if="e.medianDist != null && e.targetSec > 0" class="dist" title="这一场里你俩所有采样时刻距离的中位数（不限于共处时段）">
               全场中位距离 {{ Math.round(e.medianDist) }}m
             </span>
+
+            <!-- 局内行为（NOTES §39）：分开又重逢 / 落地时间差。只做展示，不参与档位 -->
+            <template v-if="(e.encounters ?? 0) >= 2">
+              <span class="sep">·</span>
+              <span class="enc" title="这一场里你俩分开后又重逢了几次：≤120 米、持续 ≥20 秒、间隔 >90 秒算一次">
+                本场遭遇 {{ e.encounters }} 次
+              </span>
+            </template>
+            <template v-if="e.landDelayS != null && e.landDistM != null && e.landDistM <= 500 && (e.landDelayS < 0 ? -e.landDelayS : e.landDelayS) <= 300">
+              <span class="sep">·</span>
+              <span class="land" title="他比你晚落地多少秒、落点相距多远（负数 = 他先落）">
+                落地{{ e.landDelayS >= 0 ? '晚 ' + e.landDelayS + ' 秒' : '早 ' + (-e.landDelayS) + ' 秒' }} / {{ Math.round(e.landDistM) }}m
+              </span>
+            </template>
           </div>
 
           <span class="tl-go" aria-hidden="true">
@@ -609,6 +637,33 @@ watch([() => props.nickname, suspectKey], load, { immediate: true })
 .tl-detail .dist {
   color: var(--c-text-3);
   cursor: help;
+}
+.tl-detail .enc {
+  color: #8fb3b3;
+  cursor: help;
+}
+.tl-detail .land {
+  color: #9a9ac0;
+  cursor: help;
+}
+
+/* 局内行为（遭遇 / 跟跳）—— 证据补充，不参与档位 */
+.intra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin-top: 12px;
+  padding: 11px 15px;
+  background: #161a1c;
+  border: 1px solid #202a2c;
+  border-radius: var(--r-md);
+  font-size: var(--fs-body-sm);
+  color: #8a9a9a;
+}
+.intra .it-title {
+  color: var(--c-text-2);
+  font-weight: 600;
 }
 
 /* 图例 */

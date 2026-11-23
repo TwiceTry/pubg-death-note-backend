@@ -69,6 +69,13 @@ export interface MatchContact {
   killedByTarget: boolean;
   landingDistM: number | null;
   landingRank: number | null;
+  /**
+   * 本场与目标的「独立遭遇」次数：≤120m 的片段、片段 ≥20s、间隔 >90s 算分开。
+   * 分开又重逢才是纠缠；一直贴在一起只算一次（NOTES §39）。
+   */
+  encounters?: number;
+  /** 比目标晚落地多少秒（负数 = 先落）；缺落地时间时为 null */
+  landingDelayS?: number | null;
 }
 
 /** 每个嫌疑人的累积状态（可直接持久化） */
@@ -217,6 +224,12 @@ export interface SuspectState {
   kills: number;
   /** 其中距离 >= FAR_KILL_M 的击杀场次数（硬规则用，不参与 LLR） */
   farKills?: number;
+  /** 单局内与目标遭遇 ≥3 次的场次数（分开又重逢，NOTES §39） */
+  encounter3Matches?: number;
+  /** 跟跳次数：比目标晚 5~120s 落地且落点 ≤200m（NOTES §39） */
+  followLandings?: number;
+  /** 有落点时间可比的场次数（跟跳的分母） */
+  landingSamples?: number;
   /**
    * 击杀目标时自己站在安全区外、目标在圈内的场次数。
    *
@@ -458,6 +471,15 @@ export interface SuspectSnapshot extends SuspectState {
   /** 分解：落点重合维度贡献 */
   llrDrop: number;
   level: 'alarm' | 'prelim' | 'watch' | 'normal';
+  /**
+   * 档位原因（可解释性，规范 H5）：
+   *   llr>=30 / llr>=15                  —— 统计证据
+   *   strong_intent                      —— 圈外击杀 / 目标死后活着登出（只对已在观察名单的人生效）
+   *   early_drop / kill_repeat / far_kill —— 观察名单的硬规则
+   */
+  levelReasons?: string[];
+  /** 硬规则命中情况（仅展示；击杀类最高只到 prelim，互杀不再抬档） */
+  ruleHits?: { killRepeat: boolean; farKills: boolean; mutualKill: boolean };
   /** 平均邻居数 */
   meanNeighbours: number;
   /** 平均零假设概率（1/邻居数 的均值） */
@@ -527,6 +549,11 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
     if (targetTeam !== null && signals.teams.get(pid) === targetTeam) continue;
 
     let prox = 0;
+    // 独立遭遇片段：≤NEAR_M 的连续采样，片段 ≥20s，片段间隔 >90s 视为分开。
+    // 为什么要"分开再重逢"：一直贴在一起只说明同处一区；分开了又撞上才是纠缠（NOTES §39）。
+    let episodes = 0;
+    let epStart: number | null = null;
+    let epLast: number | null = null;
     for (let i = 1; i < series.length; i++) {
       const a = series[i - 1];
       const b = series[i];
@@ -534,8 +561,26 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       if (dt <= 0 || dt > 30) continue;
       const v = nearest(vp, b.t, tol);
       if (!v) continue;
-      if (toM(b.x - v.x, b.y - v.y) <= SNIPING.NEAR_M) prox += dt;
+      if (toM(b.x - v.x, b.y - v.y) <= SNIPING.NEAR_M) {
+        prox += dt;
+        if (epLast !== null && b.t - epLast > 90_000) {
+          if (epLast - (epStart as number) >= 20_000) episodes++;
+          epStart = b.t;
+        } else if (epStart === null) {
+          epStart = b.t;
+        }
+        epLast = b.t;
+      }
     }
+    if (epStart !== null && epLast !== null && epLast - epStart >= 20_000) episodes++;
+
+    // 落点跟随：只比距离会把"都跳 P 城"当成跟随，必须带上落地时间差
+    const victimLandingAt = signals.landingAt?.get(targetId) ?? null;
+    const myLandingAt = signals.landingAt?.get(pid) ?? null;
+    const landingDelayS =
+      victimLandingAt !== null && myLandingAt !== null
+        ? Math.round((myLandingAt - victimLandingAt) / 1000)
+        : null;
 
     const dmg = signals.damagePair.get(`${pid}>${targetId}`) || 0;
     // 取本场所有击杀记录：复活赛可能同场多次击杀，距离取最远那一枪
@@ -617,6 +662,8 @@ export function computeMatchContacts(signals: MatchSignals, targetId: string): M
       killedByTarget: died,
       landingDistM: dist,
       landingRank: rank,
+      encounters: episodes,
+      landingDelayS,
     });
   }
   return out;
@@ -818,6 +865,9 @@ export class OnlineDetector {
           outOfZoneKills: 0,
           suicideAfterTargets: 0,
           logoutAfterTargets: 0,
+          encounter3Matches: 0,
+          followLandings: 0,
+          landingSamples: 0,
           dropHitCount: 0,
           dropPList: [],
           lagPassCount: 0,
@@ -887,6 +937,14 @@ export class OnlineDetector {
           if (c.logoutAfterTarget) st.logoutAfterTargets = (st.logoutAfterTargets ?? 0) + 1;
         }
         if (c.killedByTarget) st.deaths++;
+        // 「分开又重逢」与「跟跳」：只做证据展示，不参与 LLR（NOTES §39）
+        if ((c.encounters ?? 0) >= 3) st.encounter3Matches = (st.encounter3Matches ?? 0) + 1;
+        if (c.landingDelayS !== null && c.landingDelayS !== undefined) {
+          st.landingSamples = (st.landingSamples ?? 0) + 1;
+          if (c.landingDelayS >= 5 && c.landingDelayS <= 120 && (c.landingDistM ?? Infinity) <= 200) {
+            st.followLandings = (st.followLandings ?? 0) + 1;
+          }
+        }
       }
 
       if (s.trace) {
@@ -1130,37 +1188,55 @@ export class OnlineDetector {
     const evidenceAt = st.lastEvidenceAt ?? st.llrAt;
     const eff = llr * this.decayFactor(Math.max(0, (at ?? evidenceAt) - evidenceAt));
     const jointOk = st.jointMatches >= this.state.joint.minHits && st.jointP < this.state.spec.alpha;
-    const alarming =
-      (st.specMatches >= this.state.spec.minMatches && st.specP < this.state.spec.alpha) || jointOk;
     // 档位统一按 llr 切（与排序同一口径）。阈值来自人工标签实测（NOTES §24）：
     //   llr>=30 → 11 人 / 精度 73% ；llr>=15 → 19 人 / 精度 58% / 召回 52%
     // 统计显著性（specP/jointP）保留为证据字段，不再单独决定档位。
     const scoreAlarm = llr >= LLR_ALARM;
-    const scoreWatch = llr >= LLR_WATCH;
-    const watching = scoreWatch;
-    // 预警层：两次落点重合 → 2 场即可列出（不是告警，是待人工扫一眼的名单）
-    const prelim = !scoreAlarm && st.earlyDropHits >= 2;
-    // ---- 击杀类硬规则：只抬档位，不参与 LLR 排序 ----
-    // 依据（榜单 181 人作正类，1,370 场）：
-    //   击杀>=2场次 → 95 人命中，90 人在榜（精度 95%），召回 28%→65%；
-    //   互相击杀（同局>=2 且双向）→ 49 人，全部在榜（精度 100%），召回→78%。
+    const watching = llr >= LLR_WATCH;
+
+    // ---- 击杀类硬规则：**最高只到 prelim**（规范 H7，见 NOTES §37）----
+    // 为什么不再抬到 watch：
+    //   ① 边际贡献几乎为零：互杀命中 78 人，其中 52 已被其它规则覆盖；独有的 26 人里
+    //      只有 1 个人工标注（§37.2）。它主要是在重复"打过架"，不是"在盯你"；
+    //   ② 语义不同：击杀类规则衡量的是交手，LLR 衡量的是定向性。两者混在同一个
+    //      "中度可疑"里，用户无法区分"统计显著"与"只是杀过两次"；
+    //   ③ 原名"互相击杀 2 次"与实现（同局>=2 且双向各>=1 杀）不一致，文档已更正。
+    // 保留价值：作为**观察名单**的入口（人工扫一眼），不参与排序、不单独定性。
     const killRepeat = (st.kills ?? 0) >= VERDICT_RULES.KILL_REPEAT_MIN;
     const hardFarKills = (st.farKills ?? 0) >= VERDICT_RULES.FAR_KILL_MIN_COUNT;
     const mutualKill =
       (st.matches ?? 0) >= VERDICT_RULES.MUTUAL_KILL_MIN_MATCHES &&
       (st.kills ?? 0) >= 1 &&
       (st.deaths ?? 0) >= 1;
+
     // 圈外击杀：只在「已经被盯上」的人身上加一档。
     // 单独拿它抬 normal 会误伤——被毒圈逼着反击一枪也会命中这个判定。
-    // 三种「已观测者的补充证据」，权重从高到低：
+    // 两种「已观测者的补充证据」，权重从高到低：
     //   活着登出（正常人不会在队友还活着时退） = 圈外击杀（甘愿掉血追人）
     //   > 用武器自杀（含少量掉线噪音，不参与抬档）
     const strongEvidence =
       (st.outOfZoneKills ?? 0) >= 1 || (st.logoutAfterTargets ?? 0) >= 1;
-    const outOfZoneUpgrade = prelim && strongEvidence;
+
+    // 预警层：两次落点重合 / 击杀类硬规则 → 只进观察名单（不是告警）
+    const earlyDrop = st.earlyDropHits >= 2;
+    const prelimByRule = earlyDrop || killRepeat || hardFarKills;
+    const prelim = !scoreAlarm && prelimByRule;
+    // 强意图信号可以把"观察名单"升到 watch；normal 不动
+    const strongUpgrade = prelim && strongEvidence;
+
+    const levelReasons: string[] = [];
+    if (scoreAlarm) levelReasons.push('llr>=30');
+    else if (watching) levelReasons.push('llr>=15');
+    if (strongUpgrade) levelReasons.push('strong_intent');
+    else if (prelim) {
+      if (earlyDrop) levelReasons.push('early_drop');
+      if (killRepeat) levelReasons.push('kill_repeat');
+      if (hardFarKills) levelReasons.push('far_kill');
+    }
+
     const level: SuspectSnapshot['level'] = scoreAlarm
       ? 'alarm'
-      : watching || killRepeat || hardFarKills || mutualKill || outOfZoneUpgrade
+      : watching || strongUpgrade
         ? 'watch'
         : prelim
           ? 'prelim'
@@ -1211,6 +1287,8 @@ export class OnlineDetector {
           ? st.closeBySuspectTotal / (st.closeBySuspectTotal + st.closeByTargetTotal)
           : null,
       level,
+      levelReasons,
+      ruleHits: { killRepeat, farKills: hardFarKills, mutualKill },
     };
   }
 

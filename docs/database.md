@@ -303,6 +303,13 @@ npx prisma migrate deploy               # 生产
 **新字段一律 nullable 或带默认值**——SQLite 的 `ADD COLUMN` 对 NOT NULL
 无默认值的列会失败，且已有行无法回填。
 
+**Prisma 7 起必须带 `prisma.config.ts`**：`datasource` 里已经没有 `url`
+（运行时由 driver adapter 传），但 `prisma migrate` 是独立进程，缺配置会报
+`The datasource.url property is required in your Prisma config file`。
+配置里的 `file:` 路径按 **prisma/ 目录**解析（与 `PrismaService.resolveFileUrl` 一致），
+否则会打开项目根目录下那个升级时留下的 4KB 空库，报「35 个迁移未应用」。
+Docker 运行时阶段也必须 `COPY prisma.config.ts`，否则容器启动时的 `migrate deploy` 直接失败。
+
 ---
 
 ## 6. 已知问题

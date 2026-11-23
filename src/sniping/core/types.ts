@@ -80,6 +80,13 @@ export interface MatchSignals {
   positions: Map<string, PosSample[]>;
   /** accountId -> 跳伞落点 */
   landing: Map<string, { x: number; y: number }>;
+  /**
+   * accountId -> 落地时刻（毫秒），与 landing 配对。
+   *
+   * 只比落点距离会把"都跳 P 城"当成跟随；加上时间差才能区分
+   * "碰巧同一个点" 与 "你落地 20 秒后他跟过来"（NOTES §39）。
+   */
+  landingAt: Map<string, number>;
   /** `${attacker}>${victim}` -> 累计伤害 */
   damagePair: Map<string, number>;
   /** attackerId -> 累计造成伤害（含对 AI/载具） */

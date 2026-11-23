@@ -166,6 +166,7 @@ export async function extractMatchSignals(
     teams: new Map(),
     positions: new Map(),
     landing: new Map(),
+    landingAt: new Map(),
     damagePair: new Map(),
     damageDealt: new Map(),
     attacks: new Map(),
@@ -219,6 +220,7 @@ export async function extractMatchSignals(
         if (!id || !ch.location) break;
         if (ch.name) signals.names.set(id, ch.name);
         signals.landing.set(id, { x: ch.location.x, y: ch.location.y });
+        signals.landingAt.set(id, t);
         break;
       }
 

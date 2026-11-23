@@ -801,6 +801,38 @@ export class PubgMatchService {
     matchId: string,
     forceRefresh = false,
   ): Promise<{ success: boolean; matchId: string; message: string }> {
+    return this.reparseMatchTelemetryDirect(matchId, forceRefresh);
+  }
+
+  /**
+   * 单场重解析的**实际实现**（不带 `@ExecutableTask`）。
+   *
+   * ## 为什么要拆出来
+   *
+   * `reparseMatchTelemetry` 带 `@ExecutableTask({ async: true })` —— 它返回的
+   * Promise 在「任务创建完成」时就 resolve 了，**不等真正执行**。
+   *
+   * 批量重解析原来是这么写的：
+   *
+   * ```ts
+   * for (const matchId of matchIds) {
+   *   await this.reparseMatchTelemetry(matchId);   // 只是创建任务，立刻返回
+   * }
+   * ```
+   *
+   * 后果：4000 场 → 瞬间创建 4000 个后台任务 → 全部并发跑 →
+   * 每个加载 40-50MB 遥测 JSON → **1.5GB 堆打满，进程 OOM**。
+   *
+   * 实测崩溃现场：每秒一条 `Task ... started` + `[reparse] ... 本地缓存`，
+   * 连续 22 秒后 `FATAL ERROR: Reached heap limit`。
+   *
+   * 现在批量走这个 direct 版本：不创建子任务，在**外层任务**的上下文里
+   * 顺序执行（`checkCancelled` / `updateProgress` 依然生效）。
+   */
+  async reparseMatchTelemetryDirect(
+    matchId: string,
+    forceRefresh = false,
+  ): Promise<{ success: boolean; matchId: string; message: string }> {
     try {
       const dataFileName = `${matchId}.json`;
 
@@ -828,7 +860,7 @@ export class PubgMatchService {
     } catch (error) {
       this.logger.error(`Error reparsing match telemetry for ${matchId}:`, error);
       return { success: false, matchId, message: error.message || 'Unknown error' };
-    }
+  }
   }
 
   /**
@@ -1485,7 +1517,11 @@ export class PubgMatchService {
       getCurrentTaskContext()?.checkCancelled();
 
       try {
-        const result = await this.reparseMatchTelemetry(matchId);
+        // 走 direct 版本：不创建子任务。
+        // 原来调的是 `reparseMatchTelemetry`，它带 `async: true` 的装饰器，
+        // await 只等到「任务创建完成」就返回 —— 于是这段循环变成了
+        // 「瞬间创建 N 个并发任务」，直接把堆打爆。
+        const result = await this.reparseMatchTelemetryDirect(matchId);
         if (result.success) {
           successMatches++;
         } else {

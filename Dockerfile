@@ -66,10 +66,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends tzdata openssl \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder  /app/node_modules ./node_modules
-COPY --from=builder  /app/dist        ./dist
-COPY --from=builder  /app/prisma      ./prisma
-COPY --from=frontend /app/public      ./public
+COPY --from=builder  /app/node_modules     ./node_modules
+COPY --from=builder  /app/dist             ./dist
+COPY --from=builder  /app/prisma           ./prisma
+# Prisma 7 的 migrate 子命令需要一个 config 文件来拿 datasource.url
+# （schema 里已经没有 url 了），缺了它 CMD 里的 migrate deploy 会直接失败。
+COPY --from=builder  /app/prisma.config.ts ./prisma.config.ts
+COPY --from=frontend /app/public           ./public
 
 ENV TZ=Asia/Shanghai
 ENV NODE_ENV=production

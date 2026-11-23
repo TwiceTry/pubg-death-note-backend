@@ -38,10 +38,16 @@ export interface SnipingSuspect {
   farKills?: number
   /** 击杀目标时自己在安全区外、目标在圈内的次数 */
   outOfZoneKills?: number
-  /** 目标死后 15 秒内、60 米内自杀的次数 */
+  /** 目标死后 25 秒内、200 米内用武器自杀的次数 */
   suicideAfterTargets?: number
-  /** 目标死后 15 秒内、200 米内活着登出的次数 */
+  /** 目标死后 25 秒内、200 米内活着登出的次数 */
   logoutAfterTargets?: number
+  /** 单局内与你遭遇 ≥3 次的场次数（分开又重逢） */
+  encounter3Matches?: number
+  /** 比你晚落地 5–120 秒且落点 200 米内的次数 */
+  followLandings?: number
+  /** 有落点时间可比的场次数（跟跳的分母） */
+  landingSamples?: number
   /** 被目标击杀的场次数 */
   deaths?: number
   /** 曾用名（按时间升序，不含当前昵称） */
@@ -65,6 +71,12 @@ export interface SnipingEvidence {
   playedAt: string
   targetSec: number
   medianDist: number | null
+  /** 本场与你「独立遭遇」的次数（≤120m、≥20s、间隔 >90s 算一次） */
+  encounters?: number
+  /** 比你晚落地多少秒（负数 = 他先落） */
+  landDelayS?: number | null
+  /** 落点距离（米） */
+  landDistM?: number | null
   damage: number
   kill: boolean
   dropOverlap: boolean
@@ -196,6 +208,12 @@ export interface SnipingMatchSuspect {
   matches?: number
   targetSec: number
   medianDist: number | null
+  /** 本场与你「独立遭遇」的次数 */
+  encounters?: number
+  /** 比你晚落地多少秒（负数 = 他先落） */
+  landDelayS?: number | null
+  /** 落点距离（米） */
+  landDistM?: number | null
   damage: number
   kill: boolean
   dropOverlap: boolean

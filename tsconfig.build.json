@@ -6,6 +6,9 @@
     "dist",
     "frontend",
     "**/*spec.ts",
-    "research"
+    "research",
+    // Prisma 7 的 CLI 配置（不是 Nest 源码）。放进来会让 rootDir 推断成项目根，
+    // 产物从 dist/main.js 变成 dist/src/main.js，Docker CMD 与现有启动命令全失效。
+    "prisma.config.ts"
   ]
 }

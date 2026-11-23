@@ -659,6 +659,9 @@ export class SnipingService {
         suspectId: true,
         targetSec: true,
         medianDist: true,
+        encounters: true,
+        landDelayS: true,
+        landDistM: true,
         damage: true,
         kill: true,
         dropOverlap: true,
@@ -704,6 +707,10 @@ export class SnipingService {
         matches: r.suspect.matches,
         targetSec: Math.round(r.targetSec),
         medianDist: r.medianDist === null ? null : Math.round(r.medianDist),
+        // 局内行为证据（NOTES §39）
+        encounters: r.encounters,
+        landDelayS: r.landDelayS,
+        landDistM: r.landDistM === null ? null : Math.round(r.landDistM),
         damage: Math.round(r.damage),
         kill: r.kill,
         dropOverlap: r.dropOverlap,
@@ -1024,6 +1031,10 @@ export class SnipingService {
         outOfZoneKills: s.outOfZoneKills ?? 0,
         suicideAfterTargets: s.suicideAfterTargets ?? 0,
         logoutAfterTargets: s.logoutAfterTargets ?? 0,
+        // 局内行为证据（NOTES §39）：只展示，不参与排序与档位
+        encounter3Matches: s.encounter3Matches ?? 0,
+        followLandings: s.followLandings ?? 0,
+        landingSamples: s.landingSamples ?? 0,
         deaths: s.deaths ?? 0,
         matches: s.matches ?? 0,
       };
@@ -1199,6 +1210,10 @@ export class SnipingService {
         playedAt: at,
         targetSec: v.targetSec,
         medianDist: v.d0Median ?? null,
+        // 局内行为证据（NOTES §39）：遭遇次数 / 落地时间差 / 落点距离
+        encounters: c?.encounters ?? 0,
+        landDelayS: c?.landingDelayS ?? null,
+        landDistM: c?.landingDistM ?? null,
         damage: c?.damageToTarget ?? 0,
         kill: !!c?.killedTarget,
         dropOverlap: !!c?.dropOverlap,
@@ -1223,6 +1238,12 @@ export class SnipingService {
       playedAt: Date;
       targetSec: number;
       medianDist: number | null;
+      /** 本场与目标的独立遭遇次数（NOTES §39） */
+      encounters: number;
+      /** 比目标晚落地多少秒；缺数据为 null */
+      landDelayS: number | null;
+      /** 落点距离（米） */
+      landDistM: number | null;
       damage: number;
       kill: boolean;
       dropOverlap: boolean;

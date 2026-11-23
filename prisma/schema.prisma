@@ -275,6 +275,12 @@ model SniperSuspect {
   outOfZoneKills Int      @default(0) // 击杀目标时自己在安全区外、目标在圈内的场次数
   suicideAfterTargets Int @default(0) // 目标死后 25 秒内、200 米内用武器自杀的场次数
   logoutAfterTargets Int  @default(0) // 目标死后 25 秒内、200 米内活着登出的场次数
+  /// 单局内与目标遭遇 ≥3 次的场次数（分开又重逢，NOTES §39）
+  encounter3Matches  Int  @default(0)
+  /// 跟跳次数：比目标晚 5~120s 落地且落点 ≤200m（NOTES §39）
+  followLandings     Int  @default(0)
+  /// 有落点时间记录的场次数（跟跳的分母）
+  landingSamples     Int  @default(0)
   deaths        Int       @default(0) // 被目标击杀的场次数（双向对抗）
   matches       Int       @default(0) // 与目标的同场总次数
   firstSeenAt   DateTime?
@@ -302,6 +308,12 @@ model SniperMatchEvidence {
   playedAt     DateTime
   targetSec    Float
   medianDist   Float?
+  /// 单局内与目标的独立遭遇次数（≤120m 片段，片段 ≥20s，间隔 >90s 算分开）
+  encounters   Int      @default(0)
+  /// 落点跟随：比目标晚落地多少秒（负数 = 先落）
+  landDelayS   Int?
+  /// 落点距离（米），与 landDelayS 一起判断「跟跳」
+  landDistM    Float?
   damage       Float    @default(0)
   kill         Boolean  @default(false)
   dropOverlap  Boolean  @default(false)

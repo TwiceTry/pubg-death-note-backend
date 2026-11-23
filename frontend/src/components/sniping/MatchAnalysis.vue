@@ -164,6 +164,17 @@
                       <span v-if="s.targetSec > 0">100 米内共处 {{ durText(s.targetSec) }}</span>
                       <span v-if="s.targetSec > 0 && s.medianDist != null" class="dot">·</span>
                       <span v-if="s.targetSec > 0 && s.medianDist != null" :title="'这一场里你俩所有采样时刻距离的中位数（不限于共处时段）'">全场中位距离 {{ s.medianDist }}m</span>
+                      <!-- 局内行为（NOTES §39）：分开又重逢 / 落地时间差，只做展示 -->
+                      <template v-if="(s.encounters ?? 0) >= 2">
+                        <span class="dot">·</span>
+                        <span :title="'这一场里你俩分开后又重逢了几次：≤120 米、持续 ≥20 秒、间隔 >90 秒算一次'">遭遇 {{ s.encounters }} 次</span>
+                      </template>
+                      <template v-if="s.landDelayS != null && s.landDistM != null && s.landDistM <= 500 && (s.landDelayS < 0 ? -s.landDelayS : s.landDelayS) <= 300">
+                        <span class="dot">·</span>
+                        <span :title="'他比你晚落地多少秒、落点相距多远（负数 = 他先落）'">
+                          落地{{ s.landDelayS >= 0 ? '晚 ' + s.landDelayS + ' 秒' : '早 ' + (-s.landDelayS) + ' 秒' }} / {{ s.landDistM }}m
+                        </span>
+                      </template>
                       <span v-if="s.killInfo" class="killinfo">
                         {{ i18n.translateWeapon(s.killInfo.weapon) }} {{ s.killInfo.distM }}m{{ s.killInfo.headshot ? ' 爆头' : '' }}
                       </span>

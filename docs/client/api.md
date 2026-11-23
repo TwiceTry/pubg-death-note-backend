@@ -314,6 +314,9 @@ GET /sniping/nickname/:nickname/board
       "kills": 2,
       "deaths": 0,
       "farKills": 1,
+      "encounter3Matches": 4,
+      "followLandings": 2,
+      "landingSamples": 30,
       "firstSeenAt": "2026-06-16T...",
       "lastSeenAt": "2026-11-18T..."
     }
@@ -371,9 +374,16 @@ GET /sniping/nickname/:nickname/suspect/:suspect
   "formerNames": ["旧昵称1", "旧昵称2"],
   "outOfZoneKills": 1,
   "suicideAfterTargets": 0,
-  "logoutAfterTargets": 0
+  "logoutAfterTargets": 0,
+  "encounter3Matches": 4,
+  "followLandings": 2,
+  "landingSamples": 30
 }
 ```
+
+> `encounter3Matches`：同一局里与你「分开又重逢」≥3 次的场次数；
+> `followLandings`：比你晚落地 5–120 秒且落点 ≤200 米的次数（`landingSamples` 是分母）。
+> 两个都只用于展示，不参与档位与排序。
 
 ### 2.4 逐场证据
 
@@ -404,7 +414,10 @@ GET /sniping/nickname/:nickname/suspect/:suspect/evidence
     "kill": 1,
     "damage": 0,
     "targetSec": 100,
-    "medianDist": 68
+    "medianDist": 68,
+    "encounters": 3,
+    "landDelayS": 22,
+    "landDistM": 180
   }
   ]
 }
@@ -420,6 +433,9 @@ GET /sniping/nickname/:nickname/suspect/:suspect/evidence
 | `damage` | 对目标造成的伤害 |
 | `targetSec` | 100 米内共处秒数 |
 | `medianDist` | 全场采样距离的中位数（**不是**共处时段内的距离） |
+| `encounters` | 本场与你「独立遭遇」的次数（≤120m、≥20s、间隔 >90s 算一次） |
+| `landDelayS` | 比你晚落地多少秒（负数 = 他先落） |
+| `landDistM` | 落点距离（米） |
 
 ### 2.5 按场视图列表
 
@@ -504,6 +520,9 @@ GET /sniping/nickname/:nickname/match/:matchId
       "damage": 100,
       "targetSec": 100,
       "medianDist": 68,
+      "encounters": 3,
+      "landDelayS": 22,
+      "landDistM": 180,
       "killInfo": {
         "weapon": "WeapSKS_C",
         "distM": 541,
