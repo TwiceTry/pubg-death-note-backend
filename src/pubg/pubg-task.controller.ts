@@ -158,6 +158,27 @@ export class PubgTaskController {
   }
 
   /**
+   * 只重算击杀事件（遥测 → KillEvent），不跑狙击分析。
+   *
+   * 与 `reparse/all` 的分工：
+   *
+   * | 场景 | 用哪个 |
+   * |---|---|
+   * | 击杀判定逻辑改了（武器归属、队伍过滤、时间窗） | **本接口** |
+   * | 狙击分析算法改了 | `rebuild-sniping` |
+   * | 遥测重新拉了一遍，击杀和分析都要重算 | `reparse/all` |
+   *
+   * 分析是重活（每场几百毫秒到几秒），击杀只是写库（几十毫秒）。
+   * 只想修击杀时用这个，能省掉绝大部分时间。
+   */
+  @Post('kill-events/reparse')
+  async createKillEventsReparseTask(): Promise<Record<string, any>> {
+    const result = (await this.pubgMatchService.reparseKillEventsAll()) as unknown as AsyncTaskResult;
+
+    return this.taskCreatedResponse(result.taskId, '击杀事件重算任务已创建');
+  }
+
+  /**
    * 重新解析单个比赛的遥测数据
    * POST /api/v1/pubg/tasks/telemetry/reparse/match/:matchId
    */

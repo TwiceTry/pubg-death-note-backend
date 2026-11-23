@@ -31,6 +31,18 @@ export const TASK_TYPES = [
   'reparse_user',
   /** 重解析全部比赛（全量重建） */
   'reparse_all',
+  /**
+   * 只重算击杀事件（遥测 → KillEvent），**不跑分析管线**。
+   *
+   * | 任务 | 击杀入库 | 跑分析 |
+   * |---|---|---|
+   * | `reparse_all` | ✓ | ✓ |
+   * | `reparse_kill_events` | ✓ | ✗ |
+   *
+   * 用于「击杀判定逻辑改了，但狙击算法没变」——分析是耗时的那一步，
+   * 没必要跟着重跑。
+   */
+  'reparse_kill_events',
   /** 重建狙击分析（重新跑 detector，重写 suspects / evidence） */
   'sniping_rebuild',
   /** 昵称巡检（拉最新昵称，更新 nickname_history） */

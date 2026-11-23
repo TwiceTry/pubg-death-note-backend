@@ -28,14 +28,20 @@
         </AdButton>
       </div>
       <p class="ad-hint new-hint">
-        新建只建档，不调用 PUBG API；数据由「数据」页的同步或行内「增量」补齐。
+        新建只建档，不调用 PUBG API。数据用行内「同步」从本地文件入库，用「增量」从 API 补齐。
       </p>
     </AdCard>
 
     <AdCard title="玩家列表" eyebrow="Records" :body-padding="false">
       <template #actions>
         <input v-model="q.search" class="search" placeholder="搜索昵称" />
-        <AdButton v-if="selected.length" size="sm" :disabled="running" @click="syncSelected">
+        <AdButton
+          v-if="selected.length"
+          size="sm"
+          :disabled="running"
+          title="扫描整个 game-data 目录，把这 N 个玩家在其中的对局入库（已入库的跳过）"
+          @click="syncSelected"
+        >
           同步选中 {{ selected.length }}
         </AdButton>
       </template>
@@ -135,7 +141,7 @@
                   size="sm"
                   variant="ghost"
                   :disabled="busy === record.nickname"
-                  title="只用本地 game-data 补齐，不消耗 API"
+                  title="扫描整个 game-data 目录，把这个玩家在其中的对局入库（已入库的跳过，不调 API）"
                   @click="rowSyncLocal(record)"
                 >
                   同步

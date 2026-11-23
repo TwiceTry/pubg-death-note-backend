@@ -14,14 +14,14 @@
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
       <AdCard eyebrow="Sync" title="同步本地比赛数据">
         <p class="desc">
-          不指定玩家时只写 Match / KillEvent；勾选玩家同步才会建参赛关联并跑分析。
-          全量同步与按玩家同步是两步操作。
+          <b>只入库，不解析。</b>读取 game-data 目录，把 Match / UserMatch 写进数据库。
+          击杀与分析要另外点（正因为分开，同步很快，也不会卡住页面）。
         </p>
         <div class="row">
           <AdButton variant="primary" :disabled="syncRunning" @click="doSync">
             {{ syncRunning ? '同步中…' : '开始同步' }}
           </AdButton>
-          <span class="ad-hint">读取整个目录，可能耗时数十分钟</span>
+          <span class="ad-hint">读取整个目录；已入库的场次会跳过</span>
         </div>
 
         <!-- 进度：阶段 + 数量 + 取消。切到别的页面时，进度条在左下角继续可见 -->
@@ -36,8 +36,18 @@
       </AdCard>
 
       <!-- 重解析 -->
-      <AdCard eyebrow="Reparse" title="重解析比赛遥测">
-        <p class="desc">按 Match ID 重跑单场，或对全量重新解析；算法改动后用「重建狙击分析」。</p>
+      <AdCard eyebrow="Reparse" title="解析与重建">
+        <!--
+          三个操作的分工，按「重算多少东西」排列：
+            解析击杀   遥测 → KillEvent（不跑分析，快）
+            重解析全部 击杀 + 分析（中）
+            重建狙击   清空 + 只跑分析（最慢）
+        -->
+        <p class="desc">
+          同步只入库，不解析。入库之后按需选择：<br />
+          <b>解析击杀</b>只重写击杀事件（快）；<b>重解析全部</b>击杀和分析都重跑（中）；
+          <b>重建狙击</b>清空证据后只重跑分析（最慢）。
+        </p>
         <div class="row">
           <input v-model="matchId" class="match-input" placeholder="输入 Match ID" />
           <AdButton
@@ -49,6 +59,7 @@
           </AdButton>
         </div>
         <div class="row">
+          <AdButton :disabled="reparseRunning" @click="doKillEvents">解析击杀</AdButton>
           <AdButton :disabled="reparseRunning" @click="doReparseAll">重解析全部</AdButton>
           <AdButton variant="danger" :disabled="reparseRunning" @click="doRebuildSniping">
             重建狙击分析
@@ -192,6 +203,7 @@ import {
   syncLocalMatches,
   reparseMatch,
   reparseAll,
+  reparseKillEvents,
   rebuildSnipingAnalysis,
   fetchLocalMatches,
   fetchLocalMatchDetail,
@@ -368,7 +380,7 @@ async function doSync() {
     const data = await syncLocalMatches()
     if (!data.taskId) throw new Error(data.message || '创建任务失败')
     syncStart(data.taskId)
-    toast.info('同步任务已创建，进度在左下角')
+    toast.info('同步任务已创建，进度在左下角', '入库完成后，击杀与分析还需在右侧手动触发')
   } catch (e) {
     reportCreateError(e)
   }
@@ -418,13 +430,39 @@ async function doRebuildSniping() {
   }
 }
 
+/**
+ * 只重算击杀事件（不跑分析）。
+ *
+ * 比「重解析全部」快得多：击杀只是把遥测里的 LogPlayerKill 写进库，
+ * 分析才是耗时的那一步。
+ */
+async function doKillEvents() {
+  const ok = await confirmDialog({
+    title: '重算所有击杀事件？',
+    message:
+      '会把所有比赛遥测里的击杀重新写一遍，但不重跑分析。\n' +
+      '适击杀判定逻辑改了。之后如果分析结果也需要更新，再点「重建狙击分析」。',
+    confirmText: '开始解析',
+  })
+  if (!ok) return
+  try {
+    const data = await reparseKillEvents()
+    if (!data.taskId) throw new Error('创建任务失败')
+    reparseStart(data.taskId)
+    toast.info('击杀事件重算已创建，进度在左下角')
+  } catch (e) {
+    reportCreateError(e)
+  }
+}
+
 async function doReparseAll() {
   // 全量重解析会重跑所有比赛，耗时以小时计，必须二次确认
   const ok = await confirmDialog({
     title: '重解析全部比赛？',
     message:
-      '会重新处理所有遥测文件，耗时以小时计。\n' +
-      '如果只是算法改动，用「重建狙击分析」更快（纯本地、不重新解析遥测）。',
+      '会重新处理所有遥测文件（击杀 + 分析），耗时以小时计。\n' +
+      '只改了击杀判定？用「解析击杀」更快。\n' +
+      '只改了分析算法？用「重建狙击分析」更快（不用重新解析遥测）。',
     confirmText: '开始重解析',
     danger: true,
   })

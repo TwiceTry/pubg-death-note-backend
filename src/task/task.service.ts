@@ -199,9 +199,18 @@ export class TaskService {
 
     if (detail) taskProgress.set(taskId, detail.phase, detail.done, detail.total);
 
+    // 顺手续心跳。
+    //
+    // `heartbeat` 原来只在 `setTaskRunning` 时写一次，之后永不更新
+    // （`updateHeartbeat()` 定义了但全项目没人调）。
+    // 也就是说：一个正常跑 2 小时的任务，它的 heartbeat 一直是 2 小时前的值 ——
+    // 任何一次 `cleanupStaleTasks()` 都会把它误判成「崩溃」并标 failed。
+    //
+    // 现在借着本来就要写的这条 UPDATE 一起刷新，不增加往返。
+    // 调用方只要每处理一场就 `updateProgress`，心跳自然不会过期。
     await this.prisma.task.update({
       where: { id: taskId },
-      data: { progress },
+      data: { progress, heartbeat: new Date() },
     });
   }
 

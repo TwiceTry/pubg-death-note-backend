@@ -226,6 +226,30 @@ export class PubgMatchService {
     if (events) events.length = 0;
   }
 
+  /**
+   * 让出事件循环。
+   *
+   * ## 为什么必须有这个
+   *
+   * Node 是单线程的。批量处理几千场时，每场要做：
+   *
+   * ```
+   * 读 1.9MB 文件 → gzip 解压 → JSON.parse(30MB) → 分析
+   * ```
+   *
+   * **全是同步 CPU 操作**。如果循环里不主动让出，事件循环一直被占着 ——
+   * HTTP 请求连进来都解析不了，页面表现为「整个服务卡死」。
+   *
+   * 实测症状：点「重解析全部」后，进度条不动（轮询请求排不上队）、
+   * 其他页面全部超时。
+   *
+   * `setImmediate` 让出到 I/O 阶段，比 `setTimeout(0)` 更快（不经过定时器堆）。
+   * 代价是每场多一次事件循环往返（微秒级），可以忽略。
+   */
+  private async yieldToEventLoop(): Promise<void> {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+
   // ============================================================
   // 公开 API - 数据解析
   // ============================================================
@@ -655,12 +679,12 @@ export class PubgMatchService {
       ...(result as Record<string, unknown>),
     }),
   })
-  async syncLocalMatches(userIds?: string[]): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; newMatches: number; updatedMatches: number; newUserMatches: number; newKillEvents: number }> {
+  async syncLocalMatches(userIds?: string[]): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; newMatches: number; updatedMatches: number; newUserMatches: number; pendingKillEvents: number; awaitingParse: number }> {
     const localMatchIds = this.getLocalMatchFiles();
     const totalMatches = localMatchIds.length;
 
     if (totalMatches === 0) {
-      return { success: true, message: 'No local match files found', totalMatches: 0, processedMatches: 0, newMatches: 0, updatedMatches: 0, newUserMatches: 0, newKillEvents: 0 };
+      return { success: true, message: 'No local match files found', totalMatches: 0, processedMatches: 0, newMatches: 0, updatedMatches: 0, newUserMatches: 0, pendingKillEvents: 0, awaitingParse: 0 };
     }
 
     // 不筛 isGenerated：新建的玩家（只有记录、还没数据）也要能用本地文件补齐。
@@ -684,7 +708,7 @@ export class PubgMatchService {
     let newMatches = 0;
     let updatedMatches = 0;
     let newUserMatches = 0;
-    let newKillEvents = 0;
+    let pendingKillEvents = 0;
 
     // 已经「入库 + 有击杀事件 + 关联用户都分析过」的场次直接跳过。
     //
@@ -722,7 +746,7 @@ export class PubgMatchService {
         newMatches += result.newMatches;
         updatedMatches += result.updatedMatches;
         newUserMatches += result.newUserMatches;
-        newKillEvents += result.newKillEvents;
+        pendingKillEvents += result.pendingKillEvents;
       } catch (error) {
         this.logger.warn(`Failed to sync match ${matchId}: ${error.message}`);
       } finally {
@@ -732,9 +756,11 @@ export class PubgMatchService {
           { phase: '同步比赛文件', done: processedMatches, total: totalMatches },
         );
 
-        if (processedMatches % 10 === 0) {
-          await new Promise(resolve => setTimeout(resolve, 50));
-        }
+        // 每场都让出。
+        // 原来是「每 10 场 setTimeout(50)」—— 那是按「同步要跑分析」估的；
+        // 现在只入库，单场快得多，每场 `setImmediate` 比每 10 场 sleep 50ms
+        // 的响应性更好（最长阻塞从「10 场」降到「1 场」）。
+        await this.yieldToEventLoop();
       }
     }
 
@@ -768,7 +794,9 @@ export class PubgMatchService {
       newMatches,
       updatedMatches,
       newUserMatches,
-      newKillEvents,
+      pendingKillEvents,
+      // 入库了但还没解析的场次数 —— 提示用户「该点解析了」
+      awaitingParse: newMatches + updatedMatches,
     };
   }
 
@@ -1007,6 +1035,10 @@ export class PubgMatchService {
           await this.sniping.flushAllStates().catch(() => undefined);
           this.logger.log(`[重建] 进度 ${processed}/${matchIds.length}，已落盘状态`);
         }
+
+        // 每场让出事件循环 —— 重建是三者里最重的（每场都要跑完整的分析管线），
+        // 不让出的话页面会完全无响应。
+        await this.yieldToEventLoop();
       }
     } finally {
       this.sniping.setBatchMode(false);
@@ -1062,9 +1094,114 @@ export class PubgMatchService {
     return { success: true, message: `全部遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches };
   }
 
+  /**
+   * 只重算击杀事件（遥测 → KillEvent），**不跑分析管线**。
+   *
+   * ## 什么时候用
+   *
+   * 击杀的判定逻辑改了（武器归属、队伍过滤、时间窗），但狙击分析算法没变。
+   * 这时没必要陪着跑一遍分析 —— 分析是重活（每场几百毫秒到几秒）。
+   *
+   * ## 与 `reparseAllTelemetryWithProgress` 的区别
+   *
+   * | | 击杀入库 | 跑分析 |
+   * |---|---|---|
+   * | `reparseAllTelemetryWithProgress` | ✓ | ✓ |
+   * | 本方法 | ✓ | ✗ |
+   *
+   * ## 顺手做的事
+   *
+   * 击杀变了，狙击证据其实也该跟着变（证据来自击杀）。所以这里**不会**
+   * 更新 `analyzedAt` —— 让它保持旧值，管理端就能通过
+   * 「已解析 / 未解析」筛出「击杀变了但分析还没跟上」的场次。
+   */
+  @ExecutableTask({
+    type: 'reparse_kill_events',
+    async: true,
+    buildResult: (result) => ({
+      success: true,
+      message: (result as { message?: string })?.message || '击杀事件重算完成',
+      ...(result as Record<string, unknown>),
+    }),
+  })
+  async reparseKillEventsAll(): Promise<{
+    success: boolean;
+    message: string;
+    totalMatches: number;
+    processedMatches: number;
+    successMatches: number;
+    failedMatches: number;
+    totalKillEvents: number;
+  }> {
+    // 场次来源同重建：走数据库，不走 PUBG API。
+    // API 的 `matches` 关系只含最近 14 天，用它会让结果悄悄少掉 96%。
+    const userMatchRows = await this.prisma.client.userMatch.findMany({
+      select: { matchId: true },
+      distinct: ['matchId'],
+    });
+    const matchIds = userMatchRows.map((r) => r.matchId);
+    const totalMatches = matchIds.length;
+
+    let processedMatches = 0;
+    let successMatches = 0;
+    let failedMatches = 0;
+    let totalKillEvents = 0;
+
+    for (const matchId of matchIds) {
+      getCurrentTaskContext()?.checkCancelled();
+
+      try {
+        const data = await this.getMatchOriginalData(matchId);
+        const events = data.telemetryEvents ?? [];
+
+        if (events.length) {
+          // 只做一件事：击杀入库。不调 analyzeMatch。
+          await this.parseAndSaveKillEvents(matchId, events, { keepTelemetry: true });
+          totalKillEvents += events.filter(
+            (e) => e._T === 'LogPlayerKillV2' || e._T === 'LogPlayerKill',
+          ).length;
+          // parseAndSaveKillEvents 默认会清空数组，这里 keepTelemetry 了，手动释放
+          events.length = 0;
+        }
+        successMatches++;
+      } catch (e) {
+        failedMatches++;
+        this.logger.warn(`[解析击杀] ${matchId.slice(0, 8)} 失败：${(e as Error)?.message ?? e}`);
+      }
+
+      processedMatches++;
+
+      if (processedMatches % 5 === 0 || processedMatches === totalMatches) {
+        await getCurrentTaskContext()?.updateProgress(
+          Math.round((processedMatches / Math.max(totalMatches, 1)) * 100),
+          { phase: '解析击杀事件', done: processedMatches, total: totalMatches },
+        );
+      }
+
+      // 同 reparse：单场是同步 CPU 重活，必须让出，否则整个服务无响应
+      await this.yieldToEventLoop();
+    }
+
+    await this.invalidateDeathNoteCache();
+    this.logger.log(
+      `[解析击杀] 完成：${successMatches}/${totalMatches} 场，失败 ${failedMatches}，共 ${totalKillEvents} 条击杀`,
+    );
+
+    return {
+      success: true,
+      message: `击杀事件重算完成：${successMatches}/${totalMatches} 场，${totalKillEvents} 条击杀`,
+      totalMatches,
+      processedMatches,
+      successMatches,
+      failedMatches,
+      totalKillEvents,
+    };
+  }
+
   // ============================================================
   // 私有方法 - 本地文件操作
   // ============================================================
+
 
   /**
    * 构建比赛文件路径
@@ -1354,19 +1491,20 @@ export class PubgMatchService {
       const ph = batch.map(() => '?').join(',');
       const uph = userIds.map(() => '?').join(',');
       try {
-        // 三个子查询都是 Match 上的反向关系：
-        //   EXISTS (KillEvent)                    → killEvents: { some: {} }
-        //   NOT EXISTS (这批人里有未解析的)         → userMatches: { none: {...} }
-        //   COUNT(DISTINCT userId) > 0            → userMatches: { some: {...} }
-        // 后两个落在同一字段上，Prisma 会把它们 AND 起来。
+        // ## 判据从「已解析完」改成「已入库」
+        //
+        // 原来的判据是三个条件的交集：有 KillEvent、这批玩家都有关联、
+        // 这些关联都 `analyzedAt` 非空。
+        //
+        // 那是「同步顺带解析」时代的判据。现在同步只入库，KillEvent 和
+        // analyzedAt 都不会被写 —— 沿用旧判据会导致**每一场都被判定为
+        // 「未完成」，每次同步都从头扫一遍**。
+        //
+        // 新判据：这场已在库里，且这些玩家都有 userMatch 记录。
         const rows = await this.prisma.client.match.findMany({
           where: {
             id: { in: batch },
-            killEvents: { some: {} },
-            userMatches: {
-              none: { userId: { in: userIds }, analyzedAt: null },
-              some: { userId: { in: userIds } },
-            },
+            userMatches: { some: { userId: { in: userIds } } },
           },
           select: { id: true },
         });
@@ -1385,15 +1523,19 @@ export class PubgMatchService {
       const batch = matchIds.slice(i, i + CHUNK);
       const ph = batch.map(() => '?').join(',');
       try {
-        // 原 SQL 的 EXISTS / NOT EXISTS 都能用 Match 上的反向关系表达：
-        //   EXISTS (KillEvent)              → killEvents: { some: {} }
-        //   NOT EXISTS (user_matches 未解析) → userMatches: { none: { analyzedAt: null } }
+        // ## 全局同步的判据：Match 存在 = 已入库
+        //
+        // 这里**不能**加 `userMatches: { some: {} }`。
+        //
+        // 实测 4114 个本地文件里有 410 场的参赛者不包含任何「已建死亡笔记」的
+        // 玩家 —— 它们入库了但永远不会有 userMatch。加上那个条件后，这 410 场
+        // 每次同步都会被判为「未完成」并重新处理一遍（无害但纯浪费时间）。
+        //
+        // 全局同步的目的就是「把磁盘上的文件补进库」，判断依据自然是 Match
+        // 是否存在。要不要建 userMatch 是 `processSingleMatchSync` 内部的
+        // 事（按 deathNoteUserIds 过滤），和「是否已入库」无关。
         const rows = await this.prisma.client.match.findMany({
-          where: {
-            id: { in: batch },
-            killEvents: { some: {} },
-            userMatches: { none: { analyzedAt: null } },
-          },
+          where: { id: { in: batch } },
           select: { id: true },
         });
         for (const r of rows) done.add(r.id);
@@ -1407,7 +1549,7 @@ export class PubgMatchService {
   private async processSingleMatchSync(
     matchId: string,
     deathNoteUserIds: Set<string>,
-  ): Promise<{ newMatches: number; updatedMatches: number; newUserMatches: number; newKillEvents: number }> {
+  ): Promise<{ newMatches: number; updatedMatches: number; newUserMatches: number; pendingKillEvents: number }> {
     const matchData = await this.getMatchOriginalData(matchId);
     const existingMatch = await this.existsInDatabase(matchId);
 
@@ -1423,20 +1565,32 @@ export class PubgMatchService {
       newUserMatches++;
     }
 
-    let newKillEvents = 0;
-    if (matchData.telemetryEvents?.length > 0) {
-      newKillEvents = matchData.telemetryEvents.filter(event =>
-        event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
-      ).length;
-      // 分析与击杀的顺序由 finalizeMatchProcessing 保证
-      await this.finalizeMatchProcessing(matchId, matchData);
-    }
+    // ## 同步只入库，不解析
+    //
+    // 这里原来是 `finalizeMatchProcessing()` —— 它做三件事：
+    //   ① KillEvent 入库  ② 跑狙击分析  ③ 释放遥测
+    //
+    // 其中 ② 是最重的一步（每场几百毫秒到几秒）。放在「同步」里意味着：
+    //   · 只想把新文件补进库，也要陪着跑一遍分析
+    //   · 几千场下来要几小时，期间事件循环被占满、服务像卡死
+    //
+    // 现在拆开：同步只负责 Match / UserMatch 入库，
+    // 击杀与分析由「解析击杀」「解析分析」两个独立操作触发。
+    //
+    // 代价：同步完成后，客户端「我杀谁」和狙击页面还是空数据 ——
+    // 需要再点一次解析。这个取舍是有意的：**先让数据进库，再决定解析什么**。
+    const pendingKillEvents = (matchData.telemetryEvents ?? []).filter(
+      (event) => event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
+    ).length;
+
+    // 遥测可能有几十 MB，入完库立刻释放，别让它挂到下一场
+    if (matchData.telemetryEvents) matchData.telemetryEvents.length = 0;
 
     return {
       newMatches: existingMatch ? 0 : 1,
       updatedMatches: existingMatch ? 1 : 0,
       newUserMatches,
-      newKillEvents,
+      pendingKillEvents,
     };
   }
 
@@ -1533,10 +1687,23 @@ export class PubgMatchService {
       }
 
       processedMatches++;
-      await getCurrentTaskContext()?.updateProgress(
-        Math.round((processedMatches / totalMatches) * 100),
-        { phase: '重解析遥测', done: processedMatches, total: totalMatches },
-      );
+
+      // 进度 + 心跳：每 5 场写一次。
+      //
+      // 不每场写是因为每次 `updateProgress` 是一条 UPDATE；3000 场逐场写
+      // 会多出 3000 次往返。而心跳阈值是 5 分钟，5 场（约 5~15 秒）足够。
+      if (processedMatches % 5 === 0 || processedMatches === totalMatches) {
+        await getCurrentTaskContext()?.updateProgress(
+          Math.round((processedMatches / totalMatches) * 100),
+          { phase: '重解析遥测', done: processedMatches, total: totalMatches },
+        );
+      }
+
+      // 每场都让出事件循环。
+      // 这一行是「重解析时其他 API 无响应」的修复点：
+      // 单场要做 gzip 解压 + JSON.parse(30MB)，全是同步 CPU 操作，
+      // 不让出的话事件循环一直被占着，轮询和页面请求都排不上队。
+      await this.yieldToEventLoop();
     }
 
     return { totalMatches, processedMatches, successMatches, failedMatches };

@@ -652,6 +652,12 @@ export async function reparseMatch(matchId: string): Promise<CreateTaskResponse>
   return pick(await res.json())
 }
 
+/** 只重算击杀事件（不跑分析）—— 击杀判定逻辑改了时用 */
+export async function reparseKillEvents(): Promise<CreateTaskResponse> {
+  const res = await apiFetch('/tasks/kill-events/reparse', { method: 'POST' })
+  return pick(await res.json())
+}
+
 export async function reparseAll(): Promise<CreateTaskResponse> {
   const res = await apiFetch('/tasks/reparse/all', { method: 'POST' })
   return pick(await res.json())
