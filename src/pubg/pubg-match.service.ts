@@ -10,12 +10,13 @@ import { MatchDataResult, TelemetryKillEventV2, TelemetryEvent } from './pubg.in
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { readTelemetryFile, readTelemetryFileAsync, writeTelemetryFile } from '../common/telemetry-io';
+import { readTelemetryFile, writeTelemetryFile } from '../common/telemetry-io';
 import { readFile } from 'fs/promises';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
+import { TelemetryReaderService } from '../task/telemetry-reader.service';
 import { cache } from '../common/cache.utils';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { DeathNoteGenerationService } from './death-note-generation.service';
@@ -50,6 +51,7 @@ export class PubgMatchService {
     private time: TimeUtil,
     private taskRunner: TaskRunner,
     private scheduler: TaskScheduler,
+    private telemetryReader: TelemetryReaderService,
   ) {
     const gameDataDir = this.configService.get<string>('GAME_DATA_DIR', './game-data');
     this.matchBaseDir = path.join(gameDataDir, 'match-data');
@@ -1369,9 +1371,10 @@ export class PubgMatchService {
 
       if (matchFile && telemetryFile) {
         // 异步读取：`gunzip` 走 libuv 线程池，不占主线程。
-        // 单场省下 ~134ms 的连续阻塞（详见 readTelemetryFileAsync 的注释）。
+        // 遥测解压 + JSON.parse 挪进 worker：主线程阻塞从 611ms 降到 10ms
+        // （详见 TelemetryReaderService 的注释）。
         const matchData = JSON.parse(await readFile(matchFile, 'utf-8'));
-        const telemetryEvents = (await readTelemetryFileAsync(telemetryFile)) as any[];
+        const telemetryEvents = (await this.telemetryReader.read(telemetryFile)).events as any[];
 
         return {
           attributes: matchData.data.attributes,

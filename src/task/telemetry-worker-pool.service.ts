@@ -2,7 +2,6 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Worker } from 'worker_threads';
 import { cpus } from 'os';
 import * as path from 'path';
-import { setTelemetryWorkerPool } from '../common/telemetry-io';
 
 /**
  * 遥测解析 worker 池。
@@ -74,9 +73,6 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
       `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms`,
     );
 
-    // 注册到 telemetry-io，让 readTelemetryFileAsync 自动走 worker。
-    // 用结构化类型注册而不是被 io 反向 import，避免循环依赖。
-    setTelemetryWorkerPool(this);
   }
 
   /** 给监控/日志用 */
