@@ -914,7 +914,20 @@ export class PubgMatchService {
     }),
   })
   async reparseUserTelemetryWithProgress(userId: string): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number; userId: string }> {
-    const matchIds = await this.getUserMatchHistory(userId);
+    // 同 `reparseAllTelemetryWithProgress`：场次从数据库取，不走 API。
+    // `getUserMatchHistory()` 调的是 `players/{id}`，其 `matches` 关系只含
+    // 最近 14 天 —— 用它会让「重解析该玩家全部对局」只跑最近十几天的。
+    const userMatchRows = await this.prisma.client.userMatch.findMany({
+      where: { userId },
+      select: { matchId: true, match: { select: { playedAt: true } } },
+      distinct: ['matchId'],
+    });
+    userMatchRows.sort(
+      (a, b) => a.match.playedAt.getTime() - b.match.playedAt.getTime(),
+    );
+    const matchIds = userMatchRows.map((r) => r.matchId);
+
+    this.logger.log(`[重解析玩家] ${userId.slice(0, 18)} 从数据库取到 ${matchIds.length} 场`);
 
     const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds);
 
@@ -1100,16 +1113,36 @@ export class PubgMatchService {
     }),
   })
   async reparseAllTelemetryWithProgress(): Promise<{ success: boolean; message: string; totalMatches: number; processedMatches: number; successMatches: number; failedMatches: number }> {
-    const deathNoteUsers = await this.generationService.findAll();
-    const userIds = deathNoteUsers.filter(u => u.isGenerated).map(u => u.userId);
-    const playersMatches = await this.getPlayersMatchesBatch(userIds);
+    // ## 场次必须从数据库取，不能用 PUBG API
+    //
+    // 原来写的是：
+    //
+    //     const playersMatches = await this.getPlayersMatchesBatch(userIds);
+    //     // 从 players/{id}.matches 里收集场次
+    //
+    // 而 PUBG API 的 `players/{id}` 的 `matches` 关系**只含最近 14 天**
+    // （官方原文：The `matches` relationship contains the last 14 days of
+    // matches. There is no limit to the number of matches returned.）
+    //
+    // 后果（实测）：
+    //   库里 user_matches 去重后有 3716 场
+    //   reparse_all 只跑了 300 多场 —— 少了 90%
+    //
+    // 而且「重解析全部」这个按钮的语义就是「把库里已有的全部重跑一遍」，
+    // 用 API 重新拉列表本身就绕远了（还要多花几次 API 配额）。
+    //
+    // 必须按 playedAt 排序：分析是累积的，顺序会影响落盘边界和最终 LLR。
+    const userMatchRows = await this.prisma.client.userMatch.findMany({
+      select: { matchId: true, match: { select: { playedAt: true } } },
+      distinct: ['matchId'],
+    });
+    userMatchRows.sort(
+      (a, b) => a.match.playedAt.getTime() - b.match.playedAt.getTime(),
+    );
+    const matchIds = userMatchRows.map((r) => r.matchId);
 
-    const allMatchIds = new Set<string>();
-    for (const [, matchIds] of playersMatches) {
-      matchIds.forEach(id => allMatchIds.add(id));
-    }
+    this.logger.log(`[重解析全部] 从数据库取到 ${matchIds.length} 场`);
 
-    const matchIds = Array.from(allMatchIds);
     const { totalMatches, processedMatches, successMatches, failedMatches } = await this.reparseMatchesBatch(matchIds);
 
     return { success: true, message: `全部遥测重解析完成：${successMatches}/${totalMatches} 场`, totalMatches, processedMatches, successMatches, failedMatches };
