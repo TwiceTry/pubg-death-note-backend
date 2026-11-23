@@ -11,6 +11,7 @@
 | 我想知道 | 看这里 |
 |---|---|
 | 两端怎么共用一个后端 | `architecture.md` |
+| **想直接看图**（进程 / 任务队列 / 数据流 / ER） | `architecture-diagrams.md` |
 | 时区怎么处理（最容易出错的地方） | `conventions.md §3` + `architecture.md §1.4` |
 | 接口的鉴权 / 响应格式 / 分页规则 | `conventions.md` |
 | 客户端某个页面怎么做 | `client/frontend.md` |

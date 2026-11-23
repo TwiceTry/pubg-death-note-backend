@@ -10,6 +10,7 @@
 > | 客户端读到的数据怎么来的 | `client/backend.md` |
 > | 管理端任务怎么跑 | `admin/backend.md` |
 > | 接口怎么调 | `client/api.md` / `admin/api.md` |
+> | **看结构图**（Mermaid） | `architecture-diagrams.md` |
 > | 表长什么样 | `client/data.md` / `admin/data.md` / `database.md` |
 > | 共用协议（鉴权/分页/时区） | `conventions.md` |
 > | 踩过的坑 | `lessons.md`（可迁移）/ 本文 §5（本项目） |

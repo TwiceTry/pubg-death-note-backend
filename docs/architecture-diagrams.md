@@ -1,0 +1,380 @@
+# 架构图集
+
+> 用 Mermaid 画的系统结构图。文字说明在 [`architecture.md`](./architecture.md)，
+> 这里只放「一眼看清结构」的东西。
+>
+> 渲染方式：GitHub / GitLab / VS Code（需装 Markdown Preview Mermaid 插件）/
+> 大部分 Markdown 阅读器都直接支持。
+
+## 目录
+
+| # | 图 | 回答什么问题 |
+|---|---|---|
+| 1 | [部署与进程](#1-部署与进程) | 有几个进程？谁和谁抢线程？ |
+| 2 | [请求分层](#2-请求分层) | 一次请求经过哪些层？ |
+| 3 | [任务系统时序](#3-任务系统生产者-消费者时序) | 点一个按钮后发生了什么？ |
+| 4 | [任务状态机](#4-任务状态机) | 任务可能处于哪些状态？怎么流转？ |
+| 5 | [并发闸门](#5-并发闸门) | 为什么点了三个任务只有一个在跑？ |
+| 6 | [数据流](#6-数据流) | 数据从 PUBG 到页面经过了什么？ |
+| 7 | [数据模型 ER](#7-数据模型er) | 22 张表之间的关系 |
+
+---
+
+## 1. 部署与进程
+
+```mermaid
+flowchart TB
+    subgraph browser["浏览器"]
+        B1["客户端 /n/:nickname"]
+        B2["管理端 /admin/*"]
+    end
+
+    subgraph proc["单个 Node 进程"]
+        direction TB
+        HTTP["HTTP 请求处理<br/>NestJS / Express"]
+        LOOP["任务消费循环<br/>TaskRunner.drain"]
+        EL["事件循环（单线程）<br/>所有同步操作在此排队"]
+        HTTP --> EL
+        LOOP --> EL
+    end
+
+    B1 --> HTTP
+    B2 --> HTTP
+    EL --> DB[("dev.db<br/>SQLite + WAL")]
+    EL --> FS[("game-data/<br/>比赛 JSON + 遥测 gz")]
+    EL --> API["PUBG API<br/>外部限流"]
+```
+
+**读法**：只有**一个进程、一条线程**。HTTP 请求和任务循环共用同一个事件循环，
+任何同步操作（尤其是 `JSON.parse(30MB)` 的 300~400ms）都会让两边一起卡住。
+
+数据访问走 Prisma 7 + better-sqlite3 adapter —— 它提供的是**同步 API**，
+查询期间主线程被占住。这是为了换取查询速度（相比 Prisma 5 的 Rust 引擎快 1.2~4.2×）。
+
+---
+
+## 2. 请求分层
+
+```mermaid
+flowchart LR
+    FE["Vue 3 + Vite"] --> GW["/api/v1"]
+
+    GW --> C1["pubg-match.controller"]
+    GW --> C2["death-note.controller"]
+    GW --> C3["sniping.controller"]
+    GW --> C4["pubg-task.controller"]
+    GW --> C5["api-monitor.controller"]
+
+    C1 --> S1["PubgMatchService"]
+    C1 --> S4["UserMatchService"]
+    C2 --> S2["PubgDeathNoteService"]
+    C3 --> S3["SnipingService"]
+    C4 --> ST["TaskService<br/>TaskRunner<br/>TaskScheduler"]
+
+    S1 --> AR["AnalysisRunner"]
+    AR --> AN["sniping.analyzer"]
+
+    S1 --> P["PrismaService"]
+    S2 --> P
+    S3 --> P
+    S4 --> P
+    ST --> P
+    P --> DB[("SQLite")]
+```
+
+**读法**：controller 只做参数校验和响应包装，业务全在 service。
+`AnalysisRunner` 是分析管线的注册中心，目前只挂了一个 `sniping.analyzer`，
+加新分析模块不用改调用方。
+
+---
+
+## 3. 任务系统：生产者-消费者时序
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 用户
+    participant C as Controller
+    participant D as ExecutableTask装饰器
+    participant S as TaskScheduler
+    participant R as TaskRunner
+    participant DB as task_items
+
+    U->>C: POST /tasks/reparse/all
+    C->>D: 调用业务方法
+    D->>DB: createTask → pending
+    D->>S: acquire('cpu')
+    Note over S: cpu 池限 1<br/>满了就挂起<br/>任务停在 pending = 排队中
+    S-->>D: 拿到槽位
+    D->>D: setTaskRunning
+    D-->>C: 立即返回 taskId
+    C-->>U: 201 + taskId
+
+    D->>R: enqueue(matchIds)
+    R->>DB: 批量写 pending（seq 排序）
+
+    loop 一次取一条，跑完再取下一条
+        R->>DB: findFirst(pending) orderBy seq
+        R->>DB: 标 running
+        R->>R: handler(item)
+        R->>DB: 写回 done / failed
+        R->>R: 每 5 条刷进度和心跳
+        R->>R: setImmediate 让出事件循环
+    end
+
+    R-->>D: stats
+    D->>S: release()
+```
+
+**读法**：三个关键点。
+
+1. **立即返回** —— `createTask` 之后不等执行就返回 `taskId`，前端靠轮询看进度。
+2. **池满即排队** —— `acquire` 拿不到槽位时任务停在 `pending`，
+   页面上显示「排队中」。这比「拒绝请求」友好，也比「硬跑」安全。
+3. **一次一条** —— `drain` 严格按 `seq` 取下一个 `pending`，处理完才取下一条。
+   不是批量并发。
+
+---
+
+## 4. 任务状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: createTask
+
+    pending --> pending: 池满排队
+    pending --> running: acquire 成功
+
+    running --> completed
+    running --> failed: 异常
+    running --> cancelled: 用户取消（不可逆）
+
+    running --> paused: 暂停（当前项跑完才停）
+    paused --> running: 继续
+
+    pending --> failed: 进程重启
+    running --> failed: 进程重启
+    paused --> failed: 进程重启
+
+    failed --> pending: 再次触发时<br/>跳过 24h 内已完成
+
+    completed --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+
+**读法**：
+
+- `paused` 不是任务的 `status` 值，而是独立的 `paused` 布尔字段。
+  它不改状态，只是让 `drain` 不再取下一条 —— 所以能从 `running` 往返。
+- **进程重启时所有 running/pending 无条件标 failed**。
+  判据不是「心跳超时 5 分钟」，而是「进程刚启动」这个事实 ——
+  重启瞬间心跳才几秒前，用超时判据会漏掉（这是踩过的坑）。
+- `failed → pending` 不是自动的：用户重新触发时，
+  `reparseMatchesBatch` 会查「最近 24h 内同类型任务里 done 的工作项」并跳过，
+  相当于续跑。
+
+---
+
+## 5. 并发闸门
+
+```mermaid
+flowchart TB
+    subgraph prod["生产者（点按钮）"]
+        P1["reparse_all"]
+        P2["reparse_user"]
+        P3["reparse_kill_events"]
+        P4["sniping_rebuild"]
+        P5["sync_local_matches"]
+        P6["nickname_refresh"]
+    end
+
+    subgraph sch["TaskScheduler"]
+        direction LR
+        CPU["cpu 1/1<br/>JSON.parse 重活"]
+        DBP["db 1/1<br/>写密集"]
+        IOP["io 3/3<br/>等 API"]
+    end
+
+    P1 --> CPU
+    P2 --> CPU
+    P3 --> CPU
+    P4 --> CPU
+    P5 --> DBP
+    P6 --> IOP
+
+    CPU --> NOTE["超出上限的任务<br/>停在 pending 排队"]
+```
+
+**读法**：分池的依据不是「任务看起来重不重」，而是**它卡在哪**。
+
+| 池 | 上限 | 典型任务 | 为什么是这个数 |
+|---|---:|---|---|
+| `cpu` | **1** | 重解析 / 重建 / 解析击杀 | 全都卡在 `JSON.parse(30MB)`。两个同跑只会互相拖慢，还让内存翻倍（实测 1.5GB 触发 OOM） |
+| `db` | **1** | 同步本地数据 | 写密集，SQLite 是单写者，并发没有收益 |
+| `io` | 3 | 昵称巡检 | 主要在等 PUBG API，并发有实际收益 |
+
+**`cpu` 限 1 是整套机制里最重要的一条**：它保证无论用户点多少个按钮，
+同一时刻只有一个重活在跑。改造前没有任何全局并发限制
+（`MAX_CONCURRENT_GLOBAL: 3` 定义了但零引用），三个重任务同跑必然卡死。
+
+---
+
+## 6. 数据流
+
+```mermaid
+flowchart TD
+    API["PUBG API"]
+    API -->|"players/{id}<br/>注意：仅最近 14 天"| SVC["PubgApiService<br/>Key 池 + 限流 + 重试"]
+
+    SVC -->|"比赛 JSON ~150KB<br/>遥测 ~30MB"| ZIP["压缩落盘（约 1/13）"]
+    ZIP --> FS[("game-data/{date}/<br/>matchId.json.gz")]
+
+    FS -->|"readFile → gunzip → JSON.parse<br/>同步 300~400ms"| FIN["finalizeMatchProcessing<br/>唯一入口，保证顺序"]
+
+    FIN --> K["parseAndSaveKillEvents"]
+    FIN --> A["analyzeMatch"]
+
+    K --> KE[("KillEvent<br/>40 万行")]
+    A --> AR["AnalysisRunner"] --> AN["sniping.analyzer"]
+    AN --> SN[("SniperTarget<br/>SniperSuspect<br/>SniperMatchEvidence")]
+
+    KE --> PAGE
+    SN --> PAGE["客户端页面<br/>死亡笔记 / 狙击分析 / 对手查询"]
+```
+
+**读法**：
+
+- **`players/{id}` 的 `matches` 关系只含最近 14 天**。
+  任何「要把库里已有场次全部重跑」的操作用它都会漏掉 90% 的场次
+  （实测库里有 3716 场，API 只给 300 多）。所以重解析/重建的场次列表
+  一律从 `user_matches` 表取，不走 API。
+- **`finalizeMatchProcessing` 是唯一入口**，内部固定顺序：
+  击杀先落库 → 再跑分析 → 最后释放遥测。顺序错了会导致 `markAnalyzed`
+  找不到 `userMatch` 行，前端永远显示「未解析」。
+
+---
+
+## 7. 数据模型（ER）
+
+只画关键关系，完整定义见 `prisma/schema.prisma`。
+
+```mermaid
+erDiagram
+    Match ||--o{ KillEvent : has
+    Match ||--o{ UserMatch : has
+    Match ||--o{ SniperMatchEvidence : evidence
+    User ||--o{ UserMatch : plays
+    SniperTarget ||--o{ SniperSuspect : targets
+    SniperSuspect ||--o{ SniperMatchEvidence : evidence
+    Task ||--o{ TaskItem : queue
+    DeathNoteGeneration ||--o| DeathNoteProgress : resume
+
+    Task {
+        string id PK
+        string type
+        string status
+        int progress
+        boolean paused
+        datetime heartbeat
+    }
+
+    TaskItem {
+        int id PK
+        string taskId FK
+        int seq
+        string key
+        string status
+        string error
+    }
+
+    SniperSuspect {
+        int id PK
+        int targetId FK
+        string suspectUserId
+        string level
+    }
+
+    SniperMatchEvidence {
+        int id PK
+        int targetId
+        string matchId FK
+        float damage
+        boolean kill
+    }
+```
+
+### 22 张表按域分组
+
+| 域 | 表 |
+|---|---|
+| 基础赛事 | `Match` `KillEvent` `UserMatch` `User` `Season` |
+| 狙击 | `SniperTarget` `SniperSuspect` `SniperMatchEvidence` `SniperSuspectState` `SniperTransition` `SniperIngestRun` `SniperIngested` `SniperDetectorStats` |
+| 死亡笔记 | `DeathNoteGeneration` `DeathNoteProgress` |
+| 任务系统 | `Task` `TaskItem` `ScheduledTaskConfig` |
+| 运维 | `ApiKey` `ApiStats` `NicknameHistory` `NicknameCheckState` |
+
+### 一个容易误解的地方：狙击数据是 per-target 的
+
+```
+SniperTarget（被分析的目标 = 生成死亡笔记的玩家）
+   └ SniperSuspect（针对这个目标的嫌疑人）
+        唯一键是 (targetId, suspectUserId)
+```
+
+**同一个账号在不同目标下是两条独立记录**，档位、证据、状态都分开算。
+换句话说：「张三对 A 是高度可疑」，不等于「张三对 B 也可疑」。
+
+`SniperMatchEvidence.targetId` 是冗余字段（本来是 `suspectId → targetId` 两级跳），
+按场聚合时能省 400ms 以上。
+
+---
+
+## 三个结构性问题
+
+这三条是图上能直接读出来的，也是目前已知的架构约束：
+
+### ① HTTP 和任务共用一条线程
+
+见[图 1](#1-部署与进程)。任何任务里的同步重活都会阻塞页面请求。
+
+现状：任务循环每处理一个工作项就 `setImmediate` 让出，把「最长阻塞」从
+「连续几十分钟」降到「单个工作项」（约 375ms，其中 300ms 是 `JSON.parse`）。
+
+**单场内部的 300ms 无法切分** —— 试过 worker_thread，实测更糟：
+30MB 数组的结构化克隆反序列化在主线程也是同步的，比直接 `JSON.parse` 还慢
+（396ms → 480ms）。
+
+### ② 任务与进程同生共死
+
+见[图 4](#4-任务状态机)。重启即中断。
+
+现状：重启后启动清理会把所有 `running` 标 `failed`（不依赖心跳），
+队列保留，下次触发时跳过 24h 内已完成的场次继续跑。
+
+**这是「不假死」，不是「不中断」**。要真正做到部署不打断任务，
+需要把任务跑在独立进程里（未实现）。
+
+### ③ Prisma adapter 是同步的
+
+better-sqlite3 的查询在主线程同步执行。查询快（相比 Rust 引擎快 1.2~4.2×），
+但密集写入时仍会占住线程。
+
+现状：通过「按 resource 分池 + db 池限 1」把写密集任务隔离开，
+避免和读请求抢。
+
+---
+
+## 与其他文档的关系
+
+| 文档 | 内容 |
+|---|---|
+| [`architecture.md`](./architecture.md) | 文字版架构说明、模块详解、核心流程、设计决策与坑 |
+| **本文** | 只放图，用来快速看清结构 |
+| [`database.md`](./database.md) | 表结构细节、字段含义、索引设计 |
+| [`lessons.md`](./lessons.md) | 踩过的坑与可迁移的经验 |
+| [`conventions.md`](./conventions.md) | 代码风格与工程约定 |
+
+---
+
+_最后更新：2026-11-23（任务系统改为生产者-消费者之后）_
