@@ -197,7 +197,18 @@ body[data-area='client'] h1 {
   border-color: var(--c-brand);
 }
 
-body[data-area='client'] .panel {
+/*
+ * `.panel` 不加作用域前缀（其他的同名类都加了，唯独这个不行）。
+ *
+ * 原因：`.panel` 和 `.panel.active` 是一对开关 ——
+ * `.panel { display: none }` 隐藏，`.panel.active { display: block }` 显示。
+ *
+ * 只给前者加 `body[data-area='client']` 前缀会让特异性从 (0,1,0) 升到 (0,2,1)，
+ * 反而压过 `.panel.active` 的 (0,2,0) —— 于是**两个 tab 的内容永远 display:none**。
+ *
+ * 管理端没有 `.panel` 这个类（它用 AdCard），所以不需要前缀。
+ */
+.panel {
   display: none;
   background: rgba(20, 20, 20, 0.9);
   border: 1px solid var(--c-brand-hover);
