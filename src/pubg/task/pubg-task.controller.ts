@@ -34,6 +34,14 @@ type AsyncTaskResult = { taskId: string };
 
 const nicknamesCache = new Map<string, { at: number; value: any }>();
 
+/**
+ * 任务**状态管理**：列表、详情、取消/暂停/恢复，以及单段查询。
+ *
+ * ⚠️ `@Get(':taskId')` 是单段通配，会匹配任何单段路径。
+ * 同文件里 `list` / `active` / `types` / `latest` / `overview` /
+ * `suspects` / `local-matches` / `nicknames` 都排在它**前面**，
+ * 靠源码顺序保证静态路由先命中 —— 调整顺序会让它们全部 404。
+ */
 @UseGuards(AdminAuthGuard)
 @Controller('pubg/tasks')
 export class PubgTaskController {
@@ -49,6 +57,7 @@ export class PubgTaskController {
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
   ) {}
+
 
   /**
    * 构建成功响应
@@ -153,97 +162,7 @@ export class PubgTaskController {
    * 创建用户比赛重解析任务
    * POST /api/v1/pubg/tasks/reparse/user/:userId
    */
-  @Post('reparse/user/:userId')
-  async createUserReparseTask(
-    @Param('userId') userId: string,
-  ): Promise<Record<string, any>> {
-    validateUserId(userId);
 
-    await this.throwIfRunning(userId);
-
-    const result =
-      (await this.pubgMatchService.reparseUserTelemetryWithProgress(
-        userId,
-      )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'User telemetry reparse task created',
-    );
-  }
-
-  /**
-   * 创建全局比赛重解析任务
-   * POST /api/v1/pubg/tasks/reparse/all
-   */
-  @Post('reparse/all')
-  async createGlobalReparseTask(): Promise<Record<string, any>> {
-    const result =
-      (await this.pubgMatchService.reparseAllTelemetryWithProgress()) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'All match telemetry reparse task created',
-    );
-  }
-
-  /**
-   * 只重算击杀事件（遥测 → KillEvent），不跑狙击分析。
-   *
-   * 与 `reparse/all` 的分工：
-   *
-   * | 场景 | 用哪个 |
-   * |---|---|
-   * | 击杀判定逻辑改了（武器归属、队伍过滤、时间窗） | **本接口** |
-   * | 狙击分析算法改了 | `rebuild-sniping` |
-   * | 遥测重新拉了一遍，击杀和分析都要重算 | `reparse/all` |
-   *
-   * 分析是重活（每场几百毫秒到几秒），击杀只是写库（几十毫秒）。
-   * 只想修击杀时用这个，能省掉绝大部分时间。
-   */
-  @Post('kill-events/reparse')
-  async createKillEventsReparseTask(): Promise<Record<string, any>> {
-    const result =
-      (await this.pubgMatchService.reparseKillEventsAll()) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(result.taskId, '击杀事件重算任务已创建');
-  }
-
-  /**
-   * 重新解析单个比赛的遥测数据
-   * POST /api/v1/pubg/tasks/telemetry/reparse/match/:matchId
-   */
-  @Post('telemetry/reparse/match/:matchId')
-  async reparseMatchTelemetry(
-    @Param('matchId') matchId: string,
-    @Query('forceRefresh') forceRefresh?: string,
-  ): Promise<Record<string, any>> {
-    validateMatchId(matchId);
-
-    // 默认用本地缓存重解析；传 forceRefresh=true 才备份旧文件并从 API 重新下载
-    const refresh = forceRefresh === 'true' || forceRefresh === '1';
-    const result = (await this.pubgMatchService.reparseMatchTelemetry(
-      matchId,
-      refresh,
-    )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      refresh
-        ? 'Match telemetry re-download task created'
-        : 'Match telemetry reparse task created',
-    );
-  }
-
-  // ============================================================
-  // 任务查询
-  // ============================================================
-
-  /**
-   * 获取全局最新任务状态
-   * GET /api/v1/pubg/tasks/latest
-   */
-  /** 本地比赛文件按天统计（管理端「数据」页） */
   @Get('local-matches')
   async localMatches() {
     const rows = await this.pubgMatchService.getLocalMatchStats();
@@ -267,55 +186,6 @@ export class PubgTaskController {
   }
 
   /** 某天本地比赛明细（数据页展开用） */
-  @Get('local-matches/:date')
-  async localMatchDetail(@Param('date') date: string) {
-    const rows = await this.pubgMatchService.getLocalMatchDetail(date);
-    return this.successResponse({ date, items: rows });
-  }
-
-  /**
-   * 玩家名册：id ↔ 昵称对应 + 曾用名数量。
-   *
-   * 数据源是 nickname_history（13 万）而不是 users（只有已生成死亡笔记的那几个）：
-   * 前者覆盖所有在比赛里出现过的账号。
-   */
-  /**
-   * 重建狙击分析（清空重算）。
-   * 算法改动后必须用它——「重解析全部」会被 already-ingested 挡掉。
-   */
-  /**
-   * 新建玩家死亡笔记（只建记录，不调 API、不拉数据）。
-   *
-   * 用途：复制了 game-data 之后先建好笔记，再用「同步本地数据」补齐，
-   * 全程零 API 消耗。昵称到 accountId 的解析只查本地库。
-   */
-  @Post('death-note/:nickname/init')
-  async initDeathNote(
-    @Param('nickname') nickname: string,
-  ): Promise<Record<string, any>> {
-    try {
-      const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
-      return this.successResponse(
-        r,
-        `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`,
-      );
-    } catch (e) {
-      // 原来这里 return { success:false } —— HTTP 200 的"失败"，
-      // 前端必须同时判 res.ok 和 body.success。失败就该是失败的状态码。
-      this.fail(
-        HttpStatus.BAD_REQUEST,
-        'INIT_FAILED',
-        (e as Error)?.message ?? String(e),
-      );
-    }
-  }
-
-  @Post('rebuild-sniping')
-  async rebuildSniping(): Promise<Record<string, any>> {
-    const result =
-      (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
-    return this.successResponse(result, '狙击分析重建任务已创建');
-  }
 
   @Get('nicknames')
   async nicknames(
@@ -418,31 +288,6 @@ export class PubgTaskController {
   }
 
   /** 某个 id 的全部昵称（含当前） */
-  @Get('nicknames/:pubgId/history')
-  async nicknameHistory(
-    @Param('pubgId') pubgId: string,
-  ): Promise<Record<string, any>> {
-    const prisma = (this.pubgMatchService as any).prisma;
-    const rows = await prisma.client.nicknameHistory.findMany({
-      where: { pubgId },
-      select: {
-        nickname: true,
-        firstSeenAt: true,
-        lastSeenAt: true,
-        isCurrent: true,
-      },
-      orderBy: [{ isCurrent: 'desc' }, { lastSeenAt: 'desc' }],
-    });
-    return this.successResponse({
-      pubgId,
-      items: rows.map((r) => ({
-        nickname: r.nickname,
-        isCurrent: r.isCurrent === 1 || r.isCurrent === true,
-        firstSeenAt: toIsoString(r.firstSeenAt),
-        lastSeenAt: toIsoString(r.lastSeenAt),
-      })),
-    });
-  }
 
   @Get('latest')
   async getLatestTask(): Promise<Record<string, any>> {
@@ -463,6 +308,7 @@ export class PubgTaskController {
    * 控制台概览：一次拿齐首页要显示的所有数字。
    * 分开查要 5 个请求，管理后台首屏没必要这么碎。
    */
+
   @Get('overview')
   async overview(): Promise<Record<string, any>> {
     const prisma = (this.pubgMatchService as any).prisma;
@@ -556,51 +402,7 @@ export class PubgTaskController {
    * 数据本来就是按 target 隔离的（唯一键 `(targetId, suspectUserId)`），
    * 所以同一个账号在两个玩家的名单里会是两条独立记录、可能档位不同。
    */
-  @Get('player/:nickname/suspects')
-  async playerSuspects(
-    @Param('nickname') nickname: string,
-    @Query('level') level?: string,
-    @Query('limit') limit = '20',
-  ): Promise<Record<string, any>> {
-    const target = await this.snipingService.findTargetByNickname(nickname);
-    if (!target) {
-      return this.successResponse({
-        nickname,
-        targetId: null,
-        items: [],
-        total: 0,
-      });
-    }
-    const prisma = (this.pubgMatchService as any).prisma;
-    const where =
-      level && level !== 'all'
-        ? { targetId: target.id, level }
-        : { targetId: target.id, level: { in: ['alarm', 'watch', 'prelim'] } };
 
-    const [rows, total] = await Promise.all([
-      this.snipingService.board(target.id, {
-        level: level && level !== 'all' ? level : undefined,
-        limit: Math.min(200, Math.max(1, Number(limit) || 20)),
-        sort: 'llr',
-      }),
-      // `board` 返回的是截断后的数组，不能用它的 length 当总数
-      prisma.sniperSuspect.count({ where }),
-    ]);
-
-    return this.successResponse({
-      nickname: target.nickname,
-      targetId: target.id,
-      items: rows,
-      total,
-    });
-  }
-
-  /**
-   * 嫌疑人下钻列表。
-   *
-   * 每行都带 `targetNickname` —— 因为这个列表是**跨 target** 的汇总，
-   * 不标明归属的话，「某个账号为什么是高度可疑」就没有答案。
-   */
   @Get('suspects')
   async listSuspects(
     @Query('level') level?: string,
@@ -665,6 +467,7 @@ export class PubgTaskController {
     });
   }
 
+
   @Get('list')
   async getAllTasks(
     @Query('page') page?: string,
@@ -712,6 +515,7 @@ export class PubgTaskController {
    * **必须注册在 `:taskId` 之前**：Express 按注册顺序匹配，
    * 否则 `/tasks/active` 会被当成 taskId=active 查一次库然后 404。
    */
+
   @Get('active')
   async activeTasks(): Promise<Record<string, any>> {
     const items = await this.taskService.getActiveTasks();
@@ -728,6 +532,7 @@ export class PubgTaskController {
    *   · 业务循环 checkCancelled() → 抛 AbortError
    * 所以「取消成功」= 已受理，不保证这一场立刻中断。
    */
+
   @Post(':taskId/cancel')
   @HttpCode(HttpStatus.OK)
   async cancelTask(
@@ -765,6 +570,7 @@ export class PubgTaskController {
    *
    * POST /api/v1/pubg/tasks/:taskId/pause
    */
+
   @Post(':taskId/pause')
   @HttpCode(HttpStatus.OK)
   async pauseTask(
@@ -798,6 +604,7 @@ export class PubgTaskController {
    *
    * POST /api/v1/pubg/tasks/:taskId/resume
    */
+
   @Post(':taskId/resume')
   @HttpCode(HttpStatus.OK)
   async resumeTask(
@@ -831,6 +638,7 @@ export class PubgTaskController {
    *
    * GET /api/v1/pubg/tasks/types
    */
+
   @Get('types')
   getTaskTypes(): Record<string, any> {
     return this.successResponse({
@@ -845,6 +653,7 @@ export class PubgTaskController {
    *
    * POST /api/v1/pubg/tasks/pause-all  { paused: true | false }
    */
+
   @Post('pause-all')
   @HttpCode(HttpStatus.OK)
   async pauseAll(
@@ -862,6 +671,7 @@ export class PubgTaskController {
    * 获取指定任务状态
    * GET /api/v1/pubg/tasks/:taskId
    */
+
   @Get(':taskId')
   async getTask(@Param('taskId') taskId: string): Promise<Record<string, any>> {
     const task = await this.taskService.getTask(taskId);
@@ -894,319 +704,7 @@ export class PubgTaskController {
    * 获取用户的任务列表
    * GET /api/v1/pubg/tasks/user/:userId
    */
-  @Get('user/:userId')
-  async getUserTasks(
-    @Param('userId') userId: string,
-  ): Promise<Record<string, any>> {
-    validateUserId(userId);
 
-    const tasks = await this.taskService.getTasksByUserId(userId);
-
-    return this.successResponse({ tasks });
-  }
-
-  /**
-   * 获取用户最新任务状态
-   * GET /api/v1/pubg/tasks/user/:userId/latest
-   */
-  @Get('user/:userId/latest')
-  async getUserLatestTask(
-    @Param('userId') userId: string,
-  ): Promise<Record<string, any>> {
-    validateUserId(userId);
-
-    const task = await this.taskService.getLatestTaskByUserId(userId);
-
-    if (!task) {
-      return this.successResponse(
-        { task: null },
-        'No task found for this user',
-      );
-    }
-
-    return this.successResponse({ task });
-  }
-
-  /**
-   * 通过用户昵称获取最新任务状态
-   * GET /api/v1/pubg/tasks/users/nickname/:nickname/task-status
-   */
-  @Get('users/nickname/:nickname/task-status')
-  async getLatestTaskByNickname(
-    @Param('nickname') nickname: string,
-  ): Promise<Record<string, any>> {
-    validateNickname(nickname);
-
-    try {
-      const user = await this.pubgUserService.getUserByNickname(nickname);
-
-      if (!user) {
-        throw new HttpException('User not found', HttpStatus.NOT_FOUND);
-      }
-
-      const task = await this.taskService.getLatestTaskByUserId(user.id);
-
-      if (!task) {
-        return this.successResponse(
-          { task: null },
-          'No task found for this user',
-        );
-      }
-
-      return this.successResponse({ task });
-    } catch (error) {
-      if (error instanceof HttpException) {
-        throw error;
-      }
-      this.logger.error(
-        `Error getting task status for nickname ${nickname}:`,
-        error,
-      );
-      throw new HttpException(
-        'Internal server error',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  // ============================================================
-  // 死亡笔记
-  // ============================================================
-
-  /**
-   * 创建死亡笔记生成任务（仅初次生成）
-   * POST /api/v1/pubg/tasks/death-note/generate/:nickname
-   */
-  @Post('death-note/generate/:nickname')
-  async createDeathNoteGenerateTask(
-    @Param('nickname') nickname: string,
-  ): Promise<Record<string, any>> {
-    validateNickname(nickname);
-
-    let userInfo;
-    try {
-      userInfo = await this.pubgUserService.getUserByNickname(nickname);
-    } catch (error) {
-      if (error.response?.status === 404 || error.message?.includes('404')) {
-        throw new HttpException(
-          `Player "${nickname}" not found in PUBG API`,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-      throw error;
-    }
-
-    await this.throwIfRunning(userInfo.id);
-
-    const generation = await this.pubgDeathNoteService
-      .getDeathNoteGenerationStatus(userInfo.id)
-      .catch(() => null);
-    if (generation?.isGenerated) {
-      this.fail(
-        HttpStatus.CONFLICT,
-        'ALREADY_GENERATED',
-        '该玩家的死亡笔记已生成，请用「增量」或「强制重生成」',
-        { nickname },
-      );
-    }
-
-    const result =
-      (await this.pubgDeathNoteService.requestDeathNoteGenerationByUserId(
-        userInfo.id,
-      )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'Death note generation task created',
-    );
-  }
-
-  /**
-   * 创建死亡笔记增量更新任务
-   * POST /api/v1/pubg/tasks/death-note/incremental/:nickname
-   */
-  @Post('death-note/incremental/:nickname')
-  async createDeathNoteIncrementalTask(
-    @Param('nickname') nickname: string,
-  ): Promise<Record<string, any>> {
-    validateNickname(nickname);
-
-    const userId =
-      await this.pubgDeathNoteService.getUserIdByNickname(nickname);
-
-    if (!userId) {
-      throw new HttpException(
-        `Player "${nickname}" not found in database, please generate death note first`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const hasGeneration =
-      await this.pubgDeathNoteService.hasDeathNoteGeneration(userId);
-
-    if (!hasGeneration) {
-      throw new HttpException(
-        `Death note not yet generated for player "${nickname}", please generate first`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    await this.throwIfRunning(userId);
-
-    const result = (await this.pubgDeathNoteService.incrementalUpdate(
-      userId,
-    )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'Death note incremental update task created',
-    );
-  }
-
-  /**
-   * 创建死亡笔记强制生成任务
-   * 如果用户有正在运行的任务，先终止再开始
-   * POST /api/v1/pubg/tasks/death-note/force-generate/:nickname
-   */
-  @Post('death-note/force-generate/:nickname')
-  async createDeathNoteForceGenerateTask(
-    @Param('nickname') nickname: string,
-  ): Promise<Record<string, any>> {
-    validateNickname(nickname);
-
-    const userId =
-      await this.pubgDeathNoteService.getUserIdByNickname(nickname);
-
-    if (!userId) {
-      throw new HttpException(
-        `Player "${nickname}" not found in database`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const result = (await this.pubgDeathNoteService.forceGenerateDeathNote(
-      userId,
-    )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'Death note force generation task created',
-    );
-  }
-
-  /**
-   * 获取所有死亡笔记列表
-   * GET /api/v1/pubg/tasks/death-note/list
-   */
-  /** 某个玩家的对局列表 + 每场各分析模块的产出（管理端二级页） */
-  @Get('player/:nickname/matches')
-  async playerMatches(
-    @Param('nickname') nickname: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('filter') filter?: string,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-    @Query('team') team?: string,
-    @Query('view') view?: string,
-    @Query('type') type?: string,
-    @Query('wins') wins?: string,
-  ) {
-    const user = await this.pubgUserService
-      .getUserByNickname(nickname)
-      .catch(() => null);
-    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
-
-    const prisma = (this.pubgMatchService as any).prisma;
-    const target = await prisma.sniperTarget.findUnique({
-      where: { userId: user.id },
-      select: { id: true },
-    });
-    const gen = await prisma.deathNoteGeneration.findUnique({
-      where: { userId: user.id },
-    });
-
-    const p = Math.max(Number(page) || 1, 1);
-    const l = Math.min(Number(limit) || 30, 100);
-    const { rows, total, counts, facets } =
-      await this.userMatchService.listMatchesWithModules(
-        user.id,
-        target?.id ?? null,
-        p,
-        l,
-        filter || 'all',
-        {
-          from: from || undefined,
-          to: to || undefined,
-          team: team || undefined,
-          view: view || undefined,
-          type: type || undefined,
-          onlyWins: wins === '1',
-        },
-      );
-
-    return this.successResponse({
-      nickname: user.name,
-      userId: user.id,
-      // 统一列表/分页字段
-      items: rows,
-      page: p,
-      pageSize: l,
-      total,
-      totalPages: Math.ceil(total / l) || 0,
-      facets,
-      hasSnipingTarget: !!target,
-      isGenerated: !!gen?.isGenerated,
-      counts: counts || {},
-    });
-  }
-
-  /** 删除某个玩家的死亡笔记（共享的比赛与狙击数据保留） */
-  @Delete('death-note/:nickname')
-  async deleteDeathNote(@Param('nickname') nickname: string) {
-    const user = await this.pubgUserService
-      .getUserByNickname(nickname)
-      .catch(() => null);
-    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
-    const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);
-    return this.successResponse({ ...result, nickname });
-  }
-
-  @Get('death-note/list')
-  async getDeathNoteList(): Promise<Record<string, any>> {
-    const deathNotes = await this.pubgDeathNoteService.getAllDeathNotes();
-    // 统一列表字段名 items（原 data）
-    return this.successResponse({
-      items: deathNotes,
-      total: deathNotes.length,
-    });
-  }
-
-  // ============================================================
-  // 本地数据同步
-  // ============================================================
-
-  /**
-   * 创建本地比赛数据同步任务
-   * 读取本地 game-data，同步 match、userMatch、killEvent 到数据库
-   * POST /api/v1/pubg/tasks/sync-local-matches
-   */
-  @Post('sync-local-matches')
-  async createSyncLocalMatchesTask(
-    @Body() body?: { userIds?: string[] },
-  ): Promise<Record<string, any>> {
-    const userIds = Array.isArray(body?.userIds)
-      ? body.userIds.filter(Boolean)
-      : undefined;
-    const result = (await this.pubgMatchService.syncLocalMatches(
-      userIds?.length ? userIds : undefined,
-    )) as unknown as AsyncTaskResult;
-
-    const msg = userIds?.length
-      ? `已开始同步 ${userIds.length} 个玩家的本地数据`
-      : '本地数据同步任务已创建';
-    return this.taskCreatedResponse(result.taskId, msg);
-  }
 }
 
 /**
@@ -1223,3 +721,4 @@ function toIsoString(v: any): string | null {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+

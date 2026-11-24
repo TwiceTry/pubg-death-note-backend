@@ -9,6 +9,8 @@ import { PubgSharedModule } from './pubg-shared.module';
 import { PubgMatchModule } from './match/pubg-match.module';
 import { PubgDeathNoteModule } from './death-note/pubg-death-note.module';
 import { PubgTaskController } from './task/pubg-task.controller';
+import { PubgTaskActionController } from './task/pubg-task-action.controller';
+import { PubgTaskDataController } from './task/pubg-task-data.controller';
 
 /**
  * PUBG 业务域的**组合根**。
@@ -56,7 +58,16 @@ import { PubgTaskController } from './task/pubg-task.controller';
     AnalysisModule,
     TaskModule,
   ],
-  controllers: [PubgTaskController, LogViewerController],
+  // ⚠️ 注册顺序有语义：`PubgTaskController` 里有 `@Get(':taskId')`（单段通配），
+  // 会匹配任何单段路径。所以它必须排在所有含静态单段路由的 controller 之后 ——
+  // 现在单段路由都在 PubgTaskController 内部（靠源码顺序保证），
+  // 另外两个 controller 只挂多段路径，放前面即可。
+  controllers: [
+    PubgTaskActionController,
+    PubgTaskDataController,
+    PubgTaskController,
+    LogViewerController,
+  ],
   // 刻意**不导出任何东西**。
   //
   // 改造前这里 exports 11 个 service，任何模块都能注入任何东西。
