@@ -14,7 +14,7 @@
 
 ```
 引擎      SQLite 3（单文件 prisma/dev.db）
-ORM       Prisma 5.22
+ORM       Prisma 7.10（better-sqlite3 adapter）
 时间戳    统一存整数毫秒（Prisma DateTime → SQLite INTEGER），全部 UTC
 ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement 或 cuid
 ```

@@ -11,7 +11,7 @@
 | # | 图 | 回答什么问题 |
 |---|---|---|
 | 1 | [部署与进程](#1-部署与进程) | 有几个进程？谁和谁抢线程？ |
-| 2 | [请求分层](#2-请求分层) | 一次请求经过哪些层？ |
+| 2 | [请求分层](#2-请求分层) | 一次请求经过哪些层？谁在干活？ |
 | 3 | [任务系统时序](#3-任务系统生产者-消费者时序) | 点一个按钮后发生了什么？ |
 | 4 | [任务状态机](#4-任务状态机) | 任务可能处于哪些状态？怎么流转？ |
 | 5 | [并发闸门](#5-并发闸门) | 为什么点了三个任务只有一个在跑？ |
@@ -75,41 +75,71 @@ flowchart TB
 flowchart LR
     FE["Vue 3 + Vite"] --> GW["/api/v1"]
 
-    GW --> C1["pubg-task.controller<br/><i>32 个接口</i>"]
-    GW --> C2["api-monitor.controller<br/><i>7 个</i>"]
-    GW --> C3["death-note.controller<br/><i>7 个 · 客户端查询</i>"]
-    GW --> C4["sniping.controller<br/><i>11 个</i>"]
+    GW --> C1["pubg-task.controller<br/><i>状态 13</i>"]
+    GW --> C2["pubg-task-action.controller<br/><i>触发 11</i>"]
+    GW --> C3["pubg-task-data.controller<br/><i>查询 8</i>"]
+    GW --> C4["api-monitor.controller<br/><i>7</i>"]
+    GW --> C5["death-note.controller<br/><i>7 · 客户端</i>"]
+    GW --> C6["sniping.controller<br/><i>11</i>"]
 
-    C1 --> D1["PubgMatchService"]
-    C1 --> D2["PubgDeathNoteService"]
-    C1 --> D3["TaskService<br/>TaskRunner / TaskScheduler"]
-    C2 --> D4["PubgApiService"]
-    C3 --> D5["DeathNoteService"]
-    C4 --> D6["SnipingService"]
+    C1 --> S1["TaskService<br/>TaskRunner / TaskScheduler"]
+    C2 --> S2["MatchTaskService<br/><i>批量：同步/重解析/重建</i>"]
+    C2 --> S3["PubgDeathNoteService"]
+    C3 --> S4["MatchQueryService"]
+    C3 --> S5["PubgUserService"]
+    C4 --> S6["PubgApiService"]
+    C5 --> S7["DeathNoteService"]
+    C6 --> S8["SnipingService<br/><i>facade</i>"]
 
-    D1 --> W["TelemetryReaderService"]
+    S2 --> S9["MatchIngestService"]
+    S9 --> S10["MatchPathService"]
+    S9 --> W["TelemetryReaderService"]
     W -.->|"postMessage"| WK["worker 线程<br/>解压 + JSON.parse"]
-    D1 --> AR["AnalysisRunner<br/>→ sniping.analyzer"]
+    S9 --> AR["AnalysisRunner<br/>→ sniping.analyzer"]
 
-    D1 --> P["PrismaService"]
-    D2 --> P
-    D3 --> P
-    D4 --> P
-    D5 --> P
-    D6 --> P
+    S1 --> P["PrismaService"]
+    S2 --> P
+    S3 --> P
+    S4 --> P
+    S6 --> P
+    S7 --> P
+    S8 --> P
     P --> DB[("SQLite")]
+
+    style S8 fill:#f5f5f5
+    style S9 fill:#e8f4ff
 ```
 
 **读法**：controller 只做参数校验和响应包装，业务全在 service。
 
-`pubg` 域名下有 11 个 service，但**不是一坨** —— 它们按依赖方向拆成四个子模块：
+`PubgMatchService` 和 `SnipingService` 现在是**纯 facade**（230 / 460 行），
+真正干活的是它们背后的四个和三个服务：
 
 ```
-PubgApiModule  ←  PubgSharedModule  ←  PubgMatchModule  ←  PubgDeathNoteModule
-（调外部 API）   （玩家/生成记录）    （比赛入库/重解析）   （生成编排）
+pubg-match.service  ──转发──┬─ match-ingest.service   读取 + 入库 + 分析触发
+                            ├─ match-task.service     批量任务
+                            ├─ match-query.service    本地统计
+                            └─ match-path.service     路径与文件
+
+sniping.service     ──转发──┬─ sniping-ingest.service     写入 + detectors
+                            ├─ sniping-query.service      榜单 / 下钻
+                            └─ sniping-match-view.service 按场视角
 ```
 
-`PubgModule` 只是组合根，不导出任何东西；外部模块要什么就显式 import 哪个子模块。
+拆开的理由见 `architecture.md` §2.1 和 §2.2 —— 简单说是**状态归属不同**：
+`detectors` 那 238MB 的算法状态只能有一份，而三类查询缓存可以各自独立。
+
+**为什么 `pubg-task` 有三个 controller**
+
+不是按业务分的，是**按「会不会被 `@Get(':taskId')` 吃掉」**：
+
+```
+状态 controller    list / active / types / latest / overview
+                   suspects / local-matches / nicknames  +  :taskId
+                   ↑ 9 个单段路由必须和 :taskId 同文件，靠源码顺序保证命中
+触发 controller    全部多段（reparse/*、death-note/*、sync-local-matches）
+查询 controller    全部多段（player/:nickname/matches、user/:userId 等）
+```
 
 **注意 `death-note.controller` 和 `PubgDeathNoteService` 是两回事**：
 
@@ -414,12 +444,13 @@ SniperTarget（被分析的目标 = 生成死亡笔记的玩家）
 
 见[图 1](#1-部署与进程)。任何任务里的同步重活都会阻塞页面请求。
 
-现状：任务循环每处理一个工作项就 `setImmediate` 让出，把「最长阻塞」从
-「连续几十分钟」降到「单个工作项」（约 375ms，其中 300ms 是 `JSON.parse`）。
+现状：`JSON.parse` 已经挪进 worker 线程（见[图 1](#1-部署与进程)），
+主线程不再被它阻塞 —— 实测单场 1006ms 里最长阻塞 **10ms**，累计 45ms（4.5%）。
+把 30MB 数组传回主线程的结构化克隆也是分片进行的，不阻塞。
 
-**单场内部的 300ms 无法切分** —— 试过 worker_thread，实测更糟：
-30MB 数组的结构化克隆反序列化在主线程也是同步的，比直接 `JSON.parse` 还慢
-（396ms → 480ms）。
+**剩下的同步重活搬不动**：分析管线（`computeCoAliveSpec` 32ms + detector 更新）
+和 SQLite 写入。前者依赖跨场累积的 detector 状态（238MB），搬进 worker
+要么复制两份内存翻倍，要么做一套状态同步 —— 实测收益 82ms/场，不值。
 
 ### ② 任务与进程同生共死
 

@@ -1114,51 +1114,93 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 接口索引
 
-共 34 个，全部需要 `x-admin-token`（🔒）。
+共 **45 个**，全部需要 `x-admin-token`（🔒）。
 
+> 数量按 controller 统计：`pubg/tasks` 32（状态 13 + 触发 11 + 数据 8）、
+> `pubg/api` 7、`pubg/admin/logs` 2、`admin/scheduled` 4。
+>
+> 早先这里写「34 个」并漏了 7 条（`suspects`、`:taskId/pause`、`:taskId/resume`、
+> `types`、`pause-all`、`kill-events/reparse`、`player/:nickname/suspects`），
+> 因为文档是按业务手写的，而路由分散在几个 controller 里 —— 现在按代码重新对齐。
+
+### 任务状态（13）
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/pubg/tasks/overview` | 管理端 KPI |
-| GET | `/pubg/tasks/death-note/list` | 死亡笔记列表 |
-| POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家 |
-| POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成 |
-| POST | `/pubg/tasks/death-note/incremental/:nickname` | 增量更新 |
-| POST | `/pubg/tasks/death-note/force-generate/:nickname` | 强制重生成 |
-| DELETE | `/pubg/tasks/death-note/:nickname` | 删除玩家 |
-| POST | `/pubg/tasks/sync-local-matches` | 同步本地数据 |
-| POST | `/pubg/tasks/rebuild-sniping` | 重建狙击分析 |
-| POST | `/pubg/tasks/telemetry/reparse/match/:matchId` | 重解析单场 |
-| POST | `/pubg/tasks/reparse/user/:userId` | 重解析玩家 |
-| POST | `/pubg/tasks/reparse/all` | 全局重解析 |
-| GET | `/pubg/tasks/local-matches` | 本地数据总览 |
-| GET | `/pubg/tasks/local-matches/:date` | 某天明细 |
-| GET | `/pubg/tasks/nicknames` | 名册分页 |
-| GET | `/pubg/tasks/nicknames/:pubgId/history` | 昵称历史 |
-| GET | `/pubg/tasks/list` | 任务列表 |
+| GET | `/pubg/tasks/list` | 任务列表（分页 / 筛选） |
 | GET | `/pubg/tasks/active` | 进行中任务（任务中心） |
-| POST | `/pubg/tasks/:taskId/cancel` | 取消任务 |
 | GET | `/pubg/tasks/latest` | 最新任务 |
-| GET | `/pubg/tasks/:taskId` | 单个任务 |
+| GET | `/pubg/tasks/:taskId` | 单个任务详情 |
+| GET | `/pubg/tasks/types` | 任务类型清单（含各池占用） |
+| POST | `/pubg/tasks/:taskId/cancel` | 取消任务 |
+| POST | `/pubg/tasks/:taskId/pause` | 暂停任务 |
+| POST | `/pubg/tasks/:taskId/resume` | 继续任务 |
+| POST | `/pubg/tasks/pause-all` | 全部暂停 |
+| GET | `/pubg/tasks/overview` | 管理端 KPI |
+| GET | `/pubg/tasks/suspects` | 嫌疑人下钻（跨 target） |
+| GET | `/pubg/tasks/local-matches` | 本地数据总览 |
+| GET | `/pubg/tasks/nicknames` | 名册分页 |
+
+> ⚠️ 这 13 个里有 9 个是**单段路径**，和 `@Get(':taskId')` 在同一个 controller 里，
+> 靠源码顺序保证静态路由先命中。它们不能随便挪到别的 controller ——
+> 详见 `architecture.md` §2.1。
+
+### 任务触发（11）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | `/pubg/tasks/sync-local-matches` | 同步本地数据 |
+| POST | `/pubg/tasks/reparse/all` | 全局重解析 |
+| POST | `/pubg/tasks/reparse/user/:userId` | 重解析某玩家全部对局 |
+| POST | `/pubg/tasks/telemetry/reparse/match/:matchId` | 重解析单场遥测 |
+| POST | `/pubg/tasks/kill-events/reparse` | 只重算击杀事件（不跑分析） |
+| POST | `/pubg/tasks/rebuild-sniping` | 重建狙击分析 |
+| POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家（不拉数据） |
+| POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成（走 API 拉取） |
+| POST | `/pubg/tasks/death-note/incremental/:nickname` | 增量更新 |
+| POST | `/pubg/tasks/death-note/force-generate/:nickname` | 强制重新生成 |
+| DELETE | `/pubg/tasks/death-note/:nickname` | 删除玩家 |
+
+### 任务数据查询（8）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/pubg/tasks/local-matches/:date` | 某天明细 |
+| GET | `/pubg/tasks/nicknames/:pubgId/history` | 昵称历史 |
+| GET | `/pubg/tasks/death-note/list` | 死亡笔记列表 |
+| GET | `/pubg/tasks/player/:nickname/matches` | 玩家对局列表 |
+| GET | `/pubg/tasks/player/:nickname/suspects` | 单个玩家的嫌疑人名单 |
 | GET | `/pubg/tasks/user/:userId` | 用户任务 |
 | GET | `/pubg/tasks/user/:userId/latest` | 用户最新任务 |
 | GET | `/pubg/tasks/users/nickname/:nickname/task-status` | 按昵称查任务 |
-| GET | `/pubg/tasks/player/:nickname/matches` | 玩家对局列表 |
+
+### 定时任务（4）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
 | GET | `/admin/scheduled/tasks` | 定时配置 |
 | PUT | `/admin/scheduled/tasks/:type` | 更新配置 |
 | POST | `/admin/scheduled/tasks/:type/run` | 立即执行 |
 | POST | `/admin/scheduled/daily-incremental/run` | 执行日增量 |
+
+### API 监控（7）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
 | GET | `/pubg/api/keys` | Key 状态 |
 | POST | `/pubg/api/keys` | 添加 Key |
 | PATCH | `/pubg/api/keys/:id` | 启用 / 停用 |
 | DELETE | `/pubg/api/keys/:id` | 删除 Key |
+| GET | `/pubg/api/stats` | 端点统计 |
 | GET | `/pubg/api/requests` | 请求明细 |
 | GET | `/pubg/api/memory` | 内存诊断 |
-| GET | `/pubg/api/stats` | 端点统计 |
+
+### 日志（2）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
 | GET | `/pubg/admin/logs/channels` | 日志频道 |
 | GET | `/pubg/admin/logs/read` | 读取日志 |
-
----
 
 ## 附录 · 枚举值
 

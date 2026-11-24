@@ -20,12 +20,12 @@
 ## 0. 概览
 
 ```
-NestJS 10          HTTP 层 + 依赖注入
-Prisma 5           ORM（SQLite，单文件 prisma/dev.db）
-TypeScript         strict 模式
+NestJS 11          HTTP 层 + 依赖注入
+Prisma 7           ORM（SQLite + better-sqlite3 adapter，单文件 prisma/dev.db）
+TypeScript 5.9     strict 模式
 ```
 
-**规模**：`src/` 共 16,260 行 TS，其中 `sniping/core` 的算法占 2,936 行。
+**规模**：`src/` 共 **24,231 行 TS / 95 个文件**，其中 `sniping/core` 的算法占 3,265 行（8 个文件）。
 
 ```
 src/
@@ -35,9 +35,9 @@ src/
 ├── common/              横切：缓存、日志、鉴权、校验、工具
 ├── prisma/              PrismaService（含 rawQuery / rawExecute 封装）
 ├── task/                异步任务状态机
-├── pubg/                PUBG 数据域（按域分包，见 §2.1）
+├── pubg/                PUBG 数据域（6 个子包，见 §2.1）
 ├── death-note/          死亡笔记查询与对外接口
-├── sniping/             狙击分析（含 core/ 算法 2,936 行）
+├── sniping/             狙击分析（4 个服务 + core/ 算法 3,265 行）
 ├── analysis/            分析管线调度（每场 × 分析器）
 ├── scheduled-task/      定时任务（cron）
 └── game-data-i18n/      游戏字典（地图/武器/模式）
@@ -45,18 +45,19 @@ src/
 
 **各模块规模**（实测行数）
 
-| 模块 | 行数 | 说明 |
-|---|---:|---|
-| `pubg` | 8,935 | 数据域，25 个文件（拆成 6 个子包，见 §2.1） |
-| `sniping` | 6,293 | 含 core 算法 |
-| `task` | 2,529 | 任务状态机 + 遥测 worker |
-| `death-note` | 1,385 | 查询与对外接口 |
-| `scheduled-task` | 1,136 | cron 驱动 |
-| `common` | 1,643 | 缓存、日志、鉴权、工具 |
-| `analysis` | 381 | 管线调度 |
-| `prisma` | 302 | ORM 封装 |
-| `game-data-i18n` | 58 | 游戏字典 |
-| `config` | 48 | 环境变量校验 |
+| 模块 | 文件 | 行数 | 说明 |
+|---|---:|---:|---|
+| `pubg` | 31 | 9,668 | 数据域，6 个子包（见 §2.1） |
+| `sniping` | 15 | 6,829 | 4 个服务 + core 算法 3,265 |
+| `task` | 12 | 2,529 | 任务状态机 + 遥测 worker |
+| `common` | 16 | 1,643 | 缓存、日志、鉴权、工具 |
+| `death-note` | 4 | 1,348 | 查询与对外接口 |
+| `scheduled-task` | 3 | 1,136 | cron 驱动 |
+| `analysis` | 4 | 381 | 管线调度 |
+| `prisma` | 2 | 302 | ORM 封装 |
+| `config` | 1 | 65 | 环境变量校验 |
+| `game-data-i18n` | 2 | 58 | 游戏字典 |
+| **合计** | **95** | **24,231** | |
 
 ### 0.1 模块依赖树
 
@@ -73,7 +74,7 @@ AppModule
 │     ├── PubgSharedModule     跨域共用（玩家 / 生成记录）
 │     ├── PubgMatchModule      比赛入库 / 重解析 / 击杀 / 对局
 │     ├── PubgDeathNoteModule  死亡笔记生成编排（最上层）
-│     └── controllers: PubgMatch / PubgTask / ApiMonitor / LogViewer
+│     └── controllers: PubgMatch / PubgTask ×3（状态·触发·数据）/ ApiMonitor / LogViewer
 └── ScheduledTaskModule    cron 驱动
       └── imports: PubgDeathNoteModule, PubgApiModule, TaskModule
 ```
@@ -395,7 +396,7 @@ new Date()         → GMT+0000
 
 ## 2. 模块详解
 
-### 2.1 PubgModule — 数据域（25 文件 / 8,935 行）
+### 2.1 PubgModule — 数据域（31 文件 / 9,668 行）
 
 改造前是一个模块装 11 个 service + 4 个 controller，`exports` 把这 11 个
 **全部**导出 —— 等于没有边界，任何模块都能注入任何 service。
@@ -406,13 +407,14 @@ new Date()         → GMT+0000
 src/pubg/
 ├── pubg.module.ts          组合根：只注册 controller，不导出任何东西
 ├── pubg-shared.module.ts   跨域共用（PubgUserService + DeathNoteGenerationService）
+├── pubg.constants.ts       常量
 ├── telemetry.types.ts      遥测事件结构
-├── api-client/    7 文件  1,979 行   外部 API 客户端
-├── match/         7 文件  3,629 行   比赛入库 / 重解析 / 击杀 / 对局 / 赛季
+├── api-client/    7 文件  1,964 行   外部 API 客户端
+├── match/        10 文件  4,026 行   比赛域（6 个服务 + module + 类型）
 ├── user/          1 文件    252 行   玩家查询
-├── death-note/    4 文件  1,318 行   死亡笔记生成编排
+├── death-note/    4 文件  1,288 行   死亡笔记生成编排
 ├── shared/        1 文件    246 行   生成记录（被上面两个域共用）
-└── task/          1 文件  1,225 行   任务 HTTP 入口（PubgTaskController）
+└── task/          4 文件  1,595 行   任务 HTTP 入口（3 个 controller + 共享类型）
 ```
 
 **依赖严格单向，没有 `forwardRef`**：
@@ -458,7 +460,11 @@ app.module         → PubgModule（路由）+ Shared + DeathNote（给 AppBoots
 | | `api-client/api-key-pool` | 多 key 轮换。某 key 429 后进 cooldown，其它 key 继续 |
 | | `api-client/api-stats.service` | 请求统计（内存累加 + 定期落库） |
 | | `api-client/api-request-detail.service` | 最近 500 条明细（环形缓冲） |
-| **比赛** | `match/pubg-match.service` | 读 `game-data/match-data/*.json` 入库、重解析 |
+| **比赛·写入** | `match/match-ingest.service` | 读取原始数据 → 入库 → 触发分析（574 行） |
+| | `match/match-task.service` | 批量任务：sync / reparse* / rebuild（1,052 行） |
+| **比赛·读取** | `match/match-query.service` | 本地文件统计与明细（271 行） |
+| | `match/match-path.service` | 路径解析与文件读写（278 行） |
+| **比赛·其他** | `match/pubg-match.service` | **纯 facade**，230 行，转发到上面四个 |
 | | `match/kill-event.service` | 击杀事件查询、按场/按天聚合 |
 | | `match/user-match.service` | 玩家 × 对局关联 |
 | | `match/pubg-season.service` | 赛季 id（一个月刷一次） |
@@ -482,34 +488,66 @@ api_keys 表（管理端添加）
 池子用 **`keyId` 而不是数组下标** 标识 key：删掉中间一个时后面的 index
 会全部错位，前端拿旧 index 去停用会改错人。
 
-**Controller 划分**（3 个，路由前缀不变）
+**Controller 划分**（5 个，路由前缀不变）
 
 ```
-PubgTaskController     /pubg/tasks/*       任务、玩家、名册、同步（32 个接口）
-ApiMonitorController   /pubg/api/*         key 池、统计、明细（7 个）
-LogViewerController    /pubg/admin/logs/*  日志频道与读取（2 个）
+PubgTaskController         /pubg/tasks/*   任务状态：列表/详情/取消/暂停（13 个接口）
+PubgTaskActionController   /pubg/tasks/*   触发型：重解析/同步/生成（11 个）
+PubgTaskDataController     /pubg/tasks/*   查询：玩家/场次/嫌疑人（8 个）
+ApiMonitorController       /pubg/api/*     key 池、统计、明细（7 个）
+LogViewerController        /pubg/admin/logs/*  日志频道与读取（2 个）
 ```
 
-> 原来的 `PubgMatchController` 是 12 行空壳（0 路由、注入的 service 都没用），
-> 已删除。
+`PubgTaskController` 拆成三个不是按业务分的，而是**按「会不会被 `:taskId` 吃掉」**：
+
+```ts
+@Get('list')      @Get('active')   @Get('types')
+@Get('latest')    @Get('overview') @Get('suspects')
+@Get('local-matches')  @Get('nicknames')
+@Get(':taskId')   ← 通配单段，会匹配上面所有
+```
+
+9 个单段路由**必须**和 `:taskId` 留在同一个 controller，靠源码顺序保证命中。
+另外两个 controller 只挂多段路径，不受影响。
+
+> ⚠️ module 的 `controllers` 数组里 `PubgTaskController` **必须排最后**。
+> 调整顺序会让 `GET /tasks/list` 落到 `:taskId` 分支（返回 500 而不是 404）。
 >
-> ⚠️ `PubgTaskController` 里 `@Get(':taskId')` 会匹配任何单段路径，
-> 现在靠「`list` / `types` / `overview` 在源码里排在它前面」保证匹配顺序。
-> **拆成多个 controller 时必须重排 module 的 `controllers` 数组**，
-> 否则 `GET /tasks/list` 会落到 `:taskId` 分支。
+> 原来的 `PubgMatchController` 是 12 行空壳（0 路由、注入的 service 都没用），已删除。
 
-### 2.2 SnipingModule — 狙击分析（3 文件 + core 2,936 行）
+### 2.2 SnipingModule — 狙击分析（4 个服务 + core 3,265 行）
+
+`sniping.service.ts` 原来是 2518 行的单文件（30 个 public 方法），现在拆成四个：
+
+| 文件 | 行数 | 职责 | 持有状态 |
+|---|---:|---|---|
+| `sniping.service.ts` | 460 | **facade** + 运维（memoryStats / 诊断） | — |
+| `sniping-ingest.service.ts` | 944 | 写入：`ingestMatch` / `persist` / detector 生命周期 | `detectors`（238MB） |
+| `sniping-match-view.service.ts` | 894 | 按场视角：**这一场谁在盯我** | `matchCache` / `alarmCache` |
+| `sniping-query.service.ts` | 743 | 读：**谁可疑**（榜单 / 下钻 / 证据 / 档位） | `rangeCache` |
+
+依赖单向：
 
 ```
-sniping.controller   11 个接口（status / board / matches / suspect / evidence…）
-sniping.service      业务层：榜单、证据、时间段查询、昵称落库
-core/                算法本体
-  online.ts      1,227 行   在线检测器：LLR 累积、档位判定、状态快照
-  coalive.ts       454 行   共处时段计算（100 米内同场多久）
-  telemetry-stream 404 行   遥测流解析（从原始 JSON 提取信号）
-  types.ts         277 行   信号与状态类型
-  sprt.ts          222 行   SPRT（序贯概率比检验）
-  maxstat.ts       143 行   滑动窗口极值
+SnipingIngest（独占 detectors，只能有一份）
+      ↑
+SnipingQuery → SnipingMatchView
+      ↑
+SnipingService（facade，controller 只认它）
+```
+
+**为什么 `detectors` 只能有一份**：每个 `OnlineDetector` 持有该 target 的
+完整算法状态（几十万嫌疑人，解压后实测 238MB）。两份就内存翻倍，
+所以只能由 Ingest 独占，其他服务要用数据必须走方法调用。
+
+```
+core/                 算法本体（8 文件 / 3,265 行）
+  online.ts      1,418 行   在线检测器：LLR 累积、档位判定、状态快照
+  coalive.ts       541 行   共处时段计算（100 米内同场多久）
+  telemetry-stream 417 行   遥测流解析（从原始 JSON 提取信号）
+  types.ts         284 行   信号与状态类型
+  sprt.ts          226 行   SPRT（序贯概率比检验）
+  maxstat.ts       170 行   滑动窗口极值
   constants.ts     123 行   阈值、先验
   interfaces.ts     86 行   对外接口
 ```
@@ -616,13 +654,13 @@ scopeType 三层（`all` / `category` / `selected`）。
 ### 3.2 同步本地数据（`POST /pubg/tasks/sync-local-matches`）
 
 ```
-1. 扫描 game-data/match-data/ 得到 matchId 列表（约 3,917 个）
+1. 扫描 game-data/match-data/ 得到 matchId 列表（约 3,741 个）
         ↓
 2. 过滤掉「已经同步过」的场次
    · 全局模式：库里已有 Match + KillEvent 且关联用户都分析过
    · 限定玩家：只跳到「这些玩家在该场都有 userMatch」的
         ↓
-3. 逐场处理（约 100 场/分钟）
+3. 逐场处理（实测 1 场/秒 ≈ 60 场/分钟，单场 1.0s：读取 0.64s + 入库分析 0.35s）
    · 读 match JSON → upsert Match
    · 逐条写 KillEvent（有唯一约束兜底，重复同步不会产生脏数据）
    · 若指定了 userIds：建 userMatch → 跑分析管线
