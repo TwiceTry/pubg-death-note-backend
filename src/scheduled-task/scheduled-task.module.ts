@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ScheduledTaskService } from './scheduled-task.service';
 import { ScheduledTaskController } from './scheduled-task.controller';
-import { PubgDeathNoteModule } from '../pubg/death-note/pubg-death-note.module';
-import { PubgApiModule } from '../pubg/api-client/pubg-api.module';
+import { PubgDeathNoteModule } from '../death-note/generation/generation.module';
+import { PubgApiModule } from '../api-client/api-client.module';
 import { TaskModule } from '../task/task.module';
 
 @Module({

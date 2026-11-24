@@ -11,7 +11,7 @@ import { dirname, join } from 'path';
 import * as v8 from 'v8';
 import * as vm from 'vm';
 import { PrismaService } from '../prisma/prisma.service';
-import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
+import { refreshCurrentNicknameOps } from '../user/nickname-history.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot } from './core/online';
 import {

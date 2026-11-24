@@ -3,11 +3,11 @@ import { CronJob } from 'cron';
 import { PrismaService } from '../prisma/prisma.service';
 import { safeJsonStringArray } from '../common/safe-json';
 import { TaskService } from '../task/task.service';
-import { PubgDeathNoteService } from '../pubg/death-note/pubg-death-note.service';
+import { PubgDeathNoteService } from '../death-note/generation/generation.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { PubgApiService } from '../pubg/api-client/pubg-api.service';
+import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
-import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
+import { refreshCurrentNicknameOps } from '../user/nickname-history.util';
 
 /**
  * 单个用户的增量上限。超过就取消该任务继续下一个。

@@ -174,7 +174,7 @@ const { SnipingMatchViewService } = require(path.join(ROOT, 'dist/sniping/snipin
 const { SnipingQueryService } = require(path.join(ROOT, 'dist/sniping/sniping-query.service.js'));
 const { SnipingIngestService } = require(path.join(ROOT, 'dist/sniping/sniping-ingest.service.js'));
 const { TimeUtil } = require(path.join(ROOT, 'dist/common/time.util.js'));
-const { readTelemetryFile } = require(path.join(ROOT, 'dist/common/telemetry-io.js'));
+const { readTelemetryFile } = require(path.join(ROOT, 'dist/telemetry/io.js'));
 
 const TELEMETRY_BASE = path.join(ROOT, 'game-data/telemetry-data');
 

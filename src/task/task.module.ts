@@ -3,8 +3,8 @@ import { TaskService } from './task.service';
 import { TaskRunner } from './task-runner.service';
 import { TaskScheduler } from './task-scheduler.service';
 import { TaskRegistry } from './task.registry';
-import { TelemetryWorkerPool } from './telemetry-worker-pool.service';
-import { TelemetryReaderService } from './telemetry-reader.service';
+import { TelemetryWorkerPool } from '../telemetry/worker-pool.service';
+import { TelemetryReaderService } from '../telemetry/reader.service';
 import { PrismaModule } from '../prisma/prisma.module';
 
 /**

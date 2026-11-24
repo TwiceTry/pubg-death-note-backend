@@ -2,15 +2,16 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { envSchema } from './config/env.validation';
 import { PrismaModule } from './prisma/prisma.module';
-import { DeathNoteModule } from './death-note/death-note.module';
-import { PubgModule } from './pubg/pubg.module';
-import { PubgSharedModule } from './pubg/pubg-shared.module';
-import { PubgDeathNoteModule } from './pubg/death-note/pubg-death-note.module';
+import { DeathNoteModule } from './death-note/query/query.module';
+import { PubgModule } from './admin/admin.module';
+import { UserModule } from './user/user.module';
+import { DeathNoteRecordModule } from './death-note/generation/record.module';
+import { PubgDeathNoteModule } from './death-note/generation/generation.module';
 import { LoggerModule } from './common/logger.module';
 import { TimeModule } from './common/time.module';
 import { ScheduledTaskModule } from './scheduled-task/scheduled-task.module';
 import { TaskModule } from './task/task.module';
-import { AppBootstrapService } from './common/app-bootstrap.service';
+import { AppBootstrapService } from './bootstrap/app-bootstrap.service';
 
 @Module({
   imports: [
@@ -30,7 +31,8 @@ import { AppBootstrapService } from './common/app-bootstrap.service';
     // PubgModule 只负责注册 controllers；
     // AppBootstrapService 需要的 service 显式从子模块拿
     PubgModule,
-    PubgSharedModule,
+    UserModule,
+    DeathNoteRecordModule,
     PubgDeathNoteModule,
     ScheduledTaskModule,
   ],
