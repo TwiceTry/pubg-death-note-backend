@@ -469,7 +469,6 @@ private readonly userService: UserService,
 private readonly userMatchService: UserMatchService,
 private readonly taskService: TaskService,
 private readonly snipingService: SnipingService,
-private readonly taskRegistry: TaskRegistry,
 private readonly scheduler: TaskScheduler,
 private readonly taskRunner: TaskRunner,
 private readonly logger: DualOutputLoggerService,
@@ -639,7 +638,7 @@ analyzers/sniping.analyzer.ts   目前唯一的分析器
 | 组件 | 职责 |
 |---|---|
 | `TaskService` | 任务的增删查、状态流转、进度写入 |
-| `TaskRegistry` | 任务类型能力声明（label / resource / chunked / 参数） |
+| `TASK_META`（task.meta.ts） | 任务类型元信息（label / hint / resource）—— 唯一来源 |
 | `TaskRunner` | 工作项队列执行器（入队 → 逐条消费 → 进度） |
 | `TaskScheduler` | 并发闸门，按 `cpu`/`db`/`io` 分池（1 / 1 / 3） |
 

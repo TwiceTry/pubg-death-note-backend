@@ -112,8 +112,8 @@ running ──暂停──> running + paused=true ──继续──> running + 
 `cpu` 限 1 是整套机制里最重要的一条：**无论用户点多少个按钮，
 同一时刻只有一个重活在跑**。
 
-闸门挂在 `@ExecutableTask` 装饰器里（`src/task/task.resources.ts` 是静态映射表，
-装饰器拿不到 Nest 容器）。**池满时任务停在 `pending` 等** —— 这就是「排队」语义，
+闸门挂在 `@ExecutableTask` 装饰器里（`src/task/task.meta.ts` 的 `resourceOf()` 是普通函数，
+装饰器拿不到 Nest 容器，所以不能做成 service 方法）。**池满时任务停在 `pending` 等** —— 这就是「排队」语义，
 比「拒绝请求」友好，比「硬跑」安全。
 
 ### 2.4 队列执行（TaskRunner）
