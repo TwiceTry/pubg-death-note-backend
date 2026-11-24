@@ -407,8 +407,15 @@ export class TaskActionController {
 
   @Delete('death-note/:nickname')
   async deleteDeathNote(@Param('nickname') nickname: string) {
+    // localOnly：删除是本地的管理操作，只认本地记录。
+    //
+    // 不加这个参数时，`getUserByNickname` 在本地查不到会去调 PUBG API，
+    // 而对一个不存在的昵称要等 ~18 秒（重试 3 次）才返回 404 ——
+    // 实测「删一个不存在的玩家」这条路由直接超时。
+    //
+    // 语义上也该如此：删的是本地的分析结果，不是 PUBG 的账号。
     const user = await this.pubgUserService
-      .getUserByNickname(nickname)
+      .getUserByNickname(nickname, { localOnly: true })
       .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
     const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);

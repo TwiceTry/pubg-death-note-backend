@@ -1,5 +1,5 @@
-// src/pubg/pubg-user.service.ts
-import { Injectable } from '@nestjs/common';
+// src/user/user.service.ts
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -30,6 +30,7 @@ export class UserService {
    */
   async getUserByNickname(
     nickname: string,
+    opts: { localOnly?: boolean } = {},
   ): Promise<{ id: string; name: string }> {
     try {
       // 1. 尝试从数据库获取
@@ -39,7 +40,9 @@ export class UserService {
 
       if (user) {
         // 2. 检查用户信息是否需要更新（超过 1 天）
-        const shouldUpdate = this.shouldUpdateUser(user.updatedAt);
+        // localOnly 时不刷：调用方只关心「本地有没有这个人」，
+        // 不需要最新昵称（比如删除操作）。
+        const shouldUpdate = !opts.localOnly && this.shouldUpdateUser(user.updatedAt);
         if (shouldUpdate) {
           try {
             // 3. 调用 API 获取最新信息
@@ -73,7 +76,14 @@ export class UserService {
         return { id: user.pubgId, name: user.nickname };
       }
 
-      // 6. 数据库未命中，调用 API
+      // 6. 数据库未命中
+      //
+      // localOnly 时**不调 API**：调用方只想知道「本地有没有」。
+      // 调 API 查一个不存在的昵称要 ~18 秒（重试 3 次 × 超时），
+      // 而结果必然是「没有」—— 纯粹浪费（实测删除接口因此超时）。
+      if (opts.localOnly) {
+        throw new NotFoundException(`本地没有昵称为「${nickname}」的玩家`);
+      }
       const userInfo = await this.pubgApi.getPlayerByNickname(nickname);
 
       // 7. 存储到数据库
