@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 import { TimeUtil } from '../common/time.util';
 import { OnlineDetector } from './core/online';
+import type { SuspectSnapshot } from './core/online';
 import { SnipingMatchViewService } from './sniping-match-view.service';
 import { SnipingQueryService } from './sniping-query.service';
 import {
@@ -485,6 +486,21 @@ export class SnipingIngestService {
     return { processed: true, events: events.length, transitions };
   }
 
+  /**
+   * 把 detector 状态落库。
+   *
+   * 拆成「构建批次」+「执行事务」两半：
+   *
+   * ```
+   * buildPersistBatch  纯组装（含几次只读查询：昵称历史）
+   * 本方法             一次 $transaction + 首末时间修正
+   * ```
+   *
+   * ⚠️ **整个批次必须同一个事务**。SQLite 单写者，拆成多个写事务会立刻
+   * 开始报 `database is locked`（实测：parseAndSaveKillEvents 的大事务
+   * 并发时必现）。进同一事务还能保证「状态行与 suspects/证据原子提交」，
+   * 不会出现「状态认为算过了、证据却没写」。
+   */
   private async persist(
     targetId: number,
     det: OnlineDetector,
@@ -493,6 +509,42 @@ export class SnipingIngestService {
     prevNickname: Map<string, string>,
     playedAt: number | null,
   ): Promise<IngestResult['transitions']> {
+    const built = await this.buildPersistBatch(
+      targetId,
+      det,
+      contactPids,
+      prevLevel,
+      prevNickname,
+      playedAt,
+    );
+
+    if (built.batch.length) await this.prisma.$transaction(built.batch);
+
+    // 首末时间取「最早/最晚」，不能简单用当前场覆盖（对局可能乱序到达）
+    await this.saveSeenAround(targetId, built.touched, built.seen);
+
+    return built.transitions;
+  }
+
+  /**
+   * 组装持久化批次（不执行）。
+   *
+   * 里面包含四类写入：嫌疑人榜单 / 昵称历史 / 档位变更 / 状态与统计。
+   * 全部返回给 `persist` 一次性提交。
+   */
+  private async buildPersistBatch(
+    targetId: number,
+    det: OnlineDetector,
+    contactPids: Set<string>,
+    prevLevel: Map<string, string>,
+    prevNickname: Map<string, string>,
+    playedAt: number | null,
+  ): Promise<{
+    touched: SuspectSnapshot[];
+    seen: Date;
+    batch: any[];
+    transitions: IngestResult['transitions'];
+  }> {
     // 只算「本场接触过的人」，不要对全部 13 万嫌疑人做快照——
     // 那是 O(总人数) 的每场开销，重建时会随进度线性变慢（实测 284ms → 1830ms）
     const touched = det.snapshotOf(contactPids);
@@ -679,9 +731,21 @@ export class SnipingIngestService {
       ...stateWriteOps,
       statsOp,
     ];
-    if (batch.length) await this.prisma.$transaction(batch);
 
-    // 首末时间需取"最早/最晚"，不能简单用当前场覆盖（对局可能乱序到达）
+    return { touched, seen, batch, transitions };
+  }
+
+  /**
+   * 首末时间：只往前/往后推，不会被重放的老比赛改回去。
+   *
+   * 放在事务外是刻意的 —— 这两条 updateMany 是幂等收敛的，
+   * 失败一次下次还会补上，不值得为它占住事务。
+   */
+  private async saveSeenAround(
+    targetId: number,
+    touched: SuspectSnapshot[],
+    seen: Date,
+  ): Promise<void> {
     const pidsInBatch = touched.map((x) => x.userId);
     if (pidsInBatch.length) {
       await this.prisma.sniperSuspect.updateMany({
@@ -701,8 +765,6 @@ export class SnipingIngestService {
         data: { firstSeenAt: seen },
       });
     }
-
-    return transitions;
   }
 
   private async persistEvidence(
@@ -843,3 +905,4 @@ export class SnipingIngestService {
     return this.detectors.size;
   }
 }
+
