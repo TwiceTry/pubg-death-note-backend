@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
@@ -26,8 +30,15 @@ export type PipelineRebuild = 'none' | 'analysis' | 'all';
 
 export interface PipelineParams {
   scope: PipelineScope;
-  /** scope=user 时必填 */
+  /**
+   * scope=user 时，`targetId` 和 `nickname` 二选一。
+   *
+   * 前端通常只有 nickname（路由参数），所以两种都支持 ——
+   * 让调用方不必为了拿 id 多查一次接口。
+   */
   targetId?: number;
+  /** scope=user 时与 targetId 二选一 */
+  nickname?: string;
   /** scope=match 时必填（可传多个） */
   matchIds?: string[];
   /**
@@ -94,6 +105,64 @@ export class PipelineService {
     requires?: string[];
   }> {
     return this.analysisRunner.list();
+  }
+
+  /**
+   * 同步校验参数（在建任务**之前**跑，所以问题能变成 400/404 而不是「任务失败」）。
+   *
+   * ## 为什么必须校验
+   *
+   * 之前 `scope='user'` 但没传 targetId 时，`resolveMatches` 返回空数组，
+   * 任务以「处理 0 场」的状态**成功结束** —— 界面显示完成，实际什么都没干。
+   * 这类「静默成功」比报错难发现得多。
+   */
+  async validate(params: PipelineParams): Promise<void> {
+    if (!params || typeof params !== 'object') {
+      throw new BadRequestException('缺少请求体');
+    }
+
+    if (!['all', 'user', 'match'].includes(params.scope)) {
+      throw new BadRequestException(
+        `scope 必须是 all / user / match，收到「${params.scope}」`,
+      );
+    }
+
+    if (params.scope === 'user') {
+      const hasTargetId = Number.isFinite(params.targetId);
+      const hasNickname = !!params.nickname?.trim();
+      if (!hasTargetId && !hasNickname) {
+        throw new BadRequestException(
+          'scope=user 时必须传 targetId 或 nickname',
+        );
+      }
+      const target = hasTargetId
+        ? await this.prisma.client.sniperTarget.findUnique({
+            where: { id: params.targetId },
+            select: { id: true },
+          })
+        : await this.prisma.client.sniperTarget.findFirst({
+            where: { nickname: params.nickname!.trim() },
+            select: { id: true },
+          });
+      if (!target) {
+        throw new NotFoundException(
+          hasTargetId
+            ? `target ${params.targetId} 不存在`
+            : `找不到昵称为「${params.nickname}」的分析目标`,
+        );
+      }
+    }
+
+    if (params.scope === 'match') {
+      const ids = (params.matchIds ?? []).filter(Boolean);
+      if (!ids.length) {
+        throw new BadRequestException('scope=match 时必须传 matchIds');
+      }
+    }
+
+    if (params.stages && params.skip) {
+      throw new BadRequestException('stages 与 skip 不能同时传');
+    }
   }
 
   /**
@@ -214,12 +283,17 @@ export class PipelineService {
         ? { user: { sniperTargets: { some: { id: params.targetId } } } }
         : {};
 
-    // 简化：user 维度用 userMatch 反查（targetId → userId）
+    // user 维度：targetId 或 nickname 都能定位（validate 已经保证至少有一个）
     if (params.scope === 'user') {
-      const target = await this.prisma.client.sniperTarget.findUnique({
-        where: { id: params.targetId },
-        select: { userId: true },
-      });
+      const target = Number.isFinite(params.targetId)
+        ? await this.prisma.client.sniperTarget.findUnique({
+            where: { id: params.targetId },
+            select: { userId: true },
+          })
+        : await this.prisma.client.sniperTarget.findFirst({
+            where: { nickname: params.nickname!.trim() },
+            select: { userId: true },
+          });
       if (!target) return [];
       const rows = await this.prisma.client.userMatch.findMany({
         where: { userId: target.userId },

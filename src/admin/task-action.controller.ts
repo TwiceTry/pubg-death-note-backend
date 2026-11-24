@@ -168,6 +168,8 @@ export class TaskActionController {
   @Post('pipeline')
   @HttpCode(HttpStatus.CREATED)
   async createPipelineTask(@Body() body: PipelineParams) {
+    // 先同步校验 —— 参数不对直接 400/404，不留一个「跑 0 场但成功」的任务
+    await this.pipeline.validate(body);
     const result = (await this.pipeline.run(
       body,
     )) as unknown as AsyncTaskResult;

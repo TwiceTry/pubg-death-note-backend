@@ -22,13 +22,19 @@
             @keyup.enter="reload"
           />
           <label class="switch">
-            <input v-model="changedOnly" type="checkbox" @change="applySearch" />
+            <input
+              v-model="changedOnly"
+              type="checkbox"
+              @change="applySearch"
+            />
             <span>只看改过名的</span>
           </label>
           <AdButton size="sm" @click="reload">查询</AdButton>
           <span class="ad-toolbar__spacer" />
           <span v-if="loading" class="ad-hint">查询中…</span>
-          <span v-else class="ad-hint">第 {{ page }} / {{ totalPages }} 页</span>
+          <span v-else class="ad-hint"
+            >第 {{ page }} / {{ totalPages }} 页</span
+          >
         </div>
       </template>
 
@@ -54,13 +60,24 @@
         <template v-for="r in rows" :key="r.pubgId">
           <tr>
             <td>
-              <span class="nick" :class="{ changed: r.namesCount > 1 }">{{ r.nickname }}</span>
-              <AdTag v-if="r.namesCount > 1" tone="info" class="tag">改过名</AdTag>
+              <router-link
+                :to="`/admin/players/${encodeURIComponent(r.nickname)}`"
+                class="nick"
+                :class="{ changed: r.namesCount > 1 }"
+                :title="`查看 ${r.nickname} 的对局与分析`"
+              >
+                {{ r.nickname }}
+              </router-link>
+              <AdTag v-if="r.namesCount > 1" tone="info" class="tag"
+                >改过名</AdTag
+              >
             </td>
             <td class="mono dim" :title="r.pubgId">{{ short(r.pubgId) }}</td>
             <td class="num">{{ r.namesCount }}</td>
             <td class="mono">{{ fmt(r.lastSeenAt) }}</td>
-            <td class="mono dim">{{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}</td>
+            <td class="mono dim">
+              {{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}
+            </td>
             <td class="op">
               <AdButton
                 v-if="r.namesCount > 1"
@@ -86,7 +103,9 @@
                 >
                   <span class="hist-nick">{{ h.nickname }}</span>
                   <AdTag v-if="i === 0" tone="ok">当前</AdTag>
-                  <span class="hist-time mono">{{ fmt(h.firstSeenAt) }} → {{ fmt(h.lastSeenAt) }}</span>
+                  <span class="hist-time mono"
+                    >{{ fmt(h.firstSeenAt) }} → {{ fmt(h.lastSeenAt) }}</span
+                  >
                 </li>
               </ul>
             </td>
@@ -97,9 +116,16 @@
       <template #foot>
         <span>按 isCurrent 取当前昵称，不做时间排序子查询</span>
         <span class="pager">
-          <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)">上一页</AdButton>
+          <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)"
+            >上一页</AdButton
+          >
           <span class="mono">{{ page }} / {{ totalPages }}</span>
-          <AdButton size="sm" :disabled="page >= totalPages" @click="go(page + 1)">下一页</AdButton>
+          <AdButton
+            size="sm"
+            :disabled="page >= totalPages"
+            @click="go(page + 1)"
+            >下一页</AdButton
+          >
         </span>
       </template>
     </AdCard>
@@ -107,138 +133,140 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import AdPage from '@/components/admin/ui/AdPage.vue'
-import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import AdCard from '@/components/admin/ui/AdCard.vue'
-import AdButton from '@/components/admin/ui/AdButton.vue'
-import AdTag from '@/components/admin/ui/AdTag.vue'
-import AdBanner from '@/components/admin/ui/AdBanner.vue'
-import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
-import AdTable from '@/components/admin/ui/AdTable.vue'
-import { fetchNicknameHistory, fetchRoster, type RosterRow } from '@/api/admin'
-import { useQueryFilters } from '@/composables/useQueryFilters'
-import { errorText } from '@/api/errors'
+import { computed, onMounted, ref, watch } from 'vue';
+import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
+import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdBanner from '@/components/admin/ui/AdBanner.vue';
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdTable from '@/components/admin/ui/AdTable.vue';
+import { fetchNicknameHistory, fetchRoster, type RosterRow } from '@/api/admin';
+import { useQueryFilters } from '@/composables/useQueryFilters';
+import { errorText } from '@/api/errors';
 
-const rows = ref<RosterRow[]>([])
-const total = ref(0)
-const limit = 50
-const loading = ref(false)
-const error = ref('')
+const rows = ref<RosterRow[]>([]);
+const total = ref(0);
+const limit = 50;
+const loading = ref(false);
+const error = ref('');
 
 /**
  * 搜什么、只看改过名的、第几页 —— 全部进 URL。
  * 名册是「查人」的工具页，链接能分享 = 能把「我看的是这一屏」直接发给同事。
  */
-const q = useQueryFilters({ search: '', changed: '', page: '1' })
+const q = useQueryFilters({ search: '', changed: '', page: '1' });
 /**
  * 输入框用本地态，只有「查询/回车」才写进 URL。
  * 名册是 13 万行的查询，不能每敲一个字就查一次（防抖也还是嫌吵）。
  */
-const searchInput = ref(q.search)
-const page = computed(() => Math.max(Number(q.page) || 1, 1))
+const searchInput = ref(q.search);
+const page = computed(() => Math.max(Number(q.page) || 1, 1));
 const changedOnly = computed({
   get: () => q.changed === '1',
   set: (v: boolean) => {
-    q.changed = v ? '1' : ''
+    q.changed = v ? '1' : '';
   },
-})
+});
 
 /** 请求序号：翻页快时旧响应可能后到，会覆盖新页的数据 */
-let reqSeq = 0
+let reqSeq = 0;
 
-const openId = ref('')
-const history = ref<Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }>>([])
-const historyLoading = ref(false)
+const openId = ref('');
+const history = ref<
+  Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }>
+>([]);
+const historyLoading = ref(false);
 
-const totalPages = computed(() => Math.max(Math.ceil(total.value / limit), 1))
+const totalPages = computed(() => Math.max(Math.ceil(total.value / limit), 1));
 
 function short(id: string) {
-  return id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id
+  return id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
 }
 
 function fmt(iso: string | null) {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
   // 时刻 → 浏览器时区
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16)
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
 }
 
 async function load() {
-  const seq = ++reqSeq
-  loading.value = true
-  error.value = ''
+  const seq = ++reqSeq;
+  loading.value = true;
+  error.value = '';
   try {
     const d = await fetchRoster({
       page: page.value,
       limit,
       search: q.search.trim(),
       changedOnly: changedOnly.value,
-    })
-    if (seq !== reqSeq) return
-    rows.value = d.items || []
-    total.value = d.total || 0
+    });
+    if (seq !== reqSeq) return;
+    rows.value = d.items || [];
+    total.value = d.total || 0;
   } catch (e) {
-    if (seq !== reqSeq) return
-    error.value = errorText(e)
-    rows.value = []
+    if (seq !== reqSeq) return;
+    error.value = errorText(e);
+    rows.value = [];
   } finally {
-    if (seq === reqSeq) loading.value = false
+    if (seq === reqSeq) loading.value = false;
   }
 }
 
 /** 复选框/回车这类「改了条件」的动作：把输入框内容同步进 URL，取数交给 watcher */
 function applySearch() {
-  q.search = searchInput.value.trim()
+  q.search = searchInput.value.trim();
 }
 
 function reload() {
-  const next = searchInput.value.trim()
-  const same = next === q.search && q.page === '1'
-  q.search = next
-  q.page = '1'
-  openId.value = ''
+  const next = searchInput.value.trim();
+  const same = next === q.search && q.page === '1';
+  q.search = next;
+  q.page = '1';
+  openId.value = '';
   // 状态没变（同一条件重复点查询）时 watcher 不会触发，这里补一次
-  if (same) load()
+  if (same) load();
 }
 
 function go(p: number) {
-  if (p < 1 || p > totalPages.value) return
-  q.page = String(p)
-  openId.value = ''
-  load()
+  if (p < 1 || p > totalPages.value) return;
+  q.page = String(p);
+  openId.value = '';
+  load();
 }
 
 async function toggleHistory(id: string) {
   if (openId.value === id) {
-    openId.value = ''
-    return
+    openId.value = '';
+    return;
   }
-  openId.value = id
-  history.value = []
-  historyLoading.value = true
+  openId.value = id;
+  history.value = [];
+  historyLoading.value = true;
   try {
-    const d = await fetchNicknameHistory(id)
-    history.value = d.items || []
+    const d = await fetchNicknameHistory(id);
+    history.value = d.items || [];
   } catch {
-    history.value = []
+    history.value = [];
   } finally {
-    historyLoading.value = false
+    historyLoading.value = false;
   }
 }
 
-onMounted(load)
+onMounted(load);
 
 // 后退/前进 或地址栏改了搜索词、页码 → 跟着重新查
 watch(
   () => [q.search, q.changed, q.page].join('|'),
   (v, old) => {
-    if (v === old) return
-    openId.value = ''
-    load()
+    if (v === old) return;
+    openId.value = '';
+    load();
   },
-)
+);
 </script>
 
 <style scoped>
@@ -257,6 +285,17 @@ watch(
 }
 
 .nick {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed transparent;
+  transition: border-color 0.15s;
+}
+
+.nick:hover {
+  border-bottom-color: currentColor;
+}
+
+.nick-old {
   color: var(--ink);
 }
 .nick.changed {

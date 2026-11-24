@@ -14,7 +14,8 @@
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
       <AdCard eyebrow="Sync" title="同步本地比赛数据">
         <p class="desc">
-          <b>只入库，不解析。</b>读取 game-data 目录，把 Match / UserMatch 写进数据库。
+          <b>只入库，不解析。</b>读取 game-data 目录，把 Match / UserMatch
+          写进数据库。
           击杀与分析要另外点（正因为分开，同步很快，也不会卡住页面）。
         </p>
         <div class="row">
@@ -29,7 +30,9 @@
           <AdProgress :percent="syncProgress" tone="night" show-label />
           <div class="run__row">
             <span class="ad-hint">{{ syncProgressText }}</span>
-            <AdButton size="sm" variant="ghost" @click="syncCancel">取消</AdButton>
+            <AdButton size="sm" variant="ghost" @click="syncCancel"
+              >取消</AdButton
+            >
           </div>
         </div>
         <p v-else-if="syncError" class="result bad">{{ syncError }}</p>
@@ -44,27 +47,9 @@
 
         <div class="field">
           <span class="field__label">范围</span>
-          <div class="seg">
-            <button
-              v-for="opt in scopeOptions"
-              :key="opt.value"
-              :class="['seg__btn', { 'seg__btn--on': pipelineScope === opt.value }]"
-              :disabled="reparseRunning"
-              @click="pipelineScope = opt.value"
-            >
-              {{ opt.label }}
-            </button>
+          <div class="scope-fixed">
+            全部场次（单个玩家 / 单场请到对应的玩家页操作）
           </div>
-        </div>
-
-        <div v-if="pipelineScope === 'match'" class="field">
-          <span class="field__label">Match ID</span>
-          <input
-            v-model="pipelineMatchId"
-            class="match-input"
-            placeholder="输入 Match ID"
-            :disabled="reparseRunning"
-          />
         </div>
 
         <div class="field">
@@ -97,7 +82,10 @@
             <button
               v-for="opt in rebuildOptions"
               :key="opt.value"
-              :class="['seg__btn', { 'seg__btn--on': pipelineRebuild === opt.value }]"
+              :class="[
+                'seg__btn',
+                { 'seg__btn--on': pipelineRebuild === opt.value },
+              ]"
               :disabled="reparseRunning"
               :title="opt.hint"
               @click="pipelineRebuild = opt.value"
@@ -122,7 +110,9 @@
           <AdProgress :percent="reparseProgress" tone="night" show-label />
           <div class="run__row">
             <span class="ad-hint">{{ reparseProgressText }}</span>
-            <AdButton size="sm" variant="ghost" @click="reparseCancel">取消</AdButton>
+            <AdButton size="sm" variant="ghost" @click="reparseCancel"
+              >取消</AdButton
+            >
           </div>
         </div>
         <p v-else-if="reparseError" class="result bad">{{ reparseError }}</p>
@@ -133,15 +123,19 @@
     <AdCard title="本地比赛数据" eyebrow="Local" :body-padding="false">
       <template #actions>
         <span v-if="local" class="ad-hint">
-          {{ local.totalDates }} 天 · {{ local.totalFiles.toLocaleString() }} 场 ·
-          已入库 {{ local.totalInDb.toLocaleString() }}
+          {{ local.totalDates }} 天 · {{ local.totalFiles.toLocaleString() }} 场
+          · 已入库 {{ local.totalInDb.toLocaleString() }}
         </span>
       </template>
 
       <!-- 概览：先让人知道「有多少、多大、覆盖多久、有没有异常」 -->
       <div v-if="local" class="stats">
         <AdStat label="天数" :value="local.totalDates" />
-        <AdStat label="比赛" :value="local.totalFiles.toLocaleString()" hint="本地文件数" />
+        <AdStat
+          label="比赛"
+          :value="local.totalFiles.toLocaleString()"
+          hint="本地文件数"
+        />
         <AdStat label="磁盘占用" :value="fmtSize(local.totalBytes || 0)" />
         <AdStat
           label="覆盖区间"
@@ -176,7 +170,11 @@
           <span>只看有缺失的天</span>
         </label>
 
-        <input v-model="dayKeyword" class="day-search" placeholder="搜索日期（如 2026-11）" />
+        <input
+          v-model="dayKeyword"
+          class="day-search"
+          placeholder="搜索日期（如 2026-11）"
+        />
 
         <AdButton
           v-if="dayFrom || dayTo || onlyIssue || dayKeyword"
@@ -188,7 +186,9 @@
         </AdButton>
 
         <span class="ad-toolbar__spacer" />
-        <span class="ad-hint">显示 {{ filteredDays.length }} / {{ local.items.length }} 天</span>
+        <span class="ad-hint"
+          >显示 {{ filteredDays.length }} / {{ local.items.length }} 天</span
+        >
       </div>
 
       <AdEmpty v-if="!local" state="loading" />
@@ -204,30 +204,44 @@
             @click="toggleDay(d.date)"
             @keyup.enter="toggleDay(d.date)"
           >
-            <span class="chev" aria-hidden="true">{{ expanded === d.date ? '▾' : '▸' }}</span>
+            <span class="chev" aria-hidden="true">{{
+              expanded === d.date ? '▾' : '▸'
+            }}</span>
             <span class="day mono">{{ d.date }}</span>
             <span class="cnt">{{ d.matchFiles }} 场</span>
             <span class="tel">遥测 {{ d.telemetryFiles }}</span>
-            <span class="size mono">{{ fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0)) }}</span>
+            <span class="size mono">{{
+              fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0))
+            }}</span>
             <span class="ad-toolbar__spacer" />
             <AdTag :tone="d.inDb >= d.matchFiles ? 'ok' : 'bad'">
-              {{ d.inDb >= d.matchFiles ? '已入库' : `缺 ${d.matchFiles - d.inDb}` }}
+              {{
+                d.inDb >= d.matchFiles
+                  ? '已入库'
+                  : `缺 ${d.matchFiles - d.inDb}`
+              }}
             </AdTag>
           </div>
 
           <!-- 展开：这一天的每场比赛 -->
           <div v-if="expanded === d.date" class="day-detail">
             <div v-if="dayLoading" class="dd-hint">读取中…</div>
-            <div v-else-if="!dayFiles.length" class="dd-hint">这一天没有比赛文件</div>
+            <div v-else-if="!dayFiles.length" class="dd-hint">
+              这一天没有比赛文件
+            </div>
             <template v-else>
               <div v-for="f in dayFiles" :key="f.matchId" class="file-row">
-                <span class="mid mono" :title="f.matchId">{{ f.matchId.slice(0, 8) }}</span>
+                <span class="mid mono" :title="f.matchId">{{
+                  f.matchId.slice(0, 8)
+                }}</span>
                 <span class="when mono">{{ localTime(f.playedAt) }}</span>
                 <span class="map">{{ mapZh(f.mapName) }}</span>
                 <span class="mode">{{ modeZh(f.gameMode) }}</span>
                 <span class="players mono">{{ f.playerCount }} 人</span>
                 <span class="ad-toolbar__spacer" />
-                <AdTag :tone="f.inDb ? 'ok' : 'bad'">{{ f.inDb ? '入库' : '未入库' }}</AdTag>
+                <AdTag :tone="f.inDb ? 'ok' : 'bad'">{{
+                  f.inDb ? '入库' : '未入库'
+                }}</AdTag>
               </div>
             </template>
           </div>
@@ -238,20 +252,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import AdPage from '@/components/admin/ui/AdPage.vue'
-import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import AdCard from '@/components/admin/ui/AdCard.vue'
-import AdButton from '@/components/admin/ui/AdButton.vue'
-import AdTag from '@/components/admin/ui/AdTag.vue'
-import AdStat from '@/components/admin/ui/AdStat.vue'
-import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
-import AdProgress from '@/components/admin/ui/AdProgress.vue'
-import { useTaskPolling, formatTaskResult } from '@/composables/useTaskPolling'
-import { confirmDialog } from '@/composables/useConfirm'
-import { toast } from '@/composables/useAdminToast'
-import { conflictHint, errorText } from '@/api/errors'
-import { useI18nStore } from '@/stores/i18n'
+import { ref, computed, onMounted, watch } from 'vue';
+import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
+import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdStat from '@/components/admin/ui/AdStat.vue';
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdProgress from '@/components/admin/ui/AdProgress.vue';
+import { useTaskPolling, formatTaskResult } from '@/composables/useTaskPolling';
+import { confirmDialog } from '@/composables/useConfirm';
+import { toast } from '@/composables/useAdminToast';
+import { conflictHint, errorText } from '@/api/errors';
+import { useI18nStore } from '@/stores/i18n';
 import {
   syncLocalMatches,
   runPipeline,
@@ -262,7 +276,7 @@ import {
   type LocalMatchFile,
   type PipelineStage,
   type PipelineParams,
-} from '@/api/admin'
+} from '@/api/admin';
 
 const {
   progress: syncProgress,
@@ -272,7 +286,7 @@ const {
   finalTask: syncFinal,
   start: syncStart,
   cancel: syncCancel,
-} = useTaskPolling()
+} = useTaskPolling();
 
 const {
   progress: reparseProgress,
@@ -282,7 +296,7 @@ const {
   finalTask: reparseFinal,
   start: reparseStart,
   cancel: reparseCancel,
-} = useTaskPolling()
+} = useTaskPolling();
 
 /**
  * 任务结束后刷新「本地数据总览」。
@@ -291,76 +305,77 @@ const {
  * （后端有 60 秒缓存），用户会以为同步没生效，然后再点一次。
  */
 watch(syncFinal, (t) => {
-  if (!t) return
+  if (!t) return;
   if (t.status === 'completed') {
-    toast.ok(formatTaskResult(t))
-    void loadLocal()
+    toast.ok(formatTaskResult(t));
+    void loadLocal();
   } else if (t.status === 'cancelled') {
-    toast.info('同步已取消，已写入的数据保留')
-    void loadLocal()
+    toast.info('同步已取消，已写入的数据保留');
+    void loadLocal();
   }
-})
+});
 
 watch(reparseFinal, (t) => {
-  if (!t) return
-  if (t.status === 'completed') toast.ok(formatTaskResult(t))
-  else if (t.status === 'cancelled') toast.info('重解析已取消')
-})
+  if (!t) return;
+  if (t.status === 'completed') toast.ok(formatTaskResult(t));
+  else if (t.status === 'cancelled') toast.info('重解析已取消');
+});
 
 // ---------- 本地文件筛选 ----------
-const dayFrom = ref('')
-const dayTo = ref('')
-const onlyIssue = ref(false)
-const dayKeyword = ref('')
+const dayFrom = ref('');
+const dayTo = ref('');
+const onlyIssue = ref(false);
+const dayKeyword = ref('');
 
 const filteredDays = computed(() => {
-  const rows = local.value?.items || []
-  const kw = dayKeyword.value.trim()
+  const rows = local.value?.items || [];
+  const kw = dayKeyword.value.trim();
   return rows.filter((d) => {
-    if (dayFrom.value && d.date < dayFrom.value) return false
-    if (dayTo.value && d.date > dayTo.value) return false
-    if (onlyIssue.value && d.inDb >= d.matchFiles && d.telemetryFiles >= d.matchFiles) return false
-    if (kw && !d.date.includes(kw)) return false
-    return true
-  })
-})
+    if (dayFrom.value && d.date < dayFrom.value) return false;
+    if (dayTo.value && d.date > dayTo.value) return false;
+    if (
+      onlyIssue.value &&
+      d.inDb >= d.matchFiles &&
+      d.telemetryFiles >= d.matchFiles
+    )
+      return false;
+    if (kw && !d.date.includes(kw)) return false;
+    return true;
+  });
+});
 
 function resetDayFilter() {
-  dayFrom.value = ''
-  dayTo.value = ''
-  onlyIssue.value = false
-  dayKeyword.value = ''
+  dayFrom.value = '';
+  dayTo.value = '';
+  onlyIssue.value = false;
+  dayKeyword.value = '';
 }
 
 /** 字节 → 人类可读 */
 function fmtSize(bytes: number): string {
-  if (!bytes) return '0'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  let v = bytes
+  if (!bytes) return '0';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = bytes;
   while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
+    v /= 1024;
+    i++;
   }
-  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-const i18n = useI18nStore()
+const i18n = useI18nStore();
 /** 管线控制台 */
-const stages = ref<PipelineStage[]>([])
-const pipelineScope = ref<'all' | 'user' | 'match'>('all')
-const pipelineMatchId = ref('')
-const pipelineStages = ref<string[]>([])
-const pipelineRebuild = ref<'none' | 'analysis' | 'all'>('none')
-
-const scopeOptions = [
-  { value: 'all' as const, label: '全部场次' },
-  { value: 'user' as const, label: '单个玩家' },
-  { value: 'match' as const, label: '单场' },
-]
+const stages = ref<PipelineStage[]>([]);
+const pipelineStages = ref<string[]>([]);
+const pipelineRebuild = ref<'none' | 'analysis' | 'all'>('none');
 
 const rebuildOptions = [
-  { value: 'none' as const, label: '增量', hint: '跳过已分析过的场次，只补新的。跑得最快。' },
+  {
+    value: 'none' as const,
+    label: '增量',
+    hint: '跳过已分析过的场次，只补新的。跑得最快。',
+  },
   {
     value: 'analysis' as const,
     label: '重算',
@@ -371,11 +386,12 @@ const rebuildOptions = [
     label: '重建',
     hint: '连档位变更历史一起清空，完全从零开始。',
   },
-]
+];
 
 const rebuildHint = computed(
-  () => rebuildOptions.find((r) => r.value === pipelineRebuild.value)?.hint ?? '',
-)
+  () =>
+    rebuildOptions.find((r) => r.value === pipelineRebuild.value)?.hint ?? '',
+);
 
 /**
  * 阶段的显示名。
@@ -386,88 +402,81 @@ const rebuildHint = computed(
 const STAGE_LABELS: Record<string, string> = {
   kills: '击杀事件',
   sniping: '狙击分析',
-}
+};
 function stageLabel(name: string) {
-  return STAGE_LABELS[name] ?? name
+  return STAGE_LABELS[name] ?? name;
 }
 
-const canRunPipeline = computed(() => {
-  if (!pipelineStages.value.length) return false
-  if (pipelineScope.value === 'match') return !!pipelineMatchId.value.trim()
-  return true
-})
+const canRunPipeline = computed(() => pipelineStages.value.length > 0);
 
 async function loadStages() {
   try {
-    const d = await fetchPipelineStages()
-    stages.value = d.stages ?? []
+    const d = await fetchPipelineStages();
+    stages.value = d.stages ?? [];
     // 默认勾选所有启用的阶段 —— 大多数时候用户就是要「全跑」
-    pipelineStages.value = stages.value.filter((x) => x.enabled).map((x) => x.name)
+    pipelineStages.value = stages.value
+      .filter((x) => x.enabled)
+      .map((x) => x.name);
   } catch {
-    stages.value = []
+    stages.value = [];
   }
 }
 
 async function doRunPipeline() {
-  reparseError.value = ''
-  if (!canRunPipeline.value) return
+  reparseError.value = '';
+  if (!canRunPipeline.value) return;
 
-  const scopeText =
-    pipelineScope.value === 'match'
-      ? '单场'
-      : pipelineScope.value === 'user'
-        ? '单个玩家'
-        : '全部场次'
-  const stageText = pipelineStages.value.map(stageLabel).join(' + ')
-  const mode = rebuildOptions.find((r) => r.value === pipelineRebuild.value)
-  const danger = pipelineRebuild.value !== 'none'
+  const stageText = pipelineStages.value.map(stageLabel).join(' + ');
+  const mode = rebuildOptions.find((r) => r.value === pipelineRebuild.value);
+  const danger = pipelineRebuild.value !== 'none';
 
   const ok = await confirmDialog({
     title: '执行解析管线？',
     message:
-      `范围：${scopeText}\n` +
+      `范围：全部场次\n` +
       `阶段：${stageText}\n` +
       `模式：${mode?.label ?? ''}\n\n` +
-      (danger ? '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。\n' : '') +
+      (danger
+        ? '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。\n'
+        : '') +
       '纯本地重算，不消耗 API。',
     confirmText: '开始执行',
     danger,
-  })
-  if (!ok) return
+  });
+  if (!ok) return;
 
   try {
     const params: PipelineParams = {
-      scope: pipelineScope.value,
+      scope: 'all',
       stages: pipelineStages.value,
       rebuild: pipelineRebuild.value,
-    }
-    if (params.scope === 'match') params.matchIds = [pipelineMatchId.value.trim()]
+    };
 
-    const data = await runPipeline(params)
-    if (!data.taskId) throw new Error(data.message || '创建任务失败')
-    reparseStart(data.taskId)
-    toast.info('管线任务已创建，进度在左下角')
+    const data = await runPipeline(params);
+    if (!data.taskId) throw new Error(data.message || '创建任务失败');
+    reparseStart(data.taskId);
+    toast.info('管线任务已创建，进度在左下角');
   } catch (e) {
-    reportCreateError(e)
+    reportCreateError(e);
   }
 }
 
 // ---- 本地比赛文件 ----
 const local = ref<{
-  items: LocalMatchDay[]
-  totalDates: number
-  totalFiles: number
-  totalInDb: number
-  totalTelemetry?: number
-  totalBytes?: number
-  missingDb?: number
-  missingTelemetry?: number
-  range?: { from: string; to: string } | null
-} | null>(null)
+  items: LocalMatchDay[];
+  totalDates: number;
+  totalFiles: number;
+  totalInDb: number;
+  totalTelemetry?: number;
+  totalBytes?: number;
+  missingDb?: number;
+  missingTelemetry?: number;
+  range?: { from: string; to: string } | null;
+} | null>(null);
 /** 展开的日期 + 该天文件明细 */
-const expanded = ref('')
-const dayFiles = ref<LocalMatchFile[]>([])
-const dayLoading = ref(false)
+const expanded = ref('');
+const dayFiles = ref<LocalMatchFile[]>([]);
+const dayLoading = ref(false);
 
 /**
  * 比赛时间显示为 MM-DD HH:mm。
@@ -480,76 +489,80 @@ const dayLoading = ref(false)
  * 与之相对，其它只展示「时刻」的页面（榜单、任务列表）已经改成浏览器时区。
  */
 function localTime(v: string | null) {
-  if (!v) return '—'
-  const d = new Date(v)
-  if (Number.isNaN(d.getTime())) return '—'
-  const s = d.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', hour12: false })
-  return s.slice(5, 16) // "2026-11-13 23:31" → "11-13 23:31"
+  if (!v) return '—';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '—';
+  const s = d.toLocaleString('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false,
+  });
+  return s.slice(5, 16); // "2026-11-13 23:31" → "11-13 23:31"
 }
 
 function mapZh(v: string | null) {
-  if (!v) return ''
-  return i18n.maps[v] || v
+  if (!v) return '';
+  return i18n.maps[v] || v;
 }
 function modeZh(v: string | null) {
-  if (!v) return ''
-  return i18n.gameModes[v] || v
+  if (!v) return '';
+  return i18n.gameModes[v] || v;
 }
 
 async function toggleDay(date: string) {
   if (expanded.value === date) {
-    expanded.value = ''
-    return
+    expanded.value = '';
+    return;
   }
-  expanded.value = date
-  dayLoading.value = true
-  dayFiles.value = []
+  expanded.value = date;
+  dayLoading.value = true;
+  dayFiles.value = [];
   try {
-    const d = await fetchLocalMatchDetail(date)
-    if (d.success) dayFiles.value = d.items
+    const d = await fetchLocalMatchDetail(date);
+    if (d.success) dayFiles.value = d.items;
   } catch {
-    dayFiles.value = []
+    dayFiles.value = [];
   } finally {
-    dayLoading.value = false
+    dayLoading.value = false;
   }
 }
 
 async function loadLocal() {
   try {
-    const d = await fetchLocalMatches()
-    if (d.success) local.value = d
+    const d = await fetchLocalMatches();
+    if (d.success) local.value = d;
   } catch {
-    local.value = null
+    local.value = null;
   }
 }
 onMounted(() => {
-  loadLocal()
-  loadStages()
-})
+  loadLocal();
+  loadStages();
+});
 
 /** 创建任务失败的统一处理：错误码能翻译成「下一步」就一起显示 */
 function reportCreateError(e: unknown) {
-  syncError.value = ''
-  reparseError.value = ''
-  toast.bad(errorText(e), conflictHint(e) ?? undefined)
+  syncError.value = '';
+  reparseError.value = '';
+  toast.bad(errorText(e), conflictHint(e) ?? undefined);
 }
 
 async function doSync() {
-  syncError.value = ''
+  syncError.value = '';
   try {
-    const data = await syncLocalMatches()
-    if (!data.taskId) throw new Error(data.message || '创建任务失败')
-    syncStart(data.taskId)
-    toast.info('同步任务已创建，进度在左下角', '入库完成后，击杀与分析还需在右侧手动触发')
+    const data = await syncLocalMatches();
+    if (!data.taskId) throw new Error(data.message || '创建任务失败');
+    syncStart(data.taskId);
+    toast.info(
+      '同步任务已创建，进度在左下角',
+      '入库完成后，击杀与分析还需在右侧手动触发',
+    );
   } catch (e) {
-    reportCreateError(e)
+    reportCreateError(e);
   }
 }
-
 </script>
 
 <style scoped>
-
 /* ---------- 管线控制台 ---------- */
 .field {
   display: flex;
@@ -563,6 +576,12 @@ async function doSync() {
   padding-top: 5px;
   font-size: var(--t-xs);
   color: var(--ink-3);
+}
+
+.scope-fixed {
+  padding-top: 5px;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
 }
 
 .field__hint {

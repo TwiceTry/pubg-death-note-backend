@@ -692,8 +692,15 @@ export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }
 export interface PipelineParams {
   /** 跑哪些场次 */
   scope: 'all' | 'user' | 'match'
-  /** scope=user 时必填 */
+  /**
+   * scope=user 时，`targetId` 和 `nickname` 二选一。
+   *
+   * 玩家页只有昵称（路由参数），传 nickname 后端会自己解析成 target，
+   * 省一次查询。
+   */
   targetId?: number
+  /** scope=user 时与 targetId 二选一 */
+  nickname?: string
   /** scope=match 时必填 */
   matchIds?: string[]
   /** 只跑这些阶段，省略 = 全部 */
