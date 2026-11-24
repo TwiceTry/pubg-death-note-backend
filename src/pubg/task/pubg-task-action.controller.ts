@@ -28,11 +28,10 @@ import {
   validateUserId,
   validateMatchId,
 } from '../../common/validation.utils';
+import type { AsyncTaskResult } from './pubg-task.types';
 
-/** 异步任务装饰器返回类型 */
-type AsyncTaskResult = { taskId: string };
 
-const nicknamesCache = new Map<string, { at: number; value: any }>();
+
 
 /**
  * 任务**触发入口**：重解析、同步、重建、死亡笔记生成。
