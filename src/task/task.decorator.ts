@@ -210,9 +210,6 @@ export function getCurrentTaskContext(): TaskContext | undefined {
  * 失败/取消的任务不走这里：已写入的部分由 TTL 兜底（见 CACHE_TTL_SECONDS）。
  */
 function invalidateCachesAfterTask(type: TaskType): void {
-  // 只有「狙击重建」会重算 suspects/evidence，与死亡笔记的查询结果无关；
-  // 其余任务都可能改了 Match / KillEvent / user_matches。
-  if (type === 'sniping_rebuild') return;
   const removed = cache.invalidatePrefix('deathnote:');
   if (removed > 0) {
     // 不引入 logger 依赖（装饰器层拿不到实例），靠调用方可观测

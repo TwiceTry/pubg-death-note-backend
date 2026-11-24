@@ -18,11 +18,6 @@ import type { TaskResource } from './task-scheduler.service';
 export const TASK_RESOURCE: Record<TaskType, TaskResource> = {
   sync_local_matches: 'db',
 
-  reparse_all: 'cpu',
-  reparse_user: 'cpu',
-  reparse_match: 'cpu',
-  reparse_kill_events: 'cpu',
-  sniping_rebuild: 'cpu',
   // 通用赛事管线：解压 + 解析 + 写库，和 reparse_all 同性质
   pipeline_analyze: 'cpu',
 

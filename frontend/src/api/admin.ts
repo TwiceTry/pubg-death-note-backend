@@ -212,12 +212,6 @@ export async function fetchSuspects(params: {
   return pick(await res.json())
 }
 
-export async function rebuildSnipingAnalysis(): Promise<{ taskId: string; message?: string }> {
-  const res = await apiFetch('/tasks/rebuild-sniping', { method: 'POST' })
-  const d = await res.json()
-  return pick(d)
-}
-
 /** 同步本地数据：可指定玩家（不传则全局） */
 export async function syncLocalMatchesForUsers(
   userIds?: string[],
@@ -545,14 +539,6 @@ export async function runScheduledTask(
 
 // ==================== 任务管理 ====================
 
-/** 单场重解析（走分析管线：分析 → 击杀） */
-export async function reparseSingleMatch(matchId: string): Promise<{ success: boolean; taskId?: string }> {
-  const res = await apiFetch(`/tasks/telemetry/reparse/match/${encodeURIComponent(matchId)}`, {
-    method: 'POST',
-  })
-  return pick(await res.json())
-}
-
 export interface LocalMatchDay {
   date: string
   matchFiles: number
@@ -680,26 +666,64 @@ export async function fetchTaskStatus(taskId: string): Promise<TaskStatusRespons
   return pick(await res.json())
 }
 
+// ==================== 解析管线 ====================
+
+/** 管线阶段（后端 `GET /tasks/pipeline/stages`）。
+ *
+ * 新增一个分析插件后这里会自动多一项，前端不用改。
+ */
+export interface PipelineStage {
+  name: string
+  order: number
+  enabled: boolean
+  /** 依赖的前置阶段。只传 `stages` 时后端会自动补齐 */
+  requires?: string[]
+}
+
+export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {
+  const res = await apiFetch('/tasks/pipeline/stages')
+  return pick(await res.json())
+}
+
+export interface PipelineParams {
+  /** 跑哪些场次 */
+  scope: 'all' | 'user' | 'match'
+  /** scope=user 时必填 */
+  targetId?: number
+  /** scope=match 时必填 */
+  matchIds?: string[]
+  /** 只跑这些阶段，省略 = 全部 */
+  stages?: string[]
+  /** 跳过这些阶段 */
+  skip?: string[]
+  /**
+   * 重建档位
+   * · none     不清（已分析过的会被跳过）
+   * · analysis 清证据/嫌疑人/状态，**保留**档位变更历史
+   * · all      全清（含档位变更）
+   */
+  rebuild?: 'none' | 'analysis' | 'all'
+}
+
+/**
+ * 创建管线任务。
+ *
+ * 统一的「重解析」入口 —— 取代原来的 reparse/all、reparse/user、
+ * reparse/match、kill-events/reparse、rebuild-sniping 五个接口。
+ */
+export async function runPipeline(params: PipelineParams): Promise<CreateTaskResponse> {
+  const res = await apiFetch('/tasks/pipeline', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  return pick(await res.json())
+}
+
 // ==================== 数据同步 ====================
 
 export async function syncLocalMatches(): Promise<CreateTaskResponse> {
   const res = await apiFetch('/tasks/sync-local-matches', { method: 'POST' })
-  return pick(await res.json())
-}
-
-export async function reparseMatch(matchId: string): Promise<CreateTaskResponse> {
-  const res = await apiFetch(`/tasks/telemetry/reparse/match/${matchId}`, { method: 'POST' })
-  return pick(await res.json())
-}
-
-/** 只重算击杀事件（不跑分析）—— 击杀判定逻辑改了时用 */
-export async function reparseKillEvents(): Promise<CreateTaskResponse> {
-  const res = await apiFetch('/tasks/kill-events/reparse', { method: 'POST' })
-  return pick(await res.json())
-}
-
-export async function reparseAll(): Promise<CreateTaskResponse> {
-  const res = await apiFetch('/tasks/reparse/all', { method: 'POST' })
   return pick(await res.json())
 }
 

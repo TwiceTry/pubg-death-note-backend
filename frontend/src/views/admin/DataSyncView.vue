@@ -35,36 +35,89 @@
         <p v-else-if="syncError" class="result bad">{{ syncError }}</p>
       </AdCard>
 
-      <!-- 重解析 -->
-      <AdCard eyebrow="Reparse" title="解析与重建">
-        <!--
-          三个操作的分工，按「重算多少东西」排列：
-            解析击杀   遥测 → KillEvent（不跑分析，快）
-            重解析全部 击杀 + 分析（中）
-            重建狙击   清空 + 只跑分析（最慢）
-        -->
+      <!-- 解析管线：范围 × 阶段 × 重建档位 -->
+      <AdCard eyebrow="Pipeline" title="解析管线">
         <p class="desc">
-          同步只入库，不解析。入库之后按需选择：<br />
-          <b>解析击杀</b>只重写击杀事件（快）；<b>重解析全部</b>击杀和分析都重跑（中）；
-          <b>重建狙击</b>清空证据后只重跑分析（最慢）。
+          入库之后按需重跑。<b>击杀事件</b>是所有分析的基础 ——
+          只勾「狙击分析」时后端会自动把击杀补上。
         </p>
+
+        <div class="field">
+          <span class="field__label">范围</span>
+          <div class="seg">
+            <button
+              v-for="opt in scopeOptions"
+              :key="opt.value"
+              :class="['seg__btn', { 'seg__btn--on': pipelineScope === opt.value }]"
+              :disabled="reparseRunning"
+              @click="pipelineScope = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="pipelineScope === 'match'" class="field">
+          <span class="field__label">Match ID</span>
+          <input
+            v-model="pipelineMatchId"
+            class="match-input"
+            placeholder="输入 Match ID"
+            :disabled="reparseRunning"
+          />
+        </div>
+
+        <div class="field">
+          <span class="field__label">阶段</span>
+          <div class="stages">
+            <label
+              v-for="st in stages"
+              :key="st.name"
+              class="stage"
+              :class="{ 'is-off': !st.enabled }"
+            >
+              <input
+                v-model="pipelineStages"
+                type="checkbox"
+                :value="st.name"
+                :disabled="reparseRunning || !st.enabled"
+              />
+              <span class="stage__name">{{ stageLabel(st.name) }}</span>
+              <span v-if="st.requires?.length" class="stage__dep">
+                依赖 {{ st.requires.map(stageLabel).join(' / ') }}
+              </span>
+            </label>
+            <p v-if="!stages.length" class="stage__empty">加载中…</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field__label">模式</span>
+          <div class="seg">
+            <button
+              v-for="opt in rebuildOptions"
+              :key="opt.value"
+              :class="['seg__btn', { 'seg__btn--on': pipelineRebuild === opt.value }]"
+              :disabled="reparseRunning"
+              :title="opt.hint"
+              @click="pipelineRebuild = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+          <p class="field__hint">{{ rebuildHint }}</p>
+        </div>
+
         <div class="row">
-          <input v-model="matchId" class="match-input" placeholder="输入 Match ID" />
           <AdButton
             variant="primary"
-            :disabled="reparseRunning || !matchId.trim()"
-            @click="doReparseMatch"
+            :disabled="reparseRunning || !canRunPipeline"
+            @click="doRunPipeline"
           >
-            重解析单场
+            {{ reparseRunning ? '执行中…' : '开始执行' }}
           </AdButton>
         </div>
-        <div class="row">
-          <AdButton :disabled="reparseRunning" @click="doKillEvents">解析击杀</AdButton>
-          <AdButton :disabled="reparseRunning" @click="doReparseAll">重解析全部</AdButton>
-          <AdButton variant="danger" :disabled="reparseRunning" @click="doRebuildSniping">
-            重建狙击分析
-          </AdButton>
-        </div>
+
         <div v-if="reparseRunning" class="run">
           <AdProgress :percent="reparseProgress" tone="night" show-label />
           <div class="run__row">
@@ -201,14 +254,14 @@ import { conflictHint, errorText } from '@/api/errors'
 import { useI18nStore } from '@/stores/i18n'
 import {
   syncLocalMatches,
-  reparseMatch,
-  reparseAll,
-  reparseKillEvents,
-  rebuildSnipingAnalysis,
+  runPipeline,
+  fetchPipelineStages,
   fetchLocalMatches,
   fetchLocalMatchDetail,
   type LocalMatchDay,
   type LocalMatchFile,
+  type PipelineStage,
+  type PipelineParams,
 } from '@/api/admin'
 
 const {
@@ -293,7 +346,111 @@ function fmtSize(bytes: number): string {
 }
 
 const i18n = useI18nStore()
-const matchId = ref('')
+/** 管线控制台 */
+const stages = ref<PipelineStage[]>([])
+const pipelineScope = ref<'all' | 'user' | 'match'>('all')
+const pipelineMatchId = ref('')
+const pipelineStages = ref<string[]>([])
+const pipelineRebuild = ref<'none' | 'analysis' | 'all'>('none')
+
+const scopeOptions = [
+  { value: 'all' as const, label: '全部场次' },
+  { value: 'user' as const, label: '单个玩家' },
+  { value: 'match' as const, label: '单场' },
+]
+
+const rebuildOptions = [
+  { value: 'none' as const, label: '增量', hint: '跳过已分析过的场次，只补新的。跑得最快。' },
+  {
+    value: 'analysis' as const,
+    label: '重算',
+    hint: '先清空证据与嫌疑人再重算，**保留**档位变更历史。改了算法用这个。',
+  },
+  {
+    value: 'all' as const,
+    label: '重建',
+    hint: '连档位变更历史一起清空，完全从零开始。',
+  },
+]
+
+const rebuildHint = computed(
+  () => rebuildOptions.find((r) => r.value === pipelineRebuild.value)?.hint ?? '',
+)
+
+/**
+ * 阶段的显示名。
+ *
+ * 后端只给 `name`（插件标识），中文名在前端维护 —— 这样新增插件时
+ * 即使前端还没加翻译，也能正常显示原始 name，不会白屏。
+ */
+const STAGE_LABELS: Record<string, string> = {
+  kills: '击杀事件',
+  sniping: '狙击分析',
+}
+function stageLabel(name: string) {
+  return STAGE_LABELS[name] ?? name
+}
+
+const canRunPipeline = computed(() => {
+  if (!pipelineStages.value.length) return false
+  if (pipelineScope.value === 'match') return !!pipelineMatchId.value.trim()
+  return true
+})
+
+async function loadStages() {
+  try {
+    const d = await fetchPipelineStages()
+    stages.value = d.stages ?? []
+    // 默认勾选所有启用的阶段 —— 大多数时候用户就是要「全跑」
+    pipelineStages.value = stages.value.filter((x) => x.enabled).map((x) => x.name)
+  } catch {
+    stages.value = []
+  }
+}
+
+async function doRunPipeline() {
+  reparseError.value = ''
+  if (!canRunPipeline.value) return
+
+  const scopeText =
+    pipelineScope.value === 'match'
+      ? '单场'
+      : pipelineScope.value === 'user'
+        ? '单个玩家'
+        : '全部场次'
+  const stageText = pipelineStages.value.map(stageLabel).join(' + ')
+  const mode = rebuildOptions.find((r) => r.value === pipelineRebuild.value)
+  const danger = pipelineRebuild.value !== 'none'
+
+  const ok = await confirmDialog({
+    title: '执行解析管线？',
+    message:
+      `范围：${scopeText}\n` +
+      `阶段：${stageText}\n` +
+      `模式：${mode?.label ?? ''}\n\n` +
+      (danger ? '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。\n' : '') +
+      '纯本地重算，不消耗 API。',
+    confirmText: '开始执行',
+    danger,
+  })
+  if (!ok) return
+
+  try {
+    const params: PipelineParams = {
+      scope: pipelineScope.value,
+      stages: pipelineStages.value,
+      rebuild: pipelineRebuild.value,
+    }
+    if (params.scope === 'match') params.matchIds = [pipelineMatchId.value.trim()]
+
+    const data = await runPipeline(params)
+    if (!data.taskId) throw new Error(data.message || '创建任务失败')
+    reparseStart(data.taskId)
+    toast.info('管线任务已创建，进度在左下角')
+  } catch (e) {
+    reportCreateError(e)
+  }
+}
 
 // ---- 本地比赛文件 ----
 const local = ref<{
@@ -365,7 +522,10 @@ async function loadLocal() {
     local.value = null
   }
 }
-onMounted(loadLocal)
+onMounted(() => {
+  loadLocal()
+  loadStages()
+})
 
 /** 创建任务失败的统一处理：错误码能翻译成「下一步」就一起显示 */
 function reportCreateError(e: unknown) {
@@ -386,99 +546,93 @@ async function doSync() {
   }
 }
 
-async function doReparseMatch() {
-  reparseError.value = ''
-  if (!matchId.value.trim()) {
-    reparseError.value = '请输入 Match ID'
-    return
-  }
-  try {
-    const data = await reparseMatch(matchId.value.trim())
-    if (!data.taskId) throw new Error('创建任务失败')
-    reparseStart(data.taskId)
-    toast.info('单场重解析已创建')
-  } catch (e) {
-    reportCreateError(e)
-  }
-}
-
-/**
- * 重建狙击分析：清空所有分析结果后重新跑一遍。
- * 算法改动后必须用它——「重解析全部」会被 already-ingested 挡掉，
- * 新加入的信号（圈外击杀、死后登出等）算不出来。
- */
-async function doRebuildSniping() {
-  const ok = await confirmDialog({
-    title: '重建狙击分析？',
-    message:
-      '将清空全部狙击分析结果并逐场重算。\n' +
-      '· 证据 / 嫌疑人 / 档位会先被删除\n' +
-      '· 纯本地重算，不消耗 API\n' +
-      '· 约 3,400 场，预计 20~30 分钟\n' +
-      '· 期间客户端的狙击分析页没有数据',
-    confirmText: '开始重建',
-    danger: true,
-  })
-  if (!ok) return
-  try {
-    const r = await rebuildSnipingAnalysis()
-    if (!r.taskId) throw new Error('创建任务失败')
-    reparseStart(r.taskId)
-    toast.info('重建任务已创建，进度在左下角')
-  } catch (e) {
-    reportCreateError(e)
-  }
-}
-
-/**
- * 只重算击杀事件（不跑分析）。
- *
- * 比「重解析全部」快得多：击杀只是把遥测里的 LogPlayerKill 写进库，
- * 分析才是耗时的那一步。
- */
-async function doKillEvents() {
-  const ok = await confirmDialog({
-    title: '重算所有击杀事件？',
-    message:
-      '会把所有比赛遥测里的击杀重新写一遍，但不重跑分析。\n' +
-      '适击杀判定逻辑改了。之后如果分析结果也需要更新，再点「重建狙击分析」。',
-    confirmText: '开始解析',
-  })
-  if (!ok) return
-  try {
-    const data = await reparseKillEvents()
-    if (!data.taskId) throw new Error('创建任务失败')
-    reparseStart(data.taskId)
-    toast.info('击杀事件重算已创建，进度在左下角')
-  } catch (e) {
-    reportCreateError(e)
-  }
-}
-
-async function doReparseAll() {
-  // 全量重解析会重跑所有比赛，耗时以小时计，必须二次确认
-  const ok = await confirmDialog({
-    title: '重解析全部比赛？',
-    message:
-      '会重新处理所有遥测文件（击杀 + 分析），耗时以小时计。\n' +
-      '只改了击杀判定？用「解析击杀」更快。\n' +
-      '只改了分析算法？用「重建狙击分析」更快（不用重新解析遥测）。',
-    confirmText: '开始重解析',
-    danger: true,
-  })
-  if (!ok) return
-  try {
-    const data = await reparseAll()
-    if (!data.taskId) throw new Error('创建任务失败')
-    reparseStart(data.taskId)
-    toast.info('全量重解析已创建，进度在左下角')
-  } catch (e) {
-    reportCreateError(e)
-  }
-}
 </script>
 
 <style scoped>
+
+/* ---------- 管线控制台 ---------- */
+.field {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+}
+
+.field__label {
+  flex: 0 0 3.5em;
+  padding-top: 5px;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.field__hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: var(--lh);
+  color: var(--ink-3);
+}
+
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.seg__btn {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.seg__btn--on {
+  background: var(--bg-1, #fff);
+  color: var(--ink-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.seg__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  padding-top: 3px;
+}
+
+.stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-1);
+  cursor: pointer;
+}
+
+.stage.is-off {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stage__dep {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.stage__empty {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
 /* ---------- 上半：两张动作卡 ---------- */
 .top {
   display: grid;

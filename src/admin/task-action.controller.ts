@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Param,
-  Query,
   Post,
   HttpException,
   HttpCode,
@@ -24,11 +23,7 @@ import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
-import {
-  validateNickname,
-  validateUserId,
-  validateMatchId,
-} from '../common/validation.utils';
+import { validateNickname } from '../common/validation.utils';
 import type { AsyncTaskResult } from './task.types';
 
 /**
@@ -161,25 +156,6 @@ export class TaskActionController {
    * POST /api/v1/pubg/tasks/reparse/user/:userId
    */
 
-  @Post('reparse/user/:userId')
-  async createUserReparseTask(
-    @Param('userId') userId: string,
-  ): Promise<Record<string, any>> {
-    validateUserId(userId);
-
-    await this.throwIfRunning(userId);
-
-    const result =
-      (await this.pubgMatchService.reparseUserTelemetryWithProgress(
-        userId,
-      )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'User telemetry reparse task created',
-    );
-  }
-
   /**
    * 创建全局比赛重解析任务
    * POST /api/v1/pubg/tasks/reparse/all
@@ -203,17 +179,6 @@ export class TaskActionController {
     );
   }
 
-  @Post('reparse/all')
-  async createGlobalReparseTask(): Promise<Record<string, any>> {
-    const result =
-      (await this.pubgMatchService.reparseAllTelemetryWithProgress()) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      'All match telemetry reparse task created',
-    );
-  }
-
   /**
    * 只重算击杀事件（遥测 → KillEvent），不跑狙击分析。
    *
@@ -229,40 +194,10 @@ export class TaskActionController {
    * 只想修击杀时用这个，能省掉绝大部分时间。
    */
 
-  @Post('kill-events/reparse')
-  async createKillEventsReparseTask(): Promise<Record<string, any>> {
-    const result =
-      (await this.pubgMatchService.reparseKillEventsAll()) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(result.taskId, '击杀事件重算任务已创建');
-  }
-
   /**
    * 重新解析单个比赛的遥测数据
    * POST /api/v1/pubg/tasks/telemetry/reparse/match/:matchId
    */
-
-  @Post('telemetry/reparse/match/:matchId')
-  async reparseMatchTelemetry(
-    @Param('matchId') matchId: string,
-    @Query('forceRefresh') forceRefresh?: string,
-  ): Promise<Record<string, any>> {
-    validateMatchId(matchId);
-
-    // 默认用本地缓存重解析；传 forceRefresh=true 才备份旧文件并从 API 重新下载
-    const refresh = forceRefresh === 'true' || forceRefresh === '1';
-    const result = (await this.pubgMatchService.reparseMatchTelemetry(
-      matchId,
-      refresh,
-    )) as unknown as AsyncTaskResult;
-
-    return this.taskCreatedResponse(
-      result.taskId,
-      refresh
-        ? 'Match telemetry re-download task created'
-        : 'Match telemetry reparse task created',
-    );
-  }
 
   // ============================================================
   // 任务查询
@@ -293,13 +228,6 @@ export class TaskActionController {
         (e as Error)?.message ?? String(e),
       );
     }
-  }
-
-  @Post('rebuild-sniping')
-  async rebuildSniping(): Promise<Record<string, any>> {
-    const result =
-      (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
-    return this.successResponse(result, '狙击分析重建任务已创建');
   }
 
   @Post('death-note/generate/:nickname')

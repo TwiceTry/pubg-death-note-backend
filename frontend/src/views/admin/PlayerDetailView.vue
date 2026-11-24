@@ -253,7 +253,12 @@ import AdTable from '@/components/admin/ui/AdTable.vue'
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
 import AdBanner from '@/components/admin/ui/AdBanner.vue'
 import AdDrawer from '@/components/admin/ui/AdDrawer.vue'
-import { fetchPlayerMatches, fetchPlayerSuspects, reparseSingleMatch, type PlayerMatchRow } from '@/api/admin'
+import {
+  fetchPlayerMatches,
+  fetchPlayerSuspects,
+  runPipeline,
+  type PlayerMatchRow,
+} from '@/api/admin'
 import { useQueryFilters } from '@/composables/useQueryFilters'
 import { toast } from '@/composables/useAdminToast'
 import { conflictHint, errorText } from '@/api/errors'
@@ -462,8 +467,13 @@ async function rowReparse(matchId: string) {
   if (reparsing.value) return
   reparsing.value = matchId
   try {
-    const r = await reparseSingleMatch(matchId)
-    if (!r.success) throw new Error('创建任务失败')
+    // 单场重解析走统一管线：显式要「击杀 + 狙击」两个阶段
+    const r = await runPipeline({
+      scope: 'match',
+      matchIds: [matchId],
+      stages: ['kills', 'sniping'],
+    })
+    if (!r.taskId) throw new Error('创建任务失败')
     // 任务异步执行，轮询几次看结果
     for (let i = 0; i < 20; i++) {
       await new Promise((res) => setTimeout(res, 1500))
