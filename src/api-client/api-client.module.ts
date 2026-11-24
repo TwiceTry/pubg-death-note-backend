@@ -32,4 +32,4 @@ import { ApiMonitorController } from './api-monitor.controller';
   providers: [PubgApiService, ApiStatsService, ApiRequestDetailService],
   exports: [PubgApiService],
 })
-export class PubgApiModule {}
+export class ApiClientModule {}

@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
-import { PubgUserService } from '../user/user.service';
+import { UserService } from '../user/user.service';
 import type { MatchDataResult } from './types';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
@@ -21,13 +21,13 @@ import { MatchIngestService } from './match-ingest.service';
 import { MatchTaskService } from './match-task.service';
 
 @Injectable()
-export class PubgMatchService {
+export class MatchService {
   /** 某天本地文件明细的短期缓存（展开/收起会反复请求） */
 
   constructor(
     private prisma: PrismaService,
     private pubgApi: PubgApiService,
-    private userService: PubgUserService,
+    private userService: UserService,
     private configService: ConfigService,
     private taskService: TaskService,
     private generationService: DeathNoteGenerationService,

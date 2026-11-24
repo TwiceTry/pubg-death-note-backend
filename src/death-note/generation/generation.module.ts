@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { TaskModule } from '../../task/task.module';
-import { PubgApiModule } from '../../api-client/api-client.module';
+import { ApiClientModule } from '../../api-client/api-client.module';
 import { UserModule } from '../../user/user.module';
 import { DeathNoteRecordModule } from './record.module';
-import { PubgMatchModule } from '../../match/match.module';
-import { PubgDeathNoteService } from './generation.service';
+import { MatchModule } from '../../match/match.module';
+import { DeathNoteGeneratorService } from './generation.service';
 import { DeathNoteProgressService } from './progress.service';
 
 /**
@@ -25,18 +25,18 @@ import { DeathNoteProgressService } from './progress.service';
  * ApiClient ← User ← Record ← Match ← [本模块]
  * ```
  *
- * 它依赖 `PubgMatchModule` 拉比赛数据、依赖 `TaskModule` 做队列与进度，
+ * 它依赖 `MatchModule` 拉比赛数据、依赖 `TaskModule` 做队列与进度，
  * 而没有人反向依赖它。
  */
 @Module({
   imports: [
-    PubgApiModule,
+    ApiClientModule,
     UserModule,
     DeathNoteRecordModule,
-    PubgMatchModule,
+    MatchModule,
     TaskModule,
   ],
-  providers: [PubgDeathNoteService, DeathNoteProgressService],
-  exports: [PubgDeathNoteService, DeathNoteProgressService],
+  providers: [DeathNoteGeneratorService, DeathNoteProgressService],
+  exports: [DeathNoteGeneratorService, DeathNoteProgressService],
 })
-export class PubgDeathNoteModule {}
+export class DeathNoteGenerationModule {}

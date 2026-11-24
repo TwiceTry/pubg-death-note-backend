@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PubgDeathNoteService } from '../death-note/generation/generation.service';
+import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { DeathNoteProgressService } from '../death-note/generation/progress.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -12,7 +12,7 @@ export class AppBootstrapService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly taskService: TaskService,
-    private readonly pubgDeathNoteService: PubgDeathNoteService,
+    private readonly pubgDeathNoteService: DeathNoteGeneratorService,
     private readonly progressService: DeathNoteProgressService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly logger: DualOutputLoggerService,

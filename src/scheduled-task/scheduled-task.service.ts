@@ -3,7 +3,7 @@ import { CronJob } from 'cron';
 import { PrismaService } from '../prisma/prisma.service';
 import { safeJsonStringArray } from '../common/safe-json';
 import { TaskService } from '../task/task.service';
-import { PubgDeathNoteService } from '../death-note/generation/generation.service';
+import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -47,7 +47,7 @@ export class ScheduledTaskService implements OnModuleInit {
   constructor(
     private prisma: PrismaService,
     private taskService: TaskService,
-    private pubgDeathNoteService: PubgDeathNoteService,
+    private pubgDeathNoteService: DeathNoteGeneratorService,
     private logger: DualOutputLoggerService,
     private pubgApi: PubgApiService,
   ) {}

@@ -6,7 +6,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { USER_CACHE_EXPIRY_MS } from '../api-client/constants';
 
 @Injectable()
-export class PubgUserService {
+export class UserService {
   constructor(
     private prisma: PrismaService,
     private pubgApi: PubgApiService,

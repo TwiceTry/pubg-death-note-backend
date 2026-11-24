@@ -1,7 +1,7 @@
 // src/pubg/pubg-death-note.service.ts
 import { Injectable } from '@nestjs/common';
-import { PubgMatchService } from '../../match/match.service';
-import { PubgUserService } from '../../user/user.service';
+import { MatchService } from '../../match/match.service';
+import { UserService } from '../../user/user.service';
 import { TaskService } from '../../task/task.service';
 import { TaskRunner } from '../../task/task-runner.service';
 import {
@@ -34,10 +34,10 @@ interface TaskResultMatchInfo {
 // ============================================================
 
 @Injectable()
-export class PubgDeathNoteService {
+export class DeathNoteGeneratorService {
   constructor(
-    private readonly matchService: PubgMatchService,
-    private readonly userService: PubgUserService,
+    private readonly matchService: MatchService,
+    private readonly userService: UserService,
     private readonly taskService: TaskService,
     private readonly progressService: DeathNoteProgressService,
     private readonly generationService: DeathNoteGenerationService,

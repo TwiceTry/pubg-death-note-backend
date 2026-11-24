@@ -7,7 +7,7 @@ import type { PubgSeason } from '../api-client/types';
 import { SEASON_CACHE_EXPIRY_MS } from '../api-client/constants';
 
 @Injectable()
-export class PubgSeasonService {
+export class SeasonService {
   private readonly CACHE_EXPIRY_MS = SEASON_CACHE_EXPIRY_MS;
 
   constructor(

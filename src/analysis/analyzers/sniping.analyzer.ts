@@ -5,7 +5,7 @@ import { DualOutputLoggerService } from '../../common/dual-output-logger.service
 import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
 
 /**
- * 狙击行为分析（原 `PubgMatchService.ingestSnipingForMatch`）。
+ * 狙击行为分析（原 `MatchService.ingestSnipingForMatch`）。
  *
  * 抽成独立模块的目的：让「每场解析都要做狙击分析」这件事由管线保证，
  * 而不是散落在 4 个调用点各写一遍——之前就因为其中 2 处漏写导致数据缺失。

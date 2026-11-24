@@ -4,14 +4,14 @@ import { AnalysisModule } from '../analysis/analysis.module';
 import { TaskModule } from '../task/task.module';
 import { LogViewerController } from './log-viewer.controller';
 
-import { PubgApiModule } from '../api-client/api-client.module';
+import { ApiClientModule } from '../api-client/api-client.module';
 import { UserModule } from '../user/user.module';
 import { DeathNoteRecordModule } from '../death-note/generation/record.module';
-import { PubgMatchModule } from '../match/match.module';
-import { PubgDeathNoteModule } from '../death-note/generation/generation.module';
-import { PubgTaskController } from './task.controller';
-import { PubgTaskActionController } from './task-action.controller';
-import { PubgTaskDataController } from './task-data.controller';
+import { MatchModule } from '../match/match.module';
+import { DeathNoteGenerationModule } from '../death-note/generation/generation.module';
+import { TaskController } from './task.controller';
+import { TaskActionController } from './task-action.controller';
+import { TaskDataController } from './task-data.controller';
 
 /**
  * 管理端 HTTP 入口。
@@ -42,24 +42,24 @@ import { PubgTaskDataController } from './task-data.controller';
  */
 @Module({
   imports: [
-    PubgApiModule,
+    ApiClientModule,
     UserModule,
     DeathNoteRecordModule,
-    PubgMatchModule,
-    PubgDeathNoteModule,
-    // 这三个是基础设施，`PubgTaskController` 直接用得到
+    MatchModule,
+    DeathNoteGenerationModule,
+    // 这三个是基础设施，`TaskController` 直接用得到
     SnipingModule,
     AnalysisModule,
     TaskModule,
   ],
-  // ⚠️ 注册顺序有语义：`PubgTaskController` 里有 `@Get(':taskId')`（单段通配），
+  // ⚠️ 注册顺序有语义：`TaskController` 里有 `@Get(':taskId')`（单段通配），
   // 会匹配任何单段路径。所以它必须排在所有含静态单段路由的 controller 之后 ——
-  // 现在单段路由都在 PubgTaskController 内部（靠源码顺序保证），
+  // 现在单段路由都在 TaskController 内部（靠源码顺序保证），
   // 另外两个 controller 只挂多段路径，放前面即可。
   controllers: [
-    PubgTaskActionController,
-    PubgTaskDataController,
-    PubgTaskController,
+    TaskActionController,
+    TaskDataController,
+    TaskController,
     LogViewerController,
   ],
   // 刻意**不导出任何东西**。
@@ -69,4 +69,4 @@ import { PubgTaskDataController } from './task-data.controller';
   //
   // 本模块存在的唯一理由是：把 controllers 注册进依赖树。
 })
-export class PubgModule {}
+export class AdminModule {}

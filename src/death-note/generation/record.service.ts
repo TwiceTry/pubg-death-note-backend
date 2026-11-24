@@ -1,14 +1,14 @@
 // src/pubg/death-note-generation.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PubgUserService } from '../../user/user.service';
+import { UserService } from '../../user/user.service';
 import { DeathNoteStatusResult, DeathNoteOverview } from './types';
 
 @Injectable()
 export class DeathNoteGenerationService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly userService: PubgUserService,
+    private readonly userService: UserService,
   ) {}
 
   // ============================================================

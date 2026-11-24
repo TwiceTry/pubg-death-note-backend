@@ -10,9 +10,9 @@ import {
   UseGuards,
   Body,
 } from '@nestjs/common';
-import { PubgMatchService } from '../match/match.service';
-import { PubgDeathNoteService } from '../death-note/generation/generation.service';
-import { PubgUserService } from '../user/user.service';
+import { MatchService } from '../match/match.service';
+import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
+import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
@@ -39,11 +39,11 @@ import type { AsyncTaskResult } from './task.types';
  */
 @UseGuards(AdminAuthGuard)
 @Controller('pubg/tasks')
-export class PubgTaskActionController {
+export class TaskActionController {
   constructor(
-    private readonly pubgMatchService: PubgMatchService,
-    private readonly pubgDeathNoteService: PubgDeathNoteService,
-    private readonly pubgUserService: PubgUserService,
+    private readonly pubgMatchService: MatchService,
+    private readonly pubgDeathNoteService: DeathNoteGeneratorService,
+    private readonly pubgUserService: UserService,
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
     private readonly snipingService: SnipingService,

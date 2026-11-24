@@ -11,7 +11,7 @@ import { DeathNoteGenerationService } from './record.service';
  *
  * ```
  * 写入侧  MatchIngestService   → 记一笔「这场算过了，更新生成进度」
- * 读取侧  PubgDeathNoteService → 拿玩家清单决定下一批生成谁
+ * 读取侧  DeathNoteGeneratorService → 拿玩家清单决定下一批生成谁
  * ```
  *
  * 如果放进 `DeathNoteGenerationModule`（那个模块依赖 Match），

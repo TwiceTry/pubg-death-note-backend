@@ -3,10 +3,10 @@ import { ConfigModule } from '@nestjs/config';
 import { envSchema } from './config/env.validation';
 import { PrismaModule } from './prisma/prisma.module';
 import { DeathNoteModule } from './death-note/query/query.module';
-import { PubgModule } from './admin/admin.module';
+import { AdminModule } from './admin/admin.module';
 import { UserModule } from './user/user.module';
 import { DeathNoteRecordModule } from './death-note/generation/record.module';
-import { PubgDeathNoteModule } from './death-note/generation/generation.module';
+import { DeathNoteGenerationModule } from './death-note/generation/generation.module';
 import { LoggerModule } from './common/logger.module';
 import { TimeModule } from './common/time.module';
 import { ScheduledTaskModule } from './scheduled-task/scheduled-task.module';
@@ -28,12 +28,12 @@ import { AppBootstrapService } from './bootstrap/app-bootstrap.service';
     TimeModule,
     TaskModule,
     DeathNoteModule,
-    // PubgModule 只负责注册 controllers；
+    // AdminModule 只负责注册 controllers；
     // AppBootstrapService 需要的 service 显式从子模块拿
-    PubgModule,
+    AdminModule,
     UserModule,
     DeathNoteRecordModule,
-    PubgDeathNoteModule,
+    DeathNoteGenerationModule,
     ScheduledTaskModule,
   ],
   providers: [AppBootstrapService],

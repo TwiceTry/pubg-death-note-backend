@@ -6,7 +6,7 @@ import { Module } from '@nestjs/common';
 import { DeathNoteController } from './death-note.controller';
 import { DeathNoteService } from './death-note.service';
 import { UserModule } from '../../user/user.module';
-import { PubgMatchModule } from '../../match/match.module';
+import { MatchModule } from '../../match/match.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { TaskModule } from '../../task/task.module';
 import { GameDataI18nModule } from '../../game-data-i18n/game-data-i18n.module';
@@ -16,7 +16,7 @@ import { GameDataI18nModule } from '../../game-data-i18n/game-data-i18n.module';
     PrismaModule,
     // 显式依赖：只用到玩家查询 / 击杀事件 / 对局查询，不需要整个 pubg 域
     UserModule,
-    PubgMatchModule,
+    MatchModule,
     TaskModule,
     GameDataI18nModule,
   ],

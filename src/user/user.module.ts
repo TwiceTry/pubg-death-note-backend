@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { PubgApiModule } from '../api-client/api-client.module';
-import { PubgUserService } from './user.service';
+import { ApiClientModule } from '../api-client/api-client.module';
+import { UserService } from './user.service';
 
 /**
  * 玩家域：昵称 / ID 解析、改名追踪。
@@ -8,7 +8,7 @@ import { PubgUserService } from './user.service';
  * ## 依赖方向
  *
  * ```
- * PubgApiModule ← [本模块]
+ * ApiClientModule ← [本模块]
  * ```
  *
  * 整个依赖链的最底端之一 —— 只依赖外部 API 客户端，不认识任何业务。
@@ -28,8 +28,8 @@ import { PubgUserService } from './user.service';
  * `Record` 只依赖 `User`（不知道比赛），所以 `Match` 依赖它也不会成环。
  */
 @Module({
-  imports: [PubgApiModule],
-  providers: [PubgUserService],
-  exports: [PubgUserService],
+  imports: [ApiClientModule],
+  providers: [UserService],
+  exports: [UserService],
 })
 export class UserModule {}

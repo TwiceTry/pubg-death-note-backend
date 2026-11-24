@@ -2,17 +2,17 @@ import { Module } from '@nestjs/common';
 import { SnipingModule } from '../sniping/sniping.module';
 import { AnalysisModule } from '../analysis/analysis.module';
 import { TaskModule } from '../task/task.module';
-import { PubgApiModule } from '../api-client/api-client.module';
+import { ApiClientModule } from '../api-client/api-client.module';
 import { UserModule } from '../user/user.module';
 import { DeathNoteRecordModule } from '../death-note/generation/record.module';
-import { PubgMatchService } from './match.service';
+import { MatchService } from './match.service';
 import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
 import { MatchIngestService } from './match-ingest.service';
 import { MatchTaskService } from './match-task.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
-import { PubgSeasonService } from './season.service';
+import { SeasonService } from './season.service';
 
 /**
  * 比赛域：比赛入库、重解析、击杀事件、用户对局、赛季。
@@ -28,7 +28,7 @@ import { PubgSeasonService } from './season.service';
  */
 @Module({
   imports: [
-    PubgApiModule,
+    ApiClientModule,
     UserModule,
     DeathNoteRecordModule,
     SnipingModule,
@@ -36,22 +36,22 @@ import { PubgSeasonService } from './season.service';
     TaskModule,
   ],
   providers: [
-    PubgMatchService,
+    MatchService,
     MatchPathService,
     MatchQueryService,
     MatchIngestService,
     MatchTaskService,
     KillEventService,
     UserMatchService,
-    PubgSeasonService,
+    SeasonService,
   ],
   exports: [
-    PubgMatchService,
+    MatchService,
     MatchPathService,
     MatchQueryService,
     KillEventService,
     UserMatchService,
-    PubgSeasonService,
+    SeasonService,
   ],
 })
-export class PubgMatchModule {}
+export class MatchModule {}

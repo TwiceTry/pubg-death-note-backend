@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
-import { PubgUserService } from '../user/user.service';
+import { UserService } from '../user/user.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
@@ -41,7 +41,7 @@ export class MatchIngestService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly pubgApi: PubgApiService,
-    private readonly userService: PubgUserService,
+    private readonly userService: UserService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly sniping: SnipingService,
     private readonly analysisRunner: AnalysisRunnerService,

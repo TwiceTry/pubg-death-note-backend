@@ -1,6 +1,6 @@
 // src/death-note/death-note.service.ts
 import { Injectable } from '@nestjs/common';
-import { PubgUserService } from '../../user/user.service';
+import { UserService } from '../../user/user.service';
 import { KillEventService } from '../../match/kill-event.service';
 import { UserMatchService } from '../../match/user-match.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
@@ -23,7 +23,7 @@ export class DeathNoteService {
   private readonly CACHE_TTL = DEATH_NOTE.CACHE_TTL_SECONDS;
 
   constructor(
-    private readonly pubgUserService: PubgUserService,
+    private readonly pubgUserService: UserService,
     private readonly killEventService: KillEventService,
     private readonly userMatchService: UserMatchService,
     private readonly prisma: PrismaService,

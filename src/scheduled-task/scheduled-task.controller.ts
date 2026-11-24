@@ -15,7 +15,7 @@ import { ScheduledTaskService } from './scheduled-task.service';
 /**
  * 定时任务的在线配置（管理端）。
  *
- * 放在 ScheduledTaskModule 里而不是 PubgModule：
+ * 放在 ScheduledTaskModule 里而不是 AdminModule：
  * 后者被本模块 import，反向依赖会形成循环。
  *
  * ## 错误也用 HTTP 状态码
