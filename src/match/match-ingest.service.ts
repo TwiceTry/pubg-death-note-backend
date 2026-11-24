@@ -11,7 +11,7 @@ import { TaskService } from '../task/task.service';
 import { MatchPathService } from './match-path.service';
 import { KillEventWriterService } from './kill-event-writer.service';
 import { cache } from '../common/cache.utils';
-import type { TelemetryEvent, TelemetryKillEventV2 } from '../telemetry/types';
+import type { TelemetryEvent } from '../telemetry/types';
 import type { MatchDataResult } from './types';
 
 /**
