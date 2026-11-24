@@ -255,6 +255,7 @@ export class PipelineService {
 
     let processed = 0;
     let failed = 0;
+    let sinceFlush = 0;
 
     await this.taskRunner.drain(taskId, async (item) => {
       try {
@@ -266,6 +267,25 @@ export class PipelineService {
           });
         }
         processed++;
+        sinceFlush++;
+
+        // 每 200 场落盘一次进度，并释放 detector + 强制 GC。
+        //
+        // **不加这段内存会一路涨**：实测 1,100 场把 RSS 顶到 2.3GB，
+        // 而机器只有 5.9GB（swap 已吃 2GB）。原因是每场的遥测（30MB）
+        // 和中间对象把 V8 堆撑大后不会自己缩回来。
+        //
+        // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
+        if (sinceFlush % 200 === 0) {
+          await this.sniping.flushAllStates().catch(() => undefined);
+          this.sniping.releaseDetector();
+          this.logger.log(
+            `[管线] 已处理 ${processed} 场，释放 detector 并 GC（RSS ${Math.round(
+              process.memoryUsage().rss / 1024 / 1024,
+            )}MB）`,
+          );
+        }
+
         return { status: 'done' as const };
       } catch (e) {
         failed++;

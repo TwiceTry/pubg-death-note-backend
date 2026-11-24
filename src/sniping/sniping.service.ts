@@ -343,6 +343,19 @@ export class SnipingService {
     return this.ingest.flushAllStates();
   }
 
+  /**
+   * 释放内存里的 detector 实例（不传参=全部），并强制一次 GC。
+   *
+   * 安全：detector 本身**无状态** —— suspect 明细逐场写进 `sniper_suspects` 表，
+   * 内存里只留 `processed / sessionId` 这几个计数。所以清掉不影响正确性，
+   * 下次 `detector()` 会重新建一个空的。
+   *
+   * 用途：长跑任务里每隔一批释放一次，避免 V8 堆只涨不落。
+   */
+  releaseDetector(targetId?: number): void {
+    this.ingest.releaseDetector(targetId);
+  }
+
   /** 重置单个 target 的分析结果（keepTransitions 时保留档位变更历史） */
   async resetTargetState(
     targetId: number,
