@@ -74,6 +74,9 @@ import { estimateSize } from '../common/cache.utils';
 const DEFAULT_CFG: SprtConfig = { p0: 0.15, p1: 0.5, alpha: 0.005, beta: 0.1 };
 
 /** 「贴近」半径（米）。证据与 detector 必须用同一个值，否则两边口径不一致 */
+/** 遥测事件提取出的信号（`extractMatchSignalsFromEvents` 的返回类型） */
+type MatchSignals = Awaited<ReturnType<typeof extractMatchSignalsFromEvents>>;
+
 const NEAR_M = 100;
 
 export interface IngestResult {
@@ -406,54 +409,25 @@ export class SnipingIngestService {
       };
     }
 
-    // 共同存活期 + 接触：这是 O(P²) 的重计算，本方法内**只算一次**，
-    // 同时喂给检测器与证据生成（原先两边各算一遍，白费约 100ms/场）。
-    const spec = computeCoAliveSpec(signals, params.userId, { nearM: NEAR_M });
-    const contacts = computeMatchContacts(signals, params.userId);
+    // 共同存活 + 接触 + 本场同场者：纯计算，不碰 DB
+    const ctx = this.buildMatchContext(signals, params);
 
-    // 本场"贴近过"的嫌疑人 → 用于取证据与算档位变化
-    const contactPids = new Set<string>();
-    for (const [pid, v] of spec)
-      if (pid !== params.userId && v.targetSec > 0) contactPids.add(pid);
-    // 远距离击杀/伤害者也必须落库：他们可能从未贴近（targetSec=0），
-    // 只从 spec 取会导致 suspects 表不更新、档位永远停在 normal（Light_Jett 119m 案例）。
-    for (const [pid, c] of contacts) {
-      if (pid === params.userId) continue;
-      if (c.killedTarget || c.damageToTarget > 0) contactPids.add(pid);
-    }
-
-    // 变更前的档位：直接从库里读（只为本场涉及的人查，避免全量快照）
-    const pids = [...contactPids];
+    // 变更前的档位：只为本场涉及的人查，避免全量快照
     mark('prevSuspects');
-    const prev = pids.length
-      ? await this.prisma.sniperSuspect.findMany({
-          where: { targetId: target.id, suspectUserId: { in: pids } },
-          select: { suspectUserId: true, level: true, nickname: true },
-        })
-      : [];
-    const prevLevel = new Map(prev.map((r) => [r.suspectUserId, r.level]));
-    // 旧昵称：undefined 表示首次接触（要落一条历史），有值且不同表示改名
-    const prevNickname = new Map(
-      prev.map((r) => [r.suspectUserId, r.nickname]),
-    );
+    const prev = await this.loadPrevSuspects(target.id, ctx.contactPids);
 
-    // 只把本场同场者装进检测器。ingest 内部对他们做 matches++ / 各类计数累积，
-    // 涉及的永远是这批人（除了时段切换 —— 那里已改为惰性判断，不再全量遍历）。
-    const sameMatchPids = [...signals.names.keys()].filter(
-      (p) => p !== params.userId,
-    );
-    mark(`loadSuspectStates(${sameMatchPids.length})`);
+    mark(`loadSuspectStates(${ctx.sameMatchPids.length})`);
     const loaded = await loadSuspectStates(
       this.prisma,
       target.id,
-      sameMatchPids,
+      ctx.sameMatchPids,
     );
     det.state.suspects = Object.fromEntries(loaded);
 
     mark('det.ingest');
     const events = det.ingest(signals, params.playedAt, params.matchId, {
-      spec,
-      contacts,
+      spec: ctx.spec,
+      contacts: ctx.contacts,
     });
 
     // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
@@ -462,9 +436,9 @@ export class SnipingIngestService {
     const transitions = await this.persist(
       target.id,
       det,
-      contactPids,
-      prevLevel,
-      prevNickname,
+      ctx.contactPids,
+      prev.prevLevel,
+      prev.prevNickname,
       params.playedAt,
     );
 
@@ -472,8 +446,8 @@ export class SnipingIngestService {
     mark('persistEvidence');
     await this.persistEvidence(
       target.id,
-      spec,
-      contacts,
+      ctx.spec,
+      ctx.contacts,
       params.matchId,
       params.playedAt,
     );
@@ -484,6 +458,75 @@ export class SnipingIngestService {
     det.state.suspects = {};
 
     return { processed: true, events: events.length, transitions };
+  }
+
+  /**
+   * 本场的「共同存活 + 接触」计算。
+   *
+   * O(P²) 的重计算，**每场只算一次**，同时喂给 detector 和证据生成
+   * （原先两边各算一遍，白费约 100ms/场）。
+   *
+   * 纯计算、不碰 DB —— 可以单独测，理论上也能搬进 worker。
+   */
+  private buildMatchContext(
+    signals: MatchSignals,
+    params: { userId: string },
+  ): {
+    spec: Map<string, SpecSig>;
+    contacts: Map<string, MatchContact>;
+    contactPids: Set<string>;
+    sameMatchPids: string[];
+  } {
+    const spec = computeCoAliveSpec(signals, params.userId, { nearM: NEAR_M });
+    const contacts = computeMatchContacts(signals, params.userId);
+
+    // 本场「贴近过」的嫌疑人 → 用于取证据与算档位变化
+    const contactPids = new Set<string>();
+    for (const [pid, v] of spec)
+      if (pid !== params.userId && v.targetSec > 0) contactPids.add(pid);
+    // 远距离击杀/伤害者也必须落库：他们可能从未贴近（targetSec=0），
+    // 只从 spec 取会导致 suspects 表不更新、档位永远停在 normal
+    // （Light_Jett 119m 案例）。
+    for (const [pid, c] of contacts) {
+      if (pid === params.userId) continue;
+      if (c.killedTarget || c.damageToTarget > 0) contactPids.add(pid);
+    }
+
+    // 只把本场同场者装进检测器。ingest 内部对他们做 matches++ / 各类计数累积，
+    // 涉及的永远是这批人（时段切换已改为惰性判断，不再全量遍历）。
+    const sameMatchPids = [...signals.names.keys()].filter(
+      (p) => p !== params.userId,
+    );
+
+    return { spec, contacts, contactPids, sameMatchPids };
+  }
+
+  /**
+   * 本场涉及的人在**上一场结束时**的档位与昵称。
+   *
+   * 只查 `contactPids`（本场接触过的几十上百人），不做全量快照 ——
+   * 全量是 O(总嫌疑人数) 的每场开销。
+   */
+  private async loadPrevSuspects(
+    targetId: number,
+    contactPids: Set<string>,
+  ): Promise<{
+    prevLevel: Map<string, string>;
+    prevNickname: Map<string, string>;
+  }> {
+    const pids = [...contactPids];
+    const prev = pids.length
+      ? await this.prisma.sniperSuspect.findMany({
+          where: { targetId, suspectUserId: { in: pids } },
+          select: { suspectUserId: true, level: true, nickname: true },
+        })
+      : [];
+
+    return {
+      prevLevel: new Map(prev.map((r) => [r.suspectUserId, r.level])),
+      // 旧昵称：undefined 表示首次接触（要落一条历史），有值且不同表示改名
+      prevNickname: new Map(prev.map((r) => [r.suspectUserId, r.nickname])),
+    };
   }
 
   /**
@@ -905,4 +948,5 @@ export class SnipingIngestService {
     return this.detectors.size;
   }
 }
+
 
