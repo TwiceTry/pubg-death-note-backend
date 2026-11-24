@@ -1,12 +1,9 @@
 // src/pubg/pubg-task.controller.ts
 import {
   Controller,
-  Delete,
   Get,
   Param,
   Query,
-  Post,
-  HttpCode,
   HttpException,
   HttpStatus,
   UseGuards,
@@ -26,12 +23,7 @@ import { AdminAuthGuard } from '../../common/admin-auth.guard';
 import {
   validateNickname,
   validateUserId,
-  validateMatchId,
 } from '../../common/validation.utils';
-import type { AsyncTaskResult } from './pubg-task.types';
-
-
-
 
 /**
  * 任务的**数据查询**：玩家、场次、嫌疑人、死亡笔记列表。
@@ -55,7 +47,6 @@ export class PubgTaskDataController {
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
   ) {}
-
 
   /**
    * 构建成功响应
@@ -209,7 +200,6 @@ export class PubgTaskDataController {
       })),
     });
   }
-
 
   @Get('player/:nickname/suspects')
   async playerSuspects(
@@ -426,7 +416,6 @@ export class PubgTaskDataController {
    * 读取本地 game-data，同步 match、userMatch、killEvent 到数据库
    * POST /api/v1/pubg/tasks/sync-local-matches
    */
-
 }
 
 /**
@@ -443,4 +432,3 @@ function toIsoString(v: any): string | null {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
-

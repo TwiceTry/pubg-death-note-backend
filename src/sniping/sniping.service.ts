@@ -1,46 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'fs';
-import { dirname, join } from 'path';
-import * as v8 from 'v8';
-import * as vm from 'vm';
 import { PrismaService } from '../prisma/prisma.service';
-import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
 import { TimeUtil } from '../common/time.util';
-import { OnlineDetector } from './core/online';
 import { SnipingMatchViewService } from './sniping-match-view.service';
 import { SnipingQueryService } from './sniping-query.service';
 import { SnipingIngestService } from './sniping-ingest.service';
 import type { IngestResult } from './sniping-ingest.service';
-import {
-  loadSuspectStates,
-  buildSaveSuspectStatesOps,
-  buildSaveDetectorStatsOp,
-  loadDetectorStats,
-  isMatchIngested,
-  markMatchIngested,
-  clearSuspectStates,
-  clearIngested,
-} from './suspect-state.store';
-import type { SprtConfig } from './core/sprt';
-import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
-import { computeCoAliveSpec } from './core/coalive';
-import { computeMatchContacts, p0Top1, postLlr } from './core/online';
-import type { MatchContact } from './core/online';
-import type { SpecSig } from './core/coalive';
-import { estimateSize } from '../common/cache.utils';
 
 /** 默认 SPRT 配置（与 research 侧一致） */
-const DEFAULT_CFG: SprtConfig = { p0: 0.15, p1: 0.5, alpha: 0.005, beta: 0.1 };
 /** 贴近半径（米）。预计算的 spec 必须与检测器配置一致，所以提取成常量 */
-const NEAR_M = 100;
-
 
 /**
  * 狙击行为检测服务。
@@ -62,7 +29,6 @@ export class SnipingService {
    * 开启后跳过每场落盘，由调用方定期 flushState()。崩溃最多丢一个批次的进度（可重跑）。
    */
 
-
   /**
    * 手工刷新进度计数。
    *
@@ -71,11 +37,7 @@ export class SnipingService {
    * 来刷新界面上的进度。
    */
 
-
-
-
   /** 原子写：先写 .tmp 再 rename，避免中途崩溃留下半截状态文件 */
-
 
   /**
    * 批量模式下把所有脏状态一次性落盘。
@@ -84,8 +46,6 @@ export class SnipingService {
    * 同步 3796 场就是 83GB 磁盘 IO，实测把一次本地同步拖到 2 小时 44 分。
    * 批量模式下只在每 N 场和结束时各落一次。
    */
-
-
 
   constructor(
     private readonly prisma: PrismaService,
@@ -133,14 +93,6 @@ export class SnipingService {
 
   /** 重建前把所有目标清理一遍，返回清掉的条数 */
 
-
-
-
-
-
-
-
-
   // ---------------- 核心：吃一场对局 ----------------
 
   /**
@@ -150,9 +102,7 @@ export class SnipingService {
    * 上游 pubg 流程在 saveMatchData 时已经把事件解析好了。
    */
 
-
   // ---------------- 落库 ----------------
-
 
   /** 从 MatchSignals 抽取本场证据并落库 */
 
@@ -232,12 +182,7 @@ export class SnipingService {
   private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
   private readonly MATCH_CACHE_TTL_MS = 60_000;
 
-
   /** 容量推算的输入（target 数 / 数据跨度天数），5 分钟刷新 */
-
-
-
-
 
   /**
    * 某 target 下 alarm 档的 suspectId 列表（1 分钟内缓存）。
@@ -442,7 +387,6 @@ export class SnipingService {
     };
   }
 
-
   /**
    * 范围内各档位的人数（一条 SQL，不搬 evidence）。
    *
@@ -450,8 +394,6 @@ export class SnipingService {
    * 90 天要 1.4 秒（聚合 13 万个对象）。这里直接让 SQLite 分组，
    * 实测 228ms，结果与旧实现一致（都是「范围内出现过的人」按累计档位分组）。
    */
-
-
 
   /** 档位变更流 */
 
@@ -513,7 +455,6 @@ export class SnipingService {
 
   /** 找嫌疑人：优先按 suspectUserId，其次按昵称 */
   /** 批量补「曾用名」：一次 IN 查询，避免逐行 N+1 */
-
 
   /** 某个嫌疑人的逐场证据 */
 }

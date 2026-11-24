@@ -1,3 +1,5 @@
+import type { DayMatchGroup } from '../pubg/match/types';
+
 // src/death-note/death-note.types.ts
 
 export interface UserInfo {
@@ -86,45 +88,6 @@ export interface SeasonRefreshResponse {
     endDate?: string;
   }>;
   error?: string;
-}
-
-export interface MatchKillDetail {
-  matchId: string;
-  matchTime: Date | null;
-  mapName: string | null;
-  gameMode: string | null;
-  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
-  matchType?: string | null;
-  weaponId: string;
-  victimName: string;
-  victimId: string;
-  killerName: string;
-  killerId: string | null;
-  distance: number;
-  isHeadshot: boolean;
-  timestamp: Date;
-}
-
-export interface MatchGroup {
-  matchId: string;
-  matchTime: Date | null;
-  mapName: string | null;
-  gameMode: string | null;
-  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
-  matchType: string | null;
-  ranking: number | null;
-  won: boolean;
-  kills: number;
-  deaths: number;
-  killDetails: MatchKillDetail[];
-  deathDetails: MatchKillDetail[];
-}
-
-export interface DayMatchGroup {
-  date: string;
-  matches: MatchGroup[];
-  kills: number;
-  deaths: number;
 }
 
 export interface DeathNotePaginatedResponse {

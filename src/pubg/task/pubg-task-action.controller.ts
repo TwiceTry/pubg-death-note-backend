@@ -2,11 +2,9 @@
 import {
   Controller,
   Delete,
-  Get,
   Param,
   Query,
   Post,
-  HttpCode,
   HttpException,
   HttpStatus,
   UseGuards,
@@ -29,9 +27,6 @@ import {
   validateMatchId,
 } from '../../common/validation.utils';
 import type { AsyncTaskResult } from './pubg-task.types';
-
-
-
 
 /**
  * 任务**触发入口**：重解析、同步、重建、死亡笔记生成。
@@ -57,7 +52,6 @@ export class PubgTaskActionController {
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
   ) {}
-
 
   /**
    * 构建成功响应
@@ -279,14 +273,12 @@ export class PubgTaskActionController {
     }
   }
 
-
   @Post('rebuild-sniping')
   async rebuildSniping(): Promise<Record<string, any>> {
     const result =
       (await this.pubgMatchService.rebuildSnipingAnalysis()) as unknown as AsyncTaskResult;
     return this.successResponse(result, '狙击分析重建任务已创建');
   }
-
 
   @Post('death-note/generate/:nickname')
   async createDeathNoteGenerateTask(
@@ -423,7 +415,6 @@ export class PubgTaskActionController {
     return this.successResponse({ ...result, nickname });
   }
 
-
   @Post('sync-local-matches')
   async createSyncLocalMatchesTask(
     @Body() body?: { userIds?: string[] },
@@ -440,21 +431,4 @@ export class PubgTaskActionController {
       : '本地数据同步任务已创建';
     return this.taskCreatedResponse(result.taskId, msg);
   }
-
 }
-
-/**
- * rawQuery 的时间字段有两种形态：
- *   - Prisma 能识别的行 → Date 对象
- *   - 聚合函数（MAX/COUNT 等）产出的值 → 原始字符串，Number() 会得到 NaN
- * 统一转成 ISO 字符串。
- */
-function toIsoString(v: any): string | null {
-  if (v === null || v === undefined) return null;
-  if (v instanceof Date)
-    return Number.isNaN(v.getTime()) ? null : v.toISOString();
-  if (typeof v === 'number') return new Date(v).toISOString();
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-

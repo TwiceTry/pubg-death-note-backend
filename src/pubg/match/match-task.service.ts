@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DeathNoteGenerationService } from '../shared/death-note-generation.service';
 import { UserMatchService } from './user-match.service';
@@ -78,7 +77,6 @@ export class MatchTaskService {
       ...(result as Record<string, unknown>),
     }),
   })
-
   async syncLocalMatches(userIds?: string[]): Promise<{
     success: boolean;
     message: string;
@@ -255,7 +253,6 @@ export class MatchTaskService {
       ...(result as Record<string, unknown>),
     }),
   })
-
   async reparseMatchTelemetry(
     matchId: string,
     forceRefresh = false,
@@ -295,7 +292,10 @@ export class MatchTaskService {
     try {
       const dataFileName = `${matchId}.json`;
 
-      const matchFile = this.paths.findMatchFile(this.paths.matchDir, dataFileName);
+      const matchFile = this.paths.findMatchFile(
+        this.paths.matchDir,
+        dataFileName,
+      );
       const telemetryFile = this.paths.findMatchFile(
         this.paths.telemetryDir,
         dataFileName,
@@ -368,7 +368,6 @@ export class MatchTaskService {
       ...(result as Record<string, unknown>),
     }),
   })
-
   async reparseUserTelemetryWithProgress(userId: string): Promise<{
     success: boolean;
     message: string;
@@ -428,7 +427,6 @@ export class MatchTaskService {
       ...(r as any),
     }),
   })
-
   async rebuildSnipingAnalysis(): Promise<{
     targets: number;
     totalMatches: number;
@@ -578,7 +576,6 @@ export class MatchTaskService {
       ...(result as Record<string, unknown>),
     }),
   })
-
   async reparseAllTelemetryWithProgress(): Promise<{
     success: boolean;
     message: string;
@@ -660,7 +657,6 @@ export class MatchTaskService {
       ...(result as Record<string, unknown>),
     }),
   })
-
   async reparseKillEventsAll(): Promise<{
     success: boolean;
     message: string;
@@ -740,15 +736,9 @@ export class MatchTaskService {
   // 私有方法 - 本地文件操作
   // ============================================================
 
-
-
-
-
   // ============================================================
   // 私有方法 - 数据读写（本地缓存）
   // ============================================================
-
-
 
   // ============================================================
   // 私有方法 - 数据解析
@@ -1048,5 +1038,4 @@ export class MatchTaskService {
   // 路径解析 → MatchPathService（文件系统）
   // 本地统计 → MatchQueryService（只读）
   // 保留同名转发，controller / 其他服务不用改。
-
 }

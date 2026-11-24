@@ -6,17 +6,10 @@ import {
   KillHistoryResult,
   SniperStatsResult,
   DeathNoteDataGroupedResult,
-  MatchGroup,
 } from '../death-note/pubg-death-note.types';
+import type { MatchGroup, DayMatchGroup } from './types';
 import { UserMatchService } from './user-match.service';
 import { TimeUtil } from '../../common/time.util';
-
-export interface DayMatchGroup {
-  date: string;
-  matches: MatchGroup[];
-  kills: number;
-  deaths: number;
-}
 
 @Injectable()
 export class KillEventService {

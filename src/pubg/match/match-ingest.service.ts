@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { existsSync } from 'fs';
-import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { PubgUserService } from '../user/pubg-user.service';
@@ -13,7 +11,6 @@ import { TaskService } from '../../task/task.service';
 import { MatchPathService } from './match-path.service';
 import { cache } from '../../common/cache.utils';
 import type { TelemetryEvent, TelemetryKillEventV2 } from '../telemetry.types';
-import { ExecutableTask } from '../../task/task.decorator';
 import type { MatchDataResult } from './types';
 
 /**
@@ -450,14 +447,9 @@ export class MatchIngestService {
    * 3787 个文件逐个 stat 要几百毫秒，对"今天下载了几场"没有帮助。
    */
 
-
-
-
   // ============================================================
   // 公开 API - 比赛查询
   // ============================================================
-
-
 
   // ============================================================
   // 公开 API - 比赛同步（带任务装饰器）
@@ -566,9 +558,7 @@ export class MatchIngestService {
   // 私有方法 - 比赛查询
   // ============================================================
 
-
   // ============================================================
   // 私有方法 - 遥测重解析
   // ============================================================
-
 }

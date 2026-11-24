@@ -41,7 +41,6 @@ export interface MatchPaths {
 
 @Injectable()
 export class MatchPathService {
-
   private readonly matchBaseDir: string;
   private readonly telemetryBaseDir: string;
 
@@ -274,5 +273,4 @@ export class MatchPathService {
       `遥测已压缩落盘 ${writtenPath}: ${(raw / 1048576).toFixed(1)}MB → ${(stored / 1048576).toFixed(1)}MB（${((stored / Math.max(raw, 1)) * 100).toFixed(1)}%）`,
     );
   }
-
 }

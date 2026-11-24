@@ -1,29 +1,21 @@
 // src/pubg/pubg-match.service.ts
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as fs from 'fs';
-import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { PubgUserService } from '../user/pubg-user.service';
 import type { MatchDataResult } from './types';
-import type { TelemetryEvent, TelemetryKillEventV2 } from '../telemetry.types';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
 import { TimeUtil } from '../../common/time.util';
 import { AnalysisRunnerService } from '../../analysis/analysis-runner.service';
-import { writeTelemetryFile } from '../../common/telemetry-io';
-import { readFile } from 'fs/promises';
 import { SnipingService } from '../../sniping/sniping.service';
 import { TaskService } from '../../task/task.service';
 import { TaskRunner } from '../../task/task-runner.service';
 import { TaskScheduler } from '../../task/task-scheduler.service';
 import { TelemetryReaderService } from '../../task/telemetry-reader.service';
-import { cache } from '../../common/cache.utils';
-import { ExecutableTask, getCurrentTaskContext } from '../../task/task.decorator';
 import { DeathNoteGenerationService } from '../shared/death-note-generation.service';
 import { UserMatchService } from './user-match.service';
 import { MatchPathService } from './match-path.service';
-import type { MatchPaths } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
 import { MatchIngestService } from './match-ingest.service';
 import { MatchTaskService } from './match-task.service';
@@ -51,12 +43,7 @@ export class PubgMatchService {
     private query: MatchQueryService,
     private ingest: MatchIngestService,
     private task: MatchTaskService,
-  ) {
-    const gameDataDir = this.configService.get<string>(
-      'GAME_DATA_DIR',
-      './game-data',
-    );
-  }
+  ) {}
 
   // ============================================================
   // 公开 API - 数据获取（主入口）
@@ -73,23 +60,6 @@ export class PubgMatchService {
    * @returns 比赛原始数据
    */
   /** 本地记录：这次 getMatchOriginalData 是否走了 API（走过则分析已完成） */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   async getLocalMatchStats(): Promise<
     Array<{
@@ -226,5 +196,4 @@ export class PubgMatchService {
   }> {
     return this.task.reparseKillEventsAll();
   }
-
 }

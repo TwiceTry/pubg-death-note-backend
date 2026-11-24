@@ -12,8 +12,8 @@ import {
   VictimKillHistoryResponse,
   DeathNotePaginatedResponse,
   SniperQueryResponse,
-  MatchGroup,
 } from './death-note.types';
+import type { MatchGroup } from '../pubg/match/types';
 
 /** 共享的空明细数组：每场都新建两个 [] 的话，几千场下来光是数组对象就很可观 */
 const EMPTY_DETAILS = Object.freeze([]) as unknown as any[];

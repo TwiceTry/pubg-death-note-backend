@@ -1,5 +1,7 @@
 // src/pubg/pubg-death-note.types.ts
 
+import type { MatchGroup } from '../match/types';
+
 // ============================================================
 // 击杀事件相关类型
 // ============================================================
@@ -50,38 +52,6 @@ export interface SniperPlayerInfo {
 // ============================================================
 // 比赛分组相关类型
 // ============================================================
-
-/** 比赛分组信息 */
-export interface MatchGroup {
-  matchId: string;
-  matchTime: Date | null;
-  mapName: string | null;
-  gameMode: string | null;
-  /** 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz */
-  matchType: string | null;
-  ranking: number | null;
-  won: boolean;
-  kills: number;
-  deaths: number;
-  killDetails: MatchKillDetail[];
-  deathDetails: MatchKillDetail[];
-}
-
-/** 比赛击杀详情 */
-export interface MatchKillDetail {
-  matchId: string;
-  matchTime: Date | null;
-  mapName: string | null;
-  gameMode: string | null;
-  weaponId: string;
-  victimName: string;
-  victimId: string;
-  killerName: string;
-  killerId: string | null;
-  distance: number;
-  isHeadshot: boolean;
-  timestamp: Date;
-}
 
 /** 按比赛分组的死亡笔记数据结果 */
 export interface DeathNoteDataGroupedResult {

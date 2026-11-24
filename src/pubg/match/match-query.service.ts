@@ -14,7 +14,6 @@ import { MatchPathService } from './match-path.service';
  */
 @Injectable()
 export class MatchQueryService {
-
   private readonly localDetailCache = new Map<
     string,
     { at: number; rows: any[] }
@@ -267,5 +266,4 @@ export class MatchQueryService {
 
     return result;
   }
-
 }

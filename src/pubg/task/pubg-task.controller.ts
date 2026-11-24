@@ -1,7 +1,6 @@
 // src/pubg/pubg-task.controller.ts
 import {
   Controller,
-  Delete,
   Get,
   Param,
   Query,
@@ -23,14 +22,6 @@ import { TaskRunner } from '../../task/task-runner.service';
 import { TaskScheduler } from '../../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../../common/admin-auth.guard';
-import {
-  validateNickname,
-  validateUserId,
-  validateMatchId,
-} from '../../common/validation.utils';
-import type { AsyncTaskResult } from './pubg-task.types';
-
-
 
 const nicknamesCache = new Map<string, { at: number; value: any }>();
 
@@ -57,7 +48,6 @@ export class PubgTaskController {
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
   ) {}
-
 
   /**
    * 构建成功响应
@@ -467,7 +457,6 @@ export class PubgTaskController {
     });
   }
 
-
   @Get('list')
   async getAllTasks(
     @Query('page') page?: string,
@@ -704,7 +693,6 @@ export class PubgTaskController {
    * 获取用户的任务列表
    * GET /api/v1/pubg/tasks/user/:userId
    */
-
 }
 
 /**
@@ -721,4 +709,3 @@ function toIsoString(v: any): string | null {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
-

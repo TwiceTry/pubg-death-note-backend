@@ -11,12 +11,7 @@
 
 /** 游戏模式 */
 export type GameMode =
-  | 'solo'
-  | 'solo-fpp'
-  | 'duo'
-  | 'duo-fpp'
-  | 'squad'
-  | 'squad-fpp';
+  'solo' | 'solo-fpp' | 'duo' | 'duo-fpp' | 'squad' | 'squad-fpp';
 
 /** 地图名称 */
 export type MapName =
@@ -37,13 +32,7 @@ export type Platform = 'pc' | 'xbox' | 'psn';
 
 /** 平台分片 */
 export type PlatformShard =
-  | 'kakao'
-  | 'stadia'
-  | 'steam'
-  | 'tournament'
-  | 'psn'
-  | 'xbox'
-  | 'console';
+  'kakao' | 'stadia' | 'steam' | 'tournament' | 'psn' | 'xbox' | 'console';
 
 /** 平台-区域分片 */
 export type PlatformRegionShard =
@@ -88,11 +77,7 @@ export type DamageTypeCategory =
 
 /** 伤害原因 */
 export type DamageReason =
-  | 'HeadShot'
-  | 'TorsoShot'
-  | 'ArmShot'
-  | 'LegShot'
-  | 'Unknown';
+  'HeadShot' | 'TorsoShot' | 'ArmShot' | 'LegShot' | 'Unknown';
 
 // ==========================================
 // 2. HTTP 响应结构（JSON:API 标准）

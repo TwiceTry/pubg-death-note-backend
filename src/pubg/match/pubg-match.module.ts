@@ -26,7 +26,13 @@ import { PubgSeasonService } from './pubg-season.service';
  * 方向是干净的：业务域依赖基础设施，基础设施不认识业务。
  */
 @Module({
-  imports: [PubgApiModule, PubgSharedModule, SnipingModule, AnalysisModule, TaskModule],
+  imports: [
+    PubgApiModule,
+    PubgSharedModule,
+    SnipingModule,
+    AnalysisModule,
+    TaskModule,
+  ],
   providers: [
     PubgMatchService,
     MatchPathService,

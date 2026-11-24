@@ -12,11 +12,8 @@ import * as v8 from 'v8';
 import * as vm from 'vm';
 import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../common/nickname-history.util';
-import { TimeUtil } from '../common/time.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot } from './core/online';
-import { SnipingMatchViewService } from './sniping-match-view.service';
-import { SnipingQueryService } from './sniping-query.service';
 import {
   loadSuspectStates,
   buildSaveSuspectStatesOps,
@@ -30,10 +27,9 @@ import {
 import type { SprtConfig } from './core/sprt';
 import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
 import { computeCoAliveSpec } from './core/coalive';
-import { computeMatchContacts, p0Top1, postLlr } from './core/online';
+import { computeMatchContacts, p0Top1 } from './core/online';
 import type { MatchContact } from './core/online';
 import type { SpecSig } from './core/coalive';
-import { estimateSize } from '../common/cache.utils';
 
 /**
  * 狙击域的**写入侧**：ingestMatch 及其依赖的 detector 生命周期。
@@ -93,8 +89,6 @@ export interface IngestResult {
 
 @Injectable()
 export class SnipingIngestService {
-
-
   private readonly logger = new Logger(SnipingIngestService.name);
 
   /** targetId(DB) -> 检测器（惰性从 stateBlob 恢复） */
@@ -135,9 +129,7 @@ export class SnipingIngestService {
     return join(process.env.GAME_DATA_DIR || './game-data', 'analysis-state');
   }
 
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   setBatchMode(v: boolean) {
     this.batchMode = v;
@@ -828,7 +820,9 @@ export class SnipingIngestService {
     const dropBaseRate = near > 0 ? dropN / near : 0;
 
     const at = playedAt ? new Date(playedAt) : new Date();
-    type EvidenceRow = Parameters<SnipingIngestService['recordEvidence']>[1][number];
+    type EvidenceRow = Parameters<
+      SnipingIngestService['recordEvidence']
+    >[1][number];
     const rows: EvidenceRow[] = [];
     for (const [pid, v] of spec) {
       const c = contacts.get(pid);
@@ -948,5 +942,3 @@ export class SnipingIngestService {
     return this.detectors.size;
   }
 }
-
-

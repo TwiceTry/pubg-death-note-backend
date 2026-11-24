@@ -13,13 +13,13 @@ import { GameDataI18nModule } from '../game-data-i18n/game-data-i18n.module';
 
 @Module({
   imports: [
-      PrismaModule,
-      // 显式依赖：只用到玩家查询 / 击杀事件 / 对局查询，不需要整个 pubg 域
-      PubgSharedModule,
-      PubgMatchModule,
-      TaskModule,
-      GameDataI18nModule,
-    ],
+    PrismaModule,
+    // 显式依赖：只用到玩家查询 / 击杀事件 / 对局查询，不需要整个 pubg 域
+    PubgSharedModule,
+    PubgMatchModule,
+    TaskModule,
+    GameDataI18nModule,
+  ],
   controllers: [DeathNoteController],
   providers: [DeathNoteService],
   exports: [DeathNoteService],
