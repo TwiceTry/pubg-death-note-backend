@@ -46,6 +46,17 @@ export interface MatchAnalyzer {
   /** 运行开关，默认 true */
   readonly enabled?: boolean;
   /**
+   * 依赖的前置阶段名。
+   *
+   * 例：狙击分析依赖击杀（证据来自击杀），声明 `requires: ['kills']`。
+   *
+   * 两种行为：
+   * · 整条管线全跑时 —— 只是文档，order 已经保证了先后
+   * · 指定子集时（`stages: ['sniping']`）—— runner 会**自动补上依赖**，
+   *   因为「只想跑分析」的用户不会想到还得先跑击杀
+   */
+  readonly requires?: string[];
+  /**
    * 执行方式，默认 'sync'。
    *
    * - 'sync'  ：在主流程内串行执行，能拿到 telemetryEvents（推荐，快且可控）

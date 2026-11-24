@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from '../sniping/sniping.module';
+import { KillEventWriterModule } from '../match/kill-event-writer.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
+import { KillEventAnalyzer } from './analyzers/kill-event.analyzer';
 import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
 import { MATCH_ANALYZERS } from './analyzer.interface';
 
@@ -21,13 +23,18 @@ import { MATCH_ANALYZERS } from './analyzer.interface';
  *   90  预留：汇总类（依赖前面模块的产出）
  */
 @Module({
-  imports: [PrismaModule, SnipingModule],
+  imports: [PrismaModule, SnipingModule, KillEventWriterModule],
   providers: [
+    KillEventAnalyzer,
     SnipingAnalyzer,
     {
       provide: MATCH_ANALYZERS,
-      useFactory: (sniping: SnipingAnalyzer) => [sniping],
-      inject: [SnipingAnalyzer],
+      // 顺序无关紧要 —— runner 会按 order 排（kills=1 在前）
+      useFactory: (kills: KillEventAnalyzer, sniping: SnipingAnalyzer) => [
+        kills,
+        sniping,
+      ],
+      inject: [KillEventAnalyzer, SnipingAnalyzer],
     },
     AnalysisRunnerService,
   ],

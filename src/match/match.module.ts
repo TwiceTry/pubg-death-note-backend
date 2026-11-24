@@ -3,6 +3,7 @@ import { SnipingModule } from '../sniping/sniping.module';
 import { AnalysisModule } from '../analysis/analysis.module';
 import { TaskModule } from '../task/task.module';
 import { ApiClientModule } from '../api-client/api-client.module';
+import { KillEventWriterModule } from './kill-event-writer.module';
 import { UserModule } from '../user/user.module';
 import { DeathNoteRecordModule } from '../death-note/generation/record.module';
 import { MatchService } from './match.service';
@@ -29,6 +30,7 @@ import { SeasonService } from './season.service';
 @Module({
   imports: [
     ApiClientModule,
+    KillEventWriterModule,
     UserModule,
     DeathNoteRecordModule,
     SnipingModule,

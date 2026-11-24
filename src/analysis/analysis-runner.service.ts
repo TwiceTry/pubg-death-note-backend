@@ -74,12 +74,56 @@ export class AnalysisRunnerService {
    * 没有遥测的场次会跳过 `needsTelemetry !== false` 的模块
    * （`needsTelemetry: false` 表示只依赖 matchData / 数据库，不读遥测）。
    */
-  async runAll(ctx: MatchAnalysisContext): Promise<AnalyzerRunResult[]> {
+  /**
+   * 依次执行分析模块。
+   *
+   * @param opts.only 只跑这些（名字）。省略 = 全部启用的。
+   *                  声明在 `requires` 里的依赖会被**自动补上** ——
+   *                  用户说「只跑 sniping」时，本意是「别跑我不关心的」，
+   *                  而不是「在没击杀数据的情况下硬跑分析」。
+   * @param opts.skip 跳过这些（与 only 互斥，only 优先）
+   */
+  /**
+   * 按 only / skip 选出一组模块，并自动补上 `requires` 里声明的依赖。
+   *
+   * 依赖是传递的（A 依赖 B、B 依赖 C），所以用 BFS 闭包。
+   */
+  private selectAnalyzers(opts?: {
+    only?: string[];
+    skip?: string[];
+  }): MatchAnalyzer[] {
+    const enabled = this.analyzers.filter((a) => a.enabled !== false);
+    if (!opts?.only?.length) {
+      const skip = new Set(opts?.skip ?? []);
+      return enabled.filter((a) => !skip.has(a.name));
+    }
+
+    const byName = new Map(enabled.map((a) => [a.name, a]));
+    const want = new Set<string>();
+    const queue = [...opts.only];
+
+    while (queue.length) {
+      const name = queue.shift()!;
+      if (want.has(name)) continue;
+      const a = byName.get(name);
+      if (!a) continue;
+      want.add(name);
+      for (const dep of a.requires ?? []) {
+        if (!want.has(dep)) queue.push(dep);
+      }
+    }
+    return enabled.filter((a) => want.has(a.name));
+  }
+
+  async runAll(
+    ctx: MatchAnalysisContext,
+    opts?: { only?: string[]; skip?: string[] },
+  ): Promise<AnalyzerRunResult[]> {
     const results: AnalyzerRunResult[] = [];
     const hasTelemetry = !!ctx.telemetryEvents?.length;
+    const selected = this.selectAnalyzers(opts);
 
-    for (const a of this.analyzers) {
-      if (a.enabled === false) continue;
+    for (const a of selected) {
       if (a.needsTelemetry !== false && !hasTelemetry) continue;
 
       const t0 = Date.now();

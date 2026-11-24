@@ -9,6 +9,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { TaskService } from '../task/task.service';
 import { MatchPathService } from './match-path.service';
+import { KillEventWriterService } from './kill-event-writer.service';
 import { cache } from '../common/cache.utils';
 import type { TelemetryEvent, TelemetryKillEventV2 } from '../telemetry/types';
 import type { MatchDataResult } from './types';
@@ -47,6 +48,7 @@ export class MatchIngestService {
     private readonly analysisRunner: AnalysisRunnerService,
     private readonly taskService: TaskService,
     private readonly logger: DualOutputLoggerService,
+    private readonly killEventWriter: KillEventWriterService,
     private readonly time: TimeUtil,
     private readonly paths: MatchPathService,
   ) {}
@@ -133,24 +135,23 @@ export class MatchIngestService {
    * 所有"衍生分析"（狙击、未来的弹道/物资等）都从这里统一触发，
    * 具体有哪些模块、什么顺序，由 AnalysisModule 注册决定。
    */
+  /**
+   * 只跑分析阶段（不含击杀）。
+   *
+   * 内部就是 `finalizeMatchProcessing` 的一个特例 —— 保留它是为了让
+   * 「语义」显式：调用方看到方法名就知道不碰击杀。
+   *
+   * 注意：**不会**标记 `analyzedAt`（分析结果依赖的击杀可能已经变了）。
+   */
   async analyzeMatch(
     matchId: string,
     matchData: MatchDataResult,
+    opts?: { only?: string[]; skip?: string[] },
   ): Promise<void> {
-    const created =
-      (matchData as any)?.attributes?.createdAt ??
-      (matchData as any)?.data?.attributes?.createdAt;
-    const playedAt = created ? Date.parse(created) : null;
-    await this.analysisRunner.runAll({
-      matchId,
-      matchData,
-      telemetryEvents: matchData.telemetryEvents || [],
-      playedAt: Number.isNaN(playedAt) ? null : playedAt,
-      // 给 async 模块用：它们执行时遥测已清空，只能按路径自己读盘
-      dataPath: (matchData as any)?.dataPath ?? null,
+    return this.finalizeMatchProcessing(matchId, matchData, {
+      only: opts?.only ?? undefined,
+      skip: opts?.skip ?? (opts?.only ? undefined : ['kills']),
     });
-
-    await this.markAnalyzed(matchId, matchData);
   }
 
   /**
@@ -203,20 +204,38 @@ export class MatchIngestService {
   async finalizeMatchProcessing(
     matchId: string,
     matchData: MatchDataResult,
+    opts?: { only?: string[]; skip?: string[] },
   ): Promise<void> {
     const events = matchData.telemetryEvents;
 
-    // ① 击杀入库（保留遥测给下一步分析用）
-    if (events?.length) {
-      await this.parseAndSaveKillEvents(matchId, events, {
-        keepTelemetry: true,
-      });
+    const created =
+      (matchData as any)?.attributes?.createdAt ??
+      (matchData as any)?.data?.attributes?.createdAt;
+    const playedAt = created ? Date.parse(created) : null;
+
+    // 击杀不再硬编码在这里 —— 它是管线里 order=1 的一个 stage
+    // （KillEventAnalyzer）。这样「只跑击杀」「只跑分析」「跑部分插件」
+    // 都是同一个入口 + 不同参数，不用为每种组合写一条分支。
+    await this.analysisRunner.runAll(
+      {
+        matchId,
+        matchData,
+        telemetryEvents: events || [],
+        playedAt: Number.isNaN(playedAt) ? null : playedAt,
+        dataPath: (matchData as any)?.dataPath ?? null,
+      },
+      opts,
+    );
+
+    // 「已分析」只在跑完整条管线时标记。
+    //
+    // 只跑 kills（比如「只重算击杀事件」）不该标记 —— 分析其实没跑，
+    // 标了之后管理端的「已解析 / 未解析」筛选就失真了。
+    if (!opts?.only && !opts?.skip) {
+      await this.markAnalyzed(matchId, matchData);
     }
 
-    // ② 分析（此时 userMatch 已就绪，markAnalyzed 能生效）
-    await this.analyzeMatch(matchId, matchData);
-
-    // ③ 收尾：释放遥测内存
+    // 遥测统一在最后释放（每个 stage 都可能读它）
     if (events) events.length = 0;
   }
 
@@ -339,93 +358,6 @@ export class MatchIngestService {
     });
   }
 
-  /**
-   * 解析遥测数据中的击杀事件并保存到 KillEvent 表
-   *
-   * 功能说明：
-   * - 过滤击杀事件（LogPlayerKillV2 / LogPlayerKill）
-   * - 解析后清空 telemetryEvents 数组释放内存
-   * - 使用事务批量 upsert，避免重复数据
-   *
-   * @param matchId - 比赛 ID
-   * @param telemetryEvents - 遥测事件数组（会被清空）
-   */
-  async parseAndSaveKillEvents(
-    matchId: string,
-    telemetryEvents: TelemetryEvent[],
-    opts: { keepTelemetry?: boolean } = {},
-  ): Promise<void> {
-    const killEvents = telemetryEvents.filter(
-      (event) => event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
-    ) as TelemetryKillEventV2[];
-
-    // ⚠️ 默认就地清空调用方传入的数组（遥测可达几十 MB）。
-    // 但把击杀提到分析之前时，分析还要用遥测，所以 allowKeep 时由调用方
-    // 在分析之后再清。无论哪种，清空的责任方都是明确的。
-    if (!opts.keepTelemetry) telemetryEvents.length = 0;
-
-    if (killEvents.length === 0) {
-      this.logger.log(`No kill events found in telemetry for match ${matchId}`);
-      return;
-    }
-
-    const parsedEvents = killEvents
-      .map((event) => this.parseKillEvent(event))
-      .filter(
-        (parsed): parsed is NonNullable<typeof parsed> => parsed !== null,
-      );
-
-    if (parsedEvents.length === 0) {
-      this.logger.log(`No valid kill events found for match ${matchId}`);
-      return;
-    }
-
-    // 按 (victimId, timestamp) 去重。
-    //
-    // PUBG 遥测里确实存在完全重复的击杀事件——僵尸模式最典型：
-    // 同一毫秒同一玩家击杀 Monster.Zombie-1，会原样上报两次。
-    // 而唯一约束是 (matchId, victimId, timestamp)，不含 killerId，
-    // 两条一模一样的数据必然撞车 → createMany 直接抛 P2002，整场写入回滚。
-    //
-    // 不能靠 createMany({ skipDuplicates })：Prisma 的 SQLite 连接器不支持这个选项。
-    const seen = new Set<string>();
-    const uniqueEvents = parsedEvents.filter((p) => {
-      const key = `${p.victimId}|${p.timestamp.getTime()}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    const dupCount = parsedEvents.length - uniqueEvents.length;
-    if (dupCount > 0) {
-      this.logger.log(
-        `Dropped ${dupCount} duplicated kill events for match ${matchId} (same victim at same ms)`,
-      );
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.killEvent.deleteMany({
-        where: { matchId },
-      });
-
-      await tx.killEvent.createMany({
-        data: uniqueEvents.map((parsed) => ({
-          matchId,
-          killerId: parsed.killerId,
-          killerName: parsed.killerName,
-          victimId: parsed.victimId,
-          victimName: parsed.victimName,
-          weaponId: parsed.weaponId,
-          distance: parsed.distance,
-          isHeadshot: parsed.isHeadshot,
-          timestamp: parsed.timestamp,
-        })),
-      });
-    });
-
-    this.logger.log(
-      `Successfully saved ${uniqueEvents.length} kill events for match ${matchId}`,
-    );
-  }
 
   // ============================================================
   // 公开 API - 本地文件操作
@@ -455,89 +387,7 @@ export class MatchIngestService {
   // 公开 API - 比赛同步（带任务装饰器）
   // ============================================================
 
-  private parseKillEvent(event: TelemetryKillEventV2): {
-    killerId: string | null;
-    killerName: string | null;
-    victimId: string;
-    victimName: string;
-    weaponId: string;
-    distance: number;
-    isHeadshot: boolean;
-    timestamp: Date;
-  } | null {
-    let killerId: string | null;
-    let killerName: string | null;
-    let victimId: string;
-    let victimName: string;
-    let weaponId: string;
-    let distance: number;
-    let isHeadshot: boolean;
-    let timestamp: Date;
 
-    if (event._T === 'LogPlayerKillV2') {
-      killerId = event.killer?.accountId || null;
-      killerName = event.killer?.name || null;
-      victimId = event.victim?.accountId || '';
-      victimName = event.victim?.name || '';
-      weaponId = MatchIngestService.getFirstDefined(
-        event.killerDamageInfo?.damageCauserName,
-        event.finishDamageInfo?.damageCauserName,
-      );
-      distance =
-        event.killerDamageInfo?.distance ||
-        event.finishDamageInfo?.distance ||
-        0;
-      isHeadshot =
-        event.killerDamageInfo?.damageReason === 'HeadShot' ||
-        event.finishDamageInfo?.damageReason === 'HeadShot';
-      timestamp = new Date(event._D);
-    } else {
-      killerId = event.character?.accountId || null;
-      killerName = event.character?.name || null;
-      victimId = event.victim?.accountId || '';
-      victimName = event.victim?.name || '';
-      weaponId = MatchIngestService.getFirstDefined(
-        event.weapon?.weaponId,
-        event.weapon?.weaponClass,
-      );
-      distance = event.distance || 0;
-      isHeadshot = event.isHeadshot || false;
-      timestamp = new Date(event.timestamp || event._D);
-    }
-
-    if (!victimId) {
-      return null;
-    }
-
-    if (!killerId) {
-      weaponId = MatchIngestService.getFirstDefined(
-        event.finishDamageInfo?.damageTypeCategory,
-        event.killerDamageInfo?.damageTypeCategory,
-        weaponId,
-      );
-    }
-
-    return {
-      killerId,
-      killerName,
-      victimId,
-      victimName,
-      weaponId,
-      distance,
-      isHeadshot,
-      timestamp,
-    };
-  }
-
-  /**
-   * 返回第一个非空字符串
-   *
-   * @param values - 待检查的字符串列表
-   * @returns 第一个非空字符串，都为空时返回 'Unknown'
-   */
-  private static getFirstDefined(...values: (string | undefined)[]): string {
-    return values.find((v) => v !== undefined && v !== '') || 'Unknown';
-  }
 
   // ============================================================
   // 私有方法 - 比赛同步
@@ -561,4 +411,24 @@ export class MatchIngestService {
   // ============================================================
   // 私有方法 - 遥测重解析
   // ============================================================
+
+  /**
+   * 遥测 → kill_events。
+   *
+   * 实现已搬到 `KillEventWriterService`（原因见那个类的注释：避免
+   * KillEventAnalyzer → MatchIngest → AnalysisRunner 的循环依赖）。
+   * 这里保留同名转发，调用方不用改。
+   */
+  async parseAndSaveKillEvents(
+    matchId: string,
+    telemetryEvents: TelemetryEvent[],
+    opts: { keepTelemetry?: boolean } = {},
+  ): Promise<void> {
+    return this.killEventWriter.parseAndSaveKillEvents(
+      matchId,
+      telemetryEvents,
+      opts,
+    );
+  }
+
 }

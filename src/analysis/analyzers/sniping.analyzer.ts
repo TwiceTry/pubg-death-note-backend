@@ -32,6 +32,13 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';
   readonly order = 10;
   readonly enabled = true;
+  /**
+   * 证据来自击杀事件，所以击杀必须跑过。
+   *
+   * 整条管线跑时 order 已保证先后；只有「指定子集」（`stages:['sniping']`）
+   * 时才靠这个字段让 runner 自动把 `kills` 补上。
+   */
+  readonly requires = ['kills'];
   /** 必须同步：要读遥测，而遥测在主流程结束后就被清空了 */
   readonly mode = 'sync' as const;
 
