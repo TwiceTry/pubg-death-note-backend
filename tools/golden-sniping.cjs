@@ -166,7 +166,13 @@ for (const f of ['dist/prisma/prisma.service.js', 'dist/sniping/sniping.service.
 process.env.DATABASE_URL = `file:${DB}`;
 
 const { PrismaService } = require(path.join(ROOT, 'dist/prisma/prisma.service.js'));
+// 注意：SnipingService 拆成了 4 个类（P1 重构），手工构造时要按顺序把所有
+// 依赖传进去。构造函数一变这个脚本就会静默失败（表现是所有数据都是 0），
+// 所以下面用一行 try 兜住并明确报错。
 const { SnipingService } = require(path.join(ROOT, 'dist/sniping/sniping.service.js'));
+const { SnipingMatchViewService } = require(path.join(ROOT, 'dist/sniping/sniping-match-view.service.js'));
+const { SnipingQueryService } = require(path.join(ROOT, 'dist/sniping/sniping-query.service.js'));
+const { SnipingIngestService } = require(path.join(ROOT, 'dist/sniping/sniping-ingest.service.js'));
 const { TimeUtil } = require(path.join(ROOT, 'dist/common/time.util.js'));
 const { readTelemetryFile } = require(path.join(ROOT, 'dist/common/telemetry-io.js'));
 
@@ -191,7 +197,16 @@ function findTelemetry(matchId) {
   const prisma = new PrismaService();
   await prisma.onModuleInit();
   const c = prisma.client;
-  const svc = new SnipingService(prisma, new TimeUtil());
+  const timeUtil = new TimeUtil();
+  const view = new SnipingMatchViewService(prisma, timeUtil);
+  const query = new SnipingQueryService(prisma, timeUtil, view);
+  const ingest = new SnipingIngestService(prisma);
+  const svc = new SnipingService(prisma, timeUtil, view, query, ingest);
+
+  // 自检：任何依赖没接上都会让下游静默返回 0，这里提前报出来
+  if (typeof svc.ingestMatch !== 'function') {
+    throw new Error('SnipingService 构造失败：ingestMatch 不可用（依赖注入顺序变了？）');
+  }
 
   const target = await c.sniperTarget.findUnique({ where: { id: TARGET_ID } });
   if (!target) throw new Error(`target ${TARGET_ID} 不存在`);
