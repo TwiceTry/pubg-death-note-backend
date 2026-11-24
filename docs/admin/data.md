@@ -37,7 +37,7 @@ heartbeat   最后心跳，用于检测卡死
 result / error   JSON 字符串
 ```
 
-`type` 的**权威清单**是 `src/task/task.types.ts` 的 `TASK_TYPES`（10 种），
+`type` 的**权威清单**是 `src/task/task.types.ts` 的 `TASK_TYPES`（7 种），
 `createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
 写错在编译期就会报错。
 

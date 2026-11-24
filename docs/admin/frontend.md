@@ -283,7 +283,7 @@ reparseSingleMatch   单场重解析
 
 ```
 fetchLocalMatches / fetchLocalMatchDetail   磁盘上有多少文件、入库多少
-POST sync-local-matches / reparse-* / rebuild-sniping
+POST sync-local-matches / pipeline
 ```
 
 **布局**

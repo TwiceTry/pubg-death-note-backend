@@ -177,11 +177,11 @@ curl -X POST localhost:3000/api/v1/pubg/tasks/sync-local-matches \
 # 首次入库约十几分钟；已入库的场次会跳过，重复执行是秒级
 
 # 4. 解析击杀（遥测 → KillEvent，不跑分析）
-curl -X POST localhost:3000/api/v1/pubg/tasks/kill-events/reparse \
+curl -X POST localhost:3000/api/v1/pubg/tasks/pipeline -d '{"scope":"all","stages":["kills"]}' \
   -H "x-admin-token: $ADMIN_API_TOKEN"
 
 # 5. 重建狙击分析（分析这一步最慢，约 1 分钟 / 200 场）
-curl -X POST localhost:3000/api/v1/pubg/tasks/rebuild-sniping \
+curl -X POST localhost:3000/api/v1/pubg/tasks/pipeline -d '{"scope":"all","stages":["sniping"],"rebuild":"analysis"}' \
   -H "x-admin-token: $ADMIN_API_TOKEN"
 ```
 

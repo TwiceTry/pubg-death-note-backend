@@ -302,7 +302,7 @@ async rebuildSniping(): Promise<...> { /* 业务代码 */ }
 ### 任务类型是编译期约束的
 
 `TaskDecoratorOptions.type: TaskType`，而 `TaskType` 来自 `src/task/task.types.ts` 的
-`TASK_TYPES`（10 种）。
+`TASK_TYPES`（7 种）。
 
 全项目 `prisma.task.create` 只有 1 处（在 `createTask` 内部），所以**没有绕过的写入口**。
 
@@ -480,11 +480,12 @@ parseAndSaveKillEvents(matchId, events)   // 只做这一步
 
 ## 8. 一次「点按钮」的完整路径
 
-以「重建狙击分析」为例：
+以「重算狙击分析」为例：
 
 ```
-① 页面点按钮
-   POST /pubg/tasks/rebuild-sniping
+① 页面点「开始执行」
+   POST /pubg/tasks/pipeline
+   { "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }
 
 ② AdminAuthGuard 校验 x-admin-token
 

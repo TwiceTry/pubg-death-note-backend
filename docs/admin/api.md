@@ -236,8 +236,8 @@ POST /pubg/tasks/sync-local-matches
 | | 同步 | 之后要做的 |
 |---|:-:|---|
 | `Match` / `UserMatch` | ✓ | — |
-| `KillEvent` | ✗ | `POST /tasks/kill-events/reparse` |
-| 狙击证据 | ✗ | `POST /tasks/rebuild-sniping` |
+| `KillEvent` | ✗ | `POST /tasks/pipeline`（`stages:["kills"]`） |
+| 狙击证据 | ✗ | `POST /tasks/pipeline`（`stages:["sniping"]`） |
 
 **跳过已入库的场次** —— 判据是「Match 存在」（全局）或「这些玩家有 userMatch」
 （限定玩家）。所以第二次执行通常只要 1 秒。
@@ -251,42 +251,83 @@ POST /pubg/tasks/sync-local-matches
 { "success": true, "taskId": "cmwk4ixj...", "message": "同步任务已创建" }
 ```
 
-### 1.9 重建狙击分析
+### 1.9 解析管线
 
 ```
-POST /pubg/tasks/rebuild-sniping
+POST /pubg/tasks/pipeline
 ```
 
-清空算法状态，对全部已入库场次重跑分析。
+统一的「重解析」入口。取代了原来的 `reparse/all`、`reparse/user/:id`、
+`telemetry/reparse/match/:id`、`kill-events/reparse`、`rebuild-sniping` 五个接口
+—— 那五个只是「范围 × 阶段 × 重建档位」的不同组合。
 
-实测（2026-11-23，3 个 target / 3,727 场 / 623MB 库 / 2 核）：**89 分钟**。
-偏慢的原因是它跑的是完整解析管线：每场都会重写全部击杀事件（3,700 场 ≈ 35 万行）、
-重解析 150KB 的 match JSON，而重建只需要狙击分析。数据库越大越慢。
+**请求体**
 
-### 1.10 重解析单场遥测
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|:-:|---|
+| `scope` | `all` / `user` / `match` | ✓ | 跑哪些场次 |
+| `targetId` | number | scope=user 时 | target id |
+| `matchIds` | string[] | scope=match 时 | 对局 id 列表 |
+| `stages` | string[] | | 只跑这些阶段，省略 = 全部启用的 |
+| `skip` | string[] | | 跳过这些（与 `stages` 互斥，`stages` 优先） |
+| `rebuild` | `none` / `analysis` / `all` | | 默认 `none` |
+
+**`rebuild` 三档**
+
+| 值 | 清什么 | 用途 |
+|---|---|---|
+| `none` | 不清 | 增量。已分析过的场次会被 `sniper_ingested` 跳过 |
+| `analysis` | 证据 / 嫌疑人 / 算法状态 | 改了算法后重算，**保留**档位变更历史 |
+| `all` | 上面 + 档位变更 | 完全从零重建 |
+
+**依赖自动补齐**
+
+只传 `stages: ["sniping"]` 时，后端会自动补上 `kills` —— 「只跑分析」的本意是
+「别跑我不关心的」，而不是「在没击杀数据的情况下硬跑分析」。
+
+**常用组合**
+
+| 场景 | 参数 |
+|---|---|
+| 只重算击杀 | `{ "scope": "all", "stages": ["kills"] }` |
+| 改算法后重算分析 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
+| 单个玩家的全部对局 | `{ "scope": "user", "targetId": 1 }` |
+| 单场重解析 | `{ "scope": "match", "matchIds": ["34173c62-..."] }` |
+
+**响应**
+
+```json
+{ "success": true, "taskId": "cmwufxn19...", "message": "管线任务已创建（scope=match）" }
+```
+
+任务参数会落到 `Task.params`，任务详情里能看到「这次到底跑了什么」。
+
+> ⚠️ 耗时参考：全量 3,753 场约 **68 分钟**（单场 1.06 秒：读取 595ms + 入库分析 339ms）。
+> 只跑 `kills` 会快很多（不跑分析），但仍要解压每场遥测。
+
+### 1.9.1 可用的阶段
 
 ```
-POST /pubg/tasks/telemetry/reparse/match/:matchId
+GET /pubg/tasks/pipeline/stages
 ```
 
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `matchId` | path | string | 是 | 对局 id |
-| `forceRefresh` | query | `1` | 否 | 传 `1` 时重新下载遥测文件 |
+前端据此渲染多选框 —— 新增一个分析插件后这里会自动多一项，**前端不用发版**。
 
-### 1.11 重解析某玩家全部对局
-
-```
-POST /pubg/tasks/reparse/user/:userId
-```
-
-### 1.12 全局重解析
-
-```
-POST /pubg/tasks/reparse/all
+```json
+{
+  "stages": [
+    { "name": "kills", "order": 1, "enabled": true },
+    { "name": "sniping", "order": 10, "enabled": true, "requires": ["kills"] }
+  ]
+}
 ```
 
-⚠️ 极慢，慎用。
+| 字段 | 说明 |
+|---|---|
+| `name` | 唯一标识，传给 `POST /pipeline` 的 `stages` |
+| `order` | 执行顺序（小的先跑） |
+| `enabled` | 是否启用（false 的不会跑） |
+| `requires` | 依赖的前置阶段（只传子集时会被自动补齐） |
 
 ### 1.13 本地数据总览
 
@@ -673,30 +714,28 @@ GET /pubg/tasks/types
 ### 1.29 只重算击杀事件
 
 ```
-POST /pubg/tasks/kill-events/reparse
+POST /pubg/tasks/pipeline
+{ "scope": "all", "stages": ["kills"] }
 ```
 
-只走 `parseAndSaveKillEvents`（遥测 → KillEvent），**不跑分析管线**。
+只跑 `kills` 这一个阶段（遥测 → KillEvent），**不跑分析**。
 
-| 场景 | 用哪个 |
+| 场景 | 参数 |
 |---|---|
-| 击杀判定逻辑改了（武器归属、队伍过滤、时间窗） | **本接口** |
-| 狙击分析算法改了 | `POST /tasks/rebuild-sniping` |
-| 遥测重拉了，击杀和分析都要重算 | `POST /tasks/reparse/all` |
+| 击杀判定逻辑改了（武器归属、队伍过滤、时间窗） | `{ "scope": "all", "stages": ["kills"] }` |
+| 狙击分析算法改了 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
+| 遥测重拉了，击杀和分析都要重算 | `{ "scope": "all" }` |
 
 分析是重活（每场几百毫秒到几秒），击杀只是写库（几十毫秒）。
-只改击杀时用这个能省掉绝大部分时间。
+只改击杀时只传 `kills` 能省掉绝大部分时间。
 
-**故意不更新 `analyzedAt`** —— 让「已解析 / 未解析」筛出
-「击杀变了但分析还没跟上」的场次。
+**注意**：只跑 `kills` 时**不会**更新 `analyzedAt` —— 管理端的
+「已解析 / 未解析」筛选因此能筛出「击杀变了但分析还没跟上」的场次。
 
 **响应**
 
 ```json
-{
-  "success": true,
-  "data": { "message": "击杀事件重算任务已创建", "taskId": "...", "statusUrl": "..." }
-}
+{ "success": true, "data": { "message": "管线任务已创建（scope=all）", "taskId": "..." } }
 ```
 
 ---
@@ -710,10 +749,10 @@ POST /pubg/tasks/kill-events/reparse
 | 页面按钮 | 接口 |
 |---|---|
 | 同步本地比赛数据 | `POST /pubg/tasks/sync-local-matches` |
-| 解析击杀 | `POST /pubg/tasks/kill-events/reparse` |
-| 重解析单场 | `POST /pubg/tasks/telemetry/reparse/match/:matchId` |
-| 重解析全部 | `POST /pubg/tasks/reparse/all` |
-| 重建狙击分析 | `POST /pubg/tasks/rebuild-sniping` |
+| 解析击杀 | `POST /pubg/tasks/pipeline`（`stages:["kills"]`） |
+| 重解析单场 | `POST /pubg/tasks/pipeline`（`scope:"match"`） |
+| 重解析全部 | `POST /pubg/tasks/pipeline`（`scope:"all"`） |
+| 重建狙击分析 | `POST /pubg/tasks/pipeline`（`rebuild:"analysis"`） |
 
 ---
 
@@ -1114,7 +1153,7 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 接口索引
 
-共 **45 个**，全部需要 `x-admin-token`（🔒）。
+共 **42 个**，全部需要 `x-admin-token`（🔒）。
 
 > 数量按 controller 统计：`pubg/tasks` 32（状态 13 + 触发 11 + 数据 8）、
 > `pubg/api` 7、`pubg/admin/logs` 2、`admin/scheduled` 4。
@@ -1145,16 +1184,13 @@ GET /pubg/admin/logs/read
 > 靠源码顺序保证静态路由先命中。它们不能随便挪到别的 controller ——
 > 详见 `architecture.md` §2.1。
 
-### 任务触发（11）
+### 任务触发（8）
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| POST | `/pubg/tasks/sync-local-matches` | 同步本地数据 |
-| POST | `/pubg/tasks/reparse/all` | 全局重解析 |
-| POST | `/pubg/tasks/reparse/user/:userId` | 重解析某玩家全部对局 |
-| POST | `/pubg/tasks/telemetry/reparse/match/:matchId` | 重解析单场遥测 |
-| POST | `/pubg/tasks/kill-events/reparse` | 只重算击杀事件（不跑分析） |
-| POST | `/pubg/tasks/rebuild-sniping` | 重建狙击分析 |
+| POST | `/pubg/tasks/pipeline` | **解析管线**：范围 × 阶段 × 重建档位 |
+| GET | `/pubg/tasks/pipeline/stages` | 可用的阶段清单（前端渲染多选框） |
+| POST | `/pubg/tasks/sync-local-matches` | 扫描本地文件、入库新场次 |
 | POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家（不拉数据） |
 | POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成（走 API 拉取） |
 | POST | `/pubg/tasks/death-note/incremental/:nickname` | 增量更新 |

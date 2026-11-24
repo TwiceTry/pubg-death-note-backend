@@ -164,7 +164,7 @@ sequenceDiagram
     participant R as TaskRunner
     participant DB as task_items
 
-    U->>C: POST /tasks/reparse/all
+    U->>C: POST /tasks/pipeline
     C->>D: 调用业务方法
     D->>DB: createTask → pending
     D->>S: acquire('cpu')
@@ -244,7 +244,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TB
-    subgraph prod["生产者：11 种任务类型"]
+    subgraph prod["生产者：7 种任务类型"]
         direction TB
         T1["<b>cpu 池</b><br/>reparse_all · reparse_user · reparse_match<br/>reparse_kill_events · sniping_rebuild<br/>death_note_generate · force_generate<br/>incremental_update · resume<br/><i>共 9 种</i>"]
         T2["<b>db 池</b><br/>sync_local_matches"]

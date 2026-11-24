@@ -45,7 +45,7 @@ docs/
 │   └── data.md              对局域 / 狙击域的表
 │
 └── admin/               ── 管理端 ──
-    ├── README.md            总览：9 个页面 / 41 个接口 / 四层关系
+    ├── README.md            总览：9 个页面 / 42 个接口 / 四层关系
     ├── frontend.md          页面设计
     ├── api.md               接口
     ├── backend.md           任务状态机 / 定时任务 / 数据同步
