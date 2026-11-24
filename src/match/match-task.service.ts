@@ -395,7 +395,7 @@ export class MatchTaskService {
     );
 
     const { totalMatches, processedMatches, successMatches, failedMatches } =
-      await this.reparseMatchesBatch(matchIds, { type: 'reparse_user' });
+      await this.reparseMatchesBatch(matchIds);
 
     return {
       success: true,
@@ -615,7 +615,7 @@ export class MatchTaskService {
     this.logger.log(`[重解析全部] 从数据库取到 ${matchIds.length} 场`);
 
     const { totalMatches, processedMatches, successMatches, failedMatches } =
-      await this.reparseMatchesBatch(matchIds, { type: 'reparse_all' });
+      await this.reparseMatchesBatch(matchIds);
 
     return {
       success: true,
@@ -939,20 +939,21 @@ export class MatchTaskService {
   /**
    * 批量重解析：入队 → 逐条消费，由 `TaskRunner` 统一实现。
    *
-   * ## 续跑（resume）
+   * ## 续跑
    *
-   * 传了 `type` 且 `resume !== false` 时，会跳过「最近 24 小时内、
-   * 同类型任务里已经 done 的场次」。
+   * 只跳过**本任务**已完成的工作项（按 taskId 判断）。
    *
-   * 为什么需要：一条任务被重启打断后，队列里还剩几千个 pending。
-   * 用户重新点「重解析全部」，如果从头开始，那已完成的几千场就白跑了。
+   * | 场景 | taskId | 行为 |
+   * |---|---|---|
+   * | 任务 paused → resumed | 同一个 | 跳过已 done，继续剩下的 |
+   * | 用户重新点「重解析全部」 | 新建的 | **全部重跑** |
    *
-   * 想强制全量重跑：调用方传 `{ resume: false }`。
+   * ⚠️ 判断依据必须是 taskId。曾经按「最近 24h 内同类型任务里 done 的」
+   * 跳过 —— 那会让「重解析全部」变成增量：改了算法后点重解析，
+   * 最近跑过的场次全被当成已完成，结果还是旧算法算的。
+   * 界面显示「已完成」，数据是旧的，比不跑更糟。
    */
-  private async reparseMatchesBatch(
-    matchIds: string[],
-    opts: { type?: string; resume?: boolean } = {},
-  ): Promise<{
+  private async reparseMatchesBatch(matchIds: string[]): Promise<{
     totalMatches: number;
     processedMatches: number;
     successMatches: number;
@@ -961,17 +962,36 @@ export class MatchTaskService {
     const ctx = getCurrentTaskContext();
     const taskId = ctx?.taskId ?? 'no-task';
 
-    // 续跑：剔除最近已完成的工作项
+    // 续跑：只跳过**本任务**已完成的工作项。
+    //
+    // ## 为什么不能按「最近 24h 同类型任务」跳
+    //
+    // 原来这里是 `recentlyDoneKeys(type)` —— 查所有同类型任务里 24h 内 done 的
+    // key，然后跳过。后果是「重解析全部」变成了增量：
+    //
+    //   改完算法 → 点「重解析全部」→ 24h 内跑过的场次全被当成已完成
+    //   → 实际只跑了几百场，其余还是**用旧算法算的结果**
+    //
+    // 这比「没跑」更糟：界面显示已完成，数据却是旧的。
+    //
+    // ## 正确的语义
+    //
+    // | 场景 | taskId | 行为 |
+    // |---|---|---|
+    // | 任务 paused → resumed | 同一个 | 跳过已 done，继续剩下的 ✓ |
+    // | 用户重新点「重解析全部」 | 新建的 | 全部重跑 ✓ |
+    //
+    // 所以判断依据是 **taskId**，不是 type + 时间窗。
     let todo = matchIds;
-    if (opts.type && opts.resume !== false) {
-      const done = await this.recentlyDoneKeys(opts.type);
+    {
+      const done = await this.doneKeysInTask(taskId);
       if (done.size) {
         const before = todo.length;
         todo = todo.filter((id) => !done.has(id));
         const skipped = before - todo.length;
         if (skipped > 0) {
           this.logger.log(
-            `[重解析] 续跑：跳过 ${skipped} 场（最近 24h 内已完成），本次处理 ${todo.length}/${before} 场`,
+            `[重解析] 续跑：跳过 ${skipped} 场（本任务已完成），本次处理 ${todo.length}/${before} 场`,
           );
         }
       }
@@ -1019,17 +1039,19 @@ export class MatchTaskService {
   }
 
   /**
-   * 最近 24 小时内、指定任务类型里已经 done 的工作项 key。
+   * **本任务内**已经 done 的工作项 key。
    *
-   * 用于续跑时跳过已完成的场次。24 小时是个经验值：
-   * 更久之前的「完成」可能是用旧算法跑的，不该当作已完成。
+   * 只用于续跑（paused → resumed）：跳过这个任务里已经处理完的，继续剩下的。
+   *
+   * ⚠️ **不要**改成「按类型 + 时间窗」查全库 —— 那会让「重解析全部」
+   * 变成增量：改了算法后点重解析，最近跑过的场次全被跳过，结果还是旧算法的。
+   * 详见 `reparseMatchesBatch` 里的说明。
    */
-  private async recentlyDoneKeys(type: string): Promise<Set<string>> {
-    const since = new Date(Date.now() - 24 * 3600 * 1000);
+  private async doneKeysInTask(taskId: string): Promise<Set<string>> {
+    if (!taskId || taskId === 'no-task') return new Set();
     const rows = await this.prisma.client.taskItem.findMany({
-      where: { status: 'done', finishedAt: { gte: since }, task: { type } },
+      where: { taskId, status: 'done' },
       select: { key: true },
-      take: 20000,
     });
     return new Set(rows.map((r) => r.key));
   }

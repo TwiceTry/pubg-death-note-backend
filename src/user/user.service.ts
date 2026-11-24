@@ -42,7 +42,8 @@ export class UserService {
         // 2. 检查用户信息是否需要更新（超过 1 天）
         // localOnly 时不刷：调用方只关心「本地有没有这个人」，
         // 不需要最新昵称（比如删除操作）。
-        const shouldUpdate = !opts.localOnly && this.shouldUpdateUser(user.updatedAt);
+        const shouldUpdate =
+          !opts.localOnly && this.shouldUpdateUser(user.updatedAt);
         if (shouldUpdate) {
           try {
             // 3. 调用 API 获取最新信息
