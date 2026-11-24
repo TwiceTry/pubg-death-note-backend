@@ -5,6 +5,8 @@ import { TaskModule } from '../../task/task.module';
 import { PubgApiModule } from '../api-client/pubg-api.module';
 import { PubgSharedModule } from '../pubg-shared.module';
 import { PubgMatchService } from './pubg-match.service';
+import { MatchPathService } from './match-path.service';
+import { MatchQueryService } from './match-query.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
 import { PubgSeasonService } from './pubg-season.service';
@@ -23,7 +25,21 @@ import { PubgSeasonService } from './pubg-season.service';
  */
 @Module({
   imports: [PubgApiModule, PubgSharedModule, SnipingModule, AnalysisModule, TaskModule],
-  providers: [PubgMatchService, KillEventService, UserMatchService, PubgSeasonService],
-  exports: [PubgMatchService, KillEventService, UserMatchService, PubgSeasonService],
+  providers: [
+    PubgMatchService,
+    MatchPathService,
+    MatchQueryService,
+    KillEventService,
+    UserMatchService,
+    PubgSeasonService,
+  ],
+  exports: [
+    PubgMatchService,
+    MatchPathService,
+    MatchQueryService,
+    KillEventService,
+    UserMatchService,
+    PubgSeasonService,
+  ],
 })
 export class PubgMatchModule {}

@@ -1,0 +1,271 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import * as fs from 'fs';
+import * as path from 'path';
+import { TimeUtil } from '../../common/time.util';
+import { PubgApiService } from '../api-client/pubg-api.service';
+import { MatchPathService } from './match-path.service';
+
+/**
+ * 本地文件的**统计与明细查询**（只读）。
+ *
+ * 回答「本地存了多少场 / 某天存了什么 / 某个玩家有哪些场」。
+ * 数据源是文件系统 + `Match` 表，不涉及入库。
+ */
+@Injectable()
+export class MatchQueryService {
+
+  private readonly localDetailCache = new Map<
+    string,
+    { at: number; rows: any[] }
+  >();
+
+  private localStatsCache: { at: number; rows: any[] } | null = null;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly pubgApi: PubgApiService,
+    private readonly time: TimeUtil,
+    private readonly paths: MatchPathService,
+  ) {}
+
+  async getLocalMatchStats(): Promise<
+    Array<{
+      date: string;
+      matchFiles: number;
+      telemetryFiles: number;
+      inDb: number;
+      matchBytes: number;
+      telemetryBytes: number;
+    }>
+  > {
+    // 加了体积统计后要 stat 每个文件（3800+ 次），给个 60 秒缓存
+    if (this.localStatsCache && Date.now() - this.localStatsCache.at < 60_000) {
+      return this.localStatsCache.rows;
+    }
+    if (!fs.existsSync(this.paths.matchDir)) return [];
+
+    const dates = fs
+      .readdirSync(this.paths.matchDir)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()
+      .reverse();
+
+    // 数据库里每天入库多少场（一次聚合，避免逐天查）
+    // 数据库里每天入库多少场（一次取回再分组，避免逐天查）。
+    //
+    // 这一段是「磁盘上每天有多少个文件」vs「库里每天入库多少场」的对账，
+    // 两边必须同口径。现在都用 **UTC 日期**（与目录名一致，且与 TZ 配置无关）：
+    //   · 目录名 → extractDateFromMatchData → time.utcDayKey(createdAt)
+    //   · 这里   → time.utcDayKey(playedAt)
+    //
+    // 历史包袱：最早用过 SQLite 专有的
+    //   date(playedAt / 1000, 'unixepoch', '+8 hours')
+    // 后来改成 JS 里按 UTC+8 分组，再后来统一到 TimeUtil。现在固定 UTC。
+    //
+    // Match 表只有几千行，拉回内存比保留方言 SQL 更值得。
+    const allMatches = await this.prisma.client.match.findMany({
+      select: { playedAt: true },
+    });
+    const dbByDate = new Map<string, number>();
+    for (const m of allMatches) {
+      const d = this.time.utcDayKey(m.playedAt);
+      dbByDate.set(d, (dbByDate.get(d) ?? 0) + 1);
+    }
+
+    const rows2 = dates.map((date) => {
+      // 一次 readdir + stat，同时拿到数量和体积（分两次扫目录会慢一倍）
+      const scan = (dir: string, exts: string[]) => {
+        let count = 0;
+        let bytes = 0;
+        try {
+          const full = path.join(dir, date);
+          for (const f of fs.readdirSync(full)) {
+            if (!exts.some((e) => f.endsWith(e))) continue;
+            count++;
+            try {
+              bytes += fs.statSync(path.join(full, f)).size;
+            } catch {
+              /* 文件刚被删，忽略 */
+            }
+          }
+        } catch {
+          /* 目录不存在 */
+        }
+        return { count, bytes };
+      };
+
+      const m = scan(this.paths.matchDir, ['.json']);
+      const t = scan(this.paths.telemetryDir, ['.json.gz', '.json']);
+      return {
+        date,
+        matchFiles: m.count,
+        telemetryFiles: t.count,
+        inDb: dbByDate.get(date) || 0,
+        matchBytes: m.bytes,
+        telemetryBytes: t.bytes,
+      };
+    });
+
+    this.localStatsCache = { at: Date.now(), rows: rows2 };
+    return rows2;
+  }
+
+  /**
+   * 某一天的本地比赛明细（管理端展开用）。
+   *
+   * 每天 10~20 个文件，逐个解析约几十毫秒，加 5 分钟缓存避免反复展开时重读。
+   */
+  async getLocalMatchDetail(date: string): Promise<
+    Array<{
+      matchId: string;
+      playedAt: string | null;
+      mapName: string | null;
+      gameMode: string | null;
+      playerCount: number;
+      inDb: boolean;
+    }>
+  > {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+
+    const cacheKey = `localdetail|${date}`;
+    const hit = this.localDetailCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 300000) return hit.rows;
+
+    const dir = path.join(this.paths.matchDir, date);
+    if (!fs.existsSync(dir)) return [];
+
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+    const ids = files.map((f) => f.replace(/\.json$/, ''));
+
+    // 哪些已入库
+    const dbSet = new Set<string>();
+    if (ids.length) {
+      const rows = await this.prisma.client.match.findMany({
+        where: { id: { in: ids } },
+        select: { id: true },
+      });
+      for (const r of rows) dbSet.add(r.id);
+    }
+
+    const out = files.map((f, i) => {
+      const filePath = path.join(dir, f);
+      let playedAt: string | null = null;
+      let mapName: string | null = null;
+      let gameMode: string | null = null;
+      let playerCount = 0;
+      try {
+        const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        playedAt = raw?.data?.attributes?.createdAt ?? null;
+        mapName = raw?.data?.attributes?.mapName ?? null;
+        gameMode = raw?.data?.attributes?.gameMode ?? null;
+        // 参与人数 = participant 数量（included 里 type === 'participant'）
+        playerCount = Array.isArray(raw?.included)
+          ? raw.included.filter((x: any) => x?.type === 'participant').length
+          : 0;
+      } catch {
+        /* 文件损坏：仍列出来，字段留空 */
+      }
+      return {
+        matchId: ids[i],
+        playedAt,
+        mapName,
+        gameMode,
+        playerCount,
+        inDb: dbSet.has(ids[i]),
+      };
+    });
+
+    // 按比赛时间倒序（readdir 是文件名字典序，和实际时间无关）
+    out.sort((a, b) => {
+      const ta = a.playedAt ? Date.parse(a.playedAt) : 0;
+      const tb = b.playedAt ? Date.parse(b.playedAt) : 0;
+      return tb - ta;
+    });
+
+    this.localDetailCache.set(cacheKey, { at: Date.now(), rows: out });
+    return out;
+  }
+
+  getLocalMatchFiles(): string[] {
+    if (!fs.existsSync(this.paths.matchDir)) {
+      return [];
+    }
+
+    const matchIds: string[] = [];
+    const entries = fs.readdirSync(this.paths.matchDir);
+
+    for (const entry of entries) {
+      const fullPath = path.join(this.paths.matchDir, entry);
+      const stat = fs.statSync(fullPath);
+
+      if (stat.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry)) {
+        const files = fs.readdirSync(fullPath);
+        files
+          .filter((file) => file.endsWith('.json'))
+          .forEach((file) => matchIds.push(file.replace('.json', '')));
+      } else if (stat.isFile() && entry.endsWith('.json')) {
+        matchIds.push(entry.replace('.json', ''));
+      }
+    }
+
+    return matchIds;
+  }
+
+  /**
+   * 检查比赛是否存在
+   *
+   * @param matchId - 比赛 ID
+   * @returns 是否存在
+   */
+  async existsInDatabase(matchId: string): Promise<boolean> {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true },
+    });
+    return !!match;
+  }
+
+  /**
+   * 获取用户历史比赛 ID 列表（最近 14 天）
+   *
+   * 功能说明：
+   * - 通过 PUBG API 查询玩家信息
+   * - 返回玩家最近 14 天的比赛 ID 列表
+   *
+   * @param userId - 玩家 ID
+   * @returns 比赛 ID 列表
+   */
+  async getUserMatchHistory(userId: string): Promise<string[]> {
+    const players = await this.pubgApi.getPlayersByIds(userId);
+    return players[0]?.matches || [];
+  }
+
+  /**
+   * 批量获取多个用户的比赛ID列表
+   *
+   * 功能说明：
+   * - 复用 getPlayersByIds 的批量查询能力
+   * - 每批最多 10 个用户
+   *
+   * @param playerIds - 玩家 ID 列表
+   * @returns 玩家 ID 到比赛 ID 列表的映射
+   */
+  private async getPlayersMatchesBatch(
+    playerIds: string[],
+  ): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+
+    for (let i = 0; i < playerIds.length; i += 10) {
+      const batch = playerIds.slice(i, i + 10);
+      const players = await this.pubgApi.getPlayersByIds(batch);
+
+      for (const player of players) {
+        result.set(player.id, player.matches || []);
+      }
+    }
+
+    return result;
+  }
+
+}
