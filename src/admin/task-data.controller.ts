@@ -14,6 +14,7 @@ import { DeathNoteGeneratorService } from '../death-note/generation/generation.s
 import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
+import { PipelineService } from '../match/pipeline.service';
 import { TaskService } from '../task/task.service';
 import { TaskRegistry } from '../task/task.registry';
 import { TaskRunner } from '../task/task-runner.service';
@@ -38,6 +39,7 @@ export class TaskDataController {
     private readonly pubgUserService: UserService,
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
+    private readonly pipeline: PipelineService,
     private readonly snipingService: SnipingService,
     private readonly taskRegistry: TaskRegistry,
     private readonly scheduler: TaskScheduler,
@@ -413,6 +415,16 @@ export class TaskDataController {
    * 读取本地 game-data，同步 match、userMatch、killEvent 到数据库
    * POST /api/v1/pubg/tasks/sync-local-matches
    */
+  /**
+   * GET /api/v1/pubg/tasks/pipeline/stages
+   *
+   * 当前注册了哪些管线阶段。前端据此渲染「跑哪些」的多选框 ——
+   * 新增一个 analyzer 后这里会自动多一项，前端不用改。
+   */
+  @Get('pipeline/stages')
+  async listPipelineStages() {
+    return this.successResponse({ stages: this.pipeline.stages() });
+  }
 }
 
 /**

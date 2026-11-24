@@ -36,7 +36,6 @@ export class KillEventWriterService {
     private readonly logger: DualOutputLoggerService,
   ) {}
 
-
   /**
    * 解析遥测数据中的击杀事件并保存到 KillEvent 表
    *
@@ -209,4 +208,3 @@ export class KillEventWriterService {
     return values.find((v) => v !== undefined && v !== '') || 'Unknown';
   }
 }
-

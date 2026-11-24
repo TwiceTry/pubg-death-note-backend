@@ -55,6 +55,14 @@ export const TASK_TYPES = [
   'death_note_incremental_update',
   /** 续跑中断的死亡笔记生成 */
   'death_note_resume',
+  /**
+   * 通用比赛解析管线。
+   *
+   * 参数在 `Task.params` 里：{ scope, targetId, matchId, stages, skip, rebuild }。
+   * 取代原来的 reparse_match / reparse_user / reparse_all / sniping_rebuild /
+   * reparse_kill_events —— 那五个只是「范围 × 阶段」的不同组合。
+   */
+  'pipeline_analyze',
 ] as const;
 
 export type TaskType = (typeof TASK_TYPES)[number];

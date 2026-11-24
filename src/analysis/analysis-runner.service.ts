@@ -60,11 +60,17 @@ export class AnalysisRunnerService {
     );
   }
 
-  list(): Array<{ name: string; order: number; enabled: boolean }> {
+  list(): Array<{
+    name: string;
+    order: number;
+    enabled: boolean;
+    requires?: string[];
+  }> {
     return this.analyzers.map((a) => ({
       name: a.name,
       order: a.order,
       enabled: a.enabled !== false,
+      requires: a.requires,
     }));
   }
 

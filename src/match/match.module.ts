@@ -11,6 +11,7 @@ import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
 import { MatchIngestService } from './match-ingest.service';
 import { MatchTaskService } from './match-task.service';
+import { PipelineService } from './pipeline.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
 import { SeasonService } from './season.service';
@@ -43,6 +44,7 @@ import { SeasonService } from './season.service';
     MatchQueryService,
     MatchIngestService,
     MatchTaskService,
+    PipelineService,
     KillEventService,
     UserMatchService,
     SeasonService,
@@ -54,6 +56,7 @@ import { SeasonService } from './season.service';
     KillEventService,
     UserMatchService,
     SeasonService,
+    PipelineService,
   ],
 })
 export class MatchModule {}

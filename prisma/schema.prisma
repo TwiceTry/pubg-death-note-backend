@@ -217,6 +217,14 @@ model Task {
   ///
   /// **读取时一律 try/catch**：一条脏数据不该让整个任务列表 500。
   /// 见 `TaskService.parseResult()` 与 `PubgDeathNoteService.parseTaskResult()`。
+  /// JSON。管线任务的参数（见 PipelineParams）。
+  ///
+  /// 只有 `pipeline_analyze` 类型用：{ scope, targetId, matchId, stages,
+  /// skip, rebuild, force }。其它类型为 null。
+  ///
+  /// 为什么不拆成结构化列：和 result 同理 —— 参数结构会随插件增加而变化。
+  params      String?
+
   result      String?
   error       String? // 错误信息
   startedAt   DateTime?

@@ -343,6 +343,14 @@ export class SnipingService {
     return this.ingest.flushAllStates();
   }
 
+  /** 重置单个 target 的分析结果（keepTransitions 时保留档位变更历史） */
+  async resetTargetState(
+    targetId: number,
+    opts: { keepTransitions?: boolean } = {},
+  ): Promise<void> {
+    return this.ingest.resetTargetState(targetId, opts);
+  }
+
   async resetAllTargets(): Promise<{
     targets: number;
     evidence: number;

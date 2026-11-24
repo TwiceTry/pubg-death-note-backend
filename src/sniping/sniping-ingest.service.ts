@@ -207,21 +207,35 @@ export class SnipingIngestService {
     this.tryGc();
   }
 
-  async resetTargetState(targetId: number): Promise<void> {
+  async resetTargetState(
+    targetId: number,
+    opts: { keepTransitions?: boolean } = {},
+  ): Promise<void> {
     // 先移出内存，避免后续请求又用回旧状态
     this.detectors.delete(targetId);
     const removed: Record<string, number> = {};
 
-    const [ev, su, tr] = await this.prisma.$transaction([
+    // 证据和嫌疑人是「分析结果」，一起清。
+    const [ev, su] = await this.prisma.$transaction([
       this.prisma.sniperMatchEvidence.deleteMany({
         where: { suspect: { targetId } },
       }),
       this.prisma.sniperSuspect.deleteMany({ where: { targetId } }),
-      this.prisma.sniperTransition.deleteMany({ where: { targetId } }),
     ]);
     removed.evidence = ev.count;
     removed.suspects = su.count;
-    removed.transitions = tr.count;
+
+    // 档位变更历史默认也清（完全重建），但 keepTransitions 时保留。
+    //
+    // 它和「证据」性质不同：证据是算法输出，重算就能重建；而档位变更
+    // 是**时间线**（「这个人什么时候从 normal 升到 watch」），
+    // 重算一次就抹掉等于数据丢失。
+    if (!opts.keepTransitions) {
+      const tr = await this.prisma.sniperTransition.deleteMany({
+        where: { targetId },
+      });
+      removed.transitions = tr.count;
+    }
 
     // 状态行 / 幂等集合 / 全局计数 / 遗留的 gz 文件，一起清干净
     await clearSuspectStates(this.prisma, targetId);
