@@ -25,65 +25,97 @@ Prisma 7           ORM（SQLite + better-sqlite3 adapter，单文件 prisma/dev.
 TypeScript 5.9     strict 模式
 ```
 
-**规模**：`src/` 共 **24,231 行 TS / 95 个文件**，其中 `sniping/core` 的算法占 3,265 行（8 个文件）。
+**规模**：`src/` 共 **24,248 行 TS / 96 个文件**，其中 `sniping/core` 的算法占 3,265 行（8 个文件）。
 
 ```
 src/
 ├── main.ts              入口（CORS、全局前缀、响应包装中间件）
 ├── app.module.ts        模块装配
 ├── config/              环境变量校验（zod schema）
-├── common/              横切：缓存、日志、鉴权、校验、工具
 ├── prisma/              PrismaService（含 rawQuery / rawExecute 封装）
-├── task/                异步任务状态机
-├── pubg/                PUBG 数据域（6 个子包，见 §2.1）
-├── death-note/          死亡笔记查询与对外接口
-├── sniping/             狙击分析（4 个服务 + core/ 算法 3,265 行）
+├── common/              跨域基础设施（缓存 / 日志 / 时间 / 校验 / 鉴权）
+├── bootstrap/           启动钩子（预热、建索引、清理）
+│
+├── api-client/          PUBG 官方 API（限流 / key 池 / 统计）
+├── telemetry/           遥测读取与解析（worker 池）
+├── user/                玩家域（昵称 / ID / 改名历史）
+├── match/               比赛域（Match / KillEvent / userMatch / 赛季）
+├── sniping/             狙击分析（4 个服务 + core 算法）
+├── death-note/
+│   ├── query/               客户端查询（读）
+│   └── generation/          生成编排（写）+ 生成记录
+│
+├── task/                任务状态机（队列 / 调度 / 装饰器）
 ├── analysis/            分析管线调度（每场 × 分析器）
 ├── scheduled-task/      定时任务（cron）
-└── game-data-i18n/      游戏字典（地图/武器/模式）
+├── admin/               管理端 HTTP 入口
+└── game-data-i18n/      游戏字典（地图 / 武器 / 模式）
 ```
 
 **各模块规模**（实测行数）
 
 | 模块 | 文件 | 行数 | 说明 |
 |---|---:|---:|---|
-| `pubg` | 31 | 9,668 | 数据域，6 个子包（见 §2.1） |
 | `sniping` | 15 | 6,829 | 4 个服务 + core 算法 3,265 |
-| `task` | 12 | 2,529 | 任务状态机 + 遥测 worker |
-| `common` | 16 | 1,643 | 缓存、日志、鉴权、工具 |
-| `death-note` | 4 | 1,348 | 查询与对外接口 |
+| `match` | 10 | 4,028 | 比赛入库 / 重解析 / 击杀 / 对局 |
+| `death-note` | 10 | 2,911 | query（读）+ generation（写） |
+| `api-client` | 8 | 2,044 | 外部 API 客户端 |
+| `task` | 9 | 1,927 | 任务状态机 + 取消轮询 |
+| `admin` | 6 | 1,863 | 管理端 controller |
 | `scheduled-task` | 3 | 1,136 | cron 驱动 |
+| `common` | 12 | 980 | 跨域基础设施 |
+| `telemetry` | 5 | 851 | 遥测读取 + worker 解压解析 |
+| `user` | 3 | 390 | 玩家 + 昵称历史 |
 | `analysis` | 4 | 381 | 管线调度 |
 | `prisma` | 2 | 302 | ORM 封装 |
+| `bootstrap` | 1 | 209 | 启动钩子 |
 | `config` | 1 | 65 | 环境变量校验 |
 | `game-data-i18n` | 2 | 58 | 游戏字典 |
-| **合计** | **95** | **24,231** | |
+| **合计** | **96** | **24,248** | |
 
 ### 0.1 模块依赖树
 
 ```
 AppModule
-├── ConfigModule           环境变量校验，isGlobal
-├── PrismaModule           PrismaService，isGlobal
-├── LoggerModule           双写日志（控制台 + 文件）
-├── TaskModule             任务状态机（被多处依赖）
-├── DeathNoteModule        客户端死亡笔记查询
-│     └── imports: PubgSharedModule, PubgMatchModule, TaskModule, GameDataI18nModule
-├── PubgModule             ← 组合根：只注册 controller，不导出任何东西
-│     ├── PubgApiModule        外部 API 客户端（最底层）
-│     ├── PubgSharedModule     跨域共用（玩家 / 生成记录）
-│     ├── PubgMatchModule      比赛入库 / 重解析 / 击杀 / 对局
-│     ├── PubgDeathNoteModule  死亡笔记生成编排（最上层）
-│     └── controllers: PubgMatch / PubgTask ×3（状态·触发·数据）/ ApiMonitor / LogViewer
-└── ScheduledTaskModule    cron 驱动
-      └── imports: PubgDeathNoteModule, PubgApiModule, TaskModule
+├── ConfigModule            环境变量校验，isGlobal
+├── PrismaModule            PrismaService，isGlobal
+├── LoggerModule            双写日志（控制台 + 文件）
+├── TimeModule              时区工具
+├── TaskModule              任务状态机（被多处依赖）
+├── DeathNoteModule         death-note/query/    客户端查询
+│     └── imports: UserModule, MatchModule, TaskModule, GameDataI18nModule
+├── AdminModule             admin/              管理端入口（组合根）
+│     ├── ApiClientModule           api-client/     外部 API（最底层）
+│     ├── UserModule                user/           玩家
+│     ├── DeathNoteRecordModule     generation/     生成记录（只依赖 User）
+│     ├── MatchModule               match/          比赛域
+│     ├── DeathNoteGenerationModule generation/     生成编排（最上层）
+│     ├── SnipingModule / AnalysisModule / TaskModule
+│     └── controllers: Task ×3 / LogViewer
+└── ScheduledTaskModule     cron 驱动
+      └── imports: DeathNoteGenerationModule, ApiClientModule, TaskModule
 ```
 
-**注意 `SnipingModule` 和 `AnalysisModule` 不在 `AppModule` 里直接导入**——
-它们由 `PubgModule` 引入。因为「分析」只服务于数据同步这条链路，
-不属于对外的 HTTP 能力。
+**依赖严格单向**：
 
----
+```
+ApiClient  ←  User  ←  DeathNoteRecord  ←  Match  ←  DeathNoteGeneration
+```
+
+**为什么 `DeathNoteRecord` 单独一层**：`MatchModule` 入库时要记一笔
+「这场算过了」（更新生成进度），而 `DeathNoteGenerationModule` 又要反过来
+调 `MatchModule` 拉比赛 —— 直接依赖就成环。
+
+把「记录维护」抽成独立模块（它只依赖 `UserModule`，不知道比赛），循环就断了。
+这个模块的注释里写明了「**不能 import MatchModule**」，防止以后有人按名字挪回去。
+
+（历史上它靠放在 `pubg/shared/` 这个只有 1 个文件的目录里来避开循环 ——
+用物理位置表达架构约束，容易在重构时被破坏。现在用模块边界表达，`tsc`
+和 DI 都会兜住。）
+
+**注意 `SnipingModule` 和 `AnalysisModule` 不在 `AppModule` 里直接导入** ——
+它们由 `AdminModule` / `MatchModule` 引入。因为「分析」只服务于数据同步
+这条链路，不属于对外的 HTTP 能力。
 
 ## 1. 分层与职责
 
@@ -396,61 +428,58 @@ new Date()         → GMT+0000
 
 ## 2. 模块详解
 
-### 2.1 PubgModule — 数据域（31 文件 / 9,668 行）
+### 2.1 域划分：一个文件放哪里
 
-改造前是一个模块装 11 个 service + 4 个 controller，`exports` 把这 11 个
-**全部**导出 —— 等于没有边界，任何模块都能注入任何 service。
-
-现在按域拆成四个子模块 + 一个共用层：
+按**「它回答什么问题」**分目录，不按技术分层（不设 `controllers/`、`services/`
+这种目录 —— 那会让「改一个功能要跳五个文件夹」）。
 
 ```
-src/pubg/
-├── pubg.module.ts          组合根：只注册 controller，不导出任何东西
-├── pubg-shared.module.ts   跨域共用（PubgUserService + DeathNoteGenerationService）
-├── pubg.constants.ts       常量
-├── telemetry.types.ts      遥测事件结构
-├── api-client/    7 文件  1,964 行   外部 API 客户端
-├── match/        10 文件  4,026 行   比赛域（6 个服务 + module + 类型）
-├── user/          1 文件    252 行   玩家查询
-├── death-note/    4 文件  1,288 行   死亡笔记生成编排
-├── shared/        1 文件    246 行   生成记录（被上面两个域共用）
-└── task/          4 文件  1,595 行   任务 HTTP 入口（3 个 controller + 共享类型）
+api-client/   外部世界的接口          调 PUBG 官方 API，不认识业务
+telemetry/    原始数据的入口          读 .json.gz → worker 解压 → 事件流
+user/         玩家是谁                昵称 / ID / 改名历史
+match/        这场比赛发生了什么      Match / KillEvent / userMatch / 赛季
+sniping/      谁可能是挂              4 个服务 + core 算法
+death-note/   给人看的结论            query（读） + generation（写）
 ```
 
-**依赖严格单向，没有 `forwardRef`**：
+**上游 → 下游**：
 
 ```
-PubgApiModule  ←  PubgSharedModule  ←  PubgMatchModule  ←  PubgDeathNoteModule
+api-client ← telemetry ← match ← sniping
+                            ↓
+                      death-note/generation
+                            ↓
+                      death-note/query  ← admin（HTTP）
 ```
 
-分层的依据是「它依赖谁」，不是「看起来像不像一类」：
+**两个容易放错的地方**
 
-| 模块 | 依赖 | 说明 |
-|---|---|---|
-| `PubgApiModule` | — | 只调外部 API，不认识业务 |
-| `PubgSharedModule` | Api | 玩家查询 + 生成记录，两个域都要用 |
-| `PubgMatchModule` | Api, Shared, Sniping, Analysis, Task | 比赛域的完整能力 |
-| `PubgDeathNoteModule` | Api, Shared, Match, Task | 生成编排，依赖比赛域取数 |
+| 想放的东西 | 别放这 | 该放这 | 为什么 |
+|---|---|---|---|
+| 管理端接口 | `match/`（以为它只管比赛） | `admin/` | 三个 task controller 注入的依赖完全相同（10 个，横跨 5 个域），不是某个域的接口 |
+| 遥测 worker | `task/`（以为它是任务的） | `telemetry/` | `match` 和 `task` 都消费它；它是独立的一层 |
 
-**为什么 `DeathNoteGenerationService` 在 `shared/` 而不在 `death-note/`**：
+**`admin/` 的存在理由**
 
+```ts
+// task.controller / task-action / task-data 的构造函数完全相同
+private readonly matchService: MatchService,
+private readonly deathNoteService: DeathNoteGeneratorService,
+private readonly userService: UserService,
+private readonly userMatchService: UserMatchService,
+private readonly taskService: TaskService,
+private readonly snipingService: SnipingService,
+private readonly taskRegistry: TaskRegistry,
+private readonly scheduler: TaskScheduler,
+private readonly taskRunner: TaskRunner,
+private readonly logger: DualOutputLoggerService,
 ```
-PubgMatchService     → DeathNoteGenerationService   （入库时写生成记录）
-PubgDeathNoteService → PubgMatchService             （生成时拉比赛）
-```
 
-按名字放回 `death-note/` 会形成**循环依赖**，只能靠 `forwardRef` 掩盖。
-它只依赖 `PubgUserService`，语义上本来就在两个域**之间**，抽到 `shared/`
-之后依赖立刻单向。模块注释里写明了「别按名字挪回去」。
+按「**消费者**」分组（管理端），而不是硬塞进某个业务域 —— 塞进 `match/`
+会让人以为这是比赛域的东西，而它其实也在管死亡笔记和狙击。
 
-**exports 收窄**：`PubgModule` 现在不导出任何东西 —— 它存在的唯一理由是
-把 controller 注册进依赖树。外部要什么就显式 import 哪个子模块：
-
-```
-src/death-note     → PubgSharedModule + PubgMatchModule
-src/scheduled-task → PubgDeathNoteModule + PubgApiModule
-app.module         → PubgModule（路由）+ Shared + DeathNote（给 AppBootstrapService）
-```
+`AdminModule` 刻意**不导出任何东西**：它的唯一职责是把 controller 注册进依赖树。
+外部要 service 就显式 import 对应的域模块 —— 依赖看得见，也才收得住。
 
 ### 2.1.1 各 service 职责
 
@@ -460,18 +489,23 @@ app.module         → PubgModule（路由）+ Shared + DeathNote（给 AppBoots
 | | `api-client/api-key-pool` | 多 key 轮换。某 key 429 后进 cooldown，其它 key 继续 |
 | | `api-client/api-stats.service` | 请求统计（内存累加 + 定期落库） |
 | | `api-client/api-request-detail.service` | 最近 500 条明细（环形缓冲） |
-| **比赛·写入** | `match/match-ingest.service` | 读取原始数据 → 入库 → 触发分析（574 行） |
-| | `match/match-task.service` | 批量任务：sync / reparse* / rebuild（1,052 行） |
-| **比赛·读取** | `match/match-query.service` | 本地文件统计与明细（271 行） |
-| | `match/match-path.service` | 路径解析与文件读写（278 行） |
-| **比赛·其他** | `match/pubg-match.service` | **纯 facade**，230 行，转发到上面四个 |
+| **遥测** | `telemetry/reader.service` | 按 matchId 找文件、解压、切给 worker |
+| | `telemetry/worker-pool.service` | worker 线程池（限 1，见 §4.5） |
+| | `telemetry/parser.worker` | worker 内部：解压 + `JSON.parse` |
+| **玩家** | `user/user.service` | 昵称 / ID 解析、改名追踪 |
+| | `user/nickname-history.util` | 昵称历史表的写入规则（首次接触 / 改名） |
+| **比赛·写入** | `match/match-ingest.service` | 读取原始数据 → 入库 → 触发分析 |
+| | `match/match-task.service` | 批量任务：sync / reparse* / rebuild |
+| **比赛·读取** | `match/match-query.service` | 本地文件统计与明细 |
+| | `match/match-path.service` | 路径解析与文件读写 |
+| **比赛·其他** | `match/match.service` | **纯 facade**，转发到上面四个 |
 | | `match/kill-event.service` | 击杀事件查询、按场/按天聚合 |
 | | `match/user-match.service` | 玩家 × 对局关联 |
-| | `match/pubg-season.service` | 赛季 id（一个月刷一次） |
-| **玩家** | `user/pubg-user.service` | 昵称/ID 解析、改名追踪 |
-| **死亡笔记** | `death-note/pubg-death-note.service` | 生成流程编排 |
-| | `death-note/pubg-death-note-progress.service` | 断点续传 |
-| **共用** | `shared/death-note-generation.service` | 玩家清单（`isGenerated` 标记） |
+| | `match/season.service` | 赛季 id（一个月刷一次） |
+| **死亡笔记·写** | `death-note/generation/generation.service` | 生成编排（遍历比赛 → 分析 → 写笔记） |
+| | `death-note/generation/progress.service` | 断点续传 |
+| | `death-note/generation/record.service` | 玩家清单（`isGenerated` 标记） |
+| **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（`/n/:nickname`） |
 
 **API Key 的两个来源**
 
@@ -491,14 +525,14 @@ api_keys 表（管理端添加）
 **Controller 划分**（5 个，路由前缀不变）
 
 ```
-PubgTaskController         /pubg/tasks/*   任务状态：列表/详情/取消/暂停（13 个接口）
-PubgTaskActionController   /pubg/tasks/*   触发型：重解析/同步/生成（11 个）
-PubgTaskDataController     /pubg/tasks/*   查询：玩家/场次/嫌疑人（8 个）
-ApiMonitorController       /pubg/api/*     key 池、统计、明细（7 个）
-LogViewerController        /pubg/admin/logs/*  日志频道与读取（2 个）
+admin/task.controller           /pubg/tasks/*   任务状态：列表/详情/取消/暂停（13 个接口）
+admin/task-action.controller    /pubg/tasks/*   触发型：重解析/同步/生成（11 个）
+admin/task-data.controller      /pubg/tasks/*   查询：玩家/场次/嫌疑人（8 个）
+api-client/api-monitor.controller  /pubg/api/*  key 池、统计、明细（7 个）
+admin/log-viewer.controller     /pubg/admin/logs/*  日志频道与读取（2 个）
 ```
 
-`PubgTaskController` 拆成三个不是按业务分的，而是**按「会不会被 `:taskId` 吃掉」**：
+`task.*` 拆成三个**不是按业务分的**，而是按「会不会被 `@Get(':taskId')` 吃掉」：
 
 ```ts
 @Get('list')      @Get('active')   @Get('types')
@@ -508,12 +542,10 @@ LogViewerController        /pubg/admin/logs/*  日志频道与读取（2 个）
 ```
 
 9 个单段路由**必须**和 `:taskId` 留在同一个 controller，靠源码顺序保证命中。
-另外两个 controller 只挂多段路径，不受影响。
+另外两个只挂多段路径，不受影响。
 
-> ⚠️ module 的 `controllers` 数组里 `PubgTaskController` **必须排最后**。
+> ⚠️ `AdminModule` 的 `controllers` 数组里 `TaskController` **必须排最后**。
 > 调整顺序会让 `GET /tasks/list` 落到 `:taskId` 分支（返回 500 而不是 404）。
->
-> 原来的 `PubgMatchController` 是 12 行空壳（0 路由、注入的 service 都没用），已删除。
 
 ### 2.2 SnipingModule — 狙击分析（4 个服务 + core 3,265 行）
 

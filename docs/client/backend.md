@@ -211,7 +211,7 @@ JSON.parse  372ms   ← 纯 CPU，主线程完全停摆
 worker 有独立的 V8 堆，30MB 事件数组不再挤占主线程。
 主进程 RSS 从 549MB 升到约 800MB（多出的是 worker 堆），仍远低于 1.5GB 的 OOM 线。
 
-> 实现：`src/task/telemetry-reader.service.ts` + `telemetry-parser.worker.ts`，
+> 实现：`src/telemetry/reader.service.service.ts` + `telemetry-parser.worker.ts`，
 > 说明见 `admin/backend.md` 与 `architecture-diagrams.md` 图 1。
 
 ---

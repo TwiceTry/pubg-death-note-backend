@@ -75,18 +75,18 @@ flowchart TB
 flowchart LR
     FE["Vue 3 + Vite"] --> GW["/api/v1"]
 
-    GW --> C1["pubg-task.controller<br/><i>状态 13</i>"]
-    GW --> C2["pubg-task-action.controller<br/><i>触发 11</i>"]
-    GW --> C3["pubg-task-data.controller<br/><i>查询 8</i>"]
+    GW --> C1["task.controller<br/><i>状态 13</i>"]
+    GW --> C2["task-action.controller<br/><i>触发 11</i>"]
+    GW --> C3["task-data.controller<br/><i>查询 8</i>"]
     GW --> C4["api-monitor.controller<br/><i>7</i>"]
     GW --> C5["death-note.controller<br/><i>7 · 客户端</i>"]
     GW --> C6["sniping.controller<br/><i>11</i>"]
 
     C1 --> S1["TaskService<br/>TaskRunner / TaskScheduler"]
     C2 --> S2["MatchTaskService<br/><i>批量：同步/重解析/重建</i>"]
-    C2 --> S3["PubgDeathNoteService"]
+    C2 --> S3["DeathNoteGeneratorService"]
     C3 --> S4["MatchQueryService"]
-    C3 --> S5["PubgUserService"]
+    C3 --> S5["UserService"]
     C4 --> S6["PubgApiService"]
     C5 --> S7["DeathNoteService"]
     C6 --> S8["SnipingService<br/><i>facade</i>"]
@@ -112,7 +112,7 @@ flowchart LR
 
 **读法**：controller 只做参数校验和响应包装，业务全在 service。
 
-`PubgMatchService` 和 `SnipingService` 现在是**纯 facade**（230 / 460 行），
+`MatchService` 和 `SnipingService` 现在是**纯 facade**（199 / 460 行），
 真正干活的是它们背后的四个和三个服务：
 
 ```
@@ -141,12 +141,12 @@ sniping.service     ──转发──┬─ sniping-ingest.service     写入 +
 查询 controller    全部多段（player/:nickname/matches、user/:userId 等）
 ```
 
-**注意 `death-note.controller` 和 `PubgDeathNoteService` 是两回事**：
+**注意 `death-note.controller` 和 `DeathNoteGeneratorService` 是两回事**：
 
 | | 目录 | 职责 | 谁调 |
 |---|---|---|---|
-| `DeathNoteService` | `src/death-note/` | 查询/展示（`/n/:nickname`） | 客户端 |
-| `PubgDeathNoteService` | `src/pubg/death-note/` | 生成编排（遍历比赛→分析→写记录） | 任务 |
+| `DeathNoteService` | `death-note/query/` | 查询/展示（`/n/:nickname`） | 客户端 |
+| `DeathNoteGeneratorService` | `death-note/generation/` | 生成编排（遍历比赛→分析→写记录） | 任务 |
 
 一个读、一个写，互不依赖。早期文档把这两个画成一条线，是错的。
 
