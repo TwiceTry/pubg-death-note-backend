@@ -16,7 +16,6 @@ import { UserMatchService } from '../match/user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { PipelineService } from '../match/pipeline.service';
 import { TaskService } from '../task/task.service';
-import { TaskRegistry } from '../task/task.registry';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -41,7 +40,6 @@ export class TaskDataController {
     private readonly taskService: TaskService,
     private readonly pipeline: PipelineService,
     private readonly snipingService: SnipingService,
-    private readonly taskRegistry: TaskRegistry,
     private readonly scheduler: TaskScheduler,
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,

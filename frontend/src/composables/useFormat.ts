@@ -1,4 +1,35 @@
+import { ref } from 'vue'
+import { fetchTaskTypes } from '@/api/admin'
 import { useI18nStore } from '@/stores/i18n'
+
+/**
+ * 任务类型的中文名。
+ *
+ * 原来这里写死了一份映射表，结果后端删了 5 个类型、加了 `pipeline_analyze`
+ * 之后，前端还在显示已经不存在的 `reparse_all`，新类型则显示原始字符串。
+ *
+ * 现在改成从 `GET /tasks/types` 拉（后端 `TASK_META` 是唯一来源）。
+ *
+ * 放在模块级（而不是 `useFormat()` 内部）：整个应用只需要拉一次，
+ * 而且 `ref` 被模板依赖，拉到之后会自动重渲染。
+ */
+const taskTypeLabels = ref<Record<string, string> | null>(null)
+let taskTypeLoading: Promise<void> | null = null
+
+function ensureTaskTypeLabels(): Promise<void> {
+  if (taskTypeLabels.value) return Promise.resolve()
+  if (taskTypeLoading) return taskTypeLoading
+  taskTypeLoading = (async () => {
+    try {
+      const d = await fetchTaskTypes()
+      taskTypeLabels.value = Object.fromEntries(d.types.map((t) => [t.type, t.label]))
+    } catch {
+      // 拉不到就一直用原始 type，不阻断页面
+      taskTypeLoading = null
+    }
+  })()
+  return taskTypeLoading
+}
 export interface ModeInfo {
   /** 队伍规模：单排 / 双排 / 四排 / — */
   team: string
@@ -35,21 +66,10 @@ export function useFormat() {
   }
 
   function formatTaskType(type: string): string {
-    const typeMap: Record<string, string> = {
-      death_note_generate: '初次生成',
-      death_note_incremental_update: '增量更新',
-      death_note_force_generate: '强制生成',
-      death_note_resume: '断点续传',
-      reparse_all: '重解析全部',
-      reparse_kill_events: '解析击杀事件',
-      reparse_user: '玩家重解析',
-      reparse_match: '单场重解析',
-      sync_local_matches: '同步本地数据',
-      sniping_rebuild: '重建狙击分析',
-      nickname_refresh: '昵称巡检',
-      daily_incremental: '每日增量',
-    }
-    return typeMap[type] || type || '-'
+    // 懒加载：第一次调用时发起请求，拿到后 `taskTypeLabels` 变化会触发重渲染。
+    // 首帧会显示原始 type（如 pipeline_analyze），几百毫秒后变成中文名。
+    if (!taskTypeLabels.value) void ensureTaskTypeLabels()
+    return taskTypeLabels.value?.[type] ?? type ?? '-'
   }
 
   /**

@@ -105,14 +105,18 @@ export async function resumeTask(taskId: string): Promise<{ task: Task }> {
   return pick(await res.json())
 }
 
-/** 任务能力清单（类型 / 资源池 / 是否需要参数） */
+/**
+ * 任务类型元信息。
+ *
+ * 只有这四个字段 —— 后端 `TASK_META` 就返回这些。
+ * `chunked` / `exclusive` / `params` 曾经在这里，但后端从来不返回、
+ * 前端也从来不读，属于「声明了但没人用」的死字段。
+ */
 export interface TaskCapability {
   type: string
   label: string
   hint?: string
   resource: 'cpu' | 'db' | 'io'
-  chunked: boolean
-  exclusive?: boolean
 }
 
 export async function fetchTaskTypes(): Promise<{

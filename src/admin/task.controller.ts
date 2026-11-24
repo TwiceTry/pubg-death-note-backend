@@ -17,7 +17,7 @@ import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
-import { TaskRegistry } from '../task/task.registry';
+import { listTaskMeta } from '../task/task.meta';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -43,7 +43,7 @@ export class TaskController {
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
     private readonly snipingService: SnipingService,
-    private readonly taskRegistry: TaskRegistry,
+
     private readonly scheduler: TaskScheduler,
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
@@ -631,7 +631,8 @@ export class TaskController {
   @Get('types')
   getTaskTypes(): Record<string, any> {
     return this.successResponse({
-      types: this.taskRegistry.list(),
+      // 直接从 TASK_META 派生 —— 那是「有哪些任务类型」的唯一来源
+      types: listTaskMeta(),
       scheduler: this.scheduler.snapshot(),
       globalPaused: this.scheduler.isGlobalPaused(),
     });

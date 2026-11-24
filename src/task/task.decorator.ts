@@ -30,7 +30,7 @@ import {
   getGlobalScheduler,
   type TaskResource,
 } from './task-scheduler.service';
-import { resourceOf } from './task.resources';
+import { resourceOf } from './task.meta';
 import { cache } from '../common/cache.utils';
 
 /**
