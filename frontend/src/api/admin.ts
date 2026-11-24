@@ -44,14 +44,24 @@ function pick<T = any>(body: any): T {
  * 里面**必须调 baseFetch** —— 调自己会无限递归（改的时候踩过）。
  */
 async function apiFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await baseFetch(`${API_BASE}${url}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-token': adminToken,
-      ...options.headers,
-    },
-  })
+  // ⚠️ 必须用 Headers 实例 + set()，不能用对象字面量展开。
+  //
+  // 对象 key 大小写敏感：`'Content-Type'` 和 `'content-type'` 是两个不同的键，
+  // 展开后同时存在。`new Headers(obj)` 规范化时按 **append** 语义合并，
+  // 最终发出 `content-type: application/json, application/json` ——
+  // Express 的 body-parser 认不出这个值，`req.body` 变成 undefined，
+  // 所有带 body 的请求都会报「缺少请求体」。
+  //
+  // 实测踩过一次：`POST /tasks/pipeline` 一直 400，body 明明是对的。
+  const headers = new Headers(options.headers)
+  if (!headers.has('content-type')) {
+    headers.set('content-type', 'application/json')
+  }
+  if (adminToken) {
+    headers.set('x-admin-token', adminToken)
+  }
+
+  const res = await baseFetch(`${API_BASE}${url}`, { ...options, headers })
 
   if (res.status === 401) {
     throw new ApiError('鉴权失败，请检查 Admin Token', { status: 401, code: 'UNAUTHORIZED' })
@@ -725,7 +735,6 @@ export interface PipelineParams {
 export async function runPipeline(params: PipelineParams): Promise<CreateTaskResponse> {
   const res = await apiFetch('/tasks/pipeline', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(params),
   })
   return pick(await res.json())

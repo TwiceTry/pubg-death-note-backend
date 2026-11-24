@@ -160,6 +160,26 @@ export class PipelineService {
       }
     }
 
+    // 单场重解析**不能**清空重建。
+    //
+    // `rebuild` 清的是「某个 target 的全局分析状态」（证据 / 嫌疑人 /
+    // ingested 集合），和「这一场」没有对应关系 —— 之前 `scope='match'`
+    // 会走到 `findMany()` 清掉**全部 target**，然后只重算 1 场，
+    // 结果就是「任务显示完成 1/1，实际数据全没了」。
+    //
+    // 要重算某一场，正确做法是 `stages` 里点明阶段（分析管线会重跑，
+    // 幂等 upsert 不会重复写）。
+    if (
+      params.scope === 'match' &&
+      params.rebuild &&
+      params.rebuild !== 'none'
+    ) {
+      throw new BadRequestException(
+        'scope=match 不支持 rebuild：单场重解析不该清空全局分析结果。' +
+          '要全量重算请用 scope=all（可按 target 用 scope=user）',
+      );
+    }
+
     if (params.stages && params.skip) {
       throw new BadRequestException('stages 与 skip 不能同时传');
     }
