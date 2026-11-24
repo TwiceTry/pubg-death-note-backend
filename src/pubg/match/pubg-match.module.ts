@@ -7,6 +7,8 @@ import { PubgSharedModule } from '../pubg-shared.module';
 import { PubgMatchService } from './pubg-match.service';
 import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
+import { MatchIngestService } from './match-ingest.service';
+import { MatchTaskService } from './match-task.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
 import { PubgSeasonService } from './pubg-season.service';
@@ -29,6 +31,8 @@ import { PubgSeasonService } from './pubg-season.service';
     PubgMatchService,
     MatchPathService,
     MatchQueryService,
+    MatchIngestService,
+    MatchTaskService,
     KillEventService,
     UserMatchService,
     PubgSeasonService,
