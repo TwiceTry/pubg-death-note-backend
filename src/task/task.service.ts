@@ -219,9 +219,16 @@ export class TaskService {
     //
     // 现在借着本来就要写的这条 UPDATE 一起刷新，不增加往返。
     // 调用方只要每处理一场就 `updateProgress`，心跳自然不会过期。
+    // 兜底：NaN / Infinity 会被 JSON 序列化成 null，Prisma 报
+    // `Argument 'progress' is missing`，把整个任务打成 failed。
+    // 进度算错不该让任务失败 —— 退化成 0。
+    const safeProgress = Number.isFinite(progress)
+      ? Math.max(0, Math.min(100, progress))
+      : 0;
+
     await this.prisma.task.update({
       where: { id: taskId },
-      data: { progress, heartbeat: new Date() },
+      data: { progress: safeProgress, heartbeat: new Date() },
     });
   }
 

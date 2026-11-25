@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Worker } from 'worker_threads';
 import { cpus } from 'os';
+import { existsSync } from 'fs';
 import * as path from 'path';
 
 /**
@@ -170,7 +171,22 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   // ============================================================
 
   private create(): Worker {
-    const workerPath = path.join(__dirname, 'telemetry-parser.worker.js');
+    // ⚠️ 文件名必须和 src/telemetry/parser.worker.ts 一致。
+    //
+    // 这里是个字符串路径，`tsc` 查不出拼写错误 —— 目录重构时文件从
+    // `telemetry-parser.worker.ts` 改名成 `parser.worker.ts`，这行没跟着改，
+    // 结果整个 worker 池静默失效：每次解析都 `Cannot find module` →
+    // 降级到主线程 gunzip + JSON.parse（阻塞 600ms/场），而功能看起来完全正常。
+    //
+    // 所以加一层启动自检（见下方 existsSync），路径错了直接抛出来。
+    const workerPath = path.join(__dirname, 'parser.worker.js');
+    if (!existsSync(workerPath)) {
+      throw new Error(
+        `遥测 worker 脚本不存在：${workerPath}。` +
+          `检查 src/telemetry/parser.worker.ts 是否被改名 —— ` +
+          `这里的文件名是字符串，tsc 不会帮你查。`,
+      );
+    }
     const worker = new Worker(workerPath);
 
     this.workers.add(worker);

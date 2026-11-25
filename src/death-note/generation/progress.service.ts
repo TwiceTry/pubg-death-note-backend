@@ -77,7 +77,13 @@ export class DeathNoteProgressService {
   ): Promise<void> {
     if (!taskId) return;
 
-    const progress = Math.round((processedCount / totalMatches) * 100);
+    // totalMatches 可能是 0（增量任务没有新比赛）——此时除法得 NaN，
+    // 传给 Prisma 会变成 null，报 `Argument 'progress' is missing`，
+    // 整个增量任务直接失败。实测每小时一次的定时任务就是这么挂的。
+    const progress =
+      totalMatches > 0
+        ? Math.min(100, Math.round((processedCount / totalMatches) * 100))
+        : 0;
 
     await Promise.all([
       this.prisma.deathNoteProgress.upsert({
