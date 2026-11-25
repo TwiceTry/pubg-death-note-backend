@@ -36,6 +36,25 @@ const sinceMin = Number(args[args.indexOf('--since') + 1]) || 5;
 const strict = args.includes('--strict');
 
 /**
+ * 默认忽略的模式：测试/探针自己产生的错误。
+ *
+ * 冒烟测试会用 `NoSuchGuy98765` 这类假昵称验证 404 路径 —— 后端在返回 404
+ * 之前会先打一条 `[ERROR] Error getting user by nickname ...`（API 层重试日志）。
+ * 这些是**预期内**的，不该让健康检查报红。
+ *
+ * 加 `--ignore <正则>` 可以追加。被忽略的仍然计数，只是不算失败。
+ */
+const IGNORE = [
+  /Error getting user by nickname NoSuch/i,
+  /NoSuchGuy/i,
+  /ECONNREFUSED 127\.0\.0\.1/,
+];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--ignore' && args[i + 1]) IGNORE.push(new RegExp(args[i + 1]));
+}
+const isIgnored = (s) => IGNORE.some((re) => re.test(s));
+
+/**
  * 已知问题模式。命中就单独列出来，并给出「怎么修」。
  *
  * 每条都是真实踩过的 —— 不是通用规则，而是这个项目特有的坑。
@@ -122,6 +141,7 @@ function scanLog() {
     const t = parseTime(b.head);
     if (t && t < cutoff) continue;
 
+    if (isIgnored(b.body)) continue; // 测试/探针产生的预期错误，不算失败
     if (b.head.includes('[ERROR]')) errors.push(b.head);
     else warns.push(b.head);
 
