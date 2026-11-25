@@ -110,6 +110,22 @@ export interface Task {
   createdAt: string
   updatedAt: string
   result?: Record<string, any>
+  /**
+   * 任务参数（后端已解析成对象）。
+   *
+   * 目前只有 `pipeline_analyze` 会用：`{ scope, targetId, matchIds, stages,
+   * skip, rebuild }`。任务列表靠它区分「这个解析管线跑了什么」——
+   * 否则一排「解析管线」完全看不出差别。
+   */
+  params?: {
+    scope?: 'all' | 'user' | 'match'
+    targetId?: number
+    nickname?: string
+    matchIds?: string[]
+    stages?: string[]
+    skip?: string[]
+    rebuild?: 'none' | 'analysis' | 'all'
+  } | null
   /** 失败原因（后端 Task.error 原样透出） */
   error?: string | null
   /** 是否被暂停（暂停后不再取下一个工作项，队列保留） */

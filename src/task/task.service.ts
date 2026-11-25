@@ -28,6 +28,14 @@ export interface TaskInfo {
   status: TaskStatus;
   progress: number;
   heartbeat: Date | null;
+  /**
+   * 任务参数（已解析成对象，没有则 null）。
+   *
+   * 目前只有 `pipeline_analyze` 会用：`{ scope, targetId, matchIds, stages,
+   * skip, rebuild }`。任务列表靠它区分「这个解析管线到底跑了什么」——
+   * 否则一排「解析管线」看不出谁是谁。
+   */
+  params: any;
   result: any;
   error: string | null;
   startedAt: Date | null;
@@ -69,6 +77,7 @@ export class TaskService {
       status: task.status,
       progress: task.progress,
       heartbeat: task.heartbeat,
+      params: safeJsonParse<any>(task.params, null),
       result: this.parseResult(task.result),
       error: task.error,
       startedAt: task.startedAt,

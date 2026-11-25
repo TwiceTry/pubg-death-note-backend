@@ -52,7 +52,13 @@
       <ul v-else class="rows">
           <li v-for="task in store.tasks" :key="task.id">
             <span class="dot" :class="task.status" aria-hidden="true" />
-            <span class="name" :title="task.id">{{ formatTaskType(task.type) }}</span>
+            <span
+              class="name"
+              :title="task.id + (paramsSummary(task) ? '\n' + paramsSummary(task) : '')"
+            >
+              {{ formatTaskType(task.type) }}
+              <em v-if="paramsSummary(task)" class="name__params">{{ paramsSummary(task) }}</em>
+            </span>
 
             <!-- 进行中：进度条嵌在行里，而不是单独一张卡 -->
             <span v-if="task.status === 'running'" class="prog">
@@ -216,6 +222,44 @@ async function cancelOne(t: Task) {
   }
 }
 const { formatTaskType } = useFormat()
+
+/**
+ * 任务参数的「一句话摘要」，跟在类型名后面。
+ *
+ * 一排「解析管线」看不出区别 —— 必须把范围和阶段摊开：
+ *
+ *   全部都跑          → 全部场次 · kills+sniping
+ *   只重算击杀        → 全部场次 · kills
+ *   单场重解析        → 单场 e46eafc7 · kills+sniping
+ *   清空重建          → 全部场次 · sniping · 重算分析
+ *
+ * 非 pipeline 任务没有 params，返回空字符串（不占位）。
+ */
+function paramsSummary(task: Task): string {
+  const p = task.params
+  if (!p) return ''
+
+  const parts: string[] = []
+
+  // 范围
+  if (p.scope === 'all') parts.push('全部场次')
+  else if (p.scope === 'match') {
+    const id = p.matchIds?.[0]
+    parts.push(id ? `单场 ${id.slice(0, 8)}` : '单场')
+  } else if (p.scope === 'user') {
+    parts.push(`玩家 ${p.nickname || (p.targetId ? '#' + p.targetId : '')}`.trim())
+  }
+
+  // 阶段
+  if (p.stages?.length) parts.push(p.stages.join('+'))
+  else if (p.skip?.length) parts.push(`除 ${p.skip.join('+')}`)
+
+  // 重建档位（none 是默认，不显示，否则每行都挂个「增量」很吵）
+  if (p.rebuild === 'analysis') parts.push('重算分析')
+  else if (p.rebuild === 'all') parts.push('完全重建')
+
+  return parts.join(' · ')
+}
 
 const STATUS_TEXT: Record<string, string> = {
   pending: '等待中',
@@ -412,6 +456,14 @@ onUnmounted(() => {
 }
 .dot.pending {
   background: var(--warn);
+}
+
+.name__params {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .name {
