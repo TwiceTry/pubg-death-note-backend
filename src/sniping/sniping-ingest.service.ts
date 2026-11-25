@@ -8,8 +8,6 @@ import {
   writeFileSync,
 } from 'fs';
 import { dirname, join } from 'path';
-import * as v8 from 'v8';
-import * as vm from 'vm';
 import { PrismaService } from '../prisma/prisma.service';
 import { refreshCurrentNicknameOps } from '../user/nickname-history.util';
 import { OnlineDetector } from './core/online';
@@ -115,8 +113,6 @@ export class SnipingIngestService {
 
   private batchMode = false;
 
-  private gcFn: (() => void) | null = null;
-
   /**
    * 算法状态文件目录。
    *
@@ -181,18 +177,32 @@ export class SnipingIngestService {
     }
   }
 
+  /**
+   * 主动触发一次 GC。
+   *
+   * ## 为什么必须靠启动参数
+   *
+   * 试过三种运行期「打开」的方式，**在 Node 24 上全部无效**：
+   *
+   * ```
+   * v8.setFlagsFromString('--expose-gc')   // 运行期不再生效
+   * vm.runInNewContext('gc')               // 新上下文里没有 gc
+   * vm.runInThisContext('gc')              // 同样 ReferenceError
+   * ```
+   *
+   * 只有启动时带 `--expose-gc`（见 package.json 的 `start:prod`），
+   * `global.gc` 才是函数。没带就静默跳过 —— 功能不受影响，只是内存回收
+   * 交给 V8 自己决定。
+   *
+   * 这个坑的代价：原来的实现**一次都没真正 GC 过**，日志却一直打印
+   * 「已释放 detector 并 GC」，跑 1,400 场 RSS 涨到 1.1GB。
+   */
   private tryGc() {
     try {
-      if (!this.gcFn) {
-        // 运行期打开 expose-gc，无需重启进程带 --expose-gc
-
-        v8.setFlagsFromString('--expose-gc');
-
-        this.gcFn = vm.runInNewContext('gc') as () => void;
-      }
-      this.gcFn?.();
+      const g = (global as { gc?: () => void }).gc;
+      if (typeof g === 'function') g();
     } catch {
-      /* 拿不到 gc 就跳过，不影响功能 */
+      /* 没带 --expose-gc 就跳过 */
     }
   }
 
@@ -558,16 +568,35 @@ export class SnipingIngestService {
     prevNickname: Map<string, string>,
     playedAt: number | null,
   ): Promise<IngestResult['transitions']> {
-    const built = await this.buildPersistBatch(
-      targetId,
-      det,
-      contactPids,
-      prevLevel,
-      prevNickname,
-      playedAt,
-    );
-
-    if (built.batch.length) await this.prisma.$transaction(built.batch);
+    // ⚠️ 必须用**交互式事务**（`$transaction(async (tx) => ...)`），
+    // 不能传数组（`$transaction([...])`）。
+    //
+    // 原因（Prisma issue #30487，7.4.0 引入的 query plan cache）：
+    // 数组式事务会把「batch 里 query 的数量」算进 **cache key**。
+    // 我们每场的 batch 长度 = 本场 suspect 数 + 昵称变更数 + 档位变更数，
+    // 每场都不同 → 每次新增一个 plan 缓存条目，**且永不复用、永不释放**。
+    //
+    // 实测代价：跑 2,573 场后 heap 里堆了
+    //   · 20,249 个 `INSERT INTO sniper_suspects` 字符串
+    //   · 55,962 个 templateSql
+    //   · 290 个 52MB 的 `{"batch":[...]}` 参数包
+    // 合计 1.7MB/场，跑满 3,760 场会把 5.9GB 的机器撑爆。
+    //
+    // 交互式事务里每条都是**单条 upsert/update/create**，shape 恒定 → 缓存命中。
+    let built!: Awaited<ReturnType<typeof this.buildPersistBatch>>;
+    await this.prisma.$transaction(async (tx) => {
+      built = await this.buildPersistBatch(
+        tx,
+        targetId,
+        det,
+        contactPids,
+        prevLevel,
+        prevNickname,
+        playedAt,
+      );
+      // 逐个 await：每条的 SQL 形态固定
+      for (const op of built.batch) await op;
+    });
 
     // 首末时间取「最早/最晚」，不能简单用当前场覆盖（对局可能乱序到达）
     await this.saveSeenAround(targetId, built.touched, built.seen);
@@ -582,6 +611,7 @@ export class SnipingIngestService {
    * 全部返回给 `persist` 一次性提交。
    */
   private async buildPersistBatch(
+    tx: any,
     targetId: number,
     det: OnlineDetector,
     contactPids: Set<string>,
@@ -628,7 +658,7 @@ export class SnipingIngestService {
         deaths: s.deaths ?? 0,
         matches: s.matches ?? 0,
       };
-      return this.prisma.sniperSuspect.upsert({
+      return tx.sniperSuspect.upsert({
         where: {
           targetId_suspectUserId: { targetId, suspectUserId: s.userId },
         },
@@ -666,7 +696,7 @@ export class SnipingIngestService {
       // 竞态说明：查询在事务外，但 connection_limit=1、ingest 串行，
       // 且同一批 touched 里每个 userId 只出现一次（同一场不会有重复的
       // (pubgId, nickname)），所以不会出现「两次查不到都去 create」。
-      const prevNick = await this.prisma.client.nicknameHistory.findUnique({
+      const prevNick = await tx.nicknameHistory.findUnique({
         where: {
           pubgId_nickname: { pubgId: s.userId, nickname: s.nickname },
         },
@@ -674,7 +704,7 @@ export class SnipingIngestService {
       });
       if (!prevNick) {
         nicknameOps.push(
-          this.prisma.client.nicknameHistory.create({
+          tx.nicknameHistory.create({
             data: {
               pubgId: s.userId,
               nickname: s.nickname,
@@ -700,7 +730,7 @@ export class SnipingIngestService {
           last.getTime() !== prevNick.lastSeenAt.getTime()
         ) {
           nicknameOps.push(
-            this.prisma.client.nicknameHistory.update({
+            tx.nicknameHistory.update({
               where: { id: prevNick.id },
               data: { firstSeenAt: first, lastSeenAt: last },
             }),
@@ -708,9 +738,7 @@ export class SnipingIngestService {
         }
       }
       // 按时间重算该 id 的当前昵称（两条 SQL，进同一个事务）
-      nicknameOps.push(
-        ...(await refreshCurrentNicknameOps(this.prisma.client, s.userId)),
-      );
+      nicknameOps.push(...(await refreshCurrentNicknameOps(tx, s.userId)));
     }
 
     // 档位变更（只为真正变化的少数人生成写入操作）
@@ -727,7 +755,7 @@ export class SnipingIngestService {
         llr: s.llr,
       });
       transOps.push(
-        this.prisma.sniperTransition.create({
+        tx.sniperTransition.create({
           data: {
             targetId,
             nickname: s.nickname,
@@ -742,7 +770,7 @@ export class SnipingIngestService {
 
     // 计数走事务（和 suspects/证据保持一致）
     const stateOps = [
-      this.prisma.sniperTarget.update({
+      tx.sniperTarget.update({
         where: { id: targetId },
         data: {
           processedMatches: det.state.processed,
@@ -761,11 +789,11 @@ export class SnipingIngestService {
     // 进同一事务还有个好处：状态行与 suspects/证据原子提交，
     // 不会出现「状态认为算过了、证据却没写」。
     const stateWriteOps = buildSaveSuspectStatesOps(
-      this.prisma.client,
+      tx,
       targetId,
       Object.values(det.state.suspects),
     );
-    const statsOp = buildSaveDetectorStatsOp(this.prisma.client, targetId, {
+    const statsOp = buildSaveDetectorStatsOp(tx, targetId, {
       processed: det.state.processed,
       sessionId: det.state.sessionId,
       lastMatchAt: det.state.lastMatchAt,

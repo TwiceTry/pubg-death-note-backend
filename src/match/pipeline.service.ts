@@ -208,6 +208,7 @@ export class PipelineService {
     stages: string[];
     totalMatches: number;
     processedMatches: number;
+    skippedMatches: number;
     failedMatches: number;
   }> {
     const taskId = getCurrentTaskContext()?.taskId ?? 'no-task';
@@ -232,6 +233,7 @@ export class PipelineService {
         stages: params.stages ?? [],
         totalMatches: 0,
         processedMatches: 0,
+        skippedMatches: 0,
         failedMatches: 0,
       };
     }
@@ -255,10 +257,23 @@ export class PipelineService {
 
     let processed = 0;
     let failed = 0;
+    let skipped = 0;
     let sinceFlush = 0;
+
+    // 只有「跑分析 + 不重建」时才值得做跳过快筛。
+    // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
+    const canFastSkip =
+      this.wantsSniping(params) && (params.rebuild ?? 'none') === 'none';
 
     await this.taskRunner.drain(taskId, async (item) => {
       try {
+        // ⚡ 先做一次廉价检查（<1ms），命中就**不读遥测**。
+        // 不做这一步的话，跳过一场仍要解压 30MB（实测 430ms）。
+        if (canFastSkip && (await this.isFullyIngested(item.key))) {
+          skipped++;
+          return { status: 'skipped' as const };
+        }
+
         const data = await this.ingest.getMatchOriginalData(item.key);
         if (data.telemetryEvents?.length) {
           await this.ingest.finalizeMatchProcessing(item.key, data, {
@@ -269,20 +284,22 @@ export class PipelineService {
         processed++;
         sinceFlush++;
 
-        // 每 200 场落盘一次进度，并释放 detector + 强制 GC。
+        // 每 50 场落盘一次进度，并释放 detector + 强制 GC。
         //
         // **不加这段内存会一路涨**：实测 1,100 场把 RSS 顶到 2.3GB，
         // 而机器只有 5.9GB（swap 已吃 2GB）。原因是每场的遥测（30MB）
         // 和中间对象把 V8 堆撑大后不会自己缩回来。
         //
         // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
-        if (sinceFlush % 200 === 0) {
+        if (sinceFlush % 20 === 0) {
           await this.sniping.flushAllStates().catch(() => undefined);
           this.sniping.releaseDetector();
+          const mu = process.memoryUsage();
+          const mb = (x: number) => Math.round(x / 1024 / 1024);
           this.logger.log(
-            `[管线] 已处理 ${processed} 场，释放 detector 并 GC（RSS ${Math.round(
-              process.memoryUsage().rss / 1024 / 1024,
-            )}MB）`,
+            `[管线] ${processed} 场（跳过 ${skipped}）GC 后 ` +
+              `RSS ${mb(mu.rss)}MB / heap ${mb(mu.heapUsed)}MB/${mb(mu.heapTotal)}MB / ` +
+              `external ${mb(mu.external)}MB / arrayBuffers ${mb(mu.arrayBuffers)}MB`,
           );
         }
 
@@ -298,13 +315,75 @@ export class PipelineService {
 
     return {
       success: failed === 0,
-      message: `管线完成：${processed}/${matchIds.length} 场${failed ? `，失败 ${failed}` : ''}`,
+      message:
+        `管线完成：处理 ${processed} 场` +
+        (skipped ? `，跳过 ${skipped} 场（已分析过）` : '') +
+        (failed ? `，失败 ${failed} 场` : ''),
       scope: params.scope,
       stages: params.stages ?? [],
       totalMatches: matchIds.length,
       processedMatches: processed,
+      skippedMatches: skipped,
       failedMatches: failed,
     };
+  }
+
+  /**
+   * 这次请求会不会跑 sniping 阶段？
+   *
+   * 只有跑分析时才需要「都分析过了吗」的快筛 —— 只跑 `kills` 时
+   * `isMatchIngested` 根本不参与，跳过了反而会让击杀不更新。
+   */
+  private wantsSniping(params: PipelineParams): boolean {
+    if (params.stages?.length) return params.stages.includes('sniping');
+    if (params.skip?.length) return !params.skip.includes('sniping');
+    return true; // 未指定 = 全部阶段
+  }
+
+  /**
+   * 这场是不是**所有相关 target 都分析过了**？
+   *
+   * ## 为什么要有这个方法
+   *
+   * 原来的判断藏在 `finalizeMatchProcessing` → `analyzeMatch` → `ingestMatch`
+   * 深处，而 `drain` 的第一行就已经把遥测读完了：
+   *
+   * ```ts
+   * const data = await this.ingest.getMatchOriginalData(item.key);  // 595ms
+   * if (data.telemetryEvents?.length) {
+   *   await this.ingest.finalizeMatchProcessing(...);  // 这里面才检查 ingested
+   * }
+   * ```
+   *
+   * 结果「跳过」一场仍然要付完整的读取 + gunzip + JSON.parse 成本 ——
+   * 实测 0.43 秒/场，1595 场浪费 11 分钟。
+   *
+   * 现在提前查一次（两个索引子查询，<1ms），命中就直接返回。
+   *
+   * ## 判据
+   *
+   * 「这场涉及的 target 数」== 「sniper_ingested 里这场的记录数」。
+   *
+   * 用 `user_matches JOIN sniper_targets` 数出**应该有**几个 target 分析过
+   * （只算真正参与这场比赛的 target），再和实际记录数比。
+   * 不能简单地用「有没有记录」—— 一场可能只有 1 个 target 参与。
+   */
+  private async isFullyIngested(matchId: string): Promise<boolean> {
+    const rows = await this.prisma.client.$queryRawUnsafe<
+      Array<{ should: bigint | number; done: bigint | number }>
+    >(
+      `SELECT
+         (SELECT COUNT(DISTINCT um.user_id)
+            FROM user_matches um
+            JOIN sniper_targets st ON st.userId = um.user_id
+           WHERE um.match_id = ?) AS should,
+         (SELECT COUNT(*) FROM sniper_ingested WHERE matchId = ?) AS done`,
+      matchId,
+      matchId,
+    );
+    const should = Number(rows[0]?.should ?? 0);
+    const done = Number(rows[0]?.done ?? 0);
+    return should > 0 && done >= should;
   }
 
   /**
