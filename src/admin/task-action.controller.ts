@@ -16,7 +16,10 @@ import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { TaskService } from '../task/task.service';
-import type { PipelineParams } from '../match/pipeline.service';
+import type {
+  PipelineParams,
+  PipelinePreview,
+} from '../match/pipeline.service';
 import { PipelineService } from '../match/pipeline.service';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
@@ -158,6 +161,23 @@ export class TaskActionController {
    * 创建全局比赛重解析任务
    * POST /api/v1/pubg/tasks/reparse/all
    */
+
+  /**
+   * POST /api/v1/pubg/tasks/pipeline/preview
+   *
+   * 预览一次管线执行的影响范围（不建任务、不写库）。
+   *
+   * `rebuild` 是不可逆操作，前端确认框必须能说清「要清掉多少条」——
+   * 只写「该模式会先清空已有分析结果」是不够的：实测一次误操作把
+   * 139,015 条证据清成 307 条，事后跑了 40 分钟才恢复。
+   */
+  @Post('pipeline/preview')
+  @HttpCode(HttpStatus.OK)
+  async previewPipelineTask(
+    @Body() body: PipelineParams,
+  ): Promise<PipelinePreview> {
+    return this.pipeline.preview(body);
+  }
 
   /**
    * POST /api/v1/pubg/tasks/pipeline

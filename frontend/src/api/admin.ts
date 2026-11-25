@@ -732,6 +732,35 @@ export interface PipelineParams {
  * 统一的「重解析」入口 —— 取代原来的 reparse/all、reparse/user、
  * reparse/match、kill-events/reparse、rebuild-sniping 五个接口。
  */
+/**
+ * 预览一次管线执行的影响范围（不建任务、不写库）。
+ *
+ * `rebuild` 不可逆，确认框必须能说清「要清掉多少」——
+ * 只写「该模式会先清空已有分析结果」等于没说。
+ */
+export interface PipelinePreview {
+  scope: 'all' | 'user' | 'match'
+  rebuild: 'none' | 'analysis' | 'all'
+  stages: string[] | null
+  skip: string[] | null
+  targets: Array<{ id: number; nickname: string }>
+  matchCount: number
+  willClear: { suspects: number; evidence: number; transitions: number }
+  willKeep: { transitions: number }
+  estimatedSeconds: number
+}
+
+export async function fetchPipelinePreview(
+  params: PipelineParams,
+): Promise<PipelinePreview> {
+  const res = await apiFetch('/tasks/pipeline/preview', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  })
+  const body = await res.json()
+  return body?.data ?? body
+}
+
 export async function runPipeline(params: PipelineParams): Promise<CreateTaskResponse> {
   const res = await apiFetch('/tasks/pipeline', {
     method: 'POST',

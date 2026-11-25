@@ -53,6 +53,27 @@ export interface PipelineParams {
   /** 默认 'none' */
   rebuild?: PipelineRebuild;
 }
+/**
+ * 一次管线执行的**影响预览**（`POST /tasks/pipeline/preview` 的响应）。
+ *
+ * 用途：`rebuild` 不可逆，前端确认框得能说清「要清掉多少」。
+ */
+export interface PipelinePreview {
+  scope: PipelineScope;
+  rebuild: PipelineRebuild;
+  stages: string[] | null;
+  skip: string[] | null;
+  /** 会被波及的 target（rebuild=none 时为空） */
+  targets: Array<{ id: number; nickname: string }>;
+  /** 本次要处理的场次数 */
+  matchCount: number;
+  /** 将被清空的行数 */
+  willClear: { suspects: number; evidence: number; transitions: number };
+  /** 会被保留的行数（analysis 档的 transitions） */
+  willKeep: { transitions: number };
+  /** 粗估耗时（秒），按 0.68 秒/场 */
+  estimatedSeconds: number;
+}
 
 /**
  * 比赛解析管线的**唯一入口**。
@@ -183,6 +204,102 @@ export class PipelineService {
     if (params.stages && params.skip) {
       throw new BadRequestException('stages 与 skip 不能同时传');
     }
+  }
+
+  /**
+   * 解析「重建会影响哪些 target」。
+   *
+   * `rebuildAnalysis` 和 `preview` 必须用**同一套**解析逻辑，否则会出现
+   * 「预览说影响 1 个 target，实际清了 3 个」这种最坏的组合。
+   *
+   * ## 历史坑（和 scope=match 那个是同一类）
+   *
+   * 原来 `rebuildAnalysis` 只判断 `params.targetId`：
+   *
+   * ```ts
+   * params.scope === 'user' && params.targetId
+   *   ? findMany({ where: { id: params.targetId } })
+   *   : findMany()        // ← {scope:'user', nickname} 走这里
+   * ```
+   *
+   * 而 `validate` 是允许用 `nickname` 的 —— 玩家详情页的「重算全部对局」
+   * 传的正是 `{scope:'user', nickname, rebuild:'analysis'}`。
+   * 也就是说：**从玩家页点一下「重算」，会清掉全部 target 的分析结果，
+   * 然后只重跑那一个玩家的场次。** 另外两个 target 直接空掉。
+   */
+  private async resolveTargetsForRebuild(
+    params: PipelineParams,
+  ): Promise<Array<{ id: number; nickname: string }>> {
+    const select = { id: true, nickname: true } as const;
+
+    if (params.scope === 'all') {
+      return this.prisma.client.sniperTarget.findMany({ select });
+    }
+
+    // scope === 'user'：targetId 或 nickname 二选一（validate 已保证）
+    // scope === 'match' 走不到这里 —— validate 拒绝带 rebuild 的单场请求。
+    const where = Number.isFinite(params.targetId)
+      ? { id: params.targetId }
+      : { nickname: params.nickname!.trim() };
+    return this.prisma.client.sniperTarget.findMany({ where, select });
+  }
+
+  /**
+   * 预览一次管线执行的影响范围（不写库、不建任务）。
+   *
+   * 存在理由：`rebuild` 是**不可逆**操作，而前端确认框原来只有一句
+   * 「该模式会先清空已有分析结果」—— 清多少、剩多少，用户完全不知道。
+   *
+   * 实测代价：一次误操作把 139,015 条证据清成 307 条，事后跑了 40 分钟才恢复。
+   */
+  async preview(params: PipelineParams): Promise<PipelinePreview> {
+    // 复用 validate：参数不合法时直接 400/404，不用重复写一遍判断
+    await this.validate(params);
+
+    const rebuild: PipelineRebuild = params.rebuild ?? 'none';
+    const targets =
+      rebuild === 'none' ? [] : await this.resolveTargetsForRebuild(params);
+    const targetIds = targets.map((t) => t.id);
+
+    let suspects = 0;
+    let evidence = 0;
+    let transitions = 0;
+    if (targetIds.length) {
+      const inTargets = { in: targetIds };
+      [suspects, evidence, transitions] = await Promise.all([
+        this.prisma.client.sniperSuspect.count({
+          where: { targetId: inTargets },
+        }),
+        this.prisma.client.sniperMatchEvidence.count({
+          where: { suspect: { targetId: inTargets } },
+        }),
+        this.prisma.client.sniperTransition.count({
+          where: { targetId: inTargets },
+        }),
+      ]);
+    }
+
+    const matchCount = (await this.resolveMatches(params)).length;
+
+    return {
+      scope: params.scope,
+      rebuild,
+      stages: params.stages ?? null,
+      skip: params.skip ?? null,
+      targets,
+      matchCount,
+      willClear: {
+        suspects,
+        evidence,
+        // `analysis` 档保留 transitions（时间线不该被重算抹掉）
+        transitions: rebuild === 'all' ? transitions : 0,
+      },
+      willKeep: {
+        transitions: rebuild === 'analysis' ? transitions : 0,
+      },
+      // 按实测 0.68 秒/场估算，只用于给用户一个量级感
+      estimatedSeconds: Math.round(matchCount * 0.68),
+    };
   }
 
   /**
@@ -453,15 +570,9 @@ export class PipelineService {
     // level === 'analysis'：只清与「分析结果」直接相关的，
     // 档位变更历史（transitions）保留 —— 那是给人看的时间线，
     // 重建一次不该把它抹掉。
-    const targets =
-      params.scope === 'user' && params.targetId
-        ? await this.prisma.client.sniperTarget.findMany({
-            where: { id: params.targetId },
-            select: { id: true },
-          })
-        : await this.prisma.client.sniperTarget.findMany({
-            select: { id: true },
-          });
+    // 必须用统一解析（支持 nickname）—— 见 resolveTargetsForRebuild 的注释。
+    // 原来只判断 targetId，导致 {scope:'user', nickname} 会清掉全部 target。
+    const targets = await this.resolveTargetsForRebuild(params);
 
     let evidence = 0;
     let suspects = 0;

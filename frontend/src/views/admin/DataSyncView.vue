@@ -270,12 +270,14 @@ import {
   syncLocalMatches,
   runPipeline,
   fetchPipelineStages,
+  fetchPipelinePreview,
   fetchLocalMatches,
   fetchLocalMatchDetail,
   type LocalMatchDay,
   type LocalMatchFile,
   type PipelineStage,
   type PipelineParams,
+  type PipelinePreview,
 } from '@/api/admin';
 
 const {
@@ -430,28 +432,54 @@ async function doRunPipeline() {
   const mode = rebuildOptions.find((r) => r.value === pipelineRebuild.value);
   const danger = pipelineRebuild.value !== 'none';
 
+  const params: PipelineParams = {
+    scope: 'all',
+    stages: pipelineStages.value,
+    rebuild: pipelineRebuild.value,
+  };
+
+  // 破坏性操作先把「要清掉多少」算出来。预览失败不阻断 —— 退回原来的笼统提示。
+  let preview: PipelinePreview | null = null;
+  if (danger) {
+    try {
+      preview = await fetchPipelinePreview(params);
+    } catch {
+      preview = null;
+    }
+  }
+
+  const clearLine = preview
+    ? `⚠️ 将清空 ${preview.willClear.evidence.toLocaleString()} 条证据` +
+      ` / ${preview.willClear.suspects.toLocaleString()} 个嫌疑人` +
+      `（${preview.targets.length} 个分析目标）`
+    : danger
+      ? '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。'
+      : '';
+
   const ok = await confirmDialog({
     title: '执行解析管线？',
-    message:
-      `范围：全部场次\n` +
-      `阶段：${stageText}\n` +
-      `模式：${mode?.label ?? ''}\n\n` +
-      (danger
-        ? '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。\n'
-        : '') +
+    message: [
+      `范围：全部场次`,
+      `阶段：${stageText}`,
+      `模式：${mode?.label ?? ''}`,
+      '',
+      clearLine,
+      preview?.willKeep.transitions
+        ? `   保留 ${preview.willKeep.transitions.toLocaleString()} 条档位变更历史`
+        : '',
+      preview
+        ? `预计处理 ${preview.matchCount.toLocaleString()} 场，约 ${Math.max(1, Math.ceil(preview.estimatedSeconds / 60))} 分钟`
+        : '',
       '纯本地重算，不消耗 API。',
+    ]
+      .filter(Boolean)
+      .join('\n'),
     confirmText: '开始执行',
     danger,
   });
   if (!ok) return;
 
   try {
-    const params: PipelineParams = {
-      scope: 'all',
-      stages: pipelineStages.value,
-      rebuild: pipelineRebuild.value,
-    };
-
     const data = await runPipeline(params);
     if (!data.taskId) throw new Error(data.message || '创建任务失败');
     reparseStart(data.taskId);

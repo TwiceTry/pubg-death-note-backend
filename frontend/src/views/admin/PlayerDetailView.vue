@@ -326,8 +326,11 @@ import AdDrawer from '@/components/admin/ui/AdDrawer.vue';
 import {
   fetchPlayerMatches,
   fetchPlayerSuspects,
+  fetchPipelinePreview,
   runPipeline,
   type PlayerMatchRow,
+  type PipelineParams,
+  type PipelinePreview,
 } from '@/api/admin';
 import { useQueryFilters } from '@/composables/useQueryFilters';
 import { toast } from '@/composables/useAdminToast';
@@ -422,15 +425,41 @@ const rebuilding = ref(false);
 async function rebuildAll() {
   if (rebuilding.value) return;
 
+  const params: PipelineParams = {
+    scope: 'user',
+    nickname: nickname.value,
+    stages: ['kills', 'sniping'],
+    rebuild: 'analysis',
+  };
+
+  // 先算清「要清掉多少」再让用户确认。预览失败不阻断。
+  let preview: PipelinePreview | null = null;
+  try {
+    preview = await fetchPipelinePreview(params);
+  } catch {
+    preview = null;
+  }
+
   const ok = await confirmDialog({
     title: `重算「${nickname.value}」的全部对局？`,
-    message:
-      `会先清空这个玩家的狙击分析结果（证据 / 嫌疑人 / 算法状态），\n` +
-      `保留档位变更历史，然后逐场重算。\n\n` +
-      `· 共 ${meta.value?.total?.toLocaleString() ?? '?'} 场\n` +
-      `· 纯本地重算，不消耗 API\n` +
-      `· 期间这个玩家的狙击分析页没有数据\n` +
-      `· 进度在「任务」页查看`,
+    message: [
+      '只清空这个玩家的分析结果（证据 / 嫌疑人 / 算法状态），保留档位变更历史。',
+      '',
+      preview
+        ? `· 将清空 ${preview.willClear.evidence.toLocaleString()} 条证据 / ${preview.willClear.suspects.toLocaleString()} 个嫌疑人`
+        : `· 共 ${meta.value?.total?.toLocaleString() ?? '?'} 场`,
+      preview?.willKeep.transitions
+        ? `· 保留 ${preview.willKeep.transitions.toLocaleString()} 条档位变更历史`
+        : '',
+      preview
+        ? `· 预计处理 ${preview.matchCount.toLocaleString()} 场，约 ${Math.max(1, Math.ceil(preview.estimatedSeconds / 60))} 分钟`
+        : '',
+      '· 纯本地重算，不消耗 API',
+      '· 期间这个玩家的狙击分析页没有数据',
+      '· 进度在「任务」页查看',
+    ]
+      .filter(Boolean)
+      .join('\n'),
     confirmText: '开始重算',
     danger: true,
   });
@@ -438,12 +467,7 @@ async function rebuildAll() {
 
   rebuilding.value = true;
   try {
-    const r = await runPipeline({
-      scope: 'user',
-      nickname: nickname.value,
-      stages: ['kills', 'sniping'],
-      rebuild: 'analysis',
-    });
+    const r = await runPipeline(params);
     if (!r.taskId) throw new Error('创建任务失败');
     toast.info('重算任务已创建', '进度在「任务」页查看');
   } catch (e) {
