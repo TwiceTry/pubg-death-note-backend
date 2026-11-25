@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { safeJsonStringArray } from '../common/safe-json';
 import { TaskService } from '../task/task.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
+import { MatchService } from '../match/match.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -50,6 +51,7 @@ export class ScheduledTaskService implements OnModuleInit {
     private pubgDeathNoteService: DeathNoteGeneratorService,
     private logger: DualOutputLoggerService,
     private pubgApi: PubgApiService,
+    private matchService: MatchService,
   ) {}
 
   async onModuleInit() {
@@ -900,6 +902,30 @@ export class ScheduledTaskService implements OnModuleInit {
       const users = userIds.map((userId) => ({ userId }));
 
       this.logger.log(`Found ${users.length} users for daily incremental`);
+
+      // ⚡ 批量预取所有 target 的对局列表。
+      //
+      // `/players` 是**唯一真正受限流**的端点（10 req/min；`/matches` 和
+      // telemetry 都 exempt）。原来每个用户各调一次 getPlayersByIds ——
+      // 3 个 target 就是 3 次，10 个 target 直接把每分钟配额打满。
+      //
+      // 改成循环前一次批量查（filter[playerIds] 支持 10 个/次），
+      // 3 个 target 从 3 次降到 1 次。
+      //
+      // 预取失败不阻断：对应 userId 不在 Map 里，任务会回退到单查。
+      let prefetched = new Map<string, string[]>();
+      try {
+        prefetched = await this.matchService.getPlayersMatchesBatch(userIds);
+        this.logger.log(
+          `Pre-fetched match lists for ${prefetched.size}/${userIds.length} users ` +
+            `in ${Math.ceil(userIds.length / 10)} API call(s)`,
+        );
+      } catch (e) {
+        this.logger.warn(
+          `Batch prefetch of match lists failed, falling back to per-user: ` +
+            `${(e as Error)?.message ?? e}`,
+        );
+      }
       await this.resumeOrphanedTasks();
 
       let successCount = 0;
@@ -919,7 +945,7 @@ export class ScheduledTaskService implements OnModuleInit {
           // async 装饰器：拿到的是 taskId，任务在后台跑
           const ret = (await (
             this.pubgDeathNoteService as any
-          ).incrementalUpdate(userId)) as {
+          ).incrementalUpdate(userId, prefetched.get(userId))) as {
             taskId?: string;
           };
           const taskId = ret?.taskId;

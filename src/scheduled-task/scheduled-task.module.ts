@@ -4,9 +4,17 @@ import { ScheduledTaskController } from './scheduled-task.controller';
 import { DeathNoteGenerationModule } from '../death-note/generation/generation.module';
 import { ApiClientModule } from '../api-client/api-client.module';
 import { TaskModule } from '../task/task.module';
+import { MatchModule } from '../match/match.module';
 
 @Module({
-  imports: [DeathNoteGenerationModule, ApiClientModule, TaskModule],
+  imports: [
+    DeathNoteGenerationModule,
+    ApiClientModule,
+    TaskModule,
+    // 批量取对局列表（getPlayersMatchesBatch）—— `ScheduledTaskService`
+    // 在跑每日增量前先一次性把所有 target 的对局列表拉回来
+    MatchModule,
+  ],
   controllers: [ScheduledTaskController],
   providers: [ScheduledTaskService],
   exports: [ScheduledTaskService],

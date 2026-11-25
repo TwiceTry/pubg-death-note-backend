@@ -278,7 +278,24 @@ export class DeathNoteGeneratorService {
       ...(result as Record<string, unknown>),
     }),
   })
-  async incrementalUpdate(userId: string): Promise<DeathNoteGenerationResult> {
+  /**
+   * 增量更新一个玩家的死亡笔记。
+   *
+   * @param prefetchedMatchIds 已经拿到的对局 id 列表。
+   *
+   *   批量场景下由调用方预先用 `getPlayersByIds`（一次最多 10 个玩家）
+   *   把所有 target 的对局列表一次查回来，避免每个用户各调一次。
+   *
+   *   为什么要省这个：`/players` 是这个项目里**唯一真正受限流**的端点
+   *   （10 req/min；`/matches` 和 telemetry 都是 exempt）。原来 3 个 target
+   *   就是 3 次调用，10 个 target 直接把配额打满。
+   *
+   *   不传（或传 undefined）时回退到单个查询 —— 管理端单用户触发走这条。
+   */
+  async incrementalUpdate(
+    userId: string,
+    prefetchedMatchIds?: string[],
+  ): Promise<DeathNoteGenerationResult> {
     // 步骤 1：检查用户是否已生成死亡笔记
     const generation = await this.generationService.findByUserId(userId);
     if (!generation) {
@@ -287,8 +304,10 @@ export class DeathNoteGeneratorService {
       );
     }
 
-    // 步骤 2：获取 API 最新比赛列表
-    const matchIds = await this.matchService.getUserMatchHistory(userId);
+    // 步骤 2：获取 API 最新比赛列表（优先用调用方预取的）
+    const matchIds =
+      prefetchedMatchIds ??
+      (await this.matchService.getUserMatchHistory(userId));
 
     // 步骤 3：过滤出未处理的新比赛
     const existingMatchIds = new Set(

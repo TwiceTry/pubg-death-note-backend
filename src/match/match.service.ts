@@ -99,6 +99,13 @@ export class MatchService {
     return this.query.getUserMatchHistory(userId);
   }
 
+  /** 批量拿多个玩家的对局列表（10 个/批，能省 `/players` 的分钟配额） */
+  async getPlayersMatchesBatch(
+    playerIds: string[],
+  ): Promise<Map<string, string[]>> {
+    return this.query.getPlayersMatchesBatch(playerIds);
+  }
+
   // ══ 单场入库：委托给 MatchIngestService ══════════════════
 
   async getMatchOriginalData(matchId: string): Promise<MatchDataResult> {

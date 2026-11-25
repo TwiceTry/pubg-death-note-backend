@@ -250,7 +250,14 @@ export class MatchQueryService {
    * @param playerIds - 玩家 ID 列表
    * @returns 玩家 ID 到比赛 ID 列表的映射
    */
-  private async getPlayersMatchesBatch(
+  /**
+   * 批量拿多个玩家的对局列表（`/players?filter[playerIds]=`，10 个/批）。
+   *
+   * `/players` 是这个项目里唯一真正受限流的端点（10 req/min；
+   * `/matches` 和 telemetry 都 exempt）。所以「N 个 target 各查一次」
+   * 和「一次批量查 N 个」的差别不只是速度，是**分钟配额**。
+   */
+  async getPlayersMatchesBatch(
     playerIds: string[],
   ): Promise<Map<string, string[]>> {
     const result = new Map<string, string[]>();
