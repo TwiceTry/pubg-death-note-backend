@@ -17,6 +17,8 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node --expose-gc dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "health": "node tools/healthcheck.mjs",
+    "health:strict": "node tools/healthcheck.mjs --strict",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
