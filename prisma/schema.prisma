@@ -254,6 +254,17 @@ model Task {
   childDone   Int       @default(0)
   childFailed Int       @default(0)
 
+  /// 已归档。归档的任务**不删数据**，只是不出现在默认列表里。
+  ///
+  /// 为什么不用删除：`sync_local_matches` 这类任务每扫一次目录就一条，
+  /// 一天能攒上百条，不限制会把列表淹掉；但它们也是「什么时候扫过、
+  /// 扫出多少」的唯一记录，删了就查不到了。
+  ///
+  /// 生命周期：
+  ///   · 按类型限量（`trimByType`）→ 超出部分 `archived = true`
+  ///   · 30 天后由 `purgeOldTasks` **真删**（归档表不能无限涨）
+  archived    Boolean   @default(false)
+
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -266,6 +277,8 @@ model Task {
   @@index([userId])
   /// 任务列表只显示顶层（parentId = null），子任务在展开区
   @@index([parentId])
+  /// 列表默认过滤 archived = false，需要索引
+  @@index([archived])
   @@map("tasks")
 }
 

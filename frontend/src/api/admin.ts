@@ -670,10 +670,13 @@ export async function fetchTaskList(
   status = 'all',
   /** 逗号分隔会拼成 `type=a,b`；空数组/undefined 表示不筛 */
   types?: string[],
+  /** true 时连已归档的一起返回（默认只看未归档） */
+  includeArchived = false,
 ): Promise<TaskListResponse & { counts?: Record<string, number> }> {
   const qs = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (status && status !== 'all') qs.set('status', status)
   if (types?.length) qs.set('type', types.join(','))
+  if (includeArchived) qs.set('archived', '1')
   const res = await apiFetch(`/tasks/list?${qs.toString()}`)
   return pick(await res.json())
 }

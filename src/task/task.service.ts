@@ -729,6 +729,13 @@ export class TaskService {
    * @returns 删除行数
    */
   async purgeOldTasks(retentionDays = 30): Promise<number> {
+    // 注意：这里是**真删**，连归档的一起清。
+    //
+    // 归档只负责「不在列表里出现」，不负责长期存储 —— `trimByType` 每天
+    // 都可能归档一批，如果归档数据永不删除，`tasks` 表照样无限涨。
+    // 所以保留策略是两段：
+    //   30 天内   归档（不显示，但能查到）
+    //   30 天后   真删
     const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
     const r = await this.prisma.task.deleteMany({
       where: {
@@ -769,6 +776,7 @@ export class TaskService {
       where: {
         type,
         parentId: null, // 只裁顶层；子任务跟着父一起走
+        archived: false, // 已经归档的不用再动
         status: {
           in: [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED],
         },
@@ -779,12 +787,21 @@ export class TaskService {
     });
     if (!stale.length) return 0;
 
-    const r = await this.prisma.task.deleteMany({
+    // **归档，不删除**。
+    //
+    // 原来这里是 deleteMany —— 数据真没了，只能靠备份找回。
+    // 但这些任务本身是「什么时候扫过、扫出多少」的唯一记录，
+    // 30 天保留期内还可能有排查价值。
+    //
+    // 真正的删除交给 `purgeOldTasks`（30 天前的一次性清掉），
+    // 归档表不会无限涨。
+    const r = await this.prisma.task.updateMany({
       where: { id: { in: stale.map((t) => t.id) } },
+      data: { archived: true },
     });
     if (r.count > 0) {
       this.logger.log(
-        `Trimmed ${r.count} old "${type}" task(s), kept latest ${keep}`,
+        `Archived ${r.count} old "${type}" task(s), kept latest ${keep} visible`,
       );
     }
     return r.count;
@@ -854,8 +871,15 @@ export class TaskService {
     types?: string[],
     status?: string,
     topLevelOnly = true,
+    includeArchived = false,
   ) {
     const where: any = {};
+
+    // 默认不返回已归档的。
+    //
+    // 归档 = 「超出保留量但还想留个记录」的历史任务（见 trimByType）。
+    // 它们占库不占界面 —— 想查的时候传 includeArchived=true。
+    if (!includeArchived) where.archived = false;
 
     // 默认只返回顶层任务（parentId = null）。
     //

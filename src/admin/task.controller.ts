@@ -464,6 +464,8 @@ export class TaskController {
     @Query('status') status?: string,
     /** 逗号分隔的任务类型，如 `pipeline_analyze` 或 `death_note_generate,death_note_resume` */
     @Query('type') type?: string,
+    /** 传 1 时连已归档的一起返回（默认只看未归档） */
+    @Query('archived') archived?: string,
   ): Promise<Record<string, any>> {
     const pageNum = Math.max(Number(page) || 1, 1);
     // 夹紧上限：原来 limit 直接透传，?limit=99999 会把整张表拉出来。
@@ -481,6 +483,8 @@ export class TaskController {
       pageSize,
       types,
       status,
+      true,
+      archived === '1' || archived === 'true',
     );
 
     // 给「还在跑」的任务补上队列统计（done/pending/failed）。

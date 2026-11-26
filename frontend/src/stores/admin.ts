@@ -20,11 +20,12 @@ export const useAdminStore = defineStore('admin', () => {
     limit = 30,
     status = 'all',
     types?: string[],
+    includeArchived = false,
   ) {
     loading.value = true
     error.value = ''
     try {
-      const data = await fetchTaskList(page, limit, status, types)
+      const data = await fetchTaskList(page, limit, status, types, includeArchived)
       if (data.success) {
         tasks.value = data.items
         taskTotal.value = data.total

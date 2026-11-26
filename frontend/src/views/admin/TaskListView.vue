@@ -54,6 +54,26 @@
         {{ globalPaused ? '全部恢复' : '全部暂停' }}
       </AdButton>
 
+      <!--
+        显示已归档。
+        「归档」= 超出按类型保留量、但还想留个记录的历史任务。
+        默认不显示（否则 sync_local_matches 那种一天几百条的又会淹掉列表），
+        但勾上就能查到 —— 这跟删掉的区别正在于此。
+      -->
+      <label
+        class="arch-toggle"
+        title="归档的任务不在默认列表显示；勾选后一起显示（30 天后自动清理）"
+      >
+        <input
+          type="checkbox"
+          :checked="q.archived === '1'"
+          @change="
+            setArchived(($event.target as HTMLInputElement).checked ? '1' : '0')
+          "
+        />
+        显示归档
+      </label>
+
       <span class="ad-hint">共 {{ store.taskTotal }} 条</span>
     </div>
 
@@ -289,7 +309,7 @@ const tasks = useTasksStore();
  * 排查问题时说「我在看失败任务」对方能直接打开同一个视图；
  * 刷新也不会跳回「全部」。
  */
-const q = useQueryFilters({ status: 'all', type: 'all' });
+const q = useQueryFilters({ status: 'all', type: 'all', archived: '0' });
 
 /**
  * 类型分组。
@@ -324,6 +344,28 @@ function activeTypes(): string[] | undefined {
   const g = q.type;
   return g === 'all' ? undefined : TYPE_GROUPS[g];
 }
+
+/**
+ * 重新拉列表。
+ *
+ * **所有**刷新入口（初始化 / 翻页 / 定时轮询 / 改筛选 / 取消后）都走这里 ——
+ * 之前每个调用点自己拼参数，加 `type` 那次只改了两处，翻页和轮询还是旧的，
+ * 表现是「切到管线页签，点下一页又变回全部」。
+ */
+function reload(page = 1, status = q.status) {
+  return store
+    .loadTasks(page, 30, status, activeTypes(), q.archived === '1')
+    .then(() => {
+      counts.value = store.taskCounts;
+    });
+}
+
+/** 「显示已归档」开关 */
+function setArchived(v: string) {
+  q.archived = v;
+  q.status = 'all';
+  void reload(1, 'all');
+}
 const counts = ref<Record<string, number>>({});
 let lastStatus = q.status;
 
@@ -345,9 +387,7 @@ const tabs = computed(() =>
 
 function setStatus(k: string) {
   q.status = k;
-  store.loadTasks(1, 30, k, activeTypes()).then(() => {
-    counts.value = store.taskCounts;
-  });
+  void reload(1, k);
 }
 
 function setType(k: string) {
@@ -355,9 +395,7 @@ function setType(k: string) {
   // 切类型时把状态重置回「全部」—— 否则会出现「管线 + 失败」筛出 0 条，
   // 用户以为没有管线任务
   q.status = 'all';
-  store.loadTasks(1, 30, 'all', activeTypes()).then(() => {
-    counts.value = store.taskCounts;
-  });
+  void reload(1, 'all');
 }
 
 /** 行内取消：协作式，当前这一场会跑完 */
@@ -597,11 +635,11 @@ function localizeMessage(msg: string): string {
 }
 
 function changePage(delta: number) {
-  store.loadTasks(store.taskPage + delta, 30, q.status, activeTypes());
+  void reload(store.taskPage + delta);
 }
 
 function refresh() {
-  store.loadTasks(store.taskPage, 30, q.status, activeTypes());
+  void reload(store.taskPage);
 }
 
 // 有运行中的任务时自动刷新，否则进度条是静止的
@@ -619,7 +657,7 @@ watch(
     }
     if (v) {
       timer = setInterval(() => {
-        store.loadTasks(store.taskPage, 30, q.status, activeTypes());
+        void reload(store.taskPage);
         // 调度器状态跟着一起刷（排队数会变）
         loadScheduler();
       }, 5000);
@@ -629,9 +667,7 @@ watch(
 );
 
 onMounted(() => {
-  store.loadTasks(1, 30, q.status, activeTypes()).then(() => {
-    counts.value = store.taskCounts;
-  });
+  void reload(1);
 });
 
 // 浏览器后退/前进换了筛选 → 跟着重新取数
@@ -640,9 +676,7 @@ watch(
   (v) => {
     if (v === lastStatus) return;
     lastStatus = v;
-    store.loadTasks(1, 30, v, activeTypes()).then(() => {
-      counts.value = store.taskCounts;
-    });
+    void reload(1, v);
   },
 );
 
@@ -776,6 +810,20 @@ onUnmounted(() => {
 }
 .dot.pending {
   background: var(--warn);
+}
+
+.arch-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  cursor: pointer;
+  user-select: none;
+}
+
+.arch-toggle input {
+  accent-color: var(--accent, #3b82f6);
 }
 
 .toolbar__divider {
