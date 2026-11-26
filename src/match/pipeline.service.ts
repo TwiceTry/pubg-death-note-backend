@@ -126,6 +126,8 @@ export class PipelineService {
     enabled: boolean;
     requires?: string[];
     summary: 'count' | 'flag' | 'none';
+    skipIn?: string[];
+    skipReason?: string;
   }> {
     return this.analysisRunner.list();
   }

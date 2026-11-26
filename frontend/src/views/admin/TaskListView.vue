@@ -295,6 +295,7 @@ import type { Task } from '@/api/types';
 import {
   fetchTaskTypes,
   fetchTaskDetail,
+  fetchPipelineStages,
   pauseTask,
   resumeTask,
   setGlobalPause,
@@ -528,9 +529,12 @@ function paramsSummary(task: Task): string {
     );
   }
 
-  // 阶段
-  if (p.stages?.length) parts.push(p.stages.join('+'));
-  else if (p.skip?.length) parts.push(`除 ${p.skip.join('+')}`);
+  // 阶段（用中文名，`kills+sniping` → 「击杀事件+狙击分析」）
+  if (p.stages?.length) {
+    parts.push(p.stages.map(stageLabelOf).join(' + '));
+  } else if (p.skip?.length) {
+    parts.push(`除 ${p.skip.map(stageLabelOf).join(' + ')}`);
+  }
 
   // 重建档位（none 是默认，不显示，否则每行都挂个「增量」很吵）
   if (p.rebuild === 'analysis') parts.push('重算分析');
@@ -677,8 +681,28 @@ watch(
   { immediate: true },
 );
 
+/**
+ * stage 的中文名（`name → label`），摘要里把 `kills+sniping` 显示成「击杀事件+狙击分析」。
+ *
+ * 从 `/pipeline/stages` 来 —— 加插件不用改这里。拿不到时退化成显示 name。
+ */
+const stageLabels = ref<Record<string, string>>({});
+
+function stageLabelOf(name: string) {
+  return stageLabels.value[name] ?? name;
+}
+
 onMounted(() => {
   void reload(1);
+  void fetchPipelineStages()
+    .then((d) => {
+      stageLabels.value = Object.fromEntries(
+        (d.stages ?? []).map((s) => [s.name, s.label]),
+      );
+    })
+    .catch(() => {
+      /* 拿不到就显示原始 name，不影响列表 */
+    });
 });
 
 // 浏览器后退/前进换了筛选 → 跟着重新取数

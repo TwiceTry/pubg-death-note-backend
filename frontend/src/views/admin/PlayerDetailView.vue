@@ -237,9 +237,9 @@
             <td class="mod">
               <!-- 插件专属的「不适用」规则（目前只有狙击分析在街机模式） -->
               <AdTag
-                v-if="stageSkipNote(r, st.name)"
+                v-if="stageSkipNote(r, st)"
                 tone="muted"
-                :title="stageSkipNote(r, st.name) || ''"
+                :title="stageSkipNote(r, st) || ''"
               >
                 不适用
               </AdTag>
@@ -604,15 +604,19 @@ function cellTitle(r: PlayerMatchRow, st: PipelineStage) {
 /**
  * 某些 stage 在特定模式下不适用。
  *
- * 这是**插件专属规则**唯一还留在这里的特判 —— 「街机模式没有战术含义」
- * 是狙击分析自己的业务判断，没法做成通用字段。新插件有类似规则时在这里加一行，
- * 或者将来做成插件的 `skipIn?: string[]` 声明。
+ * 规则由插件自己声明（`skipIn` / `skipReason`），这里只负责把
+ * 「模式字节」翻译成前端能判断的类别 —— 加了新插件不需要改这个函数。
  */
-function stageSkipNote(r: PlayerMatchRow, stage: string): string | null {
-  if (stage === 'sniping' && isArcadeMode(r.gameMode ?? '')) {
-    return '街机模式不做狙击分析（地图小、无限复活，落点与贴近没有战术含义）';
-  }
-  return null;
+function stageSkipNote(r: PlayerMatchRow, st: PipelineStage): string | null {
+  if (!st.skipIn?.length) return null;
+
+  // 目前只有 arcade 一个类别。将来加 'tutorial' 之类在这里多一行判断。
+  const hit = st.skipIn.includes('arcade') && isArcadeMode(r.gameMode ?? '');
+  if (!hit) return null;
+
+  return st.skipReason
+    ? `${st.label}：${st.skipReason}`
+    : `${st.label} 在此模式下不适用`;
 }
 
 async function reload() {

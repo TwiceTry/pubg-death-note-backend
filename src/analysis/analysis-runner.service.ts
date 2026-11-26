@@ -73,6 +73,8 @@ export class AnalysisRunnerService {
     enabled: boolean;
     requires?: string[];
     summary: 'count' | 'flag' | 'none';
+    skipIn?: string[];
+    skipReason?: string;
   }> {
     return this.analyzers.map((a) => ({
       name: a.name,
@@ -81,6 +83,8 @@ export class AnalysisRunnerService {
       enabled: a.enabled !== false,
       requires: a.requires,
       summary: a.summary ?? 'count',
+      skipIn: a.skipIn,
+      skipReason: a.skipReason,
     }));
   }
 

@@ -32,6 +32,10 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';
   readonly label = '狙击分析';
   readonly summary = 'count' as const;
+  // 街机模式没有战术含义（地图小、无限复活）—— 和 analyze() 里的
+  // RANKED_MODE 判断保持一致，这里只是让前端能显示「不适用」。
+  readonly skipIn = ['arcade'];
+  readonly skipReason = '地图小、无限复活，落点与贴近没有战术含义';
   readonly order = 10;
   readonly enabled = true;
   /**

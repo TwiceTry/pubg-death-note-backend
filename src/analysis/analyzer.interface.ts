@@ -65,6 +65,22 @@ export interface MatchAnalyzer {
    */
   readonly summary?: 'count' | 'flag' | 'none';
   /**
+   * 在这些**模式类别**下本插件不适用。
+   *
+   * 前端据此把格子显示成「不适用」而不是「—」——「没跑」和「跑了但这场
+   * 没有这个概念」是两件事，混在一起会让人以为分析漏了。
+   *
+   * 目前支持的类别：
+   * - `'arcade'` 非战术竞技（tdm / sdm / arena / zulu…），
+   *   判定规则见前端 `useFormat.isArcadeMode`（`solo|duo|squad[-fpp]` 之外都算）
+   *
+   * 注意：这只是**显示层**的声明。真正的跳过逻辑在插件自己的 `analyze()`
+   * 里（比如狙击分析用 `RANKED_MODE` 正则），两边必须一致。
+   */
+  readonly skipIn?: string[];
+  /** 为什么跳过，拼在「不适用」的悬浮提示里 */
+  readonly skipReason?: string;
+  /**
    * 依赖的前置阶段名。
    *
    * 例：狙击分析依赖击杀（证据来自击杀），声明 `requires: ['kills']`。

@@ -781,6 +781,10 @@ export interface PipelineStage {
   requires?: string[]
   /** 在「玩家详情 · 每场分析」里怎么呈现；`none` = 不占列 */
   summary: 'count' | 'flag' | 'none'
+  /** 在这些模式类别下不适用（目前只有 `'arcade'`），前端显示「不适用」 */
+  skipIn?: string[]
+  /** 为什么跳过，拼进悬浮提示 */
+  skipReason?: string
 }
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {
