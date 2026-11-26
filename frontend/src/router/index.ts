@@ -79,6 +79,12 @@ const router = createRouter({
           name: 'admin-scheduled',
           component: () => import('@/views/admin/ScheduledTaskView.vue'),
         },
+          {
+            // 分析插件的注册与开关（全局）。玩家级的在「玩家」页逐行设置。
+            path: 'plugins',
+            name: 'admin-plugins',
+            component: () => import('@/views/admin/PluginsView.vue'),
+          },
         {
           path: 'tasks',
           name: 'admin-tasks',

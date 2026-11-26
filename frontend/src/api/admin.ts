@@ -809,6 +809,8 @@ export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }
 export async function fetchPipelineConfig(): Promise<{
   stages: PipelineStage[]
   enabledStages: string[]
+  /** 每个插件被多少个玩家单独关掉了 */
+  disabledBy: Record<string, number>
 }> {
   const res = await apiFetch('/tasks/pipeline/config')
   return pick(await res.json())

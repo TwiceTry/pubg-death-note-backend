@@ -1,0 +1,290 @@
+<template>
+  <AdPage>
+    <AdPageHead
+      eyebrow="Tools"
+      title="插件"
+      sub="管线里的分析阶段。关掉之后不再产生新数据，已有数据保留。"
+    >
+      <template #actions>
+        <AdButton size="sm" :loading="loading" @click="load">刷新</AdButton>
+      </template>
+    </AdPageHead>
+
+    <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
+
+    <AdEmpty v-if="loading && !stages.length" state="loading" />
+
+    <AdCard v-else :body-padding="false">
+      <div class="summary">
+        <span class="summary__count">
+          已注册 <b>{{ stages.length }}</b> 个 · 启用
+          <b>{{ enabledStages.length }}</b> 个
+        </span>
+        <span class="ad-hint">
+          关掉一个插件后，所有定时任务和手动执行都不再跑它；单个玩家可以在「玩家」页再关。
+        </span>
+      </div>
+
+      <ul class="plugins">
+        <li v-for="st in stages" :key="st.name" class="plugin">
+          <div class="plugin__main">
+            <label class="plugin__title">
+              <input
+                type="checkbox"
+                :checked="enabledStages.includes(st.name)"
+                :disabled="saving || !st.enabled"
+                @change="toggle(st.name, ($event.target as HTMLInputElement).checked)"
+              />
+              <span class="plugin__name" :class="{ off: !enabledStages.includes(st.name) }">
+                {{ st.label }}
+              </span>
+              <AdTag v-if="!enabledStages.includes(st.name)" tone="muted">
+                已停用
+              </AdTag>
+              <AdTag v-if="!st.enabled" tone="warn">插件自身停用</AdTag>
+            </label>
+
+            <div class="plugin__meta">
+              <code class="plugin__slug">{{ st.name }}</code>
+              <span>order {{ st.order }}</span>
+              <span>{{ summaryText(st.summary) }}</span>
+              <span v-if="st.requires?.length" class="plugin__dep">
+                依赖 {{ st.requires.map(labelOf).join(' / ') }}
+              </span>
+              <span v-if="st.skipIn?.length" class="plugin__dep">
+                {{ st.skipIn.map(skipLabel).join(' / ') }} 模式跳过
+              </span>
+            </div>
+
+            <p v-if="st.skipReason" class="plugin__hint">{{ st.skipReason }}</p>
+          </div>
+
+          <div class="plugin__stat" :class="{ zero: !(disabledBy[st.name] ?? 0) }">
+            <b>{{ disabledBy[st.name] ?? 0 }}</b>
+            <span>个玩家关掉</span>
+          </div>
+        </li>
+      </ul>
+
+      <AdEmpty v-if="!stages.length" text="还没有注册任何分析插件" />
+
+      <template #foot>
+        <span class="ad-hint">
+          新增插件只需在后端写一个 analyzer 并注册 —— 这里会自动多一项，前端不用改。
+        </span>
+      </template>
+    </AdCard>
+  </AdPage>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import AdPage from '@/components/admin/ui/AdPage.vue'
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
+import AdCard from '@/components/admin/ui/AdCard.vue'
+import AdButton from '@/components/admin/ui/AdButton.vue'
+import AdTag from '@/components/admin/ui/AdTag.vue'
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
+import AdBanner from '@/components/admin/ui/AdBanner.vue'
+import { toast } from '@/composables/useAdminToast'
+import { errorText } from '@/api/errors'
+import {
+  fetchPipelineConfig,
+  setPipelineConfig,
+  type PipelineStage,
+} from '@/api/admin'
+
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const stages = ref<PipelineStage[]>([])
+const enabledStages = ref<string[]>([])
+const disabledBy = ref<Record<string, number>>({})
+
+function labelOf(name: string) {
+  return stages.value.find((s) => s.name === name)?.label ?? name
+}
+
+/**
+ * `skipIn` 是插件声明的「模式类别」（`arcade` 这类），这里翻成中文。
+ *
+ * 目前只有 arcade 一个类别 —— 加新类别时在这里补一行，
+ * 或者将来让后端直接返回可读文案。
+ */
+const SKIP_LABELS: Record<string, string> = { arcade: '街机' }
+function skipLabel(s: string) {
+  return SKIP_LABELS[s] ?? s
+}
+
+function summaryText(s: PipelineStage['summary']) {
+  if (s === 'flag') return '只记有无'
+  if (s === 'none') return '不占列'
+  return '计数'
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const d = await fetchPipelineConfig()
+    stages.value = d.stages ?? []
+    enabledStages.value = d.enabledStages ?? []
+    disabledBy.value = d.disabledBy ?? {}
+  } catch (e) {
+    error.value = errorText(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+/**
+ * 勾选即时生效，没有「保存」按钮。
+ *
+ * 插件开关是一组布尔值而不是多字段表单 —— 每改一次就落库最不容易出岔子
+ * （忘了点保存 = 界面和配置不一致，这类问题排查起来很费劲）。
+ */
+async function toggle(name: string, on: boolean) {
+  const next = on
+    ? [...enabledStages.value, name]
+    : enabledStages.value.filter((x) => x !== name)
+
+  saving.value = true
+  try {
+    const d = await setPipelineConfig(next)
+    enabledStages.value = d.enabledStages ?? next
+    toast.ok(on ? `已启用「${labelOf(name)}」` : `已停用「${labelOf(name)}」`)
+    // 停用后后端会过滤掉「被玩家关掉」的计数（那个插件不再可选）
+    disabledBy.value = (await fetchPipelineConfig()).disabledBy ?? {}
+  } catch (e) {
+    toast.bad(errorText(e))
+    await load()
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<style scoped>
+.summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.summary__count {
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+
+.summary__count b {
+  color: var(--ink);
+  font-weight: var(--w-medium);
+}
+
+.plugins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plugin {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.plugin:last-child {
+  border-bottom: none;
+}
+
+.plugin__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plugin__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.plugin__name {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--ink);
+}
+
+/* 停用：划掉，一眼看出「现在不跑」 */
+.plugin__name.off {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.plugin__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.plugin__slug {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.plugin__dep {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+}
+
+.plugin__hint {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+
+.plugin__stat {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 88px;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.plugin__stat b {
+  font-size: var(--t-md);
+  font-weight: var(--w-medium);
+  color: var(--ink);
+}
+
+/* 没有玩家关掉时弱化 —— 0 不该和 1、2 一样显眼 */
+.plugin__stat.zero b {
+  color: var(--ink-3);
+  font-weight: var(--w-regular, 400);
+}
+</style>

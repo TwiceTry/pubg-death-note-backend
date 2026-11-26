@@ -57,6 +57,7 @@ const groups = [
       { to: '/admin/data', label: '数据', name: 'admin-data' },
       { to: '/admin/roster', label: '名册', name: 'admin-roster' },
       { to: '/admin/scheduled', label: '定时', name: 'admin-scheduled' },
+      { to: '/admin/plugins', label: '插件', name: 'admin-plugins' },
       { to: '/admin/api', label: 'API', name: 'admin-api' },
       { to: '/admin/logs', label: '日志', name: 'admin-logs' },
     ],

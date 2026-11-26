@@ -186,9 +186,15 @@ export class TaskActionController {
    */
   @Get('pipeline/config')
   async getPipelineConfig() {
+    const [enabledStages, disabledBy] = await Promise.all([
+      this.stagePref.globalEnabled(),
+      this.stagePref.disabledCounts(),
+    ]);
     return this.successResponse({
       stages: this.stagePref.all(),
-      enabledStages: await this.stagePref.globalEnabled(),
+      enabledStages,
+      // 每个插件被多少玩家单独关掉了（「插件」页用来显示影响面）
+      disabledBy,
     });
   }
 

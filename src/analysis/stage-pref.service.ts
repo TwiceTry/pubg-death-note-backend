@@ -100,6 +100,30 @@ export class StagePrefService {
   }
 
   /**
+   * 每个插件被多少个玩家单独关掉了。
+   *
+   * 只查 `disabledStages` 非空的记录（人工设置过的那几条），
+   * 用来给「插件」页显示「1 个玩家关掉」这类信息 —— 让人知道
+   * 关掉一个全局插件会影响谁。
+   */
+  async disabledCounts(): Promise<Record<string, number>> {
+    const rows = await this.prisma.client.deathNoteGeneration
+      .findMany({
+        where: { disabledStages: { not: null } },
+        select: { disabledStages: true },
+      })
+      .catch(() => []);
+
+    const out: Record<string, number> = {};
+    for (const r of rows) {
+      for (const name of safeJsonStringArray(r.disabledStages)) {
+        out[name] = (out[name] ?? 0) + 1;
+      }
+    }
+    return out;
+  }
+
+  /**
    * 某个玩家实际要跑的 stage（全局 − 该玩家关掉的）。
    *
    * @param userId 不传 = 全局（`scope: 'all'` 这类没有「谁的偏好」的执行）
