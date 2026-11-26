@@ -69,22 +69,31 @@ export class AnalysisRunnerService {
   list(): Array<{
     name: string;
     label: string;
+    description?: string;
     order: number;
     enabled: boolean;
     requires?: string[];
     summary: 'count' | 'flag' | 'none';
     skipIn?: string[];
     skipReason?: string;
+    clientTab?: { key: string; label: string; order?: number };
+    schedulable: boolean;
+    costPerMatch?: number;
   }> {
     return this.analyzers.map((a) => ({
       name: a.name,
       label: a.label,
+      description: a.description,
       order: a.order,
       enabled: a.enabled !== false,
       requires: a.requires,
       summary: a.summary ?? 'count',
       skipIn: a.skipIn,
       skipReason: a.skipReason,
+      clientTab: a.clientTab,
+      // 默认 false：不确定能不能安全重跑就别让人建定时任务
+      schedulable: a.schedulable === true,
+      costPerMatch: a.costPerMatch,
     }));
   }
 

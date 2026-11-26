@@ -31,7 +31,16 @@ const RANKED_TYPE = /^(official|competitive)$/i;
 export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';
   readonly label = '狙击分析';
+  readonly description = '检测对手是否在针对你（同落点 / 跟随 / 击杀）';
+  // 用户端有独立 tab：/n/:nickname/sniping
+  readonly clientTab = {
+    key: 'sniping',
+    label: '狙击分析',
+    order: 20,
+  } as const;
   readonly summary = 'count' as const;
+  // 可以定期重算（幂等：先清该 target 的证据再插入）
+  readonly schedulable = true;
   // 街机模式没有战术含义（地图小、无限复活）—— 和 analyze() 里的
   // RANKED_MODE 判断保持一致，这里只是让前端能显示「不适用」。
   readonly skipIn = ['arcade'];

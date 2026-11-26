@@ -33,9 +33,14 @@
                 type="checkbox"
                 :checked="enabledStages.includes(st.name)"
                 :disabled="saving || !st.enabled"
-                @change="toggle(st.name, ($event.target as HTMLInputElement).checked)"
+                @change="
+                  toggle(st.name, ($event.target as HTMLInputElement).checked)
+                "
               />
-              <span class="plugin__name" :class="{ off: !enabledStages.includes(st.name) }">
+              <span
+                class="plugin__name"
+                :class="{ off: !enabledStages.includes(st.name) }"
+              >
                 {{ st.label }}
               </span>
               <AdTag v-if="!enabledStages.includes(st.name)" tone="muted">
@@ -43,6 +48,10 @@
               </AdTag>
               <AdTag v-if="!st.enabled" tone="warn">插件自身停用</AdTag>
             </label>
+
+            <p v-if="st.description" class="plugin__desc">
+              {{ st.description }}
+            </p>
 
             <div class="plugin__meta">
               <code class="plugin__slug">{{ st.name }}</code>
@@ -54,12 +63,20 @@
               <span v-if="st.skipIn?.length" class="plugin__dep">
                 {{ st.skipIn.map(skipLabel).join(' / ') }} 模式跳过
               </span>
+              <!-- 能力声明：这个插件对外提供什么 -->
+              <span v-if="st.clientTab" class="plugin__cap">
+                客户端 tab：{{ st.clientTab.label }}
+              </span>
+              <span v-if="st.schedulable" class="plugin__cap">可定时</span>
             </div>
 
             <p v-if="st.skipReason" class="plugin__hint">{{ st.skipReason }}</p>
           </div>
 
-          <div class="plugin__stat" :class="{ zero: !(disabledBy[st.name] ?? 0) }">
+          <div
+            class="plugin__stat"
+            :class="{ zero: !(disabledBy[st.name] ?? 0) }"
+          >
             <b>{{ disabledBy[st.name] ?? 0 }}</b>
             <span>个玩家关掉</span>
           </div>
@@ -70,7 +87,8 @@
 
       <template #foot>
         <span class="ad-hint">
-          新增插件只需在后端写一个 analyzer 并注册 —— 这里会自动多一项，前端不用改。
+          新增插件只需在后端写一个 analyzer 并注册 ——
+          这里会自动多一项，前端不用改。
         </span>
       </template>
     </AdCard>
@@ -78,31 +96,31 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import AdPage from '@/components/admin/ui/AdPage.vue'
-import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import AdCard from '@/components/admin/ui/AdCard.vue'
-import AdButton from '@/components/admin/ui/AdButton.vue'
-import AdTag from '@/components/admin/ui/AdTag.vue'
-import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
-import AdBanner from '@/components/admin/ui/AdBanner.vue'
-import { toast } from '@/composables/useAdminToast'
-import { errorText } from '@/api/errors'
+import { onMounted, ref } from 'vue';
+import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
+import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdBanner from '@/components/admin/ui/AdBanner.vue';
+import { toast } from '@/composables/useAdminToast';
+import { errorText } from '@/api/errors';
 import {
   fetchPipelineConfig,
   setPipelineConfig,
   type PipelineStage,
-} from '@/api/admin'
+} from '@/api/admin';
 
-const loading = ref(false)
-const saving = ref(false)
-const error = ref('')
-const stages = ref<PipelineStage[]>([])
-const enabledStages = ref<string[]>([])
-const disabledBy = ref<Record<string, number>>({})
+const loading = ref(false);
+const saving = ref(false);
+const error = ref('');
+const stages = ref<PipelineStage[]>([]);
+const enabledStages = ref<string[]>([]);
+const disabledBy = ref<Record<string, number>>({});
 
 function labelOf(name: string) {
-  return stages.value.find((s) => s.name === name)?.label ?? name
+  return stages.value.find((s) => s.name === name)?.label ?? name;
 }
 
 /**
@@ -111,29 +129,29 @@ function labelOf(name: string) {
  * 目前只有 arcade 一个类别 —— 加新类别时在这里补一行，
  * 或者将来让后端直接返回可读文案。
  */
-const SKIP_LABELS: Record<string, string> = { arcade: '街机' }
+const SKIP_LABELS: Record<string, string> = { arcade: '街机' };
 function skipLabel(s: string) {
-  return SKIP_LABELS[s] ?? s
+  return SKIP_LABELS[s] ?? s;
 }
 
 function summaryText(s: PipelineStage['summary']) {
-  if (s === 'flag') return '只记有无'
-  if (s === 'none') return '不占列'
-  return '计数'
+  if (s === 'flag') return '只记有无';
+  if (s === 'none') return '不占列';
+  return '计数';
 }
 
 async function load() {
-  loading.value = true
-  error.value = ''
+  loading.value = true;
+  error.value = '';
   try {
-    const d = await fetchPipelineConfig()
-    stages.value = d.stages ?? []
-    enabledStages.value = d.enabledStages ?? []
-    disabledBy.value = d.disabledBy ?? {}
+    const d = await fetchPipelineConfig();
+    stages.value = d.stages ?? [];
+    enabledStages.value = d.enabledStages ?? [];
+    disabledBy.value = d.disabledBy ?? {};
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorText(e);
   } finally {
-    loading.value = false
+    loading.value = false;
   }
 }
 
@@ -146,26 +164,26 @@ async function load() {
 async function toggle(name: string, on: boolean) {
   const next = on
     ? [...enabledStages.value, name]
-    : enabledStages.value.filter((x) => x !== name)
+    : enabledStages.value.filter((x) => x !== name);
 
-  saving.value = true
+  saving.value = true;
   try {
-    const d = await setPipelineConfig(next)
-    enabledStages.value = d.enabledStages ?? next
-    toast.ok(on ? `已启用「${labelOf(name)}」` : `已停用「${labelOf(name)}」`)
+    const d = await setPipelineConfig(next);
+    enabledStages.value = d.enabledStages ?? next;
+    toast.ok(on ? `已启用「${labelOf(name)}」` : `已停用「${labelOf(name)}」`);
     // 停用后后端会过滤掉「被玩家关掉」的计数（那个插件不再可选）
-    disabledBy.value = (await fetchPipelineConfig()).disabledBy ?? {}
+    disabledBy.value = (await fetchPipelineConfig()).disabledBy ?? {};
   } catch (e) {
-    toast.bad(errorText(e))
-    await load()
+    toast.bad(errorText(e));
+    await load();
   } finally {
-    saving.value = false
+    saving.value = false;
   }
 }
 
 onMounted(() => {
-  void load()
-})
+  void load();
+});
 </script>
 
 <style scoped>
@@ -256,6 +274,22 @@ onMounted(() => {
   padding: 1px 6px;
   border-radius: var(--r-xs);
   background: var(--surface-2);
+}
+
+.plugin__desc {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+/* 能力声明：和「依赖」区分开 —— 那个是约束，这个是能力 */
+.plugin__cap {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--accent, #3b82f6) 10%, transparent);
+  color: var(--accent, #3b82f6);
+  font-size: 11px;
 }
 
 .plugin__hint {

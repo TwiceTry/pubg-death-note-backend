@@ -42,6 +42,13 @@ export interface MatchAnalyzer {
    */
   readonly label: string;
   /**
+   * 一句话说明（插件页的副标题）。
+   *
+   * 写「它解决什么问题」而不是「它怎么实现」—— 看这个页面的人是配置者，
+   * 不是维护者。
+   */
+  readonly description?: string;
+  /**
    * 执行顺序，小的先跑。
    * 约定：依赖基础事件的（击杀/伤害）放前面，依赖其它分析产出的放后面。
    */
@@ -64,6 +71,47 @@ export interface MatchAnalyzer {
    * 十个插件之后表格横向爆掉。
    */
   readonly summary?: 'count' | 'flag' | 'none';
+
+  // ── 能力声明：这个插件对外提供什么 ──────────────────────────
+
+  /**
+   * 客户端 tab（用户端 `/n/:nickname/:key`）。
+   *
+   * ## 只能声明元信息，不能声明组件
+   *
+   * 每个 tab 是一个 Vue 组件，插件跑在 Node 里，没法跨进程给前端塞组件。
+   * 所以这里只声明「有这个 tab、叫什么、排第几」，**具体渲染哪个组件由
+   * 前端 `CLIENT_TABS[key]` 映射决定**。
+   *
+   * 没写映射的 key：tab 能显示但点进去是空壳 —— 加插件时前端要补一行。
+   * 这是插件化在这里的天然边界，不要试图用数据抹平。
+   */
+  readonly clientTab?: {
+    /** 路由段，同时也是前端组件映射的 key */
+    readonly key: string;
+    readonly label: string;
+    /** 排序，小的在前（不给按 order 排） */
+    readonly order?: number;
+  };
+
+  /**
+   * 能不能单独注册成定时任务。
+   *
+   * `true` 表示可以在「定时任务」页建一条 `{ stage: 本插件 }` 的计划，
+   * 按 cron 定期对它跑一遍。
+   *
+   * 声明 `true` 但没实现幂等会很麻烦（每次跑都堆积），所以只有
+   * 「同一场重复跑结果一样」的插件才该声明。
+   */
+  readonly schedulable?: boolean;
+
+  /**
+   * 单场大概耗时（秒）。`pipeline/preview` 用它估「跑完要多久」。
+   *
+   * 不给就用全局默认（0.68s/场）。给了能让预览更准 —— 但估错不如不估，
+   * 拿不准就别填。
+   */
+  readonly costPerMatch?: number;
   /**
    * 在这些**模式类别**下本插件不适用。
    *

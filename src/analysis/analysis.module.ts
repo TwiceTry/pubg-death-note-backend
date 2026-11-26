@@ -4,6 +4,7 @@ import { SnipingModule } from '../sniping/sniping.module';
 import { KillEventWriterModule } from '../match/kill-event-writer.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
 import { StagePrefService } from './stage-pref.service';
+import { PluginsController } from './plugins.controller';
 import { KillEventAnalyzer } from './analyzers/kill-event.analyzer';
 import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
 import { MATCH_ANALYZERS } from './analyzer.interface';
@@ -25,6 +26,8 @@ import { MATCH_ANALYZERS } from './analyzer.interface';
  */
 @Module({
   imports: [PrismaModule, SnipingModule, KillEventWriterModule],
+  // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）
+  controllers: [PluginsController],
   providers: [
     KillEventAnalyzer,
     SnipingAnalyzer,

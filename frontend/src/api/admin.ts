@@ -791,6 +791,19 @@ export interface PipelineStage {
   skipIn?: string[]
   /** 为什么跳过，拼进悬浮提示 */
   skipReason?: string
+
+  // ── 能力声明 ──
+  /** 一句话说明（它解决什么问题） */
+  description?: string
+  /**
+   * 客户端 tab。只声明元信息 —— 渲染哪个组件由前端 `PLUGIN_ROUTES[key]` 决定。
+   * 没写映射的 key 会被跳过（避免点进去 404）。
+   */
+  clientTab?: { key: string; label: string; order?: number }
+  /** 能不能单独注册成定时任务 */
+  schedulable?: boolean
+  /** 单场大概耗时（秒），给 preview 估时用 */
+  costPerMatch?: number
 }
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {

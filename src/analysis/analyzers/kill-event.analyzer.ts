@@ -27,7 +27,10 @@ import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
 export class KillEventAnalyzer implements MatchAnalyzer {
   readonly name = 'kills';
   readonly label = '击杀事件';
+  readonly description = '解析击杀/死亡事件，所有分析都以它为基础';
   readonly summary = 'count' as const;
+  // 可以单独重跑（比如「只重算击杀事件」）—— 幂等，同一场跑两次结果一样
+  readonly schedulable = true;
   /** 必须最先 —— 后面所有分析都依赖击杀事件 */
   readonly order = 1;
   readonly needsTelemetry = true;

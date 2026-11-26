@@ -170,12 +170,16 @@ export class PipelineService {
   stages(): Array<{
     name: string;
     label: string;
+    description?: string;
     order: number;
     enabled: boolean;
     requires?: string[];
     summary: 'count' | 'flag' | 'none';
     skipIn?: string[];
     skipReason?: string;
+    clientTab?: { key: string; label: string; order?: number };
+    schedulable: boolean;
+    costPerMatch?: number;
   }> {
     return this.analysisRunner.list();
   }

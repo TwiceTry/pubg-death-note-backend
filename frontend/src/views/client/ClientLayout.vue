@@ -19,27 +19,19 @@
 
     <ToastContainer />
 
+    <!--
+      内置两个 tab（死亡笔记 / 对手查询）+ 插件声明的 tab（插到中间）。
+      插件 tab 的元信息来自 GET /api/v1/plugins/client-tabs。
+    -->
     <div class="tabs">
       <button
+        v-for="t in tabs"
+        :key="t.key"
         class="tab"
-        :class="{ active: currentTab === 'deathnote' }"
-        @click="switchTab('deathnote')"
+        :class="{ active: currentTab === t.key }"
+        @click="switchTab(t.key)"
       >
-        死亡笔记
-      </button>
-      <button
-        class="tab"
-        :class="{ active: currentTab === 'sniping' }"
-        @click="switchTab('sniping')"
-      >
-        狙击分析
-      </button>
-      <button
-        class="tab"
-        :class="{ active: currentTab === 'victim' }"
-        @click="switchTab('victim')"
-      >
-        对手查询
+        {{ t.label }}
       </button>
     </div>
 
@@ -68,15 +60,58 @@ const routeNickname = computed(() => {
   return (route.params.nickname as string) || ''
 })
 
-const TAB_ROUTE: Record<string, string> = {
-  deathnote: 'deathnote',
-  sniping: 'sniping',
-  victim: 'victim',
+interface TabItem {
+  key: string
+  label: string
 }
 
-function switchTab(tab: string) {
-  currentTab.value = tab
-  router.replace({ name: TAB_ROUTE[tab] || 'deathnote', params: { nickname: routeNickname.value } })
+/** 内置 tab —— 它们不是插件，固定在两端 */
+const TAB_DEATHNOTE: TabItem = { key: 'deathnote', label: '死亡笔记' }
+const TAB_VICTIM: TabItem = { key: 'victim', label: '对手查询' }
+
+/**
+ * 插件 tab 的 `key → 路由名`。
+ *
+ * **这是插件化在客户端的边界**：插件能声明「我有一个叫『狙击分析』的 tab」，
+ * 但没法跨进程给前端塞 Vue 组件 —— 组件映射必须手写。
+ *
+ * 没写映射的 key 会被跳过（宁可少一个 tab，也不要让用户点进去 404）。
+ */
+const PLUGIN_ROUTES: Record<string, string> = {
+  sniping: 'sniping',
+}
+
+/** 从接口拿到的插件 tab（已按 order 排好） */
+const pluginTabs = ref<TabItem[]>([])
+
+const tabs = computed<TabItem[]>(() => [
+  TAB_DEATHNOTE,
+  ...pluginTabs.value,
+  TAB_VICTIM,
+])
+
+function switchTab(key: string) {
+  currentTab.value = key
+  const routeName = PLUGIN_ROUTES[key] ?? key
+  router.replace({ name: routeName, params: { nickname: routeNickname.value } })
+}
+
+/**
+ * 拉插件 tab 列表。
+ *
+ * 失败就只显示两个内置 tab —— 用户端不该因为「插件元信息拉不到」整页白掉。
+ */
+async function loadPluginTabs() {
+  try {
+    const res = await fetch(`${window.location.origin}/api/v1/plugins/client-tabs`)
+    const body = await res.json()
+    const list: Array<{ key: string; label: string }> = body?.data?.tabs ?? []
+    pluginTabs.value = list
+      .filter((t) => PLUGIN_ROUTES[t.key])
+      .map((t) => ({ key: t.key, label: t.label }))
+  } catch {
+    pluginTabs.value = []
+  }
 }
 
 function onQueryDone(nickname: string) {
@@ -92,6 +127,7 @@ function copyShareLink() {
 }
 
 onMounted(async () => {
+  void loadPluginTabs()
   await i18nStore.load()
 
   if (routeNickname.value) {
@@ -103,10 +139,14 @@ onMounted(async () => {
 watch(
   () => route.name,
   (name) => {
-    if (name === 'victim') currentTab.value = 'victim'
-    else if (name === 'sniping' || name === 'sniping-suspect' || name === 'sniping-matches')
-      currentTab.value = 'sniping'
-    else currentTab.value = 'deathnote'
+    const n = String(name ?? '')
+    // 插件的子路由（sniping-suspect / sniping-matches）归到父 tab。
+    // 用前缀匹配而不是逐个列名字 —— 插件加子路由时不用改这里。
+    const hit = pluginTabs.value.find(
+      (t) => n === t.key || n.startsWith(t.key + '-'),
+    )
+    if (hit) currentTab.value = hit.key
+    else currentTab.value = n === 'victim' ? 'victim' : 'deathnote'
   },
   { immediate: true },
 )
