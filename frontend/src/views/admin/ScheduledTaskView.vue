@@ -21,13 +21,13 @@
       <AdTable>
         <template #head>
           <tr>
-            <th style="width: 190px">任务</th>
-            <th style="width: 240px">执行计划</th>
-            <th style="width: 230px">作用范围</th>
-            <th style="width: 120px">上次执行</th>
-            <th style="width: 120px">下次执行</th>
-            <th style="width: 110px">状态</th>
-            <th style="text-align: right">操作</th>
+            <th style="width: 280px">任务</th>
+            <th style="width: 190px">执行计划</th>
+            <th style="width: 190px">作用范围</th>
+            <th style="width: 108px">上次执行</th>
+            <th style="width: 108px">下次执行</th>
+            <th style="width: 96px">状态</th>
+            <th style="text-align: right; width: 200px">操作</th>
           </tr>
         </template>
 
@@ -149,10 +149,15 @@
         <template v-for="c in configs" :key="c.id">
           <tr>
             <td>
-              <div class="t-name">{{ c.name || typeLabel(c.type) }}</div>
-              <span class="t-desc">
-                {{ c.name ? typeLabel(c.type) + ' · ' : ''
-                }}{{ typeDesc(c.type) }}
+              <div class="t-name">
+                {{ c.name || typeLabel(c.type) }}
+                <!-- 有自定义名时补一个类型 tag，否则「可疑玩家增量」是什么类型看不出来 -->
+                <AdTag v-if="c.name" tone="muted" class="t-type">
+                  {{ typeLabel(c.type) }}
+                </AdTag>
+              </div>
+              <span class="t-desc" :title="typeDesc(c.type)">
+                {{ typeDesc(c.type) }}
               </span>
             </td>
             <td>
@@ -160,11 +165,12 @@
               <span class="t-desc">{{ describeCron(c.cron) }}</span>
             </td>
             <td>
-              <div>{{ scopeLabel(c) }}</div>
-              <!-- 覆盖人数由后端现算（类别是动态集合，人数会随数据变化） -->
+              <div class="t-scope">{{ scopeLabel(c) }}</div>
+              <!-- 人数由后端现算：类别是动态集合，今天 530 明天可能 540 -->
               <span v-if="c.scopeCount > 0" class="t-desc">
                 当前 {{ c.scopeCount.toLocaleString() }} 人
               </span>
+              <span v-else class="t-desc">—</span>
             </td>
             <td class="mono dim">
               {{ c.lastRun ? shortTs(c.lastRun) : '从未' }}
@@ -187,9 +193,6 @@
               >
               <AdButton size="sm" variant="ghost" @click="toggleEnabled(c)">
                 {{ c.enabled ? '停用' : '启用' }}
-              </AdButton>
-              <AdButton size="sm" variant="ghost" @click="remove(c)">
-                删除
               </AdButton>
             </td>
           </tr>
@@ -257,7 +260,7 @@
                     「按类别」表达的是同一种意图，但成员每次执行时现查，自动跟数据走。
                   -->
                   <p class="ad-hint scope-hint">
-                    范围是**整体定义**：每次执行时现查当前成员，玩家新增或移除都会自动适配。
+                    范围是<strong>整体定义</strong>：每次执行时现查当前成员，玩家新增或移除都会自动适配。
                   </p>
 
                   <!-- 按类别：只列该任务支持的类别，并显示实际人数 -->
@@ -290,6 +293,13 @@
                     保存
                   </AdButton>
                   <AdButton @click="editing = ''">取消</AdButton>
+                  <!--
+                    删除放在这里而不是行内：低频 + 不可逆，不该和「执行」并排。
+                  -->
+                  <span class="edit-actions__spacer" />
+                  <AdButton variant="danger" @click="remove(c)">
+                    删除这条
+                  </AdButton>
                 </div>
               </div>
             </td>
@@ -592,12 +602,30 @@ onUnmounted(() => {
   font-weight: var(--w-medium);
 }
 
+/* 描述统一单行省略 —— 两行会把行高撑开，表格看起来参差不齐 */
 .t-desc {
   display: block;
   margin-top: 2px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--t-xs);
   color: var(--ink-3);
   line-height: 1.45;
+}
+
+.t-type {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.t-scope {
+  color: var(--ink);
+}
+
+.edit-actions__spacer {
+  flex: 1;
 }
 
 .cron {
@@ -626,6 +654,12 @@ onUnmounted(() => {
   justify-content: flex-end;
   gap: var(--s-1);
   white-space: nowrap;
+}
+
+/* 三个按钮正好填满 200px，不必换行 */
+.ops :deep(.ad-btn) {
+  padding-left: var(--s-2);
+  padding-right: var(--s-2);
 }
 
 /* ---------- 编辑区 ---------- */

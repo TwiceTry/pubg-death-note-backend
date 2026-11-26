@@ -430,14 +430,33 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   /** 各类别的人数（给前端下拉显示） */
+  /**
+   * 每个类别当前有多少**人**。
+   *
+   * ⚠️ 必须去重 —— 这里原来用 `count()` 数的是**记录数**：
+   *
+   *   sniper_suspects 里同一个人被 3 个 target 标记 → count 得 3
+   *   `resolveCategory` / `countNicknameScope` 用的是 `distinct: suspectUserId` → 得 1
+   *
+   * 结果类别卡片显示 552、配好之后列表显示 533，用户会以为配错了。
+   * 552 - 533 = 19 就是「一个人被多个 target 标记」多出来的行数。
+   */
   async categorySizes(): Promise<Record<string, number>> {
     const [deathNote, sniperLeveled, rosterAll] = await Promise.all([
-      this.prisma.client.deathNoteGeneration.count({
-        where: { isGenerated: true },
-      }),
-      this.prisma.client.sniperSuspect.count({
-        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
-      }),
+      this.prisma.client.deathNoteGeneration
+        .findMany({
+          where: { isGenerated: true },
+          select: { userId: true },
+          distinct: ['userId'],
+        })
+        .then((r) => r.length),
+      this.prisma.client.sniperSuspect
+        .findMany({
+          where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+          select: { suspectUserId: true },
+          distinct: ['suspectUserId'],
+        })
+        .then((r) => r.length),
       this.prisma.client.nicknameHistory.count({
         where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
       }),
@@ -579,7 +598,7 @@ export class ScheduledTaskService implements OnModuleInit {
     const [lvRows, genRows] = await Promise.all([
       this.prisma.client.sniperSuspect.findMany({
         where: {
-          level: { in: ['alarm', 'watch'] },
+          level: { in: ['alarm', 'watch', 'prelim'] },
           ...(excludeIds.length
             ? { suspectUserId: { notIn: excludeIds } }
             : {}),
@@ -637,7 +656,7 @@ export class ScheduledTaskService implements OnModuleInit {
     const [lvRows, genRows] = await Promise.all([
       this.prisma.client.sniperSuspect.findMany({
         where: {
-          level: { in: ['alarm', 'watch'] },
+          level: { in: ['alarm', 'watch', 'prelim'] },
           suspectUserId: { in: orderedIds },
         },
         select: { suspectUserId: true },
@@ -739,7 +758,7 @@ export class ScheduledTaskService implements OnModuleInit {
     // 规模：alarm+watch 约 180 人，generated 约几千 → 可接受。
     const [alarmWatch, generated] = await Promise.all([
       this.prisma.client.sniperSuspect.findMany({
-        where: { level: { in: ['alarm', 'watch'] } },
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
         select: { suspectUserId: true },
         distinct: ['suspectUserId'],
       }),
@@ -966,6 +985,53 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   /**
+   * 巡检某个类别的**总人数**（不是「待巡检数」）。
+   *
+   * `sniper_leveled` 在巡检语境下是 `档位(alarm/watch) ∪ 已生成笔记玩家`——
+   * 和 `resolveCategory` 的「纯档位嫌疑人」不是同一个集合，也和
+   * `fetchCategoryIds` 返回的「未巡检子集」不是同一个数。
+   *
+   * 三个口径各有用途，这里要的是「配置覆盖了多少人」，必须和执行端一致。
+   */
+  private async countNicknameScope(cat: string): Promise<number> {
+    if (cat === 'death_note') {
+      return this.prisma.client.deathNoteGeneration.count({
+        where: { isGenerated: true },
+      });
+    }
+
+    if (cat === 'roster_all') {
+      return this.prisma.client.nicknameHistory.count({
+        where: {
+          isCurrent: true,
+          pubgId: { not: { startsWith: 'Monster.' } },
+        },
+      });
+    }
+
+    if (cat === 'sniper_leveled') {
+      const [lv, gen] = await Promise.all([
+        this.prisma.client.sniperSuspect.findMany({
+          where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+          select: { suspectUserId: true },
+          distinct: ['suspectUserId'],
+        }),
+        this.prisma.client.deathNoteGeneration.findMany({
+          where: { isGenerated: true },
+          select: { userId: true },
+          distinct: ['userId'],
+        }),
+      ]);
+      const set = new Set<string>();
+      for (const r of lv) set.add(r.suspectUserId);
+      for (const r of gen) set.add(r.userId);
+      return set.size;
+    }
+
+    return 0;
+  }
+
+  /**
    * 某个配置这次会覆盖多少人。
    *
    * 页面上直接显示「影响 3,591 人」比让用户猜类别含义有用得多 ——
@@ -986,7 +1052,16 @@ export class ScheduledTaskService implements OnModuleInit {
           cfg.scopeType === 'category'
             ? cfg.scopeCategory || 'sniper_leveled'
             : 'sniper_leveled';
-        return (await this.resolveCategory(cat)).length;
+        // ⚠️ 这里有个容易踩的坑：
+        //
+        //   resolveCategory('sniper_leveled')  = 纯档位嫌疑人（alarm/watch/prelim）= 550
+        //   巡检实际跑的                        = 档位(aw) ∪ 已生成笔记玩家   ≈ 533
+        //
+        // 同一句 `sniper_leveled` 在两个任务里含义不同。而 `fetchCategoryIds`
+        // 返回的又是「**还没巡检过的**」（100 人），也不是总数。
+        //
+        // 所以单独算一遍「这个类别当前有多少人」，口径和执行端一致。
+        return this.countNicknameScope(cat);
       }
       return 0;
     } catch {
