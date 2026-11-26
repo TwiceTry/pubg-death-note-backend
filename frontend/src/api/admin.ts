@@ -650,15 +650,30 @@ export interface PlayerMatchRow {
   analyzedAt: string | null
   myKills: number
   myDeaths: number
-  modules: {
-    meta: boolean
-    kills: number
-    sniping: number
-    snipingFollow: number
-    snipingDrop: number
-    snipingKill: number
-    snipingAlarm: number
-  }
+  /** 比赛元数据入库了没（不是插件产物，所以单独一个布尔） */
+  meta: boolean
+  /**
+   * 每场各 stage 的产出摘要。
+   *
+   * 长度和顺序跟着 `/pipeline/stages` 走（过滤掉 `summary: 'none'` 的）——
+   * 加插件时这里自动多一项，前端不需要改类型。
+   */
+  analysis: Array<{
+    stage: string
+    /** 这个 stage 在这场比赛里跑过没有 */
+    ran: boolean
+    /** 产出条数（`summary: 'flag'` 的插件恒为 0） */
+    count: number
+    /** 需要高亮的条数（狙击分析用来放 alarm 档证据数） */
+    alert: number
+    /**
+     * 明细，用于悬浮提示。
+     *
+     * 插件自己决定给不给：狙击分析给「跟随 / 同落点 / 击杀」三项，
+     * 不给也不会出错，只是 tooltip 退化成「N 条」。
+     */
+    detail?: Array<{ label: string; n: number }>
+  }>
 }
 
 export async function fetchPlayerMatches(
@@ -758,10 +773,14 @@ export async function fetchTaskStatus(taskId: string): Promise<TaskStatusRespons
  */
 export interface PipelineStage {
   name: string
+  /** 中文名，由插件自己声明（后端 `/pipeline/stages` 返回） */
+  label: string
   order: number
   enabled: boolean
   /** 依赖的前置阶段。只传 `stages` 时后端会自动补齐 */
   requires?: string[]
+  /** 在「玩家详情 · 每场分析」里怎么呈现；`none` = 不占列 */
+  summary: 'count' | 'flag' | 'none'
 }
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {

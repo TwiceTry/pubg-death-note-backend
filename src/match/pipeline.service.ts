@@ -121,9 +121,11 @@ export class PipelineService {
   /** 当前注册了哪些 stage（供前端渲染多选框） */
   stages(): Array<{
     name: string;
+    label: string;
     order: number;
     enabled: boolean;
     requires?: string[];
+    summary: 'count' | 'flag' | 'none';
   }> {
     return this.analysisRunner.list();
   }

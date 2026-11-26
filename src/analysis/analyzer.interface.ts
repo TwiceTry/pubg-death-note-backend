@@ -34,6 +34,14 @@ export interface MatchAnalyzer {
   /** 唯一标识，用于日志与开关 */
   readonly name: string;
   /**
+   * 界面上显示的中文名。
+   *
+   * 前端的 stage 多选框、任务参数摘要、（未来）玩家详情的列头都用它 ——
+   * 加插件时只在这里写一次，前端不需要维护第二张「name → 中文」映射表。
+   * （那张表原来在前端 `STAGE_LABELS`，加插件就要改两处，漏一处就显示英文。）
+   */
+  readonly label: string;
+  /**
    * 执行顺序，小的先跑。
    * 约定：依赖基础事件的（击杀/伤害）放前面，依赖其它分析产出的放后面。
    */
@@ -45,6 +53,17 @@ export interface MatchAnalyzer {
   readonly needsTelemetry?: boolean;
   /** 运行开关，默认 true */
   readonly enabled?: boolean;
+  /**
+   * 在「玩家详情 · 每场分析」里怎么呈现，默认 `'count'`。
+   *
+   * - `'count'` 显示产出条数（击杀 6 / 证据 3）
+   * - `'flag'`  只显示 ✓ 或 —
+   * - `'none'`  不占列（纯后台统计类，跑完只写库不出现在明细里）
+   *
+   * 声明 `'none'` 的插件不会给玩家详情表加列 —— 否则每加一个插件就多一列，
+   * 十个插件之后表格横向爆掉。
+   */
+  readonly summary?: 'count' | 'flag' | 'none';
   /**
    * 依赖的前置阶段名。
    *

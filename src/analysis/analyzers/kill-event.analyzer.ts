@@ -26,6 +26,8 @@ import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
 @Injectable()
 export class KillEventAnalyzer implements MatchAnalyzer {
   readonly name = 'kills';
+  readonly label = '击杀事件';
+  readonly summary = 'count' as const;
   /** 必须最先 —— 后面所有分析都依赖击杀事件 */
   readonly order = 1;
   readonly needsTelemetry = true;

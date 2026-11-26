@@ -30,6 +30,8 @@ const RANKED_TYPE = /^(official|competitive)$/i;
 @Injectable()
 export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';
+  readonly label = '狙击分析';
+  readonly summary = 'count' as const;
   readonly order = 10;
   readonly enabled = true;
   /**

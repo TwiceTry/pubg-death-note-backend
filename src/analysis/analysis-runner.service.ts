@@ -60,17 +60,27 @@ export class AnalysisRunnerService {
     );
   }
 
+  /**
+   * 已注册模块的自描述（`GET /tasks/pipeline/stages`）。
+   *
+   * **前端唯一的数据源** —— 加一个 analyzer，这里自动多一项，
+   * 数据页的多选框、任务摘要、玩家详情的列头全都不需要改。
+   */
   list(): Array<{
     name: string;
+    label: string;
     order: number;
     enabled: boolean;
     requires?: string[];
+    summary: 'count' | 'flag' | 'none';
   }> {
     return this.analyzers.map((a) => ({
       name: a.name,
+      label: a.label,
       order: a.order,
       enabled: a.enabled !== false,
       requires: a.requires,
+      summary: a.summary ?? 'count',
     }));
   }
 

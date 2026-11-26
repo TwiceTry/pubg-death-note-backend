@@ -401,12 +401,14 @@ const rebuildHint = computed(
  * 后端只给 `name`（插件标识），中文名在前端维护 —— 这样新增插件时
  * 即使前端还没加翻译，也能正常显示原始 name，不会白屏。
  */
-const STAGE_LABELS: Record<string, string> = {
-  kills: '击杀事件',
-  sniping: '狙击分析',
-};
+/**
+ * stage 的中文名来自后端（`PipelineStage.label`，由插件自己声明）。
+ *
+ * 原来这里是前端写死的一张 `{ kills: '击杀事件', sniping: '狙击分析' }` ——
+ * 加一个插件就要在前端补一行，漏了就显示英文 name。现在只剩查表兜底。
+ */
 function stageLabel(name: string) {
-  return STAGE_LABELS[name] ?? name;
+  return stages.value.find((s) => s.name === name)?.label ?? name;
 }
 
 const canRunPipeline = computed(() => pipelineStages.value.length > 0);

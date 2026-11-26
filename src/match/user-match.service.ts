@@ -4,13 +4,95 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TimeUtil } from '../common/time.util';
 import { Prisma } from '@prisma/client';
 import { UserMatchInfo } from '../death-note/generation/types';
+import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 
 @Injectable()
 export class UserMatchService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly time: TimeUtil,
+    // 「每场跑了哪些分析」的 stage 列表来自这里 —— 不是写死的两个。
+    // 加一个 analyzer，这个接口的返回结构会自动多一项。
+    private readonly analysisRunner: AnalysisRunnerService,
   ) {}
+
+  /**
+   * 每场各 stage 的产出摘要。
+   *
+   * ## 为什么不是写死的 `modules` 对象
+   *
+   * 原来是：
+   *
+   * ```ts
+   * modules: { meta, kills, sniping, snipingFollow, snipingDrop, snipingKill, snipingAlarm }
+   * ```
+   *
+   * 加一个插件就要改三处（这个对象、前端类型、前端模板里的 `<th>`/`<td>`）。
+   * 现在改成数组，长度跟着注册表走：
+   *
+   * ```ts
+   * analysis: [{ stage: 'kills', ran: true, count: 6, alert: 0 }, ...]
+   * ```
+   *
+   * ## 新插件怎么办
+   *
+   * 没写汇总逻辑的 stage 返回 `ran: false`，前端显示「—」。
+   * **列还在**（列数跟着 `stages` 走），所以不会错位；只是没数字。
+   * 插件想要数字，就在这里加一个分支 —— 但那是「显示得更好」，
+   * 不是「不加就崩」。
+   *
+   * @param killCount 本场击杀事件数（kills + deaths）
+   * @param ev        本场的狙击证据聚合（可能没有）
+   */
+  private buildAnalysis(
+    killCount: number,
+    ev?: {
+      n: number;
+      follow: number;
+      drop: number;
+      kill: number;
+      alarm: number;
+    },
+  ): Array<{
+    stage: string;
+    ran: boolean;
+    count: number;
+    alert: number;
+    detail?: Array<{ label: string; n: number }>;
+  }> {
+    return this.analysisRunner
+      .list()
+      .filter((s) => s.summary !== 'none')
+      .map((s) => {
+        if (s.name === 'kills') {
+          return {
+            stage: s.name,
+            ran: killCount > 0,
+            count: killCount,
+            alert: 0,
+          };
+        }
+        if (s.name === 'sniping') {
+          return {
+            stage: s.name,
+            ran: !!ev,
+            count: ev?.n ?? 0,
+            // 「高危」条数：档位为 alarm 的证据。前端拿它决定是否标红。
+            alert: ev?.alarm ?? 0,
+            // 明细给 tooltip 用。**不给也不会出错**，只是悬浮提示退化成「N 条」。
+            detail: ev
+              ? [
+                  { label: '跟随', n: ev.follow },
+                  { label: '同落点', n: ev.drop },
+                  { label: '击杀', n: ev.kill },
+                ]
+              : undefined,
+          };
+        }
+        // 未提供汇总逻辑的插件：列照占，不显示数字
+        return { stage: s.name, ran: false, count: 0, alert: 0 };
+      });
+  }
 
   // ============================================================
   // 公开 API - 比赛查询
@@ -427,15 +509,9 @@ export class UserMatchService {
         analyzedAt: r.analyzedAt ?? null,
         myKills: k.k,
         myDeaths: k.d,
-        modules: {
-          meta: !!r.match.playedAt,
-          kills: k.k + k.d,
-          sniping: e ? e.n : 0,
-          snipingFollow: e ? e.follow : 0,
-          snipingDrop: e ? e.drop : 0,
-          snipingKill: e ? e.kill : 0,
-          snipingAlarm: e ? e.alarm : 0,
-        },
+        // `meta` 不是插件产物（是「比赛元数据入库了没」），单独留一个布尔
+        meta: !!r.match.playedAt,
+        analysis: this.buildAnalysis(k.k + k.d, e),
       };
     });
     // 各筛选项的场次数（只在 filter=all 时算，避免翻页重复计算）

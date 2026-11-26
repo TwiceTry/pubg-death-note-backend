@@ -179,11 +179,17 @@
             <th class="num" style="width: 78px; text-align: right">排名</th>
             <th class="num" style="width: 84px; text-align: right">我 K/D</th>
             <th class="mod" style="width: 84px; text-align: center">元数据</th>
-            <th class="mod" style="width: 84px; text-align: center">
-              击杀事件
-            </th>
-            <th class="mod" style="width: 110px; text-align: center">
-              狙击分析
+            <!--
+              分析列：按注册的 stage 动态生成。
+              加一个 analyzer，这里自动多一列 —— 不再需要改这个模板。
+            -->
+            <th
+              v-for="st in visibleStages"
+              :key="st.name"
+              class="mod"
+              style="text-align: center; min-width: 112px"
+            >
+              {{ st.label }}
             </th>
             <th class="op-th" style="text-align: right">操作</th>
           </tr>
@@ -216,46 +222,50 @@
           </td>
 
           <!-- 三个模块：有产出显示数量，没有显示 — -->
+          <!-- 元数据不是插件产物，单独一列 -->
           <td class="mod">
-            <span class="mod-state" :class="r.modules.meta ? 'has' : 'none'">
-              {{ r.modules.meta ? '✓' : '—' }}
+            <span class="mod-state" :class="r.meta ? 'has' : 'none'">
+              {{ r.meta ? '✓' : '—' }}
             </span>
           </td>
-          <td class="mod">
-            <span
-              class="mod-state"
-              :class="r.modules.kills > 0 ? 'has' : 'none'"
-            >
-              {{ r.modules.kills > 0 ? r.modules.kills : '—' }}
-            </span>
-          </td>
-          <td class="mod">
-            <AdTag
-              v-if="isArcadeMode(r.gameMode || '')"
-              tone="muted"
-              title="街机模式不做狙击分析（地图小、无限复活，落点与贴近没有战术含义）"
-            >
-              不适用
-            </AdTag>
-            <AdTag
-              v-else-if="!r.analyzedAt"
-              tone="warn"
-              title="这场没有跑过分析管线"
-            >
-              未解析
-            </AdTag>
-            <span
-              v-else
-              class="mod-state"
-              :class="snipingClass(r)"
-              :title="snipingTitle(r)"
-            >
-              {{ r.modules.sniping > 0 ? r.modules.sniping : '—' }}
-            </span>
-            <span v-if="r.modules.snipingAlarm > 0" class="alarm"
-              >高危 {{ r.modules.snipingAlarm }}</span
-            >
-          </td>
+
+          <!--
+            每个 stage 一格。用 <template v-for> 包一层，因为 td 上不能同时
+            写 v-for 和 v-if（Vue 3 里 v-if 优先级更高，拿不到 st）。
+          -->
+          <template v-for="st in visibleStages" :key="st.name">
+            <td class="mod">
+              <!-- 插件专属的「不适用」规则（目前只有狙击分析在街机模式） -->
+              <AdTag
+                v-if="stageSkipNote(r, st.name)"
+                tone="muted"
+                :title="stageSkipNote(r, st.name) || ''"
+              >
+                不适用
+              </AdTag>
+              <!-- 整场都没跑过管线：所有 stage 列都显示同一个提示 -->
+              <AdTag
+                v-else-if="!r.analyzedAt"
+                tone="warn"
+                title="这场没有跑过分析管线"
+              >
+                未解析
+              </AdTag>
+              <template v-else>
+                <span
+                  class="mod-state"
+                  :class="cellClass(r, st.name)"
+                  :title="cellTitle(r, st)"
+                >
+                  {{ cellText(r, st) }}
+                </span>
+                <span v-if="(cellOf(r, st.name)?.alert ?? 0) > 0" class="alarm">
+                  高危 {{ cellOf(r, st.name)?.alert }}
+                </span>
+              </template>
+            </td>
+          </template>
+
           <td class="op-cell">
             <AdButton
               size="sm"
@@ -327,10 +337,12 @@ import {
   fetchPlayerMatches,
   fetchPlayerSuspects,
   fetchPipelinePreview,
+  fetchPipelineStages,
   runPipeline,
   type PlayerMatchRow,
   type PipelineParams,
   type PipelinePreview,
+  type PipelineStage,
 } from '@/api/admin';
 import { useQueryFilters } from '@/composables/useQueryFilters';
 import { toast } from '@/composables/useAdminToast';
@@ -544,15 +556,63 @@ function shortTime(v: string | null) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function snipingClass(r: PlayerMatchRow) {
-  if (!r.modules.sniping) return 'none';
-  return r.modules.snipingAlarm > 0 ? 'alarm' : 'has';
+/**
+ * 表格里的「分析」列是**按注册的 stage 动态生成**的。
+ *
+ * 原来是三个写死的 `<td>`（元数据 / 击杀 / 狙击），每个插件一列硬编码 ——
+ * 加一个插件就要改类型、改模板、加中文名映射，三处。
+ *
+ * 现在 stage 列表来自 `/pipeline/stages`，这里只负责「怎么把一个
+ * `{ ran, count, alert, detail }` 渲染成格子」。
+ */
+const pipelineStages = ref<PipelineStage[]>([]);
+
+/** 要在「每场分析」里占列的 stage（`summary: 'none'` 的不占） */
+const visibleStages = computed(() =>
+  [...pipelineStages.value]
+    .filter((s) => s.summary !== 'none')
+    .sort((a, b) => a.order - b.order),
+);
+
+function cellOf(r: PlayerMatchRow, stage: string) {
+  return r.analysis?.find((a) => a.stage === stage);
 }
 
-function snipingTitle(r: PlayerMatchRow) {
-  const m = r.modules;
-  if (!m.sniping) return '这一场没有产生狙击证据';
-  return `证据 ${m.sniping} 条：跟随 ${m.snipingFollow} · 同落点 ${m.snipingDrop} · 击杀 ${m.snipingKill}`;
+function cellClass(r: PlayerMatchRow, stage: string) {
+  const c = cellOf(r, stage);
+  if (!c?.ran || c.count <= 0) return 'none';
+  return c.alert > 0 ? 'alarm' : 'has';
+}
+
+function cellText(r: PlayerMatchRow, st: PipelineStage) {
+  const c = cellOf(r, st.name);
+  if (!c?.ran) return '—';
+  // `flag` 型插件只表示「做过没」，没有数量概念
+  if (st.summary === 'flag') return '✓';
+  return c.count > 0 ? c.count : '—';
+}
+
+function cellTitle(r: PlayerMatchRow, st: PipelineStage) {
+  const c = cellOf(r, st.name);
+  if (!c?.ran) return `这一场没有产生「${st.label}」结果`;
+  const parts = (c.detail ?? [])
+    .filter((d) => d.n > 0)
+    .map((d) => `${d.label} ${d.n}`);
+  return parts.length ? `${c.count} 条：${parts.join(' · ')}` : `${c.count} 条`;
+}
+
+/**
+ * 某些 stage 在特定模式下不适用。
+ *
+ * 这是**插件专属规则**唯一还留在这里的特判 —— 「街机模式没有战术含义」
+ * 是狙击分析自己的业务判断，没法做成通用字段。新插件有类似规则时在这里加一行，
+ * 或者将来做成插件的 `skipIn?: string[]` 声明。
+ */
+function stageSkipNote(r: PlayerMatchRow, stage: string): string | null {
+  if (stage === 'sniping' && isArcadeMode(r.gameMode ?? '')) {
+    return '街机模式不做狙击分析（地图小、无限复活，落点与贴近没有战术含义）';
+  }
+  return null;
 }
 
 async function reload() {
@@ -629,7 +689,9 @@ async function rowReparse(matchId: string) {
       await new Promise((res) => setTimeout(res, 1500));
       await reload();
       const hit = rows.value.find((x) => x.matchId === matchId);
-      if (hit && hit.modules.sniping > 0) break;
+      // 任意 stage 有产出就算跑完了（原先硬编码等「狙击证据 > 0」，
+      // 但没证据的场次永远等不到，白转 20 圈）
+      if (hit && (hit.analysis ?? []).some((a) => a.count > 0)) break;
     }
   } catch (e) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
@@ -699,6 +761,14 @@ onMounted(async () => {
   await reload();
   // 嫌疑人与对局列表无关（不同接口），并行加载不阻塞表格
   void loadSuspects();
+  // stage 列表决定「分析」有几列；拿不到时表格退化成没有分析列，不影响其他内容
+  void fetchPipelineStages()
+    .then((d) => {
+      pipelineStages.value = d.stages ?? [];
+    })
+    .catch(() => {
+      pipelineStages.value = [];
+    });
 });
 watch(
   () => route.params.nickname,
