@@ -26,7 +26,18 @@ const BASE = 'http://localhost:3000/api/v1';
 
 // 基准数据（真实存在的）
 const T = 'andySOSOS'; // 有 3202 场分析的 target
-const TASK = 'cmwuchl3w00021oh0tn8jyhgy';
+// 任务 id **不能硬编码** —— 数据清理（purgeOldTasks / 手工清理）之后
+// 那个 id 就 404 了，冒烟会误报。改成启动时从列表里取第一条真实的。
+let TASK = 'notexist123';
+try {
+  const r = await fetch(`${BASE}/pubg/tasks/list?page=1&limit=1`, {
+    headers: { 'x-admin-token': TOKEN },
+  });
+  const d = await r.json();
+  TASK = d?.data?.items?.[0]?.id ?? TASK;
+} catch {
+  /* 连不上就用不存在的 id，那条用例会明确失败 */
+}
 const MATCH = '34173c62-f1c2-426f-8f88-81f359d641c5';
 const UID = 'account.0593fc928a4040e990806e03a898fc13';
 const NO = 'NoSuchGuy98765'; // 确定不存在的昵称
@@ -77,7 +88,7 @@ const CASES = [
   // ══ 管理端 · 任务状态（13 中只读的 8）══════════════════════
   ['admin 任务列表', get('/pubg/tasks/list', 'page=1&pageSize=5'), [200]],
   ['admin 任务列表 空', get('/pubg/tasks/list'), [200]],
-  ['admin 任务列表 按类型', get('/pubg/tasks/list', 'type=reparse_match&page=1&pageSize=3'), [200]],
+  ['admin 任务列表 按类型', get('/pubg/tasks/list', 'type=pipeline_analyze&page=1&pageSize=3'), [200]],
   ['admin 任务列表 非法分页', get('/pubg/tasks/list', 'page=-1&pageSize=0'), [200, 400]],
   ['admin 进行中', get('/pubg/tasks/active'), [200]],
   ['admin 最新任务', get('/pubg/tasks/latest'), [200]],
