@@ -109,6 +109,22 @@ export class AppBootstrapService implements OnModuleInit {
   private async purgeOldTasks(): Promise<void> {
     try {
       await this.taskService.purgeOldTasks(30);
+
+      // 按条数裁剪「涨得比时间快」的类型。
+      //
+      // `purgeOldTasks` 只清 30 天前的，而 `sync_local_matches` 一天能攒上百条
+      // （每扫一次目录一条），30 天窗口内就够把任务列表淹掉了。
+      //
+      // 只列无 TaskItem 的类型 —— 有明细的（如 pipeline_analyze）按时间清就好。
+      const TRIM_RULES: Array<
+        [Parameters<typeof this.taskService.trimByType>[0], number]
+      > = [
+        ['sync_local_matches', 20],
+        ['nickname_refresh', 20],
+      ];
+      for (const [type, keep] of TRIM_RULES) {
+        await this.taskService.trimByType(type, keep);
+      }
     } catch (e) {
       this.logger.warn?.(
         `Purge old tasks failed: ${(e as Error)?.message ?? e}`,

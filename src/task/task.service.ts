@@ -749,6 +749,47 @@ export class TaskService {
     return r.count;
   }
 
+  /**
+   * 按「同类型保留最近 N 条」裁剪任务。
+   *
+   * `purgeOldTasks` 是按**时间**清（30 天前），但有些类型涨得比时间快 ——
+   * `sync_local_matches` 每扫一次目录就一条，实测 371 条，24 小时就能攒出
+   * 上百条。这些任务都没有 TaskItem（一次性执行），删掉不丢审计明细。
+   *
+   * **只对「无 items」的类型启用**：
+   * `pipeline_analyze` 的 TaskItem 是「这次跑了哪 3,800 场」的记录，
+   * 按条数裁剪会丢这段明细。它本身也只有 20 条，不需要裁剪。
+   *
+   * @param type  任务类型
+   * @param keep  保留最近多少条
+   * @returns 删除行数
+   */
+  async trimByType(type: TaskType, keep: number): Promise<number> {
+    const stale = await this.prisma.task.findMany({
+      where: {
+        type,
+        parentId: null, // 只裁顶层；子任务跟着父一起走
+        status: {
+          in: [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED],
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: keep,
+      select: { id: true },
+    });
+    if (!stale.length) return 0;
+
+    const r = await this.prisma.task.deleteMany({
+      where: { id: { in: stale.map((t) => t.id) } },
+    });
+    if (r.count > 0) {
+      this.logger.log(
+        `Trimmed ${r.count} old "${type}" task(s), kept latest ${keep}`,
+      );
+    }
+    return r.count;
+  }
+
   async completeTaskWithData(
     taskId: string,
     message: string,
