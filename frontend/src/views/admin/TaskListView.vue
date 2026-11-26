@@ -71,121 +71,163 @@
         hint="在「数据」或「玩家」页触发一次"
       />
 
-      <ul v-else class="rows">
-        <li v-for="task in store.tasks" :key="task.id" class="item">
-          <div class="row">
-            <!-- 分组任务（有子任务）才可展开 -->
-            <button
-              v-if="task.childCount"
-              class="expand"
-              :title="
-                expanded[task.id]
-                  ? '收起子任务'
-                  : `展开 ${task.childCount} 个子任务`
-              "
-              @click="toggleExpand(task)"
-            >
-              {{ expanded[task.id] ? '▾' : '▸' }}
-            </button>
-            <span v-else class="expand expand--empty" aria-hidden="true" />
+      <!--
+        表头。
 
-            <span class="dot" :class="task.status" aria-hidden="true" />
-            <span
-              class="name"
-              :title="
-                task.id +
-                (paramsSummary(task) ? '\n' + paramsSummary(task) : '')
-              "
-            >
-              {{ formatTaskType(task.type) }}
-              <em v-if="paramsSummary(task)" class="name__params">{{
-                paramsSummary(task)
-              }}</em>
-            </span>
+        列宽必须和下面的 .row 完全一致，所以复用同一批 class —— 只额外加
+        `.thead` 做字体/颜色区分。`.dot` 在这里是占位的空 span（和行里的
+        状态点等宽），否则名称列会左移 6px + gap。
+      -->
+      <div v-else>
+        <div class="thead">
+          <span class="expand expand--empty" aria-hidden="true" />
+          <span class="dot dot--ghost" aria-hidden="true" />
+          <span class="name">任务</span>
+          <span class="prog">进度</span>
+          <span class="when">开始</span>
+          <span class="dur">耗时</span>
+          <span class="hint">结果</span>
+          <span class="ops ops--head">状态 / 子任务</span>
+        </div>
 
-            <!-- 进行中：进度条嵌在行里，而不是单独一张卡 -->
-            <span v-if="task.status === 'running'" class="prog">
-              <AdProgress :percent="task.progress" :height="4" />
-            </span>
-
-            <span class="when mono" :title="task.createdAt">{{
-              shortTs(task.createdAt)
-            }}</span>
-            <span class="dur">{{ durationText(task) }}</span>
-            <span class="hint" :title="resultHint(task)">{{
-              resultHint(task)
-            }}</span>
-            <!-- 暂停：可逆。当前这一项跑完后停止，队列里的 pending 全部保留 -->
-            <AdButton
-              v-if="task.status === 'running' || task.status === 'pending'"
-              size="sm"
-              variant="ghost"
-              :title="
-                task.paused
-                  ? '继续取下一个工作项'
-                  : '当前这一项跑完后停止，可随时继续'
-              "
-              @click="togglePause(task)"
-            >
-              {{ task.paused ? '继续' : '暂停' }}
-            </AdButton>
-            <AdButton
-              v-if="task.status === 'running' || task.status === 'pending'"
-              size="sm"
-              variant="ghost"
-              @click="cancelOne(task)"
-            >
-              取消
-            </AdButton>
-            <!-- 分组任务：显示「2/3 成功」，有失败时带黄标 -->
-            <AdTag
-              v-if="task.childCount"
-              :tone="task.childFailed ? 'warn' : 'info'"
-              :title="`${task.childDone} 个子任务完成${task.childFailed ? `，${task.childFailed} 个失败` : ''}`"
-            >
-              {{ task.childDone }}/{{ task.childCount }}
-              <template v-if="task.childFailed"
-                >· {{ task.childFailed }} 失败</template
+        <ul class="rows">
+          <li v-for="task in store.tasks" :key="task.id" class="item">
+            <div class="row">
+              <!-- 分组任务（有子任务）才可展开 -->
+              <button
+                v-if="task.childCount"
+                class="expand"
+                :title="
+                  expanded[task.id]
+                    ? '收起子任务'
+                    : `展开 ${task.childCount} 个子任务`
+                "
+                @click="toggleExpand(task)"
               >
-            </AdTag>
-            <AdTag v-if="task.paused" tone="warn">已暂停</AdTag>
-            <AdTag
-              v-else
-              :tone="statusTone(task.status)"
-              :dot="task.status === 'running'"
-            >
-              {{ statusText(task.status) }}
-            </AdTag>
-          </div>
+                {{ expanded[task.id] ? '▾' : '▸' }}
+              </button>
+              <span v-else class="expand expand--empty" aria-hidden="true" />
 
-          <!-- 子任务：懒加载，点开才请求 -->
-          <ul v-if="expanded[task.id]" class="subrows">
-            <li v-if="childrenLoading[task.id]" class="subrow subrow--empty">
-              加载中…
-            </li>
-            <li
-              v-else-if="!children[task.id]?.length"
-              class="subrow subrow--empty"
-            >
-              没有子任务
-            </li>
-            <li
-              v-for="c in children[task.id]"
-              v-else
-              :key="c.id"
-              class="subrow"
-            >
-              <span class="dot" :class="c.status" aria-hidden="true" />
-              <span class="subrow__name">{{ c.userId || c.type }}</span>
-              <span class="subrow__prog mono">{{ c.progress }}%</span>
-              <span class="subrow__hint">{{ resultHint(c) }}</span>
-              <AdTag :tone="statusTone(c.status)" class="subrow__tag">
-                {{ statusText(c.status) }}
-              </AdTag>
-            </li>
-          </ul>
-        </li>
-      </ul>
+              <span class="dot" :class="task.status" aria-hidden="true" />
+              <span
+                class="name"
+                :title="
+                  task.id +
+                  (paramsSummary(task) ? '\n' + paramsSummary(task) : '')
+                "
+              >
+                {{ formatTaskType(task.type) }}
+                <em v-if="paramsSummary(task)" class="name__params">{{
+                  paramsSummary(task)
+                }}</em>
+              </span>
+
+              <!--
+              进度条**永远渲染**，非运行中时用 visibility 隐藏。
+
+              之前是 v-if，running 的行比别的行多一列 120px —— 列表看起来
+              像在跳格，加了表头会更明显（表头只能对上一半的行）。
+            -->
+              <span
+                class="prog"
+                :class="{ 'prog--idle': task.status !== 'running' }"
+              >
+                <AdProgress
+                  v-if="task.status === 'running'"
+                  :percent="task.progress"
+                  :height="4"
+                />
+              </span>
+
+              <span class="when mono" :title="task.createdAt">{{
+                shortTs(task.createdAt)
+              }}</span>
+              <span class="dur">{{ durationText(task) }}</span>
+              <span class="hint" :title="resultHint(task)">{{
+                resultHint(task)
+              }}</span>
+              <!--
+                右侧操作区：按钮 + 标签。
+
+                包在一个**固定宽度**的容器里，因为 `.name` 是 `flex: 1` ——
+                它会吸收「容器宽 − 其他列 − 右侧内容」剩下的空间。右侧内容宽度
+                一变（running 有按钮、completed 没有），`.name` 就跟着变，
+                后面所有列整体漂移（实测 68px），表头永远对不齐。
+              -->
+              <span class="ops">
+                <!-- 暂停：可逆。当前这一项跑完后停止，队列里的 pending 全部保留 -->
+                <AdButton
+                  v-if="task.status === 'running' || task.status === 'pending'"
+                  size="sm"
+                  variant="ghost"
+                  :title="
+                    task.paused
+                      ? '继续取下一个工作项'
+                      : '当前这一项跑完后停止，可随时继续'
+                  "
+                  @click="togglePause(task)"
+                >
+                  {{ task.paused ? '继续' : '暂停' }}
+                </AdButton>
+                <AdButton
+                  v-if="task.status === 'running' || task.status === 'pending'"
+                  size="sm"
+                  variant="ghost"
+                  @click="cancelOne(task)"
+                >
+                  取消
+                </AdButton>
+                <!-- 分组任务：显示「2/3 成功」，有失败时带黄标 -->
+                <AdTag
+                  v-if="task.childCount"
+                  :tone="task.childFailed ? 'warn' : 'info'"
+                  :title="`${task.childDone} 个子任务完成${task.childFailed ? `，${task.childFailed} 个失败` : ''}`"
+                >
+                  {{ task.childDone }}/{{ task.childCount }}
+                  <template v-if="task.childFailed"
+                    >· {{ task.childFailed }} 失败</template
+                  >
+                </AdTag>
+                <AdTag v-if="task.paused" tone="warn">已暂停</AdTag>
+                <AdTag
+                  v-else
+                  :tone="statusTone(task.status)"
+                  :dot="task.status === 'running'"
+                >
+                  {{ statusText(task.status) }}
+                </AdTag>
+              </span>
+            </div>
+
+            <!-- 子任务：懒加载，点开才请求 -->
+            <ul v-if="expanded[task.id]" class="subrows">
+              <li v-if="childrenLoading[task.id]" class="subrow subrow--empty">
+                加载中…
+              </li>
+              <li
+                v-else-if="!children[task.id]?.length"
+                class="subrow subrow--empty"
+              >
+                没有子任务
+              </li>
+              <li
+                v-for="c in children[task.id]"
+                v-else
+                :key="c.id"
+                class="subrow"
+              >
+                <span class="dot" :class="c.status" aria-hidden="true" />
+                <span class="subrow__name">{{ c.userId || c.type }}</span>
+                <span class="subrow__prog mono">{{ c.progress }}%</span>
+                <span class="subrow__hint">{{ resultHint(c) }}</span>
+                <AdTag :tone="statusTone(c.status)" class="subrow__tag">
+                  {{ statusText(c.status) }}
+                </AdTag>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </div>
 
       <template #foot>
         <span v-if="store.tasks.length">
@@ -765,8 +807,65 @@ onUnmounted(() => {
   width: 120px;
 }
 
+/* 非运行中的行：进度条位置留白，保持列宽一致 */
+.prog--idle {
+  visibility: hidden;
+}
+
+.dot--ghost {
+  background: transparent !important;
+}
+
+.thead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: 28px;
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  font-size: 11px;
+  font-weight: var(--w-medium);
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+}
+
+.thead .name,
+.thead .prog,
+.thead .when,
+.thead .dur,
+.thead .hint {
+  /* 覆盖行内的字体/颜色，但**保留宽度** */
+  font-size: 11px;
+  color: var(--ink-3);
+  font-weight: var(--w-medium);
+}
+
+.thead .hint {
+  text-align: right;
+}
+
+/* 右侧操作区：固定宽度，内容右对齐。
+   表头用同宽的空 span 占位，保证两边 .name 分到一样的空间。 */
+.ops {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  width: 250px;
+}
+
+.ops--head {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: var(--w-medium);
+}
+
 .when {
   flex: none;
+  /* 必须固定宽度：`11-26 01:26` 和 `11-1 9:30` 内容宽度不同，
+     不固定的话每行的时间列起点都不一样，表头对不齐 */
+  width: 92px;
   color: var(--ink-2);
   font-size: var(--t-xs);
 }
