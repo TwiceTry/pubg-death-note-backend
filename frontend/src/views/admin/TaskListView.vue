@@ -112,8 +112,19 @@
 
         <ul class="rows">
           <li v-for="task in store.tasks" :key="task.id" class="item">
-            <div class="row">
-              <!-- 分组任务（有子任务）才可展开 -->
+            <!--
+              整行可点展开（分组任务）。
+              原来只有左边那个 18px 的小三角能点 —— 用户点行没反应，
+              看起来就是「不能展开」。现在三角只是视觉指示，点击统一走这里。
+            -->
+            <div
+              class="row"
+              :class="{
+                'row--group': task.childCount,
+                'row--open': expanded[task.id],
+              }"
+              @click="task.childCount ? toggleExpand(task) : undefined"
+            >
               <button
                 v-if="task.childCount"
                 class="expand"
@@ -122,7 +133,7 @@
                     ? '收起子任务'
                     : `展开 ${task.childCount} 个子任务`
                 "
-                @click="toggleExpand(task)"
+                @click.stop="toggleExpand(task)"
               >
                 {{ expanded[task.id] ? '▾' : '▸' }}
               </button>
@@ -185,7 +196,7 @@
                       ? '继续取下一个工作项'
                       : '当前这一项跑完后停止，可随时继续'
                   "
-                  @click="togglePause(task)"
+                  @click.stop="togglePause(task)"
                 >
                   {{ task.paused ? '继续' : '暂停' }}
                 </AdButton>
@@ -193,7 +204,7 @@
                   v-if="task.status === 'running' || task.status === 'pending'"
                   size="sm"
                   variant="ghost"
-                  @click="cancelOne(task)"
+                  @click.stop="cancelOne(task)"
                 >
                   取消
                 </AdButton>
@@ -716,17 +727,35 @@ onUnmounted(() => {
 
 /* 展开三角。没有子任务时占位，保持左右对齐 */
 .expand {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
-  color: var(--ink-3);
+  color: var(--ink-2);
   cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+/* 可展开的行：整行是按钮 */
+.row--group {
+  cursor: pointer;
+}
+
+.row--group:hover .expand {
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--ink-1);
+}
+
+/* 展开态：三角朝下，颜色加深 */
+.row--open .expand {
+  color: var(--ink-1);
 }
 
 .expand:hover {
@@ -741,8 +770,12 @@ onUnmounted(() => {
 /* 子任务列表：缩进对齐到父行的名称列 */
 .subrows {
   list-style: none;
-  margin: 0;
-  padding: 0 var(--s-4) var(--s-2) calc(var(--s-4) + 26px);
+  margin: 0 0 var(--s-2) 0;
+  /* 左侧竖线：一眼看出这一段属于上面那行，而不是独立的任务 */
+  padding: 2px var(--s-4) 2px calc(var(--s-4) + 26px);
+  border-left: 2px solid var(--hairline);
+  margin-left: calc(var(--s-4) + 8px);
+  background: rgba(0, 0, 0, 0.012);
 }
 
 .subrow {
