@@ -46,6 +46,11 @@ export const TASK_META: Record<TaskType, TaskMeta> = {
     resource: 'db',
   },
 
+  daily_incremental_batch: {
+    label: '每日增量',
+    hint: '定时触发：批量更新所有玩家的新对局（下面挂每个玩家一条子任务）',
+    resource: 'db', // 自己不跑解析，只写聚合状态
+  },
   pipeline_analyze: {
     label: '解析管线',
     hint: '按范围 × 阶段 × 重建档位重跑',

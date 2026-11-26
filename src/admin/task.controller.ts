@@ -679,6 +679,10 @@ export class TaskController {
     // 更可靠 —— 重启后依然准确，而且能看到 pending/failed 的分布。
     const queue = await this.taskRunner.stats(taskId).catch(() => null);
 
+    // 分组任务的子任务清单（普通任务返回空数组）
+    const children =
+      task.childCount > 0 ? await this.taskService.listChildren(taskId) : [];
+
     return this.successResponse({
       task: {
         ...task,
@@ -686,6 +690,7 @@ export class TaskController {
         done: phase?.done ?? queue?.done,
         total: phase?.total ?? queue?.total,
         queue: queue && queue.total > 0 ? queue : undefined,
+        children,
       },
     });
   }

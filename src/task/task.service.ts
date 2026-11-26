@@ -42,6 +42,13 @@ export interface TaskInfo {
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+
+  /** 父任务 id。null = 顶层任务 */
+  parentId: string | null;
+  /** 子任务总数（分组任务用） */
+  childCount: number;
+  childDone: number;
+  childFailed: number;
 }
 
 @Injectable()
@@ -84,6 +91,10 @@ export class TaskService {
       completedAt: task.completedAt,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
+      parentId: task.parentId ?? null,
+      childCount: task.childCount ?? 0,
+      childDone: task.childDone ?? 0,
+      childFailed: task.childFailed ?? 0,
     };
   }
 
@@ -93,15 +104,23 @@ export class TaskService {
    * @param userId 关联的用户ID（可选）
    * @returns 任务ID
    */
-  async createTask(type: TaskType, userId?: string): Promise<string> {
+  async createTask(
+    type: TaskType,
+    userId?: string,
+    opts: { parentId?: string } = {},
+  ): Promise<string> {
     const task = await this.prisma.task.create({
       data: {
         type,
         userId,
         status: TaskStatus.PENDING,
         progress: 0,
+        parentId: opts.parentId ?? null,
       },
     });
+
+    // 父任务的 childCount 要同步 —— 否则「3 个子任务只显示出 2 个」
+    if (opts.parentId) await this.bumpParentChildCount(opts.parentId, 1);
 
     this.logger.task(
       `Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`,
@@ -156,6 +175,9 @@ export class TaskService {
       status === TaskStatus.CANCELLED
     ) {
       taskProgress.clear(taskId);
+
+      // 子任务到终态 → 向上刷新父任务的聚合状态
+      await this.notifyParent(taskId);
     }
   }
 
@@ -397,6 +419,155 @@ export class TaskService {
     return { ok: true, task: this.mapTaskToInfo(updated) };
   }
 
+  /**
+   * 建一个「分组任务」—— 只做聚合，不自己跑数据。
+   *
+   * 用途：把「一件事」和「它的执行单元」分开。比如每日增量对 3 个玩家
+   * 各跑一次，原来是 3 条平级任务，列表里看不出它们属于同一件事。
+   *
+   * ## 为什么不用 `kind: 'group' | 'unit'`
+   *
+   * 有没有 children 就决定了。加个布尔标记会出现「有 children 但 kind=unit」
+   * 这种自相矛盾的状态，还得额外维护一致性。
+   */
+  async createGroupTask(
+    type: TaskType,
+    opts: { params?: unknown; userId?: string } = {},
+  ): Promise<string> {
+    const task = await this.prisma.task.create({
+      data: {
+        type,
+        userId: opts.userId ?? null,
+        // 分组任务立刻进入 running —— 它没有「等待开始」的阶段，
+        // 创建出来就是为了容纳子任务
+        status: TaskStatus.RUNNING,
+        progress: 0,
+        startedAt: new Date(),
+        heartbeat: new Date(),
+        params: opts.params === undefined ? null : JSON.stringify(opts.params),
+      },
+    });
+    this.logger.task(`Created group task ${task.id} (type=${type})`);
+    return task.id;
+  }
+
+  /**
+   * 子任务新增/结束时维护父任务的 childCount。
+   *
+   * 用原子 `increment` 而不是「查一遍再写」—— 多个子任务可能并行创建。
+   */
+  private async bumpParentChildCount(
+    parentId: string,
+    delta: number,
+  ): Promise<void> {
+    await this.prisma.task
+      .update({
+        where: { id: parentId },
+        data: { childCount: { increment: delta } },
+      })
+      .catch(() => undefined);
+  }
+
+  /**
+   * 子任务到终态后，通知父任务重算聚合状态。
+   *
+   * **必须有两个入口调用它**：`updateTaskStatus`（失败/取消走这条）和
+   * `setTaskResult`（成功走这条 —— 它为了整块写 result，直接改库绕过了
+   * `updateTaskStatus`）。只加在 `updateTaskStatus` 里的话，成功结束的
+   * 子任务不会触发父刷新，父任务会永远卡在 `childDone=0`。
+   */
+  private async notifyParent(taskId: string): Promise<void> {
+    const self = await this.prisma.task
+      .findUnique({ where: { id: taskId }, select: { parentId: true } })
+      .catch(() => null);
+    if (self?.parentId) await this.refreshParent(self.parentId);
+  }
+
+  /**
+   * 重算父任务的 status / progress / childDone / childFailed。
+   *
+   * ## 两个刻意的决定
+   *
+   * **① 部分失败 → 父任务是 completed，不是 failed**
+   *
+   * 3 个玩家 2 成功 1 失败，父任务显示 `completed · 2 成功 1 失败`。
+   * 如果标 failed，会让人以为「整件事没成」—— 实际上大部分成了。
+   * 失败信息由 `childFailed` 承载，前端可以据此显示黄标。
+   *
+   * **② 进度用子任务进度的平均，不按 item 数加权**
+   *
+   * 一个玩家 3800 场、另一个 166 场。按 item 数加权的话，小玩家一秒跑完
+   * 而大玩家还在 0%，父进度几乎不动，看不出「已经有进展了」。
+   */
+  async refreshParent(parentId: string): Promise<void> {
+    const children = await this.prisma.task.findMany({
+      where: { parentId },
+      select: { status: true, progress: true },
+    });
+    if (!children.length) return;
+
+    const total = children.length;
+    const done = children.filter(
+      (c) => c.status === TaskStatus.COMPLETED,
+    ).length;
+    const failed = children.filter(
+      (c) => c.status === TaskStatus.FAILED,
+    ).length;
+    const cancelled = children.filter(
+      (c) => c.status === TaskStatus.CANCELLED,
+    ).length;
+    const active = children.filter(
+      (c) => c.status === TaskStatus.PENDING || c.status === TaskStatus.RUNNING,
+    );
+
+    let status: TaskStatus;
+    if (active.length) {
+      status = children.some((c) => c.status === TaskStatus.RUNNING)
+        ? TaskStatus.RUNNING
+        : TaskStatus.PENDING;
+    } else if (failed + cancelled === total) {
+      // 全军覆没才算失败
+      status = failed === total ? TaskStatus.FAILED : TaskStatus.CANCELLED;
+    } else {
+      status = TaskStatus.COMPLETED;
+    }
+
+    const progress = Math.round(
+      children.reduce((sum, c) => sum + (c.progress || 0), 0) / total,
+    );
+
+    const finished = !active.length;
+    await this.prisma.task
+      .update({
+        where: { id: parentId },
+        data: {
+          status,
+          progress: Math.max(0, Math.min(100, progress)),
+          childCount: total,
+          childDone: done,
+          childFailed: failed,
+          heartbeat: new Date(),
+          ...(finished ? { completedAt: new Date() } : {}),
+        },
+      })
+      .catch(() => undefined);
+
+    // 多层嵌套：这一层聚合完，继续往上冒泡
+    const parent = await this.prisma.task
+      .findUnique({ where: { id: parentId }, select: { parentId: true } })
+      .catch(() => null);
+    if (parent?.parentId) await this.refreshParent(parent.parentId);
+  }
+
+  /** 某个任务的直接子任务（任务详情页展开用） */
+  async listChildren(parentId: string): Promise<TaskInfo[]> {
+    const rows = await this.prisma.task.findMany({
+      where: { parentId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((r) => this.mapTaskToInfo(r));
+  }
+
   async requestCancel(
     taskId: string,
   ): Promise<
@@ -414,12 +585,38 @@ export class TaskService {
       return { ok: false, reason: 'already_finished', task: info };
     }
 
+    // 取消父任务时，正在跑的子任务也要停 —— 否则界面显示「已取消」，
+    // 后台还在写数据。
+    const children = await this.prisma.task.findMany({
+      where: {
+        parentId: taskId,
+        status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] },
+      },
+      select: { id: true },
+    });
+    for (const c of children) {
+      await this.prisma.task.update({
+        where: { id: c.id },
+        data: { status: TaskStatus.CANCELLED, completedAt: new Date() },
+      });
+      taskProgress.clear(c.id);
+    }
+    if (children.length) {
+      this.logger.task(
+        `Task ${taskId} cancelled ${children.length} child task(s) too`,
+      );
+    }
+
     const updated = await this.prisma.task.update({
       where: { id: taskId },
       data: { status: TaskStatus.CANCELLED, completedAt: new Date() },
     });
     taskProgress.clear(taskId);
     this.logger.task(`Task ${taskId} cancelled by admin request`);
+
+    // 父任务被取消后，它的父也要刷新（多层）
+    await this.notifyParent(taskId);
+
     return { ok: true, task: this.mapTaskToInfo(updated) };
   }
 
@@ -584,6 +781,8 @@ export class TaskService {
           result: JSON.stringify(result),
         },
       });
+      // 成功路径绕过了 updateTaskStatus，必须在这里补一次父任务刷新
+      await this.notifyParent(taskId);
     } else {
       await this.setTaskFailed(taskId, result.message);
     }

@@ -58,6 +58,14 @@ export const TASK_TYPES = [
    * reparse_kill_events —— 那五个只是「范围 × 阶段」的不同组合。
    */
   'pipeline_analyze',
+  /**
+   * 每日增量的**分组任务**（不自己跑数据，只聚合子任务）。
+   *
+   * 每次定时触发建 1 条，下面挂 N 条 `death_note_incremental_update`。
+   * 作用是让「3 个玩家各跑一次」在任务列表里呈现为一行，
+   * 而不是 3 条看不出关系的平级任务。
+   */
+  'daily_incremental_batch',
 ] as const;
 
 export type TaskType = (typeof TASK_TYPES)[number];

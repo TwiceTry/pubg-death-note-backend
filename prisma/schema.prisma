@@ -238,14 +238,34 @@ model Task {
   /// 放 DB 而不是内存：重启后暂停状态应该还在 —— 否则用户点过暂停的任务
   /// 会因为进程重启自己又跑起来。
   paused      Boolean   @default(false)
+
+  /// 父任务 id。null = 顶层任务。
+  ///
+  /// 用途：把「一件事」和「它的执行单元」分开。比如每日增量对 3 个玩家
+  /// 各跑一次，原来是 3 条平级任务，列表里看不出它们属于同一件事。
+  /// 现在是一条父任务（`daily_incremental_batch`）+ 3 条子任务。
+  ///
+  /// **不要加 `kind: 'group' | 'unit'`** —— 有没有 children 就决定了。
+  /// 加个布尔标记会出现「有 children 但 kind=unit」这种自相矛盾的状态。
+  parentId    String?
+
+  /// 子任务计数（冗余，避免每次算父进度都递归查子表）
+  childCount  Int       @default(0)
+  childDone   Int       @default(0)
+  childFailed Int       @default(0)
+
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  items TaskItem[]
+  items    TaskItem[]
+  parent   Task?  @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Task[] @relation("TaskTree")
 
   @@index([status])
   @@index([type])
   @@index([userId])
+  /// 任务列表只显示顶层（parentId = null），子任务在展开区
+  @@index([parentId])
   @@map("tasks")
 }
 

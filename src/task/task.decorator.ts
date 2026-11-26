@@ -103,6 +103,19 @@ export interface TaskDecoratorOptions {
   getUserId?: (args: unknown[]) => string | undefined;
 
   /**
+   * 从方法参数中提取父任务 id。
+   *
+   * 用于把一个任务挂到「分组任务」下面 —— 比如每日增量对 3 个玩家各跑一次，
+   * 3 条子任务都挂同一个父任务，任务列表只显示父任务一行。
+   *
+   * 典型写法：
+   * ```ts
+   * getParentId: (args) => (args[1] as { parentId?: string })?.parentId
+   * ```
+   */
+  getParentId?: (args: unknown[]) => string | undefined;
+
+  /**
    * 是否检查用户是否有运行中的任务
    * 若为 true 且存在运行中任务则抛出异常
    * @default false
@@ -256,7 +269,9 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
       }
 
       // 创建任务
-      const taskId = await taskService.createTask(options.type, userId);
+      const taskId = await taskService.createTask(options.type, userId, {
+        parentId: options.getParentId?.(args),
+      });
       const abortController = new AbortController();
 
       // 后台轮询取消状态，自动触发 abort

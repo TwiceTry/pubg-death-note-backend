@@ -928,6 +928,17 @@ export class ScheduledTaskService implements OnModuleInit {
       }
       await this.resumeOrphanedTasks();
 
+      // 建一条「分组任务」把这次运行的 N 条子任务串起来。
+      //
+      // 之前是 N 条平级任务，任务列表里看不出它们属于同一件事 ——
+      // 一晚上就攒 72 条「增量更新」，真正想找的那次重建被埋掉。
+      //
+      // 分组任务自己不跑数据，只靠子任务的状态聚合（见 TaskService.refreshParent）。
+      const groupId = await this.taskService.createGroupTask(
+        'daily_incremental_batch',
+        { params: { userCount: users.length, trigger: 'scheduled' } },
+      );
+
       let successCount = 0;
       let skipCount = 0;
       let failCount = 0;
@@ -945,7 +956,10 @@ export class ScheduledTaskService implements OnModuleInit {
           // async 装饰器：拿到的是 taskId，任务在后台跑
           const ret = (await (
             this.pubgDeathNoteService as any
-          ).incrementalUpdate(userId, prefetched.get(userId))) as {
+          ).incrementalUpdate(userId, {
+            prefetchedMatchIds: prefetched.get(userId),
+            parentId: groupId,
+          })) as {
             taskId?: string;
           };
           const taskId = ret?.taskId;

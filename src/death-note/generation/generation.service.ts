@@ -271,6 +271,9 @@ export class DeathNoteGeneratorService {
   @ExecutableTask({
     type: 'death_note_incremental_update',
     getUserId: (args) => args[0] as string,
+    // 批量场景（每日增量）会传 { parentId }，把自己挂到分组任务下面
+    getParentId: (args) =>
+      (args[1] as { parentId?: string } | undefined)?.parentId,
     async: true,
     buildResult: (result) => ({
       success: true,
@@ -294,7 +297,7 @@ export class DeathNoteGeneratorService {
    */
   async incrementalUpdate(
     userId: string,
-    prefetchedMatchIds?: string[],
+    opts?: { prefetchedMatchIds?: string[]; parentId?: string },
   ): Promise<DeathNoteGenerationResult> {
     // 步骤 1：检查用户是否已生成死亡笔记
     const generation = await this.generationService.findByUserId(userId);
@@ -306,7 +309,7 @@ export class DeathNoteGeneratorService {
 
     // 步骤 2：获取 API 最新比赛列表（优先用调用方预取的）
     const matchIds =
-      prefetchedMatchIds ??
+      opts?.prefetchedMatchIds ??
       (await this.matchService.getUserMatchHistory(userId));
 
     // 步骤 3：过滤出未处理的新比赛
