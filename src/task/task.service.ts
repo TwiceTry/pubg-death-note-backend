@@ -842,11 +842,15 @@ export class TaskService {
     ]);
 
     // 各状态的条数（给页签上的数字用）。
-    // 必须和列表用同一个 where —— 否则页签显示「失败 1363」点进去只有几条，
-    // 因为大部分失败记录是子任务。
+    // 必须和列表用**同一个 where** —— 否则页签显示「失败 1363」点进去只有几条。
+    //
+    // 只去掉 status 条件（否则每个页签的数字都等于当前筛选结果），
+    // 保留 parentId / type：数字要反映「当前类型下的各状态分布」。
+    const countWhere: any = { ...where };
+    delete countWhere.status;
     const grouped = await this.prisma.task.groupBy({
       by: ['status'],
-      where: topLevelOnly ? { parentId: null } : undefined,
+      where: countWhere,
       _count: { _all: true },
     });
     const counts: Record<string, number> = {};

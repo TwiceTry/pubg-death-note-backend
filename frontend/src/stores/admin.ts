@@ -15,11 +15,16 @@ export const useAdminStore = defineStore('admin', () => {
   /** 各状态的条数，供页签显示数字 */
   const taskCounts = ref<Record<string, number>>({})
 
-  async function loadTasks(page = 1, limit = 30, status = 'all') {
+  async function loadTasks(
+    page = 1,
+    limit = 30,
+    status = 'all',
+    types?: string[],
+  ) {
     loading.value = true
     error.value = ''
     try {
-      const data = await fetchTaskList(page, limit, status)
+      const data = await fetchTaskList(page, limit, status, types)
       if (data.success) {
         tasks.value = data.items
         taskTotal.value = data.total

@@ -668,9 +668,12 @@ export async function fetchTaskList(
   page = 1,
   limit = 20,
   status = 'all',
+  /** 逗号分隔会拼成 `type=a,b`；空数组/undefined 表示不筛 */
+  types?: string[],
 ): Promise<TaskListResponse & { counts?: Record<string, number> }> {
   const qs = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (status && status !== 'all') qs.set('status', status)
+  if (types?.length) qs.set('type', types.join(','))
   const res = await apiFetch(`/tasks/list?${qs.toString()}`)
   return pick(await res.json())
 }

@@ -13,6 +13,13 @@
     </AdPageHead>
 
     <div class="toolbar">
+      <!-- 类型筛选：sync_local_matches 每次扫目录一条，371 条会把管线淹掉 -->
+      <AdFilterTabs
+        :model-value="q.type"
+        :items="typeFilters"
+        @update:model-value="setType"
+      />
+      <span class="toolbar__divider" aria-hidden="true" />
       <!-- 状态筛选：历史失败会淹掉正常任务，所以需要快筛 + 计数 -->
       <AdFilterTabs
         :model-value="q.status"
@@ -240,7 +247,41 @@ const tasks = useTasksStore();
  * 排查问题时说「我在看失败任务」对方能直接打开同一个视图；
  * 刷新也不会跳回「全部」。
  */
-const q = useQueryFilters({ status: 'all' });
+const q = useQueryFilters({ status: 'all', type: 'all' });
+
+/**
+ * 类型分组。
+ *
+ * 关掉「已删接口」那些类型之后，剩下的现役类型按语义归三组 ——
+ * `death_note_*` 有 4 个子类型，对用户来说都是「死亡笔记」，不该拆开。
+ *
+ * **为什么需要它**：`sync_local_matches` 每扫一次目录就一条，实测 371 条，
+ * 把 20 条解析管线淹得看不见。
+ */
+const TYPE_GROUPS: Record<string, string[]> = {
+  pipeline: ['pipeline_analyze'],
+  deathnote: [
+    'daily_incremental_batch',
+    'death_note_generate',
+    'death_note_force_generate',
+    'death_note_incremental_update',
+    'death_note_resume',
+  ],
+  sync: ['sync_local_matches', 'nickname_refresh'],
+};
+
+const typeFilters = [
+  { key: 'all', label: '全部' },
+  { key: 'pipeline', label: '管线' },
+  { key: 'deathnote', label: '死亡笔记' },
+  { key: 'sync', label: '同步' },
+];
+
+/** 当前类型筛选对应的 type 数组（`all` → undefined，不传参） */
+function activeTypes(): string[] | undefined {
+  const g = q.type;
+  return g === 'all' ? undefined : TYPE_GROUPS[g];
+}
 const counts = ref<Record<string, number>>({});
 let lastStatus = q.status;
 
@@ -262,7 +303,17 @@ const tabs = computed(() =>
 
 function setStatus(k: string) {
   q.status = k;
-  store.loadTasks(1, 30, k).then(() => {
+  store.loadTasks(1, 30, k, activeTypes()).then(() => {
+    counts.value = store.taskCounts;
+  });
+}
+
+function setType(k: string) {
+  q.type = k;
+  // 切类型时把状态重置回「全部」—— 否则会出现「管线 + 失败」筛出 0 条，
+  // 用户以为没有管线任务
+  q.status = 'all';
+  store.loadTasks(1, 30, 'all', activeTypes()).then(() => {
     counts.value = store.taskCounts;
   });
 }
@@ -504,11 +555,11 @@ function localizeMessage(msg: string): string {
 }
 
 function changePage(delta: number) {
-  store.loadTasks(store.taskPage + delta, 30, q.status);
+  store.loadTasks(store.taskPage + delta, 30, q.status, activeTypes());
 }
 
 function refresh() {
-  store.loadTasks(store.taskPage, 30, q.status);
+  store.loadTasks(store.taskPage, 30, q.status, activeTypes());
 }
 
 // 有运行中的任务时自动刷新，否则进度条是静止的
@@ -526,7 +577,7 @@ watch(
     }
     if (v) {
       timer = setInterval(() => {
-        store.loadTasks(store.taskPage, 30, q.status);
+        store.loadTasks(store.taskPage, 30, q.status, activeTypes());
         // 调度器状态跟着一起刷（排队数会变）
         loadScheduler();
       }, 5000);
@@ -536,7 +587,7 @@ watch(
 );
 
 onMounted(() => {
-  store.loadTasks(1, 30, q.status).then(() => {
+  store.loadTasks(1, 30, q.status, activeTypes()).then(() => {
     counts.value = store.taskCounts;
   });
 });
@@ -547,7 +598,7 @@ watch(
   (v) => {
     if (v === lastStatus) return;
     lastStatus = v;
-    store.loadTasks(1, 30, v).then(() => {
+    store.loadTasks(1, 30, v, activeTypes()).then(() => {
       counts.value = store.taskCounts;
     });
   },
@@ -683,6 +734,13 @@ onUnmounted(() => {
 }
 .dot.pending {
   background: var(--warn);
+}
+
+.toolbar__divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--s-2);
+  background: var(--hairline);
 }
 
 .name__params {

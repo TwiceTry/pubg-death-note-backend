@@ -462,16 +462,24 @@ export class TaskController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('status') status?: string,
+    /** 逗号分隔的任务类型，如 `pipeline_analyze` 或 `death_note_generate,death_note_resume` */
+    @Query('type') type?: string,
   ): Promise<Record<string, any>> {
     const pageNum = Math.max(Number(page) || 1, 1);
     // 夹紧上限：原来 limit 直接透传，?limit=99999 会把整张表拉出来。
     // nicknames 有 Math.min(...,200)、analysis/jobs 有 Math.min(...,100)，
     // 只有这里漏了。
     const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const types = type
+      ? type
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : undefined;
     const result = await this.taskService.getAllTasks(
       pageNum,
       pageSize,
-      undefined,
+      types,
       status,
     );
 
