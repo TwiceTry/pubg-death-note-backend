@@ -27,7 +27,7 @@
             <th style="width: 108px">上次执行</th>
             <th style="width: 108px">下次执行</th>
             <th style="width: 96px">状态</th>
-            <th style="text-align: right; width: 200px">操作</th>
+            <th style="text-align: right; width: 176px">操作</th>
           </tr>
         </template>
 
@@ -184,16 +184,29 @@
                 <AdTag v-if="c.running" tone="live" dot>运行中</AdTag>
               </div>
             </td>
-            <td class="ops">
-              <AdButton size="sm" variant="ghost" @click="toggleEdit(c)">
-                {{ editing === c.type ? '收起' : '配置' }}
-              </AdButton>
-              <AdButton size="sm" :disabled="c.running" @click="runNow(c)"
-                >执行</AdButton
-              >
-              <AdButton size="sm" variant="ghost" @click="toggleEnabled(c)">
-                {{ c.enabled ? '停用' : '启用' }}
-              </AdButton>
+            <!--
+              ⚠️ flex 必须加在内部 div 上，不能直接加在 <td> 上。
+              td 一旦 display:flex 就不再是 table-cell：高度脱离行高、
+              border-bottom 位置也跟着偏 —— 表现是「分隔线到操作列就断了，
+              按钮比别的列矮一截」。
+            -->
+            <td>
+              <div class="ops">
+                <AdButton size="sm" @click="toggleEdit(c)">
+                  {{ editing === c.id ? '收起' : '配置' }}
+                </AdButton>
+                <AdButton
+                  size="sm"
+                  variant="primary"
+                  :disabled="c.running"
+                  @click="runNow(c)"
+                >
+                  执行
+                </AdButton>
+                <AdButton size="sm" @click="toggleEnabled(c)">
+                  {{ c.enabled ? '停用' : '启用' }}
+                </AdButton>
+              </div>
             </td>
           </tr>
 
