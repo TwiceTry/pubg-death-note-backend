@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpException,
   HttpStatus,
@@ -36,54 +37,114 @@ export class ScheduledTaskController {
     return this.scheduled.listConfigs();
   }
 
-  /** 更新 cron / 启停 / 执行范围 */
-  @Put('tasks/:type')
-  async update(
-    @Param('type') type: string,
+  /**
+   * 新建一条定时任务。
+   *
+   * **同一 type 可以建多条** —— 差异在作用范围和 cron：
+   *   { type:'daily_incremental', scopeCategory:'death_note',    cron:'0 * * * *' }   每小时
+   *   { type:'daily_incremental', scopeCategory:'sniper_leveled', cron:'0 *&#47;6 * * *' }   每 6 小时
+   */
+  @Post('tasks')
+  async create(
     @Body()
     body: {
-      cron?: string;
+      type: string;
+      cron: string;
+      name?: string;
       enabled?: boolean;
-      scopeType?: 'all' | 'category' | 'selected';
+      scopeType?: 'all' | 'category';
       scopeCategory?: string;
-      scopeUsers?: string[];
     },
   ) {
     try {
-      const cfg = await this.scheduled.updateConfig(type, body);
+      const cfg = await this.scheduled.createConfig(body);
       return { success: true, config: cfg };
     } catch (e) {
-      throw new HttpException(
-        {
-          success: false,
-          error: 'INVALID_CONFIG',
-          code: 'INVALID_CONFIG',
-          message: (e as Error)?.message ?? String(e),
-          detail: { type },
-        },
-        HttpStatus.BAD_REQUEST,
-      );
+      throw this.badConfig(e, { type: body.type });
     }
   }
 
-  /** 立即执行一次（不等待完成） */
-  @Post('tasks/:type/run')
-  async run(@Param('type') type: string) {
-    const r = await this.scheduled.runNow(type);
+  /** 更新名称 / 类型 / cron / 启停 / 执行范围 */
+  @Put('tasks/:id')
+  async update(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      name?: string | null;
+      type?: string;
+      cron?: string;
+      enabled?: boolean;
+      scopeType?: 'all' | 'category';
+      scopeCategory?: string | null;
+    },
+  ) {
+    try {
+      const cfg = await this.scheduled.updateConfig(id, body);
+      return { success: true, config: cfg };
+    } catch (e) {
+      throw this.badConfig(e, { id });
+    }
+  }
+
+  /** 删除一条定时任务（连带停掉它的 cron） */
+  @Delete('tasks/:id')
+  async remove(@Param('id') id: string) {
+    try {
+      const cfg = await this.scheduled.deleteConfig(id);
+      return { success: true, deleted: cfg.id };
+    } catch (e) {
+      throw this.badConfig(e, { id });
+    }
+  }
+
+  /** 立即执行一次（不等待完成）。`:id` 也接受旧的 type（兼容外部 cron 脚本） */
+  @Post('tasks/:id/run')
+  async run(@Param('id') id: string) {
+    const r = await this.scheduled.runNow(id);
     if (!r.started) {
+      const reason = (r as { reason?: string }).reason ?? 'unknown';
+      if (reason === 'unknown-config') {
+        throw new HttpException(
+          {
+            success: false,
+            error: 'CONFIG_NOT_FOUND',
+            code: 'CONFIG_NOT_FOUND',
+            message: `找不到定时任务配置：${id}`,
+            detail: { id },
+          },
+          HttpStatus.NOT_FOUND,
+        );
+      }
       // 「已有任务在跑」不是失败，是冲突：前端据此提示"等它跑完"而不是"出错了"
       throw new HttpException(
         {
           success: false,
           error: 'TASK_RUNNING',
           code: 'TASK_RUNNING',
-          message: `未启动：${(r as any).reason ?? '已有同名任务在运行'}`,
-          detail: { type },
+          message:
+            reason === 'already-running'
+              ? '已有同名任务在运行，等它跑完再试'
+              : `未启动：${reason}`,
+          detail: { id },
         },
         HttpStatus.CONFLICT,
       );
     }
     return { success: true, message: '已开始执行' };
+  }
+
+  /** 配置校验失败 → 400，带上原始原因 */
+  private badConfig(e: unknown, detail: Record<string, unknown>) {
+    return new HttpException(
+      {
+        success: false,
+        error: 'INVALID_CONFIG',
+        code: 'INVALID_CONFIG',
+        message: (e as Error)?.message ?? String(e),
+        detail,
+      },
+      HttpStatus.BAD_REQUEST,
+    );
   }
 
   /** 兼容旧入口（外部 cron 调用） */

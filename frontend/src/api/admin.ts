@@ -465,17 +465,28 @@ export async function fetchNicknameHistory(
 // ==================== 定时任务 ====================
 
 export interface ScheduledTaskConfig {
+  /** 主键。同一 type 可以有多条配置，靠它区分 */
+  id: string
   type: string
+  /** 自定义名称，为空时界面显示「类型 + 作用范围」 */
+  name?: string | null
   cron: string
   enabled: boolean
-  scopeType: 'all' | 'category' | 'selected'
+  /**
+   * 作用范围 —— **整体定义，不是名单**。
+   *   all       当前全部目标
+   *   category  当前属于 scopeCategory 的人
+   * 两者都是每次执行时现查的，玩家增删自动适配。
+   */
+  scopeType: 'all' | 'category'
   /** 玩家类别：death_note | sniper_leveled | roster_all */
   scopeCategory?: string | null
-  scopeUsers: string[]
   lastRun: string | null
   /** 后端现算：停用或非法 cron 时为 null */
   nextRun: string | null
   running: boolean
+  /** 这次实际会覆盖多少人（后端现算） */
+  scopeCount: number
 }
 
 export interface ScheduledUser {
@@ -494,14 +505,14 @@ const SCHEDULED_BASE = '/api/v1/admin/scheduled'
  * `/api/v1/pubg/api/v1/admin/scheduled/tasks`（404）。
  */
 async function scheduledFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const res = await baseFetch(`${SCHEDULED_BASE}${url}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-token': adminToken,
-      ...options.headers,
-    },
-  })
+  // 和 apiFetch 同样的原因用 Headers 实例：对象字面量合并时
+  // 'Content-Type' 和 'content-type' 是两个不同的键，会拼成
+  // `application/json, application/json`，body-parser 认不出。
+  const headers = new Headers(options.headers)
+  if (!headers.has('content-type')) headers.set('content-type', 'application/json')
+  if (adminToken) headers.set('x-admin-token', adminToken)
+
+  const res = await baseFetch(`${SCHEDULED_BASE}${url}`, { ...options, headers })
   if (res.status === 401) {
     throw new ApiError('鉴权失败，请检查 Admin Token', { status: 401, code: 'UNAUTHORIZED' })
   }
@@ -525,27 +536,57 @@ export async function fetchScheduledTasks(): Promise<{
   return pick(await res.json())
 }
 
+export interface ScheduledTaskInput {
+  type: string
+  cron: string
+  name?: string
+  enabled?: boolean
+  scopeType?: 'all' | 'category'
+  scopeCategory?: string | null
+}
+
+/** 新建一条定时任务（同一 type 可多条，靠作用范围和 cron 区分） */
+export async function createScheduledTask(
+  input: ScheduledTaskInput,
+): Promise<{ success: boolean; config: ScheduledTaskConfig }> {
+  const res = await scheduledFetch('/tasks', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return pick(await res.json())
+}
+
 export async function updateScheduledTask(
-  type: string,
+  id: string,
   patch: {
+    name?: string | null
+    type?: string
     cron?: string
     enabled?: boolean
-    scopeType?: 'all' | 'category' | 'selected'
-    scopeCategory?: string
-    scopeUsers?: string[]
+    scopeType?: 'all' | 'category'
+    scopeCategory?: string | null
   },
-): Promise<{ success: boolean; message?: string }> {
-  const res = await scheduledFetch(`/tasks/${encodeURIComponent(type)}`, {
+): Promise<{ success: boolean; config: ScheduledTaskConfig }> {
+  const res = await scheduledFetch(`/tasks/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(patch),
   })
   return pick(await res.json())
 }
 
+export async function deleteScheduledTask(
+  id: string,
+): Promise<{ success: boolean; deleted: string }> {
+  const res = await scheduledFetch(`/tasks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+  return pick(await res.json())
+}
+
 export async function runScheduledTask(
-  type: string,
+  id: string,
 ): Promise<{ success: boolean; message: string }> {
-  const res = await scheduledFetch(`/tasks/${encodeURIComponent(type)}/run`, {
+  const res = await scheduledFetch(`/tasks/${encodeURIComponent(id)}/run`, {
     method: 'POST',
   })
   return pick(await res.json())

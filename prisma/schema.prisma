@@ -160,16 +160,38 @@ model DeathNoteProgress {
 
 // 定时任务配置表
 model ScheduledTaskConfig {
-  id            String    @id
-  type          String    @unique // daily_incremental | nickname_refresh
+  id            String    @id @default(cuid())
+
+  /// 任务类型。**不再 unique** —— 同一类型可以配多条，区别在作用范围。
+  ///
+  /// 典型用法：
+  ///   daily_incremental + category=death_note   每小时跑已生成笔记的玩家
+  ///   daily_incremental + category=sniper_leveled  每 6 小时跑可疑玩家
+  ///
+  /// 历史数据 id 恰好等于 type（`daily_incremental` / `nickname_refresh`），
+  /// 新建的用 cuid。
+  type          String
+
+  /// 自定义名称。为空时前端显示「类型 + 作用范围」的自动描述。
+  name          String?
+
   cron          String // cron 表达式
   enabled       Boolean   @default(true)
-  /// all = 全部；category = 按 scopeCategory 的玩家类别；selected = 只跑 scopeUsers
+
+  /// 作用范围（**整体定义，不是具体用户名单**）
+  ///
+  ///   all       全部（运行时查当前所有目标）
+  ///   category  按 scopeCategory 的动态集合
+  ///
+  /// 刻意**不支持「固定用户名单」**：那种配置在玩家新增/移除后就不对了，
+  /// 而且和「按类别」表达的是同一种意图，只是前者会腐化。
   scopeType     String    @default("all")
+
   /// 玩家类别：death_note（已生成笔记）| sniper_leveled（有档位嫌疑人）| roster_all（全部账号）
+  ///
+  /// 这些类别的成员是**每次执行时现查**的 —— 新增的玩家自动纳入，
+  /// 被移除的自动排除。
   scopeCategory String?
-  /// JSON 数组，元素是 PUBG userId（account.xxx）
-  scopeUsers    String?
   lastRun       DateTime?
   /// 注意：这里**没有** nextRun 字段。
   /// 「下次执行时间」是 (cron, enabled, now) 的纯函数，落库必然过期 ——
