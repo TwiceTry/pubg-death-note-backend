@@ -204,7 +204,7 @@ export class MatchIngestService {
   async finalizeMatchProcessing(
     matchId: string,
     matchData: MatchDataResult,
-    opts?: { only?: string[]; skip?: string[] },
+    opts?: { only?: string[]; skip?: string[]; markAnalyzed?: boolean },
   ): Promise<void> {
     const events = matchData.telemetryEvents;
 
@@ -231,7 +231,11 @@ export class MatchIngestService {
     //
     // 只跑 kills（比如「只重算击杀事件」）不该标记 —— 分析其实没跑，
     // 标了之后管理端的「已解析 / 未解析」筛选就失真了。
-    if (!opts?.only && !opts?.skip) {
+    //
+    // 默认按「有没有传 only/skip」判断。但「跑这个玩家启用的全部插件」
+    // 也是完整执行 —— 那时 only 有值，却不该被当成「只跑了一部分」。
+    // 所以允许调用方用 `markAnalyzed: true` 显式覆盖。
+    if (opts?.markAnalyzed ?? (!opts?.only && !opts?.skip)) {
       await this.markAnalyzed(matchId, matchData);
     }
 

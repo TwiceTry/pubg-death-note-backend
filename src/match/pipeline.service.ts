@@ -11,6 +11,7 @@ import { TaskService } from '../task/task.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { MatchIngestService } from './match-ingest.service';
 import { SnipingService } from '../sniping/sniping.service';
+import { StagePrefService } from '../analysis/stage-pref.service';
 
 /**
  * 管线任务的范围。三选一，决定了「跑哪些场次」。
@@ -116,7 +117,54 @@ export class PipelineService {
     private readonly taskService: TaskService,
     private readonly ingest: MatchIngestService,
     private readonly sniping: SnipingService,
+    // 「这个玩家启用了哪些插件」—— 没显式传 stages 时按它决定
+    private readonly stagePref: StagePrefService,
   ) {}
+
+  /**
+   * 这次执行**真正**要跑的 stage，以及跑完算不算「完整分析」。
+   *
+   * ## 两条路径
+   *
+   * - **显式传了 `stages`**（管理端点「只跑击杀」之类）→ 原样用，
+   *   并且**不标记已解析** —— 那确实不是一次完整分析。
+   * - **没传** → 按作用域解析：`scope: 'user'` 用那个玩家关掉插件后的集合，
+   *   其余用全局默认。这时对**那个玩家**来说就是完整执行，所以标记已解析。
+   *
+   * 不解析会出现：玩家关掉了 sniping，但每小时的任务还在跑它 ——
+   * 白烧 CPU，而且 `analyzedAt` 也不准。
+   */
+  private async resolveStages(params: PipelineParams): Promise<{
+    stages: string[];
+    markAnalyzed: boolean;
+  }> {
+    if (params.stages?.length) {
+      return { stages: params.stages, markAnalyzed: false };
+    }
+
+    const userId = await this.resolveOwnerUserId(params);
+    const stages = await this.stagePref.resolveFor(userId);
+    // 有 skip 说明用户只要了一部分，不算完整执行
+    return { stages, markAnalyzed: !params.skip?.length };
+  }
+
+  /** `scope: 'user'` 时，这个 target 对应的 userId（查插件开关用） */
+  private async resolveOwnerUserId(
+    params: PipelineParams,
+  ): Promise<string | undefined> {
+    if (params.scope !== 'user') return undefined;
+    if (!params.targetId && !params.nickname) return undefined;
+
+    const t = await this.prisma.client.sniperTarget
+      .findFirst({
+        where: params.targetId
+          ? { id: params.targetId }
+          : { nickname: params.nickname! },
+        select: { userId: true },
+      })
+      .catch(() => null);
+    return t?.userId ?? undefined;
+  }
 
   /** 当前注册了哪些 stage（供前端渲染多选框） */
   stages(): Array<{
@@ -334,6 +382,8 @@ export class PipelineService {
   }> {
     const taskId = getCurrentTaskContext()?.taskId ?? 'no-task';
     const rebuild = params.rebuild ?? 'none';
+    const { stages: effectiveStages, markAnalyzed } =
+      await this.resolveStages(params);
 
     // 把参数落到 Task.params —— 任务详情页能看到「这次到底跑了什么」
     if (taskId !== 'no-task') {
@@ -383,8 +433,10 @@ export class PipelineService {
 
     // 只有「跑分析 + 不重建」时才值得做跳过快筛。
     // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
+    // 只有真会跑 sniping 才需要「都分析过了吗」的快筛 ——
+    // 只跑 kills 时跳过反而会让击杀不更新。
     const canFastSkip =
-      this.wantsSniping(params) && (params.rebuild ?? 'none') === 'none';
+      effectiveStages.includes('sniping') && rebuild === 'none';
 
     await this.taskRunner.drain(taskId, async (item) => {
       try {
@@ -398,8 +450,9 @@ export class PipelineService {
         const data = await this.ingest.getMatchOriginalData(item.key);
         if (data.telemetryEvents?.length) {
           await this.ingest.finalizeMatchProcessing(item.key, data, {
-            only: params.stages,
+            only: effectiveStages.length ? effectiveStages : undefined,
             skip: params.skip,
+            markAnalyzed,
           });
         }
         processed++;
@@ -447,18 +500,6 @@ export class PipelineService {
       skippedMatches: skipped,
       failedMatches: failed,
     };
-  }
-
-  /**
-   * 这次请求会不会跑 sniping 阶段？
-   *
-   * 只有跑分析时才需要「都分析过了吗」的快筛 —— 只跑 `kills` 时
-   * `isMatchIngested` 根本不参与，跳过了反而会让击杀不更新。
-   */
-  private wantsSniping(params: PipelineParams): boolean {
-    if (params.stages?.length) return params.stages.includes('sniping');
-    if (params.skip?.length) return !params.skip.includes('sniping');
-    return true; // 未指定 = 全部阶段
   }
 
   /**

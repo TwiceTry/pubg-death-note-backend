@@ -337,7 +337,6 @@ import {
   fetchPlayerMatches,
   fetchPlayerSuspects,
   fetchPipelinePreview,
-  fetchPipelineStages,
   runPipeline,
   type PlayerMatchRow,
   type PipelineParams,
@@ -642,6 +641,9 @@ async function reload() {
     if (seq !== reqSeq) return;
     if (d.success) {
       rows.value = d.items;
+      // 列头跟着**这个玩家**的插件开关走（关掉 sniping 的人少一列）。
+      // 后端在同一个响应里给，不用再查一次 —— 也避免「列表已加载但列还是旧的」。
+      pipelineStages.value = d.stages ?? [];
       if (d.counts) counts.value = d.counts;
       if ((d as any).facets) facets.value = (d as any).facets;
       totalPages.value = d.totalPages;
@@ -765,14 +767,7 @@ onMounted(async () => {
   await reload();
   // 嫌疑人与对局列表无关（不同接口），并行加载不阻塞表格
   void loadSuspects();
-  // stage 列表决定「分析」有几列；拿不到时表格退化成没有分析列，不影响其他内容
-  void fetchPipelineStages()
-    .then((d) => {
-      pipelineStages.value = d.stages ?? [];
-    })
-    .catch(() => {
-      pipelineStages.value = [];
-    });
+  // 列头随 reload 一起回来（见 reload 里的 pipelineStages 赋值）
 });
 watch(
   () => route.params.nickname,

@@ -15,6 +15,7 @@ import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { PipelineService } from '../match/pipeline.service';
+import { StagePrefService } from '../analysis/stage-pref.service';
 import { TaskService } from '../task/task.service';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
@@ -43,6 +44,8 @@ export class TaskDataController {
     private readonly scheduler: TaskScheduler,
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
+    // 插件开关：玩家详情页要知道「这个玩家启用了哪些列」
+    private readonly stagePref: StagePrefService,
   ) {}
 
   /**
@@ -389,6 +392,9 @@ export class TaskDataController {
       hasSnipingTarget: !!target,
       isGenerated: !!gen?.isGenerated,
       counts: counts || {},
+      // 这个玩家启用的插件（全局默认 − 他关掉的）。
+      // 前端据此渲染「分析」列 —— 关掉 sniping 的人就少一列。
+      stages: await this.stagePref.resolveWithMeta(user.id),
     });
   }
 

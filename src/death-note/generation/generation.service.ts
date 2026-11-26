@@ -297,7 +297,15 @@ export class DeathNoteGeneratorService {
    */
   async incrementalUpdate(
     userId: string,
-    opts?: { prefetchedMatchIds?: string[]; parentId?: string },
+    opts?: {
+      prefetchedMatchIds?: string[];
+      parentId?: string;
+      /**
+       * 这个玩家启用的 stage（见 `StagePrefService.resolveFor`）。
+       * 不传 = 跑全部注册的插件（管理端单用户手动触发走这条）。
+       */
+      stages?: string[];
+    },
   ): Promise<DeathNoteGenerationResult> {
     // 步骤 1：检查用户是否已生成死亡笔记
     const generation = await this.generationService.findByUserId(userId);
@@ -326,6 +334,11 @@ export class DeathNoteGeneratorService {
     const { processedCount } = await this.processMatchesWithRetry(
       userId,
       matchesToProcess,
+      false,
+      undefined,
+      undefined,
+      [],
+      opts?.stages,
     );
 
     // 步骤 6-8：完成生成、清理进度、清除缓存
@@ -595,6 +608,8 @@ export class DeathNoteGeneratorService {
     initialProcessedIds?: Set<string>,
     initialProcessedCount?: number,
     initialFailedMatches: FailedMatch[] = [],
+    /** 这个玩家实际要跑的 stage（不传 = 全部）；见 StagePrefService */
+    stages?: string[],
   ): Promise<{ processedCount: number }> {
     const failedMatches: FailedMatch[] = [...initialFailedMatches];
 
@@ -606,6 +621,7 @@ export class DeathNoteGeneratorService {
       initialProcessedIds,
       initialProcessedCount,
       forceReparse,
+      stages,
     );
 
     // 重试失败的比赛
@@ -613,7 +629,7 @@ export class DeathNoteGeneratorService {
 
     if (failedMatches.length > 0) {
       this.logger.log(`Retrying ${failedMatches.length} failed matches...`);
-      await this.retryFailedMatches(userId, failedMatches);
+      await this.retryFailedMatches(userId, failedMatches, stages);
     }
 
     // 计算成功处理数量
@@ -671,6 +687,7 @@ export class DeathNoteGeneratorService {
     initialProcessedIds?: Set<string>,
     initialProcessedCount?: number,
     forceReparse = false,
+    stages?: string[],
   ): Promise<void> {
     const context = getCurrentTaskContext();
     const taskId = context?.taskId;
@@ -697,7 +714,7 @@ export class DeathNoteGeneratorService {
       queueOwner,
       async (item) => {
         try {
-          await this.processSingleMatch(userId, item.key, forceReparse);
+          await this.processSingleMatch(userId, item.key, forceReparse, stages);
           processedIds.add(item.key);
 
           sinceBatch++;
@@ -786,6 +803,7 @@ export class DeathNoteGeneratorService {
     userId: string,
     matchId: string,
     forceReparse = false,
+    stages?: string[],
   ): Promise<void> {
     const matchExists = await this.matchService.existsInDatabase(matchId);
     let matchData: MatchDataResult;
@@ -822,7 +840,14 @@ export class DeathNoteGeneratorService {
     );
 
     // 统一收尾：击杀先落库，再跑分析（顺序由 finalizeMatchProcessing 保证）
-    await this.matchService.finalizeMatchProcessing(matchId, matchData);
+    //
+    // 传了 `stages` 就是「这个玩家启用的全部插件」—— 对**这个玩家**而言
+    // 这就是完整执行，所以要 markAnalyzed（否则「已解析」筛选会失真）。
+    await this.matchService.finalizeMatchProcessing(
+      matchId,
+      matchData,
+      stages?.length ? { only: stages, markAnalyzed: true } : undefined,
+    );
   }
 
   /**
@@ -831,6 +856,7 @@ export class DeathNoteGeneratorService {
   private async retryFailedMatches(
     userId: string,
     failedMatches: FailedMatch[],
+    stages?: string[],
   ): Promise<void> {
     const matchesToRetry = failedMatches.filter(
       (m) => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT,
@@ -851,7 +877,12 @@ export class DeathNoteGeneratorService {
 
       try {
         this.logger.log(`Retrying match ${failedMatch.matchId}...`);
-        await this.processSingleMatch(userId, failedMatch.matchId, true);
+        await this.processSingleMatch(
+          userId,
+          failedMatch.matchId,
+          true,
+          stages,
+        );
         this.logger.log(`Successfully retried match ${failedMatch.matchId}`);
       } catch (error) {
         if (isTaskCancelled(error)) throw error;

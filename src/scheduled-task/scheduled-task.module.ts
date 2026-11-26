@@ -5,6 +5,7 @@ import { DeathNoteGenerationModule } from '../death-note/generation/generation.m
 import { ApiClientModule } from '../api-client/api-client.module';
 import { TaskModule } from '../task/task.module';
 import { MatchModule } from '../match/match.module';
+import { AnalysisModule } from '../analysis/analysis.module';
 
 @Module({
   imports: [
@@ -14,6 +15,8 @@ import { MatchModule } from '../match/match.module';
     // 批量取对局列表（getPlayersMatchesBatch）—— `ScheduledTaskService`
     // 在跑每日增量前先一次性把所有 target 的对局列表拉回来
     MatchModule,
+    // 插件开关（StagePrefService）：每个玩家跑哪些 stage
+    AnalysisModule,
   ],
   controllers: [ScheduledTaskController],
   providers: [ScheduledTaskService],

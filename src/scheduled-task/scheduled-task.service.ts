@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TaskService } from '../task/task.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { MatchService } from '../match/match.service';
+import { StagePrefService } from '../analysis/stage-pref.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -57,6 +58,8 @@ export class ScheduledTaskService implements OnModuleInit {
     private logger: DualOutputLoggerService,
     private pubgApi: PubgApiService,
     private matchService: MatchService,
+    // 每个玩家启用的插件不同（全局默认 − 他自己关掉的），跑之前现查
+    private stagePref: StagePrefService,
   ) {}
 
   async onModuleInit() {
@@ -1180,11 +1183,16 @@ export class ScheduledTaskService implements OnModuleInit {
           }
 
           // async 装饰器：拿到的是 taskId，任务在后台跑
+          // 这个玩家实际要跑的插件（全局默认 − 他关掉的）。
+          // 查库两次（全局 + 玩家），但一天只跑几十次，不值得缓存。
+          const stages = await this.stagePref.resolveFor(userId);
+
           const ret = (await (
             this.pubgDeathNoteService as any
           ).incrementalUpdate(userId, {
             prefetchedMatchIds: prefetched.get(userId),
             parentId: groupId,
+            stages,
           })) as {
             taskId?: string;
           };

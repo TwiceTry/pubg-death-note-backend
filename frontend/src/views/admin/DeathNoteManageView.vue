@@ -6,7 +6,11 @@
       :sub="`共 ${store.deathNoteRecords.length} 个玩家 · 已生成 ${statusFilters[1].count} · 未生成 ${statusFilters[2].count}`"
     >
       <template #actions>
-        <AdButton size="sm" :disabled="store.loading" @click="store.loadDeathNoteRecords()">
+        <AdButton
+          size="sm"
+          :disabled="store.loading"
+          @click="store.loadDeathNoteRecords()"
+        >
           刷新
         </AdButton>
       </template>
@@ -22,13 +26,22 @@
     <!-- 新建：一个输入框 + 一个按钮，不需要标题（动作自明） -->
     <AdCard eyebrow="New" title="新建玩家">
       <div class="new-row">
-        <input v-model="nickname" placeholder="输入 PUBG 昵称" @keyup.enter="doInit" />
-        <AdButton variant="primary" :disabled="!nickname.trim() || running" @click="doInit">
+        <input
+          v-model="nickname"
+          placeholder="输入 PUBG 昵称"
+          @keyup.enter="doInit"
+        />
+        <AdButton
+          variant="primary"
+          :disabled="!nickname.trim() || running"
+          @click="doInit"
+        >
           {{ running ? '处理中…' : '新建' }}
         </AdButton>
       </div>
       <p class="ad-hint new-hint">
-        新建只建档，不调用 PUBG API。数据用行内「同步」从本地文件入库，用「增量」从 API 补齐。
+        新建只建档，不调用 PUBG
+        API。数据用行内「同步」从本地文件入库，用「增量」从 API 补齐。
       </p>
     </AdCard>
 
@@ -50,7 +63,8 @@
         <AdFilterTabs v-model="q.status" :items="statusFilters" />
         <span class="ad-toolbar__spacer" />
         <span class="ad-hint">
-          显示 {{ filteredRecords.length }} / {{ store.deathNoteRecords.length }}
+          显示 {{ filteredRecords.length }} /
+          {{ store.deathNoteRecords.length }}
         </span>
       </div>
 
@@ -82,7 +96,8 @@
             <th class="op-th" style="text-align: right">操作</th>
           </tr>
         </template>
-          <tr v-for="record in filteredRecords" :key="record.nickname">
+        <template v-for="record in filteredRecords" :key="record.nickname">
+          <tr>
             <td class="cb-td">
               <input
                 v-model="selected"
@@ -93,7 +108,10 @@
             </td>
             <td>
               <router-link
-                :to="{ name: 'admin-player-detail', params: { nickname: record.nickname } }"
+                :to="{
+                  name: 'admin-player-detail',
+                  params: { nickname: record.nickname },
+                }"
                 class="nickname"
               >
                 {{ record.nickname }}
@@ -114,7 +132,11 @@
             </td>
             <td class="dim">{{ formatTaskType(record.latestTaskType) }}</td>
             <td>
-              <AdProgress :percent="record.latestTaskProgress" :height="4" class="row-progress" />
+              <AdProgress
+                :percent="record.latestTaskProgress"
+                :height="4"
+                class="row-progress"
+              />
             </td>
             <td>
               <AdTag :tone="record.dailyIncrementalEnabled ? 'ok' : 'muted'">
@@ -125,7 +147,11 @@
               class="mono dim"
               :title="'首次：' + formatDateTime(record.firstRequestTime)"
             >
-              {{ record.lastUpdateTime ? formatDateTime(record.lastUpdateTime) : '—' }}
+              {{
+                record.lastUpdateTime
+                  ? formatDateTime(record.lastUpdateTime)
+                  : '—'
+              }}
             </td>
             <td>
               <div class="ops">
@@ -149,6 +175,15 @@
                 <AdButton
                   size="sm"
                   variant="ghost"
+                  :disabled="busy === record.nickname"
+                  title="这个玩家跑哪些分析插件"
+                  @click="togglePluginPanel(record)"
+                >
+                  {{ pluginRow === record.nickname ? '收起' : '插件' }}
+                </AdButton>
+                <AdButton
+                  size="sm"
+                  variant="ghost"
                   :href="`/n/${encodeURIComponent(record.nickname)}`"
                   target="_blank"
                   title="在新标签页打开用户端死亡笔记"
@@ -166,6 +201,48 @@
               </div>
             </td>
           </tr>
+
+          <!--
+            这个玩家的插件开关（点「插件」展开）。
+            只列全局启用的插件 —— 全局关掉的在这里加不回来（服务端也会过滤）。
+          -->
+          <tr v-if="pluginRow === record.nickname" class="plugin-row">
+            <td colspan="8">
+              <div class="plugin-panel">
+                <span class="ad-eyebrow">这个玩家跑哪些插件</span>
+                <div class="plugin-panel__list">
+                  <label
+                    v-for="st in pluginStages"
+                    :key="st.name"
+                    class="plugin-item"
+                    :class="{
+                      'plugin-item--off': pluginDisabled.includes(st.name),
+                    }"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="!pluginDisabled.includes(st.name)"
+                      :disabled="pluginSaving"
+                      @change="
+                        togglePlayerPlugin(
+                          st.name,
+                          ($event.target as HTMLInputElement).checked,
+                        )
+                      "
+                    />
+                    <span>{{ st.label }}</span>
+                  </label>
+                  <span v-if="!pluginStages.length" class="ad-hint">
+                    加载中…
+                  </span>
+                </div>
+                <p class="ad-hint">
+                  关掉之后不再产生新的分析数据，历史数据保留。
+                </p>
+              </div>
+            </td>
+          </tr>
+        </template>
       </AdTable>
 
       <template #foot>
@@ -177,33 +254,82 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import { useAdminStore } from '@/stores/admin'
-import { useTaskPolling } from '@/composables/useTaskPolling'
-import { useFormat } from '@/composables/useFormat'
+import { ref, computed, onMounted, watch } from 'vue';
+import { useAdminStore } from '@/stores/admin';
+import { useTaskPolling } from '@/composables/useTaskPolling';
+import { useFormat } from '@/composables/useFormat';
 import {
   incrementalUpdate,
   deleteDeathNote,
   initDeathNotePlayer,
   syncLocalMatchesForUsers,
-} from '@/api/admin'
-import AdPage from '@/components/admin/ui/AdPage.vue'
-import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import AdCard from '@/components/admin/ui/AdCard.vue'
-import AdButton from '@/components/admin/ui/AdButton.vue'
-import AdTag from '@/components/admin/ui/AdTag.vue'
-import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
-import AdTable from '@/components/admin/ui/AdTable.vue'
-import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
-import AdProgress from '@/components/admin/ui/AdProgress.vue'
-import { useQueryFilters } from '@/composables/useQueryFilters'
-import { confirmDialog } from '@/composables/useConfirm'
-import { toast } from '@/composables/useAdminToast'
-import { formatTaskResult } from '@/composables/useTaskPolling'
-import { conflictHint, errorText } from '@/api/errors'
-import type { Task } from '@/api/types'
+  fetchPlayerStages,
+  setPlayerStages,
+  type PipelineStage,
+} from '@/api/admin';
+import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
+import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdTable from '@/components/admin/ui/AdTable.vue';
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
+import AdProgress from '@/components/admin/ui/AdProgress.vue';
+import { useQueryFilters } from '@/composables/useQueryFilters';
+import { confirmDialog } from '@/composables/useConfirm';
+import { toast } from '@/composables/useAdminToast';
+import { formatTaskResult } from '@/composables/useTaskPolling';
+import { conflictHint, errorText } from '@/api/errors';
+import type { Task } from '@/api/types';
 
-const store = useAdminStore()
+const store = useAdminStore();
+
+// ==================== 玩家级插件开关 ====================
+//
+// 展开某个玩家的插件面板时才查一次（`fetchPlayerStages`），
+// 不给整页每个玩家都预取 —— 一页几十个玩家，绝大多数不会点开。
+
+/** 当前展开插件面板的玩家昵称，空 = 都没有展开 */
+const pluginRow = ref('');
+const pluginStages = ref<PipelineStage[]>([]);
+const pluginDisabled = ref<string[]>([]);
+const pluginSaving = ref(false);
+
+async function togglePluginPanel(record: { nickname: string }) {
+  if (pluginRow.value === record.nickname) {
+    pluginRow.value = '';
+    return;
+  }
+  pluginRow.value = record.nickname;
+  pluginStages.value = [];
+  pluginDisabled.value = [];
+
+  try {
+    const d = await fetchPlayerStages(record.nickname);
+    pluginStages.value = d.stages ?? [];
+    pluginDisabled.value = d.disabledStages ?? [];
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined);
+  }
+}
+
+async function togglePlayerPlugin(name: string, on: boolean) {
+  const next = on
+    ? pluginDisabled.value.filter((x) => x !== name)
+    : [...pluginDisabled.value, name];
+
+  pluginSaving.value = true;
+  try {
+    const d = await setPlayerStages(pluginRow.value, next);
+    pluginDisabled.value = d.disabledStages ?? next;
+    toast.ok(on ? '已启用' : '已停用');
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined);
+  } finally {
+    pluginSaving.value = false;
+  }
+}
 const {
   progress,
   progressText,
@@ -212,14 +338,14 @@ const {
   finalTask,
   start,
   cancel: cancelTask,
-} = useTaskPolling()
-const { formatTaskType, formatDateTime } = useFormat()
+} = useTaskPolling();
+const { formatTaskType, formatDateTime } = useFormat();
 
 /**
  * 搜索词与状态筛选进 URL：刷新、后退、把链接发给同事都还能看到同一屏。
  * 页码类状态（这里只有一屏全量）不进 URL。
  */
-const q = useQueryFilters({ search: '', status: 'all' })
+const q = useQueryFilters({ search: '', status: 'all' });
 
 /**
  * 任务结束 → 重新拉一次玩家列表。
@@ -228,26 +354,26 @@ const q = useQueryFilters({ search: '', status: 'all' })
  * 用户会以为没生效、再点一次，于是撞上「已有任务在进行中」。
  */
 watch(finalTask, (t: Task | null) => {
-  if (!t) return
+  if (!t) return;
   if (t.status === 'completed') {
-    toast.ok(formatTaskResult(t))
-    void store.loadDeathNoteRecords()
+    toast.ok(formatTaskResult(t));
+    void store.loadDeathNoteRecords();
   } else if (t.status === 'cancelled') {
-    toast.info('任务已取消')
-    void store.loadDeathNoteRecords()
+    toast.info('任务已取消');
+    void store.loadDeathNoteRecords();
   }
-})
+});
 
-const nickname = ref('')
+const nickname = ref('');
 /** 正在操作的行（按昵称标记，避免整表锁死） */
-const busy = ref('')
+const busy = ref('');
 
 function validateNickname(): boolean {
   if (!nickname.value.trim()) {
-    error.value = '请输入玩家昵称'
-    return false
+    error.value = '请输入玩家昵称';
+    return false;
   }
-  return true
+  return true;
 }
 
 /**
@@ -257,41 +383,53 @@ function validateNickname(): boolean {
  */
 /** 状态筛选：把「有任务失败」也算一类，一眼看出哪些玩家需要处理 */
 const statusFilters = computed(() => {
-  const all = store.deathNoteRecords
+  const all = store.deathNoteRecords;
   const errCount = all.filter(
     (r) => r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated,
-  ).length
+  ).length;
   return [
     { key: 'all', label: '全部', count: all.length },
-    { key: 'generated', label: '已生成', count: all.filter((r) => r.isGenerated).length },
-    { key: 'pending', label: '未生成', count: all.filter((r) => !r.isGenerated).length },
+    {
+      key: 'generated',
+      label: '已生成',
+      count: all.filter((r) => r.isGenerated).length,
+    },
+    {
+      key: 'pending',
+      label: '未生成',
+      count: all.filter((r) => !r.isGenerated).length,
+    },
     { key: 'error', label: '有异常', count: errCount },
-  ]
-})
+  ];
+});
 
 const filteredRecords = computed(() => {
-  const kw = q.search.trim().toLowerCase()
+  const kw = q.search.trim().toLowerCase();
   return store.deathNoteRecords.filter((r) => {
-    if (kw && !r.nickname.toLowerCase().includes(kw)) return false
-    if (q.status === 'generated' && !r.isGenerated) return false
-    if (q.status === 'pending' && r.isGenerated) return false
+    if (kw && !r.nickname.toLowerCase().includes(kw)) return false;
+    if (q.status === 'generated' && !r.isGenerated) return false;
+    if (q.status === 'pending' && r.isGenerated) return false;
     if (q.status === 'error') {
-      const err = !!r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated
-      if (!err) return false
+      const err =
+        !!r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated;
+      if (!err) return false;
     }
-    return true
-  })
-})
+    return true;
+  });
+});
 
-const selected = ref<string[]>([])
+const selected = ref<string[]>([]);
 
 const allSelected = computed(
   () =>
-    store.deathNoteRecords.length > 0 && selected.value.length === store.deathNoteRecords.length,
-)
+    store.deathNoteRecords.length > 0 &&
+    selected.value.length === store.deathNoteRecords.length,
+);
 
 function toggleAll() {
-  selected.value = allSelected.value ? [] : store.deathNoteRecords.map((r) => r.userId)
+  selected.value = allSelected.value
+    ? []
+    : store.deathNoteRecords.map((r) => r.userId);
 }
 
 /**
@@ -299,57 +437,57 @@ function toggleAll() {
  * 单个玩家走行内按钮，多个走顶部的批量按钮。
  */
 async function syncLocal(userIds: string[], label: string) {
-  if (running.value || !userIds.length) return
+  if (running.value || !userIds.length) return;
   try {
-    const r = await syncLocalMatchesForUsers(userIds)
-    if (!r.taskId) throw new Error(r.message || '创建任务失败')
-    start(r.taskId)
-    toast.info(`${label}：本地同步已开始`, '进度在左下角，切页也不会丢')
-    selected.value = []
+    const r = await syncLocalMatchesForUsers(userIds);
+    if (!r.taskId) throw new Error(r.message || '创建任务失败');
+    start(r.taskId);
+    toast.info(`${label}：本地同步已开始`, '进度在左下角，切页也不会丢');
+    selected.value = [];
   } catch (e) {
-    toast.bad(errorText(e), conflictHint(e) ?? undefined)
+    toast.bad(errorText(e), conflictHint(e) ?? undefined);
   }
 }
 
 function rowSyncLocal(record: any) {
-  syncLocal([record.userId], record.nickname)
+  syncLocal([record.userId], record.nickname);
 }
 
 function syncSelected() {
-  syncLocal(selected.value, `${selected.value.length} 个玩家`)
+  syncLocal(selected.value, `${selected.value.length} 个玩家`);
 }
 
 async function doInit() {
-  if (!validateNickname()) return
+  if (!validateNickname()) return;
   try {
-    const r = await initDeathNotePlayer(nickname.value.trim())
-    toast.ok(r.message || `已新建「${nickname.value.trim()}」`)
-    nickname.value = ''
-    await store.loadDeathNoteRecords()
+    const r = await initDeathNotePlayer(nickname.value.trim());
+    toast.ok(r.message || `已新建「${nickname.value.trim()}」`);
+    nickname.value = '';
+    await store.loadDeathNoteRecords();
   } catch (e) {
     // 后端现在会给 400 + 具体原因（昵称解析不到 / 已存在）
-    toast.bad(errorText(e))
+    toast.bad(errorText(e));
   }
 }
 
 /** 行内操作：把三个动作统一成「对指定昵称执行」，避免依赖顶部输入框 */
 async function runFor(name: string, action: () => Promise<any>, label: string) {
-  if (busy.value || running.value) return
-  busy.value = name
+  if (busy.value || running.value) return;
+  busy.value = name;
   try {
-    const data = await action()
-    if (!data.taskId) throw new Error(data.message || '创建任务失败')
-    start(data.taskId)
-    toast.info(`${name}：${label}已开始`)
+    const data = await action();
+    if (!data.taskId) throw new Error(data.message || '创建任务失败');
+    start(data.taskId);
+    toast.info(`${name}：${label}已开始`);
   } catch (e) {
-    toast.bad(errorText(e), conflictHint(e) ?? undefined)
+    toast.bad(errorText(e), conflictHint(e) ?? undefined);
   } finally {
-    busy.value = ''
+    busy.value = '';
   }
 }
 
 function rowIncremental(name: string) {
-  runFor(name, () => incrementalUpdate(name), '增量更新')
+  runFor(name, () => incrementalUpdate(name), '增量更新');
 }
 
 async function rowDelete(name: string) {
@@ -360,23 +498,23 @@ async function rowDelete(name: string) {
       '· 比赛数据与狙击分析数据保留（重新生成时复用）\n\n此操作不可撤销。',
     confirmText: '删除',
     danger: true,
-  })
-  if (!ok) return
-  busy.value = name
+  });
+  if (!ok) return;
+  busy.value = name;
   try {
-    await deleteDeathNote(name)
-    await store.loadDeathNoteRecords()
-    toast.ok(`已删除 ${name}`)
+    await deleteDeathNote(name);
+    await store.loadDeathNoteRecords();
+    toast.ok(`已删除 ${name}`);
   } catch (e) {
-    toast.bad(errorText(e))
+    toast.bad(errorText(e));
   } finally {
-    busy.value = ''
+    busy.value = '';
   }
 }
 
 onMounted(() => {
-  store.loadDeathNoteRecords()
-})
+  store.loadDeathNoteRecords();
+});
 </script>
 
 <style scoped>
@@ -469,6 +607,43 @@ onMounted(() => {
 
 .op-th {
   text-align: right;
+}
+
+.plugin-row > td {
+  background: var(--surface-2);
+  padding: var(--s-3) var(--s-4);
+}
+
+.plugin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.plugin-panel__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.plugin-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--panel, #fff);
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--t-sm);
+}
+
+/* 关掉的插件：虚线边 + 文字变淡 */
+.plugin-item--off {
+  border-style: dashed;
+  background: transparent;
+  color: var(--ink-3);
 }
 
 .ops {

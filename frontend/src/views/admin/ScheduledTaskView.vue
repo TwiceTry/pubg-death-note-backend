@@ -15,6 +15,48 @@
 
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
+    <!--
+      分析插件（全局默认）。
+
+      这是「这套系统现在跑哪些分析」的开关 —— 定时任务和手动执行都按它来。
+      单个玩家可以在此基础上再关掉自己不要的（见玩家页），但不能打开这里关掉的。
+    -->
+    <AdCard v-if="stages.length">
+      <div class="plugins">
+        <div class="plugins__head">
+          <span class="ad-eyebrow">分析插件</span>
+          <span class="ad-hint">
+            勾掉之后不再产生新的分析数据，<strong>已有数据保留</strong>；单个玩家可以在「玩家」页再关。
+          </span>
+        </div>
+        <div class="plugins__list">
+          <label
+            v-for="st in stages"
+            :key="st.name"
+            class="plugin"
+            :class="{ 'plugin--off': !enabledStages.includes(st.name) }"
+          >
+            <input
+              type="checkbox"
+              :checked="enabledStages.includes(st.name)"
+              :disabled="savingPlugins || !st.enabled"
+              @change="
+                togglePlugin(
+                  st.name,
+                  ($event.target as HTMLInputElement).checked,
+                )
+              "
+            />
+            <span class="plugin__name">{{ st.label }}</span>
+            <span v-if="st.requires?.length" class="plugin__dep">
+              依赖 {{ st.requires.map(labelOf).join(' / ') }}
+            </span>
+            <span v-if="!st.enabled" class="plugin__dep">插件自身已停用</span>
+          </label>
+        </div>
+      </div>
+    </AdCard>
+
     <AdEmpty v-if="loading && !configs.length" state="loading" />
 
     <AdCard v-else :body-padding="false">
@@ -339,11 +381,14 @@ import { conflictHint, errorText } from '@/api/errors';
 import {
   createScheduledTask,
   deleteScheduledTask,
+  fetchPipelineConfig,
   fetchScheduledTasks,
+  setPipelineConfig,
   runScheduledTask,
   updateScheduledTask,
   type ScheduledTaskConfig,
   type ScheduledUser,
+  type PipelineStage,
 } from '@/api/admin';
 
 const configs = ref<ScheduledTaskConfig[]>([]);
@@ -516,6 +561,53 @@ function flash(msg: string, isError = false) {
   else toast.ok(msg);
 }
 
+// ==================== 分析插件（全局开关） ====================
+
+const stages = ref<PipelineStage[]>([]);
+const enabledStages = ref<string[]>([]);
+const savingPlugins = ref(false);
+
+/** stage name → 中文名（`requires` 里存的是 name） */
+function labelOf(name: string) {
+  return stages.value.find((s) => s.name === name)?.label ?? name;
+}
+
+async function loadPlugins() {
+  try {
+    const d = await fetchPipelineConfig();
+    stages.value = d.stages ?? [];
+    enabledStages.value = d.enabledStages ?? [];
+  } catch {
+    // 拿不到就整块不显示（`v-if="stages.length"`），不影响定时任务列表
+    stages.value = [];
+  }
+}
+
+/**
+ * 勾选即时生效，没有「保存」按钮。
+ *
+ * 插件开关是一组布尔值，不是多字段表单 —— 每改一次就落库最不容易出岔子
+ * （忘了点保存 = 配置和界面不一致，这类问题排查起来很费劲）。
+ */
+async function togglePlugin(name: string, on: boolean) {
+  const next = on
+    ? [...enabledStages.value, name]
+    : enabledStages.value.filter((x) => x !== name);
+  savingPlugins.value = true;
+  try {
+    const d = await setPipelineConfig(next);
+    enabledStages.value = d.enabledStages ?? next;
+    flash(on ? `已启用「${labelOf(name)}」` : `已停用「${labelOf(name)}」`);
+    // 定时任务的「覆盖人数」会随启用的插件变化（比如关掉 sniping 后不再统计嫌疑人）
+    await load();
+  } catch (e) {
+    flash(errorText(e), true);
+    await loadPlugins(); // 回滚到服务端真实状态
+  } finally {
+    savingPlugins.value = false;
+  }
+}
+
 async function save() {
   if (!draft.cron.trim()) {
     flash('请填写 cron 表达式', true);
@@ -599,6 +691,7 @@ async function runNow(c: ScheduledTaskConfig) {
 let timer: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {
   load();
+  void loadPlugins();
   // 只在有任务在跑时刷新状态
   timer = setInterval(() => {
     if (configs.value.some((c) => c.running)) load();
@@ -660,6 +753,65 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-1);
+}
+
+.plugins {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.plugins__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.plugins__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.plugin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+
+.plugin:hover {
+  border-color: var(--ink-4, var(--hairline));
+}
+
+/* 停用的插件：文字变淡、背景透明，一眼看出「现在不跑」 */
+.plugin--off {
+  background: transparent;
+  border-style: dashed;
+}
+
+.plugin--off .plugin__name {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.plugin__name {
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+
+.plugin__dep {
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .ops {

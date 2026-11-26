@@ -2,8 +2,10 @@
 import {
   Controller,
   Delete,
+  Get,
   Param,
   Post,
+  Put,
   HttpException,
   HttpCode,
   HttpStatus,
@@ -20,6 +22,7 @@ import type {
   PipelineParams,
   PipelinePreview,
 } from '../match/pipeline.service';
+import { StagePrefService } from '../analysis/stage-pref.service';
 import { PipelineService } from '../match/pipeline.service';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
@@ -51,6 +54,8 @@ export class TaskActionController {
     private readonly scheduler: TaskScheduler,
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
+    // 插件开关（全局默认 + 按玩家关闭）
+    private readonly stagePref: StagePrefService,
   ) {}
 
   /**
@@ -171,6 +176,102 @@ export class TaskActionController {
    * 只写「该模式会先清空已有分析结果」是不够的：实测一次误操作把
    * 139,015 条证据清成 307 条，事后跑了 40 分钟才恢复。
    */
+  /**
+   * GET /api/v1/pubg/tasks/pipeline/config
+   *
+   * 全局插件开关：哪些 stage 默认启用。
+   *
+   * 返回 `stages`（全部注册的，含 label/summary/skipIn）+ `enabledStages`
+   * （当前开启的）—— 前端渲染成一组复选框，不需要知道有哪些插件。
+   */
+  @Get('pipeline/config')
+  async getPipelineConfig() {
+    return this.successResponse({
+      stages: this.stagePref.all(),
+      enabledStages: await this.stagePref.globalEnabled(),
+    });
+  }
+
+  /**
+   * PUT /api/v1/pubg/tasks/pipeline/config
+   *
+   * 保存全局插件开关。
+   *
+   * **只影响「以后跑哪些」**，不删已有数据 —— 关掉 sniping 之后
+   * `sniper_match_evidence` 一条不少，只是不再新增。
+   */
+  @Put('pipeline/config')
+  async setPipelineConfig(@Body() body: { enabledStages: string[] }) {
+    const saved = await this.stagePref.setGlobalEnabled(
+      Array.isArray(body?.enabledStages) ? body.enabledStages : [],
+    );
+    return this.successResponse({ enabledStages: saved });
+  }
+
+  /**
+   * GET /api/v1/pubg/tasks/player/:nickname/stages
+   *
+   * 这个玩家的插件开关状态。
+   *
+   * `stages` 只包含**全局启用**的（关掉的全局插件不该出现在玩家选项里），
+   * `disabledStages` 是他自己关掉的那些。
+   */
+  @Get('player/:nickname/stages')
+  async getPlayerStages(@Param('nickname') nickname: string) {
+    const userId = await this.pubgUserService.getUserIdByNickname(nickname);
+    if (!userId) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PLAYER_NOT_FOUND',
+          code: 'PLAYER_NOT_FOUND',
+          message: `找不到玩家：${nickname}`,
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const enabled = new Set(await this.stagePref.globalEnabled());
+    return this.successResponse({
+      stages: this.stagePref.all().filter((s) => enabled.has(s.name)),
+      disabledStages: await this.stagePref.disabledFor(userId),
+    });
+  }
+
+  /**
+   * PUT /api/v1/pubg/tasks/player/:nickname/stages
+   *
+   * 单个玩家关掉哪些插件。
+   *
+   * **只能减不能加** —— 传进来一个全局没开的插件会被忽略。
+   * 全局开关代表「系统现在提供哪些能力」，单个玩家不该能打开一个
+   * 全站关闭的插件。
+   */
+  @Put('player/:nickname/stages')
+  async setPlayerStages(
+    @Param('nickname') nickname: string,
+    @Body() body: { disabledStages: string[] },
+  ) {
+    const userId = await this.pubgUserService.getUserIdByNickname(nickname);
+    if (!userId) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PLAYER_NOT_FOUND',
+          code: 'PLAYER_NOT_FOUND',
+          message: `找不到玩家：${nickname}`,
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const saved = await this.stagePref.setDisabledFor(
+      userId,
+      Array.isArray(body?.disabledStages) ? body.disabledStages : [],
+    );
+    return this.successResponse({ disabledStages: saved });
+  }
+
   @Post('pipeline/preview')
   @HttpCode(HttpStatus.OK)
   async previewPipelineTask(

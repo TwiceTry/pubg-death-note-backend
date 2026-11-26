@@ -139,6 +139,15 @@ model DeathNoteGeneration {
   isGenerated             Boolean @default(false)
   dailyIncrementalEnabled Boolean @default(true) // 是否启用每日增量
 
+    /// 这个玩家**关掉**的插件（JSON 数组，如 `["sniping"]`）。
+    ///
+    /// null / `[]` = 跟随全局默认。
+    ///
+    /// **只能减，不能加** —— 全局关掉的插件在这里加不回来。理由是
+    /// 全局开关代表「这套系统现在提供哪些分析能力」，单个玩家不该能打开
+    /// 一个全站关闭的插件（那会让「为什么只有他有这条数据」变成谜）。
+    disabledStages          String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -159,6 +168,21 @@ model DeathNoteProgress {
 }
 
 // 定时任务配置表
+/// 管线的全局默认配置（单行）。
+///
+/// 只存「启用哪些 stage」——其余（顺序、label、依赖）都由插件自描述，
+/// 存进来只会过期。
+///
+/// 表里没有记录时 = 全部启用（新建库、新装插件都无需初始化）。
+model PipelineDefault {
+  id            String   @id @default("default")
+  /// 全局启用的 stage 名（JSON 数组）
+  enabledStages String
+  updatedAt     DateTime @updatedAt
+
+  @@map("pipeline_default")
+}
+
 model ScheduledTaskConfig {
   id            String    @id @default(cuid())
 

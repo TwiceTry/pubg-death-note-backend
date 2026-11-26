@@ -34,6 +34,14 @@ export class UserMatchService {
    * analysis: [{ stage: 'kills', ran: true, count: 6, alert: 0 }, ...]
    * ```
    *
+   * ## 为什么这里返回**全部** stage，不按玩家开关过滤
+   *
+   * `analysis` 是「这场比赛发生过什么」的记录。玩家关掉 sniping 之后，
+   * 库里那几十条证据还在（关插件不删数据），所以这里也照实返回 ——
+   * 前端按 `stages`（该玩家启用的）决定渲染哪几列，多的那些不显示而已。
+   *
+   * 这样将来想加「显示已关闭插件的存量数据」时不用改后端。
+   *
    * ## 新插件怎么办
    *
    * 没写汇总逻辑的 stage 返回 `ran: false`，前端显示「—」。

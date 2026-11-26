@@ -123,8 +123,9 @@ export class MatchService {
   async finalizeMatchProcessing(
     matchId: string,
     matchData: MatchDataResult,
+    opts?: { only?: string[]; skip?: string[]; markAnalyzed?: boolean },
   ): Promise<void> {
-    return this.ingest.finalizeMatchProcessing(matchId, matchData);
+    return this.ingest.finalizeMatchProcessing(matchId, matchData, opts);
   }
 
   extractParticipants(

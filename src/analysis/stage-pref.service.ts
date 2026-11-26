@@ -1,0 +1,128 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { safeJsonStringArray } from '../common/safe-json';
+import { AnalysisRunnerService } from './analysis-runner.service';
+import type { MatchAnalyzer } from './analyzer.interface';
+
+/** `runner.list()` 的返回项，顺带用在前端的响应里 */
+export type StageMeta = ReturnType<AnalysisRunnerService['list']>[number];
+
+/**
+ * 插件开关：全局默认 + 按玩家关闭。
+ *
+ * ## 为什么是「减法」而不是「每个玩家存一份完整列表」
+ *
+ * 全局开关代表「这套系统现在提供哪些分析能力」。单个玩家**只能从里面关掉
+ * 自己不要的，不能打开一个全站关闭的插件** —— 否则「为什么只有他有这条数据」
+ * 会变成没法解释的事（多半是某次调试忘了关）。
+ *
+ * 另一个好处：新插件上线后**自动对所有人生效**，不需要给每个玩家补记录。
+ *
+ * ## 两层存储
+ *
+ * ```
+ * pipeline_default.enabledStages    全局（单行，缺失 = 全部启用）
+ * death_note_generations.disabledStages  该玩家关掉的（NULL = 跟随全局）
+ * ```
+ *
+ * 后者挂在 `DeathNoteGeneration` 上，和已有的 `dailyIncrementalEnabled`
+ * 是同一个思路（按玩家的布尔开关），不另开一张表。
+ */
+@Injectable()
+export class StagePrefService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly runner: AnalysisRunnerService,
+  ) {}
+
+  /** 全部注册的 stage（自描述，含 label / summary / skipIn） */
+  all(): StageMeta[] {
+    return this.runner.list();
+  }
+
+  /** 当前系统真正可用的 stage（插件可能声明 `enabled: false`） */
+  private available(): string[] {
+    return this.runner
+      .list()
+      .filter((s) => s.enabled)
+      .map((s) => s.name);
+  }
+
+  /**
+   * 全局启用的 stage。
+   *
+   * 表里没记录 → 全部启用。这样新建库、新装插件都不需要初始化。
+   * 存进去的名字如果对应的插件已经不存在了，这里会自动过滤掉。
+   */
+  async globalEnabled(): Promise<string[]> {
+    const available = this.available();
+    const row = await this.prisma.client.pipelineDefault
+      .findUnique({ where: { id: 'default' } })
+      .catch(() => null);
+    if (!row) return available;
+
+    const saved = safeJsonStringArray(row.enabledStages);
+    return available.filter((n) => saved.includes(n));
+  }
+
+  async setGlobalEnabled(stages: string[]): Promise<string[]> {
+    const available = new Set(this.available());
+    // 只接受真实存在的 stage —— 前端传了个不存在的名字不该被存进去
+    const clean = stages.filter((s) => available.has(s));
+
+    await this.prisma.client.pipelineDefault.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', enabledStages: JSON.stringify(clean) },
+      update: { enabledStages: JSON.stringify(clean) },
+    });
+    return clean;
+  }
+
+  /** 某玩家关掉的 stage（没有记录 = 一个都没关） */
+  async disabledFor(userId: string): Promise<string[]> {
+    const row = await this.prisma.client.deathNoteGeneration
+      .findUnique({ where: { userId }, select: { disabledStages: true } })
+      .catch(() => null);
+    return safeJsonStringArray(row?.disabledStages);
+  }
+
+  async setDisabledFor(userId: string, stages: string[]): Promise<string[]> {
+    const global = new Set(await this.globalEnabled());
+    // 只能关「全局开着」的 —— 关一个本来就没开的没有意义，还会在
+    // 全局重新打开时意外地把他排除在外
+    const clean = stages.filter((s) => global.has(s));
+
+    await this.prisma.client.deathNoteGeneration.update({
+      where: { userId },
+      data: { disabledStages: clean.length ? JSON.stringify(clean) : null },
+    });
+    return clean;
+  }
+
+  /**
+   * 某个玩家实际要跑的 stage（全局 − 该玩家关掉的）。
+   *
+   * @param userId 不传 = 全局（`scope: 'all'` 这类没有「谁的偏好」的执行）
+   */
+  async resolveFor(userId?: string): Promise<string[]> {
+    const global = await this.globalEnabled();
+    if (!userId) return global;
+
+    const off = new Set(await this.disabledFor(userId));
+    return global.filter((n) => !off.has(n));
+  }
+
+  /**
+   * 和 `resolveFor` 一样，但带完整元信息 —— 前端渲染列头要用。
+   *
+   * 顺序按 `order`，所以「某玩家关了 sniping」时返回的列表里就没有它，
+   * 前端 `v-for` 出来的列自然也少一个。
+   */
+  async resolveWithMeta(userId?: string): Promise<StageMeta[]> {
+    const enabled = new Set(await this.resolveFor(userId));
+    return this.runner.list().filter((s) => enabled.has(s.name));
+  }
+}
+
+/** 供别的模块 import 时做类型标注用 */
+export type { MatchAnalyzer };

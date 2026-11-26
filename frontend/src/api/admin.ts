@@ -712,6 +712,12 @@ export async function fetchPlayerMatches(
     hasSnipingTarget: boolean
     isGenerated: boolean
     counts?: Record<string, number>
+    /**
+     * 这个玩家启用的插件（全局默认 − 他关掉的），用于渲染「分析」列。
+     *
+     * 关掉 sniping 的人就只有 kills 一列 —— 列数跟着走，前端不用再判断。
+     */
+    stages?: PipelineStage[]
   }>
 }
 
@@ -789,6 +795,60 @@ export interface PipelineStage {
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {
   const res = await apiFetch('/tasks/pipeline/stages')
+  return pick(await res.json())
+}
+
+// ==================== 插件开关 ====================
+
+/**
+ * 全局插件开关。
+ *
+ * `stages` 是全部注册的插件（自描述），`enabledStages` 是当前启用的。
+ * 前端渲染成一组复选框 —— 加插件不需要改这里。
+ */
+export async function fetchPipelineConfig(): Promise<{
+  stages: PipelineStage[]
+  enabledStages: string[]
+}> {
+  const res = await apiFetch('/tasks/pipeline/config')
+  return pick(await res.json())
+}
+
+/** 保存全局插件开关。只影响「以后跑哪些」，不删已有数据。 */
+export async function setPipelineConfig(
+  enabledStages: string[],
+): Promise<{ enabledStages: string[] }> {
+  const res = await apiFetch('/tasks/pipeline/config', {
+    method: 'PUT',
+    body: JSON.stringify({ enabledStages }),
+  })
+  return pick(await res.json())
+}
+
+/**
+ * 单个玩家关掉哪些插件。
+ *
+ * **只能减不能加** —— 全局关掉的插件这里加不回来（服务端会过滤掉）。
+ */
+/** 这个玩家的插件开关状态（只含全局启用的插件） */
+export async function fetchPlayerStages(nickname: string): Promise<{
+  stages: PipelineStage[]
+  disabledStages: string[]
+}> {
+  const res = await apiFetch(
+    `/tasks/player/${encodeURIComponent(nickname)}/stages`,
+  )
+  return pick(await res.json())
+}
+
+export async function setPlayerStages(
+  nickname: string,
+  disabledStages: string[],
+): Promise<{ disabledStages: string[] }> {
+  const res = await apiFetch(
+    `/tasks/player/${encodeURIComponent(nickname)}/stages`,
+    { method: 'PUT', body: JSON.stringify({ disabledStages }) },
+  )
   return pick(await res.json())
 }
 

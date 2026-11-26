@@ -3,6 +3,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from '../sniping/sniping.module';
 import { KillEventWriterModule } from '../match/kill-event-writer.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
+import { StagePrefService } from './stage-pref.service';
 import { KillEventAnalyzer } from './analyzers/kill-event.analyzer';
 import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
 import { MATCH_ANALYZERS } from './analyzer.interface';
@@ -37,7 +38,8 @@ import { MATCH_ANALYZERS } from './analyzer.interface';
       inject: [KillEventAnalyzer, SnipingAnalyzer],
     },
     AnalysisRunnerService,
+    StagePrefService,
   ],
-  exports: [AnalysisRunnerService],
+  exports: [AnalysisRunnerService, StagePrefService],
 })
 export class AnalysisModule {}
