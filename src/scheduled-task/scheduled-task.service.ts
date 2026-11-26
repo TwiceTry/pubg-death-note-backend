@@ -9,6 +9,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { refreshCurrentNicknameOps } from '../user/nickname-history.util';
+import { safeJsonStringArray } from '../common/safe-json';
 
 /**
  * 单个用户的增量上限。超过就取消该任务继续下一个。
@@ -779,6 +780,9 @@ export class ScheduledTaskService implements OnModuleInit {
     // 已巡检过多少个（进度）
     const checkedTotal = await this.prisma.client.nicknameCheckState.count();
 
+    // 一次算好「插件全关的玩家」，避免每个配置各查一遍
+    const disabledUsers = await this.fullyDisabledUserIds();
+
     return {
       rosterTotal,
       checkedTotal,
@@ -801,7 +805,7 @@ export class ScheduledTaskService implements OnModuleInit {
           nextRun: this.computeNextRun(c.cron, c.enabled),
           running: this.isRunning(c.type),
           // 这次会实际覆盖多少人（现算，让用户配完就知道影响面）
-          scopeCount: await this.countScope(c),
+          scopeCount: await this.countScope(c, disabledUsers),
         })),
       ),
       users: users.map((u) => ({
@@ -1040,15 +1044,58 @@ export class ScheduledTaskService implements OnModuleInit {
    * 页面上直接显示「影响 3,591 人」比让用户猜类别含义有用得多 ——
    * 尤其 category 是动态集合，人数会随数据变化。
    */
-  private async countScope(cfg: {
-    id?: string;
-    type: string;
-    scopeType: string;
-    scopeCategory: string | null;
-  }): Promise<number> {
+  /**
+   * 「把所有插件都关掉」的玩家。
+   *
+   * 他们不该被算进 `daily_incremental` 的覆盖人数 —— 对这些人跑增量
+   * 拉回新比赛也不会产生任何分析结果，纯属白烧 CPU。
+   *
+   * ## 为什么不影响 nickname_refresh
+   *
+   * 昵称巡检更新的是 `nickname_history`，和插件**无关** ——
+   * 玩家关掉 sniping 不代表不想让昵称保持最新。所以那边不过滤。
+   *
+   * ## 为什么只查 disabledStages 非空的
+   *
+   * 绝大多数玩家从没设置过（`disabledStages = null`），一次全查也只有
+   * 人工设置过的那几条 —— 比「遍历所有已生成玩家算一遍」便宜得多。
+   */
+  private async fullyDisabledUserIds(): Promise<Set<string>> {
+    const enabled = await this.stagePref.globalEnabled();
+    // 全局一个都没开：不存在「跑哪些」的概念，不排除任何人
+    if (!enabled.length) return new Set();
+
+    const rows = await this.prisma.client.deathNoteGeneration
+      .findMany({
+        where: { disabledStages: { not: null } },
+        select: { userId: true, disabledStages: true },
+      })
+      .catch(() => []);
+
+    const out = new Set<string>();
+    for (const r of rows) {
+      const off = new Set(safeJsonStringArray(r.disabledStages));
+      if (enabled.every((n) => off.has(n))) out.add(r.userId);
+    }
+    return out;
+  }
+
+  private async countScope(
+    cfg: {
+      id?: string;
+      type: string;
+      scopeType: string;
+      scopeCategory: string | null;
+    },
+    disabledUsers: Set<string> = new Set(),
+  ): Promise<number> {
     try {
       if (cfg.type === 'daily_incremental') {
-        return (await this.resolveTargetUsers(cfg.id)).length;
+        const ids = await this.resolveTargetUsers(cfg.id);
+        // 排除「插件全关」的玩家：对他们跑增量不会产生任何分析结果
+        return disabledUsers.size
+          ? ids.filter((id) => !disabledUsers.has(id)).length
+          : ids.length;
       }
       if (cfg.type === 'nickname_refresh') {
         const cat =
