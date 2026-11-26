@@ -675,6 +675,29 @@ export async function fetchTaskList(
   return pick(await res.json())
 }
 
+/**
+ * 任务详情（含 children）。
+ *
+ * 分组任务的子任务清单只有这个接口返回 —— 列表接口为了避免「一次每日增量
+ * 多出 3 行」默认只给顶层。所以展开时才懒加载。
+ */
+export interface TaskDetailResponse {
+  task: Task & {
+    children?: Task[]
+    phase?: string
+    done?: number
+    total?: number
+    queue?: { total: number; done: number; failed: number; pending: number }
+  }
+}
+
+export async function fetchTaskDetail(
+  taskId: string,
+): Promise<TaskDetailResponse> {
+  const res = await apiFetch(`/tasks/${encodeURIComponent(taskId)}`)
+  return pick(await res.json())
+}
+
 export async function fetchTaskStatus(taskId: string): Promise<TaskStatusResponse> {
   const res = await apiFetch(`/tasks/${taskId}`)
   return pick(await res.json())

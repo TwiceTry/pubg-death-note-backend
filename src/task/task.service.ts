@@ -807,8 +807,21 @@ export class TaskService {
    * @param limit 每页数量
    * @param types 任务类型筛选（可选）
    */
-  async getAllTasks(page = 1, limit = 20, types?: string[], status?: string) {
+  async getAllTasks(
+    page = 1,
+    limit = 20,
+    types?: string[],
+    status?: string,
+    topLevelOnly = true,
+  ) {
     const where: any = {};
+
+    // 默认只返回顶层任务（parentId = null）。
+    //
+    // 子任务属于「某件事的内部执行单元」，混在列表里会重演分层前的问题：
+    // 一次每日增量 3 个玩家 → 列表多 3 行看不出关系的东西。
+    // 历史任务 parentId 全为 NULL，所以这个过滤对旧数据完全无感。
+    if (topLevelOnly) where.parentId = null;
 
     if (types && types.length > 0) {
       where.type = { in: types };
@@ -828,9 +841,12 @@ export class TaskService {
       this.prisma.task.count({ where }),
     ]);
 
-    // 各状态的条数（给页签上的数字用）
+    // 各状态的条数（给页签上的数字用）。
+    // 必须和列表用同一个 where —— 否则页签显示「失败 1363」点进去只有几条，
+    // 因为大部分失败记录是子任务。
     const grouped = await this.prisma.task.groupBy({
       by: ['status'],
+      where: topLevelOnly ? { parentId: null } : undefined,
       _count: { _all: true },
     });
     const counts: Record<string, number> = {};

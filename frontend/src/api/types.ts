@@ -130,6 +130,16 @@ export interface Task {
   error?: string | null
   /** 是否被暂停（暂停后不再取下一个工作项，队列保留） */
   paused?: boolean
+  /** 关联用户 id（用户相关任务才有） */
+  userId?: string | null
+  /** 父任务 id。null = 顶层任务 */
+  parentId?: string | null
+  /** 子任务总数。>0 表示这是个「分组任务」，自己不跑数据 */
+  childCount?: number
+  /** 已完成的子任务数 */
+  childDone?: number
+  /** 失败的子任务数（父任务此时仍是 completed，只是有黄标） */
+  childFailed?: number
   /** 队列统计：这类任务每个工作项一行，比内存进度更可靠（重启后仍准确） */
   queue?: {
     total: number

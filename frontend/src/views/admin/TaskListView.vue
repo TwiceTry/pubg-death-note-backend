@@ -6,20 +6,30 @@
       sub="用户主动触发的长任务（生成 / 同步 / 重建 / 重解析）"
     >
       <template #actions>
-        <AdButton size="sm" :loading="store.loading" @click="refresh">刷新</AdButton>
+        <AdButton size="sm" :loading="store.loading" @click="refresh"
+          >刷新</AdButton
+        >
       </template>
     </AdPageHead>
 
     <div class="toolbar">
       <!-- 状态筛选：历史失败会淹掉正常任务，所以需要快筛 + 计数 -->
-      <AdFilterTabs :model-value="q.status" :items="tabs" @update:model-value="setStatus" />
+      <AdFilterTabs
+        :model-value="q.status"
+        :items="tabs"
+        @update:model-value="setStatus"
+      />
       <span class="ad-toolbar__spacer" />
 
       <!--
         并发闸门状态：cpu 池限 1，超出的任务会排队。
         把 running/limit 显出来，用户才能理解「为什么我的任务在等待」。
       -->
-      <span v-if="scheduler.cpu" class="ad-hint sched" title="重活串行执行，超出的排队">
+      <span
+        v-if="scheduler.cpu"
+        class="ad-hint sched"
+        title="重活串行执行，超出的排队"
+      >
         CPU {{ scheduler.cpu.running }}/{{ scheduler.cpu.limit }}
         <em v-if="scheduler.cpu.waiting">· 排队 {{ scheduler.cpu.waiting }}</em>
       </span>
@@ -27,18 +37,23 @@
       <AdButton
         size="sm"
         :variant="globalPaused ? 'primary' : 'default'"
-        :title="globalPaused ? '恢复所有任务的消费' : '所有任务都不再取下一个工作项（当前项会跑完）'"
+        :title="
+          globalPaused
+            ? '恢复所有任务的消费'
+            : '所有任务都不再取下一个工作项（当前项会跑完）'
+        "
         @click="toggleGlobalPause"
       >
         {{ globalPaused ? '全部恢复' : '全部暂停' }}
       </AdButton>
 
       <span class="ad-hint">共 {{ store.taskTotal }} 条</span>
-      </div>
+    </div>
 
     <!-- 全局暂停时给一条显眼提示，避免用户以为「服务坏了」 -->
     <div v-if="globalPaused" class="paused-banner">
-      全部任务已暂停 —— 正在跑的那一项会跑完，之后不再取新的。点「全部恢复」继续。
+      全部任务已暂停 ——
+      正在跑的那一项会跑完，之后不再取新的。点「全部恢复」继续。
     </div>
 
     <AdCard :body-padding="false">
@@ -50,14 +65,35 @@
       />
 
       <ul v-else class="rows">
-          <li v-for="task in store.tasks" :key="task.id">
+        <li v-for="task in store.tasks" :key="task.id" class="item">
+          <div class="row">
+            <!-- 分组任务（有子任务）才可展开 -->
+            <button
+              v-if="task.childCount"
+              class="expand"
+              :title="
+                expanded[task.id]
+                  ? '收起子任务'
+                  : `展开 ${task.childCount} 个子任务`
+              "
+              @click="toggleExpand(task)"
+            >
+              {{ expanded[task.id] ? '▾' : '▸' }}
+            </button>
+            <span v-else class="expand expand--empty" aria-hidden="true" />
+
             <span class="dot" :class="task.status" aria-hidden="true" />
             <span
               class="name"
-              :title="task.id + (paramsSummary(task) ? '\n' + paramsSummary(task) : '')"
+              :title="
+                task.id +
+                (paramsSummary(task) ? '\n' + paramsSummary(task) : '')
+              "
             >
               {{ formatTaskType(task.type) }}
-              <em v-if="paramsSummary(task)" class="name__params">{{ paramsSummary(task) }}</em>
+              <em v-if="paramsSummary(task)" class="name__params">{{
+                paramsSummary(task)
+              }}</em>
             </span>
 
             <!-- 进行中：进度条嵌在行里，而不是单独一张卡 -->
@@ -65,15 +101,23 @@
               <AdProgress :percent="task.progress" :height="4" />
             </span>
 
-            <span class="when mono" :title="task.createdAt">{{ shortTs(task.createdAt) }}</span>
+            <span class="when mono" :title="task.createdAt">{{
+              shortTs(task.createdAt)
+            }}</span>
             <span class="dur">{{ durationText(task) }}</span>
-            <span class="hint" :title="resultHint(task)">{{ resultHint(task) }}</span>
+            <span class="hint" :title="resultHint(task)">{{
+              resultHint(task)
+            }}</span>
             <!-- 暂停：可逆。当前这一项跑完后停止，队列里的 pending 全部保留 -->
             <AdButton
               v-if="task.status === 'running' || task.status === 'pending'"
               size="sm"
               variant="ghost"
-              :title="task.paused ? '继续取下一个工作项' : '当前这一项跑完后停止，可随时继续'"
+              :title="
+                task.paused
+                  ? '继续取下一个工作项'
+                  : '当前这一项跑完后停止，可随时继续'
+              "
               @click="togglePause(task)"
             >
               {{ task.paused ? '继续' : '暂停' }}
@@ -86,20 +130,68 @@
             >
               取消
             </AdButton>
+            <!-- 分组任务：显示「2/3 成功」，有失败时带黄标 -->
+            <AdTag
+              v-if="task.childCount"
+              :tone="task.childFailed ? 'warn' : 'info'"
+              :title="`${task.childDone} 个子任务完成${task.childFailed ? `，${task.childFailed} 个失败` : ''}`"
+            >
+              {{ task.childDone }}/{{ task.childCount }}
+              <template v-if="task.childFailed"
+                >· {{ task.childFailed }} 失败</template
+              >
+            </AdTag>
             <AdTag v-if="task.paused" tone="warn">已暂停</AdTag>
-            <AdTag v-else :tone="statusTone(task.status)" :dot="task.status === 'running'">
+            <AdTag
+              v-else
+              :tone="statusTone(task.status)"
+              :dot="task.status === 'running'"
+            >
               {{ statusText(task.status) }}
             </AdTag>
-          </li>
+          </div>
+
+          <!-- 子任务：懒加载，点开才请求 -->
+          <ul v-if="expanded[task.id]" class="subrows">
+            <li v-if="childrenLoading[task.id]" class="subrow subrow--empty">
+              加载中…
+            </li>
+            <li
+              v-else-if="!children[task.id]?.length"
+              class="subrow subrow--empty"
+            >
+              没有子任务
+            </li>
+            <li
+              v-for="c in children[task.id]"
+              v-else
+              :key="c.id"
+              class="subrow"
+            >
+              <span class="dot" :class="c.status" aria-hidden="true" />
+              <span class="subrow__name">{{ c.userId || c.type }}</span>
+              <span class="subrow__prog mono">{{ c.progress }}%</span>
+              <span class="subrow__hint">{{ resultHint(c) }}</span>
+              <AdTag :tone="statusTone(c.status)" class="subrow__tag">
+                {{ statusText(c.status) }}
+              </AdTag>
+            </li>
+          </ul>
+        </li>
       </ul>
 
       <template #foot>
         <span v-if="store.tasks.length">
-          第 {{ store.taskPage }} / {{ store.taskTotalPages }} 页 · 共 {{ store.taskTotal }} 条
+          第 {{ store.taskPage }} / {{ store.taskTotalPages }} 页 · 共
+          {{ store.taskTotal }} 条
         </span>
         <span v-else>—</span>
         <span v-if="store.tasks.length" class="pager">
-          <AdButton size="sm" :disabled="store.taskPage <= 1" @click="changePage(-1)">
+          <AdButton
+            size="sm"
+            :disabled="store.taskPage <= 1"
+            @click="changePage(-1)"
+          >
             上一页
           </AdButton>
           <AdButton
@@ -116,66 +208,107 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, watch, ref } from 'vue'
-import { useAdminStore } from '@/stores/admin'
-import { useFormat } from '@/composables/useFormat'
-import type { Task } from '@/api/types'
-import { fetchTaskTypes, pauseTask, resumeTask, setGlobalPause } from '@/api/admin'
-import AdPage from '@/components/admin/ui/AdPage.vue'
-import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
-import AdCard from '@/components/admin/ui/AdCard.vue'
-import AdButton from '@/components/admin/ui/AdButton.vue'
-import AdTag from '@/components/admin/ui/AdTag.vue'
-import AdEmpty from '@/components/admin/ui/AdEmpty.vue'
-import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
-import AdProgress from '@/components/admin/ui/AdProgress.vue'
-import { useTasksStore } from '@/stores/tasks'
-import { useQueryFilters } from '@/composables/useQueryFilters'
-import { confirmDialog } from '@/composables/useConfirm'
-import { toast } from '@/composables/useAdminToast'
-import { conflictHint, errorText, taskTypeLabel } from '@/api/errors'
+import { onMounted, onUnmounted, computed, watch, ref, reactive } from 'vue';
+import { useAdminStore } from '@/stores/admin';
+import { useFormat } from '@/composables/useFormat';
+import type { Task } from '@/api/types';
+import {
+  fetchTaskTypes,
+  fetchTaskDetail,
+  pauseTask,
+  resumeTask,
+  setGlobalPause,
+} from '@/api/admin';
+import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
+import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
+import AdProgress from '@/components/admin/ui/AdProgress.vue';
+import { useTasksStore } from '@/stores/tasks';
+import { useQueryFilters } from '@/composables/useQueryFilters';
+import { confirmDialog } from '@/composables/useConfirm';
+import { toast } from '@/composables/useAdminToast';
+import { conflictHint, errorText, taskTypeLabel } from '@/api/errors';
 
-const store = useAdminStore()
-const tasks = useTasksStore()
+const store = useAdminStore();
+const tasks = useTasksStore();
 /**
  * 「当前看的是哪一类任务」是**可复现的上下文**，必须进 URL：
  * 排查问题时说「我在看失败任务」对方能直接打开同一个视图；
  * 刷新也不会跳回「全部」。
  */
-const q = useQueryFilters({ status: 'all' })
-const counts = ref<Record<string, number>>({})
-let lastStatus = q.status
+const q = useQueryFilters({ status: 'all' });
+const counts = ref<Record<string, number>>({});
+let lastStatus = q.status;
 
 const statusFilters = [
   { key: 'all', label: '全部' },
   { key: 'completed', label: '已完成' },
   { key: 'running', label: '进行中' },
   { key: 'failed', label: '失败' },
-]
+];
 
 /** 页签带计数：不用点进去才知道有几条失败 */
 const tabs = computed(() =>
   // 计数缺失时按 0 显示：页签上一会儿有数字、一会儿没有，看起来像加载失败
-  statusFilters.map((f) => ({ ...f, count: counts.value[f.key] ?? (f.key === 'all' ? store.taskTotal : 0) })),
-)
+  statusFilters.map((f) => ({
+    ...f,
+    count: counts.value[f.key] ?? (f.key === 'all' ? store.taskTotal : 0),
+  })),
+);
 
 function setStatus(k: string) {
-  q.status = k
+  q.status = k;
   store.loadTasks(1, 30, k).then(() => {
-    counts.value = store.taskCounts
-  })
+    counts.value = store.taskCounts;
+  });
 }
 
 /** 行内取消：协作式，当前这一场会跑完 */
 // 全局暂停状态 + 调度器快照（从 /tasks/types 拿）
-const globalPaused = ref(false)
-const scheduler = ref<Record<string, { running: number; limit: number; waiting: number }>>({})
+/**
+ * 展开状态与子任务缓存。
+ *
+ * 列表接口默认只返回顶层任务（后端 `getAllTasks` 的 topLevelOnly），
+ * 所以子任务要展开时单独调 `GET /tasks/:id` 懒加载 —— 一页 30 条里
+ * 通常只有一两条是分组任务，没必要为它们预取。
+ */
+const expanded = reactive<Record<string, boolean>>({});
+const children = reactive<Record<string, Task[]>>({});
+const childrenLoading = reactive<Record<string, boolean>>({});
+
+async function toggleExpand(task: Task) {
+  if (expanded[task.id]) {
+    expanded[task.id] = false;
+    return;
+  }
+  expanded[task.id] = true;
+  if (children[task.id]) return; // 已缓存
+
+  childrenLoading[task.id] = true;
+  try {
+    const d = await fetchTaskDetail(task.id);
+    children[task.id] = d.task?.children ?? [];
+  } catch {
+    children[task.id] = [];
+  } finally {
+    childrenLoading[task.id] = false;
+  }
+}
+
+const globalPaused = ref(false);
+const scheduler = ref<
+  Record<string, { running: number; limit: number; waiting: number }>
+>({});
 
 async function loadScheduler() {
   try {
-    const d = await fetchTaskTypes()
-    globalPaused.value = d.globalPaused
-    scheduler.value = d.scheduler
+    const d = await fetchTaskTypes();
+    globalPaused.value = d.globalPaused;
+    scheduler.value = d.scheduler;
   } catch {
     /* 拿不到就保持上一份，不打断页面 */
   }
@@ -183,45 +316,46 @@ async function loadScheduler() {
 
 async function toggleGlobalPause() {
   try {
-    const next = !globalPaused.value
-    await setGlobalPause(next)
-    globalPaused.value = next
-    toast.ok(next ? '已全局暂停' : '已全局恢复')
+    const next = !globalPaused.value;
+    await setGlobalPause(next);
+    globalPaused.value = next;
+    toast.ok(next ? '已全局暂停' : '已全局恢复');
   } catch (e) {
-    toast.bad(errorText(e))
+    toast.bad(errorText(e));
   }
 }
 
 async function togglePause(t: Task) {
   try {
-    if (t.paused) await resumeTask(t.id)
-    else await pauseTask(t.id)
+    if (t.paused) await resumeTask(t.id);
+    else await pauseTask(t.id);
     // 本地先翻一下，避免等下一次轮询才看到状态变化
-    t.paused = !t.paused
-    toast.ok(t.paused ? '已暂停，当前这一项跑完后停止' : '已继续')
+    t.paused = !t.paused;
+    toast.ok(t.paused ? '已暂停，当前这一项跑完后停止' : '已继续');
   } catch (e) {
-    toast.bad(errorText(e))
+    toast.bad(errorText(e));
   }
 }
 
 async function cancelOne(t: Task) {
   const ok = await confirmDialog({
     title: `取消「${taskTypeLabel(t.type)}」？`,
-    message: '协作式取消：正在处理的那一场会跑完，然后在下一个检查点停下。已写入的数据保留。',
+    message:
+      '协作式取消：正在处理的那一场会跑完，然后在下一个检查点停下。已写入的数据保留。',
     confirmText: '取消任务',
     cancelText: '继续跑',
     danger: true,
-  })
-  if (!ok) return
+  });
+  if (!ok) return;
   try {
-    await tasks.cancel(t.id)
-    toast.info('已请求取消')
-    refresh()
+    await tasks.cancel(t.id);
+    toast.info('已请求取消');
+    refresh();
   } catch (e) {
-    toast.bad(errorText(e), conflictHint(e) ?? undefined)
+    toast.bad(errorText(e), conflictHint(e) ?? undefined);
   }
 }
-const { formatTaskType } = useFormat()
+const { formatTaskType } = useFormat();
 
 /**
  * 任务参数的「一句话摘要」，跟在类型名后面。
@@ -236,29 +370,31 @@ const { formatTaskType } = useFormat()
  * 非 pipeline 任务没有 params，返回空字符串（不占位）。
  */
 function paramsSummary(task: Task): string {
-  const p = task.params
-  if (!p) return ''
+  const p = task.params;
+  if (!p) return '';
 
-  const parts: string[] = []
+  const parts: string[] = [];
 
   // 范围
-  if (p.scope === 'all') parts.push('全部场次')
+  if (p.scope === 'all') parts.push('全部场次');
   else if (p.scope === 'match') {
-    const id = p.matchIds?.[0]
-    parts.push(id ? `单场 ${id.slice(0, 8)}` : '单场')
+    const id = p.matchIds?.[0];
+    parts.push(id ? `单场 ${id.slice(0, 8)}` : '单场');
   } else if (p.scope === 'user') {
-    parts.push(`玩家 ${p.nickname || (p.targetId ? '#' + p.targetId : '')}`.trim())
+    parts.push(
+      `玩家 ${p.nickname || (p.targetId ? '#' + p.targetId : '')}`.trim(),
+    );
   }
 
   // 阶段
-  if (p.stages?.length) parts.push(p.stages.join('+'))
-  else if (p.skip?.length) parts.push(`除 ${p.skip.join('+')}`)
+  if (p.stages?.length) parts.push(p.stages.join('+'));
+  else if (p.skip?.length) parts.push(`除 ${p.skip.join('+')}`);
 
   // 重建档位（none 是默认，不显示，否则每行都挂个「增量」很吵）
-  if (p.rebuild === 'analysis') parts.push('重算分析')
-  else if (p.rebuild === 'all') parts.push('完全重建')
+  if (p.rebuild === 'analysis') parts.push('重算分析');
+  else if (p.rebuild === 'all') parts.push('完全重建');
 
-  return parts.join(' · ')
+  return parts.join(' · ');
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -267,18 +403,18 @@ const STATUS_TEXT: Record<string, string> = {
   completed: '已完成',
   failed: '失败',
   cancelled: '已取消',
-}
+};
 
 /** 任务列表里用短时间，完整日期在 title 上 */
 function shortTs(v: string) {
-  if (!v) return '—'
-  const d = new Date(v)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  if (!v) return '—';
+  const d = new Date(v);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function statusText(s: string) {
-  return STATUS_TEXT[s] || s
+  return STATUS_TEXT[s] || s;
 }
 
 const STATUS_TONE: Record<string, 'ok' | 'bad' | 'warn' | 'info' | 'muted'> = {
@@ -287,48 +423,58 @@ const STATUS_TONE: Record<string, 'ok' | 'bad' | 'warn' | 'info' | 'muted'> = {
   running: 'info',
   pending: 'warn',
   cancelled: 'muted',
-}
-const statusTone = (s: string) => STATUS_TONE[s] || 'muted'
+};
+const statusTone = (s: string) => STATUS_TONE[s] || 'muted';
 
 /** 耗时：已完成看总时长，进行中看到现在为止 */
 function durationText(t: Task) {
-  const start = new Date(t.createdAt).getTime()
-  const end = t.status === 'running' ? Date.now() : new Date(t.updatedAt).getTime()
-  if (!start || !end || end <= start) return '—'
-  const sec = Math.round((end - start) / 1000)
-  if (sec < 60) return `耗时 ${sec} 秒`
-  const m = Math.floor(sec / 60)
+  const start = new Date(t.createdAt).getTime();
+  const end =
+    t.status === 'running' ? Date.now() : new Date(t.updatedAt).getTime();
+  if (!start || !end || end <= start) return '—';
+  const sec = Math.round((end - start) / 1000);
+  if (sec < 60) return `耗时 ${sec} 秒`;
+  const m = Math.floor(sec / 60);
   // 整分钟不加「0 秒」；整小时不加「0 分」
-  if (m < 60) return sec % 60 === 0 ? `耗时 ${m} 分` : `耗时 ${m} 分 ${sec % 60} 秒`
-  return m % 60 === 0 ? `耗时 ${Math.floor(m / 60)} 小时` : `耗时 ${Math.floor(m / 60)} 小时 ${m % 60} 分`
+  if (m < 60)
+    return sec % 60 === 0 ? `耗时 ${m} 分` : `耗时 ${m} 分 ${sec % 60} 秒`;
+  return m % 60 === 0
+    ? `耗时 ${Math.floor(m / 60)} 小时`
+    : `耗时 ${Math.floor(m / 60)} 小时 ${m % 60} 分`;
 }
 
 /** 从 result 里摘一句有价值的话（不同任务类型字段不同） */
 function resultHint(t: Task): string {
   // 队列任务：显示真实的工作项分布（done/total，失败时有 failed）
   // 这比内存里的 processed 更可信 —— 重启后依然准确
-  const q = t.queue
+  const q = t.queue;
   if (q && q.total > 0 && (t.status === 'running' || t.status === 'pending')) {
-    const settled = q.done + q.failed + q.skipped
-    const parts = [`${settled}/${q.total}`]
-    if (q.failed) parts.push(`失败 ${q.failed}`)
-    if (q.pending) parts.push(`待处理 ${q.pending}`)
-    return parts.join(' · ')
+    const settled = q.done + q.failed + q.skipped;
+    const parts = [`${settled}/${q.total}`];
+    if (q.failed) parts.push(`失败 ${q.failed}`);
+    if (q.pending) parts.push(`待处理 ${q.pending}`);
+    return parts.join(' · ');
   }
 
-  const r = t.result
-  if (!r || typeof r !== 'object') return ''
-  const pick = (k: string) => (r as any)[k]
+  const r = t.result;
+  if (!r || typeof r !== 'object') return '';
+  const pick = (k: string) => (r as any)[k];
   if (t.status === 'failed') {
-    const msg = pick('error') || pick('message')
-    return msg ? String(msg).slice(0, 60) : ''
+    const msg = pick('error') || pick('message');
+    return msg ? String(msg).slice(0, 60) : '';
   }
-  for (const k of ['processedMatches', 'processed', 'matched', 'totalMatches']) {
-    const v = pick(k)
-    if (typeof v === 'number') return `处理 ${v} 场`
+  for (const k of [
+    'processedMatches',
+    'processed',
+    'matched',
+    'totalMatches',
+  ]) {
+    const v = pick(k);
+    if (typeof v === 'number') return `处理 ${v} 场`;
   }
-  if (typeof pick('message') === 'string') return localizeMessage(String(pick('message')))
-  return ''
+  if (typeof pick('message') === 'string')
+    return localizeMessage(String(pick('message')));
+  return '';
 }
 
 /**
@@ -345,66 +491,71 @@ function localizeMessage(msg: string): string {
     [/^All telemetry reparse completed$/i, '全部遥测重解析完成'],
     [/^Local match sync completed: (\S+)$/i, '本地数据同步完成：$1'],
     [/^No local match files found$/i, '没有可同步的本地文件'],
-    [/^Force generation completed\. Total: (\d+) matches?\.$/i, '重新拉取完成，共 $1 场'],
+    [
+      /^Force generation completed\. Total: (\d+) matches?\.$/i,
+      '重新拉取完成，共 $1 场',
+    ],
     [/^Incremental update completed.*$/i, '增量更新完成'],
-  ]
+  ];
   for (const [re, rep] of map) {
-    if (re.test(msg)) return msg.replace(re, rep).slice(0, 60)
+    if (re.test(msg)) return msg.replace(re, rep).slice(0, 60);
   }
-  return msg.slice(0, 60)
+  return msg.slice(0, 60);
 }
 
 function changePage(delta: number) {
-  store.loadTasks(store.taskPage + delta, 30, q.status)
+  store.loadTasks(store.taskPage + delta, 30, q.status);
 }
 
 function refresh() {
-  store.loadTasks(store.taskPage, 30, q.status)
+  store.loadTasks(store.taskPage, 30, q.status);
 }
 
 // 有运行中的任务时自动刷新，否则进度条是静止的
-let timer: ReturnType<typeof setInterval> | null = null
-const hasRunning = computed(() => store.tasks.some((t) => t.status === 'running'))
+let timer: ReturnType<typeof setInterval> | null = null;
+const hasRunning = computed(() =>
+  store.tasks.some((t) => t.status === 'running'),
+);
 
 watch(
   hasRunning,
   (v) => {
     if (timer) {
-      clearInterval(timer)
-      timer = null
+      clearInterval(timer);
+      timer = null;
     }
     if (v) {
       timer = setInterval(() => {
-        store.loadTasks(store.taskPage, 30, q.status)
+        store.loadTasks(store.taskPage, 30, q.status);
         // 调度器状态跟着一起刷（排队数会变）
-        loadScheduler()
-      }, 5000)
+        loadScheduler();
+      }, 5000);
     }
   },
   { immediate: true },
-)
+);
 
 onMounted(() => {
   store.loadTasks(1, 30, q.status).then(() => {
-    counts.value = store.taskCounts
-  })
-})
+    counts.value = store.taskCounts;
+  });
+});
 
 // 浏览器后退/前进换了筛选 → 跟着重新取数
 watch(
   () => q.status,
   (v) => {
-    if (v === lastStatus) return
-    lastStatus = v
+    if (v === lastStatus) return;
+    lastStatus = v;
     store.loadTasks(1, 30, v).then(() => {
-      counts.value = store.taskCounts
-    })
+      counts.value = store.taskCounts;
+    });
   },
-)
+);
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
-})
+  if (timer) clearInterval(timer);
+});
 </script>
 
 <style scoped>
@@ -421,13 +572,89 @@ onUnmounted(() => {
   padding: 0;
 }
 
-.rows li {
+.rows li.item {
+  display: block;
+  height: auto;
+  padding: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.row {
   display: flex;
   align-items: center;
   gap: var(--s-3);
   height: var(--row-h);
   padding: 0 var(--s-4);
-  border-bottom: 1px solid var(--hairline);
+}
+
+/* 展开三角。没有子任务时占位，保持左右对齐 */
+.expand {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.expand:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ink-1);
+}
+
+.expand--empty {
+  cursor: default;
+}
+
+/* 子任务列表：缩进对齐到父行的名称列 */
+.subrows {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--s-4) var(--s-2) calc(var(--s-4) + 26px);
+}
+
+.subrow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 5px 0;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.subrow--empty {
+  color: var(--ink-3);
+  padding-left: 0;
+}
+
+.subrow__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subrow__prog {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+}
+
+.subrow__hint {
+  flex: 0 1 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+.subrow__tag {
+  flex: 0 0 auto;
 }
 
 .rows li:last-child {
