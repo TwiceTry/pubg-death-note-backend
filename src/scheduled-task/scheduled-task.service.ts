@@ -5,6 +5,7 @@ import { TaskService } from '../task/task.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { MatchService } from '../match/match.service';
 import { StagePrefService } from '../analysis/stage-pref.service';
+import { PipelineService } from '../match/pipeline.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -24,7 +25,12 @@ import { safeJsonStringArray } from '../common/safe-json';
  *   重建狙击分析是全局操作，不需要选人
  */
 /** 可以按 cron 调度的任务类型。加新类型时改这里 + fireConfig 的分发 + 前端文案。 */
-const SCHEDULABLE_TYPES = ['daily_incremental', 'nickname_refresh'];
+const SCHEDULABLE_TYPES = [
+  'daily_incremental',
+  'nickname_refresh',
+  // 跑某个分析插件（补漏）。插件必须声明 schedulable。
+  'stage_run',
+];
 
 /** 作用范围可选的玩家类别（成员每次执行时现查，不存名单） */
 const SCOPE_CATEGORIES = ['death_note', 'sniper_leveled', 'roster_all'];
@@ -61,6 +67,8 @@ export class ScheduledTaskService implements OnModuleInit {
     private matchService: MatchService,
     // 每个玩家启用的插件不同（全局默认 − 他自己关掉的），跑之前现查
     private stagePref: StagePrefService,
+    // 阶段任务（stage_run）直接调管线
+    private pipeline: PipelineService,
   ) {}
 
   async onModuleInit() {
@@ -133,6 +141,69 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   /** 到点了：读配置再按 type 分发 */
+  /**
+   * 校验「跑哪个插件」。
+   *
+   * 只有声明了 `schedulable` 的插件能建阶段任务 —— 能不能安全重复跑
+   * 是插件自己的判断（同一场跑两次结果是否一样），这里不猜。
+   */
+  private resolveStageForSchedule(stage: string | null | undefined): string {
+    const name = (stage ?? '').trim();
+    if (!name) throw new Error('type=stage_run 时必须指定 stage');
+
+    const meta = this.stagePref.all().find((s) => s.name === name);
+    if (!meta) throw new Error(`未知的插件：「${name}」`);
+    if (!meta.schedulable) {
+      throw new Error(
+        `「${meta.label}」没有声明可定时执行（schedulable），不能建阶段任务`,
+      );
+    }
+    return name;
+  }
+
+  /**
+   * 跑一个插件（补漏）。
+   *
+   * ## 为什么是 `rebuild: 'none'`
+   *
+   * 语义是**补漏**而不是重算：已分析过的场次会被 `isFullyIngested` 快筛跳过，
+   * 只处理之前失败/漏掉的。
+   *
+   * 清空重算不可逆（`rebuild: 'analysis'`），不该让一个每小时触发的 cron
+   * 干这事 —— 那种操作应该由人在「数据」页手动确认。
+   */
+  private async executeStageRun(configId: string): Promise<void> {
+    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+      where: { id: configId },
+    });
+    if (!cfg?.stage) {
+      this.logger.warn(`[阶段任务] ${configId} 没有 stage，跳过`);
+      return;
+    }
+
+    const meta = this.stagePref.all().find((s) => s.name === cfg.stage);
+    // 插件可能已经从代码里移除，别让 cron 一直报错
+    if (!meta) {
+      this.logger.warn(
+        `[阶段任务] 插件「${cfg.stage}」不存在（可能已移除），跳过`,
+      );
+      return;
+    }
+
+    this.logger.log(`[阶段任务] 开始：${meta.label}（补跑未分析的场次）`);
+
+    await this.pipeline.run({
+      scope: 'all',
+      stages: [cfg.stage],
+      rebuild: 'none',
+    });
+
+    await this.prisma.scheduledTaskConfig.updateMany({
+      where: { id: cfg.id },
+      data: { lastRun: new Date() },
+    });
+  }
+
   private async fireConfig(configId: string): Promise<void> {
     const cfg = await this.prisma.scheduledTaskConfig.findUnique({
       where: { id: configId },
@@ -150,6 +221,8 @@ export class ScheduledTaskService implements OnModuleInit {
       await this.executeDailyIncremental(cfg.id);
     } else if (cfg.type === 'nickname_refresh') {
       await this.refreshNicknamesTask(800, cfg.id);
+    } else if (cfg.type === 'stage_run') {
+      await this.executeStageRun(cfg.id);
     } else {
       this.logger.warn(`[定时任务] 未知类型「${cfg.type}」，跳过`);
     }
@@ -799,6 +872,8 @@ export class ScheduledTaskService implements OnModuleInit {
           enabled: c.enabled,
           scopeType: c.scopeType,
           scopeCategory: c.scopeCategory,
+          // 阶段任务跑哪个插件（前端显示「跑插件：狙击分析」用）
+          stage: c.stage,
           lastRun: c.lastRun,
           // 现算，不存库：cron 可能被改、enabled 可能被关、进程可能停机 ——
           // 落库的 nextRun 一秒后就可能是错的。它本来就是 cron + now 的纯函数。
@@ -867,6 +942,7 @@ export class ScheduledTaskService implements OnModuleInit {
       enabled?: boolean;
       scopeType?: string;
       scopeCategory?: string | null;
+      stage?: string | null;
     },
   ) {
     if (patch.cron) {
@@ -900,6 +976,13 @@ export class ScheduledTaskService implements OnModuleInit {
     if (patch.scopeCategory !== undefined) {
       data.scopeCategory = patch.scopeCategory || null;
     }
+    if (patch.stage !== undefined) {
+      // 换回非 stage_run 类型时清空；否则校验插件
+      data.stage =
+        patch.type === undefined || patch.type === 'stage_run'
+          ? this.resolveStageForSchedule(patch.stage)
+          : null;
+    }
 
     const cfg = await this.prisma.scheduledTaskConfig.update({
       where: { id },
@@ -931,6 +1014,8 @@ export class ScheduledTaskService implements OnModuleInit {
     enabled?: boolean;
     scopeType?: string;
     scopeCategory?: string;
+    /** type=stage_run 时跑哪个插件 */
+    stage?: string;
   }) {
     if (!SCHEDULABLE_TYPES.includes(input.type)) {
       throw new Error(
@@ -958,6 +1043,17 @@ export class ScheduledTaskService implements OnModuleInit {
       throw new Error(`scopeCategory 只能是 ${SCOPE_CATEGORIES.join(' / ')}`);
     }
 
+    // 阶段任务：插件必须存在、必须声明 schedulable，且只能跑全部场次
+    let stage: string | null = null;
+    if (input.type === 'stage_run') {
+      stage = this.resolveStageForSchedule(input.stage);
+      if (scopeType !== 'all') {
+        throw new Error(
+          '阶段任务只能跑「全部场次」（scopeType=all）—— 插件按场分析，没有「某个类别」的概念',
+        );
+      }
+    }
+
     const cfg = await this.prisma.scheduledTaskConfig.create({
       data: {
         type: input.type,
@@ -967,6 +1063,7 @@ export class ScheduledTaskService implements OnModuleInit {
         scopeType,
         scopeCategory:
           scopeType === 'category' ? input.scopeCategory || null : null,
+        stage,
       },
     });
 
@@ -1151,6 +1248,11 @@ export class ScheduledTaskService implements OnModuleInit {
       }
       // 走任务化入口，手动触发也会在任务页留下记录
       void this.refreshNicknamesTask(800, cfg.id);
+      return { started: true };
+    }
+    if (cfg.type === 'stage_run') {
+      // pipeline.run 自带 @ExecutableTask，任务页能看到 pipeline_analyze 记录
+      void this.executeStageRun(cfg.id);
       return { started: true };
     }
     return { started: false, reason: 'unknown-type' };

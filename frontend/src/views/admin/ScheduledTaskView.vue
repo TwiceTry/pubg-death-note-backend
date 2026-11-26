@@ -85,7 +85,45 @@
                     />
                     <span>昵称巡检 —— 反查当前昵称</span>
                   </label>
+                  <label class="radio">
+                    <input
+                      v-model="draft.type"
+                      type="radio"
+                      value="stage_run"
+                    />
+                    <span>跑插件 —— 定期补跑某个分析阶段</span>
+                  </label>
                 </div>
+              </div>
+
+              <!--
+                阶段任务：选一个插件定期跑。
+                只列「全局启用 + 声明了 schedulable」的 —— 没启用的插件
+                跑它没意义，没声明 schedulable 的不能安全重复跑。
+              -->
+              <div v-if="draft.type === 'stage_run'" class="field">
+                <span class="ad-eyebrow">插件</span>
+                <div class="radios">
+                  <label
+                    v-for="st in schedulableStages"
+                    :key="st.name"
+                    class="radio"
+                  >
+                    <input
+                      v-model="draft.stage"
+                      type="radio"
+                      :value="st.name"
+                    />
+                    <span>{{ st.label }}</span>
+                  </label>
+                  <span v-if="!schedulableStages.length" class="ad-hint">
+                    没有可定时执行的插件（需要在「插件」页启用）
+                  </span>
+                </div>
+                <p class="ad-hint">
+                  只补跑<strong>没分析过</strong>的场次，已分析的会跳过 ——
+                  不会清空重算。
+                </p>
               </div>
 
               <div class="field">
@@ -120,7 +158,7 @@
                 <p class="ad-hint">{{ describeCron(draft.cron) }}</p>
               </div>
 
-              <div class="field">
+              <div v-if="draft.type !== 'stage_run'" class="field">
                 <span class="ad-eyebrow">作用范围</span>
                 <div class="radios">
                   <label class="radio">
@@ -176,7 +214,7 @@
           <tr>
             <td>
               <div class="t-name">
-                {{ c.name || typeLabel(c.type) }}
+                {{ displayName(c) }}
                 <!-- 有自定义名时补一个类型 tag，否则「可疑玩家增量」是什么类型看不出来 -->
                 <AdTag v-if="c.name" tone="muted" class="t-type">
                   {{ typeLabel(c.type) }}
@@ -350,7 +388,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -401,6 +439,8 @@ const draft = reactive({
   cron: '',
   scopeType: 'all' as 'all' | 'category',
   scopeCategory: 'death_note',
+  /** type=stage_run 时跑哪个插件 */
+  stage: '',
 });
 
 /** 类别元信息：说明每类实际是什么，避免选错 */
@@ -438,7 +478,34 @@ const presets = [
 const TYPE_LABEL: Record<string, string> = {
   daily_incremental: '增量更新',
   nickname_refresh: '昵称巡检',
+  // 跑某个分析插件（补漏）。名字后面会跟具体插件名，见 displayName()
+  stage_run: '跑插件',
 };
+
+/**
+ * 可以做阶段任务的插件：全局启用 + 声明了 schedulable。
+ *
+ * 两个条件缺一不可 —— 没启用的跑了没意义，没声明 schedulable 的
+ * 不能安全重复跑（服务端也会拒）。
+ */
+const schedulableStages = computed(() =>
+  stages.value.filter(
+    (s) => s.enabled && s.schedulable && enabledStages.value.includes(s.name),
+  ),
+);
+
+/** 插件 name → 中文名（阶段任务显示「跑插件：狙击分析」用） */
+function labelOf(name: string | null | undefined) {
+  if (!name) return '';
+  return stages.value.find((s) => s.name === name)?.label ?? name;
+}
+
+/** 列表里这一行叫什么 */
+function displayName(c: ScheduledTaskConfig) {
+  if (c.name) return c.name;
+  if (c.type === 'stage_run') return `跑插件：${labelOf(c.stage)}`;
+  return typeLabel(c.type);
+}
 const TYPE_DESC: Record<string, string> = {
   daily_incremental: '拉取新比赛并做解析与分析',
   nickname_refresh: '按 accountId 反查高度/中度可疑者的当前昵称',
@@ -517,6 +584,7 @@ function toggleEdit(c: ScheduledTaskConfig) {
     cron: c.cron,
     scopeType: c.scopeType,
     scopeCategory: c.scopeCategory ?? 'death_note',
+    stage: c.stage ?? '',
   });
 }
 
@@ -530,6 +598,7 @@ function startCreate() {
     cron: '0 * * * *',
     scopeType: 'category',
     scopeCategory: 'death_note',
+    stage: '',
   });
 }
 
@@ -570,12 +639,16 @@ async function save() {
     const scopeCategory =
       draft.scopeType === 'category' ? draft.scopeCategory : null;
 
+    const stage = draft.type === 'stage_run' ? draft.stage : null;
+
     if (draft.id) {
       await updateScheduledTask(draft.id, {
         name: draft.name.trim() || null,
         cron: draft.cron.trim(),
-        scopeType: draft.scopeType,
-        scopeCategory,
+        // 阶段任务只能跑全部场次，作用范围不传
+        scopeType: draft.type === 'stage_run' ? 'all' : draft.scopeType,
+        scopeCategory: draft.type === 'stage_run' ? null : scopeCategory,
+        stage,
       });
       flash('已保存，立即生效');
     } else {
@@ -583,8 +656,9 @@ async function save() {
         type: draft.type,
         name: draft.name.trim() || undefined,
         cron: draft.cron.trim(),
-        scopeType: draft.scopeType,
-        scopeCategory,
+        scopeType: draft.type === 'stage_run' ? 'all' : draft.scopeType,
+        scopeCategory: draft.type === 'stage_run' ? null : scopeCategory,
+        stage: draft.type === 'stage_run' ? draft.stage : undefined,
       });
       flash('已创建，立即生效');
     }

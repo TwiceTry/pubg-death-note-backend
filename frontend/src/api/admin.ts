@@ -481,6 +481,8 @@ export interface ScheduledTaskConfig {
   scopeType: 'all' | 'category'
   /** 玩家类别：death_note | sniper_leveled | roster_all */
   scopeCategory?: string | null
+  /** `type: 'stage_run'` 时跑哪个插件（name） */
+  stage?: string | null
   lastRun: string | null
   /** 后端现算：停用或非法 cron 时为 null */
   nextRun: string | null
@@ -543,6 +545,8 @@ export interface ScheduledTaskInput {
   enabled?: boolean
   scopeType?: 'all' | 'category'
   scopeCategory?: string | null
+  /** `type: 'stage_run'` 时必填；只接受声明了 schedulable 的插件 */
+  stage?: string
 }
 
 /** 新建一条定时任务（同一 type 可多条，靠作用范围和 cron 区分） */
@@ -565,6 +569,8 @@ export async function updateScheduledTask(
     enabled?: boolean
     scopeType?: 'all' | 'category'
     scopeCategory?: string | null
+    /** 换阶段任务时指定跑哪个插件；换回其他类型时传 null */
+    stage?: string | null
   },
 ): Promise<{ success: boolean; config: ScheduledTaskConfig }> {
   const res = await scheduledFetch(`/tasks/${encodeURIComponent(id)}`, {

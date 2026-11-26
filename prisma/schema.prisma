@@ -216,6 +216,17 @@ model ScheduledTaskConfig {
   /// 这些类别的成员是**每次执行时现查**的 —— 新增的玩家自动纳入，
   /// 被移除的自动排除。
   scopeCategory String?
+
+  /// `type = 'stage_run'` 时跑哪个插件（name）。
+  ///
+  /// 只允许 `schedulable === true` 的插件 —— 「能不能安全重复跑」由插件声明，
+  /// 不在这里猜。
+  ///
+  /// 执行语义是**补漏**：`rebuild: 'none'`，已经分析过的场次会被快筛跳过，
+  /// 只处理之前失败/漏掉的。想「清空重算」应该手动去「数据」页跑，
+  /// 不该让一个每小时触发的 cron 做不可逆的事。
+  stage         String?
+
   lastRun       DateTime?
   /// 注意：这里**没有** nextRun 字段。
   /// 「下次执行时间」是 (cron, enabled, now) 的纯函数，落库必然过期 ——
