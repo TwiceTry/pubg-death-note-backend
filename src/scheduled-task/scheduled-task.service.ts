@@ -481,11 +481,6 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   /**
-   * 按配置的范围解析要执行哪些用户。
-   * all      → 所有已生成死亡笔记的用户
-   * selected → 只跑 scopeUsers 里列出的 userId
-   */
-  /**
    * 取本轮要巡检的账号（pubgId + 昵称），按「最久没巡检的优先」轮转。
    *
    * 原实现是一条动态 SQL：

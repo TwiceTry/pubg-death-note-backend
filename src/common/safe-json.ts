@@ -3,7 +3,7 @@
  *
  * ## 为什么需要
  *
- * SQLite 没有 JSON 类型，`processedMatches` / `scopeUsers` / `state` /
+ * SQLite 没有 JSON 类型，`processedMatches` / `params` / `state` /
  * `result` 这类字段都是 `String`，只能自己 `JSON.parse`。
  * 而 `JSON.parse` 对任何不合法输入都抛 `SyntaxError` ——
  * 一条脏数据就能让整个接口 500，而且**列表页无法自我恢复**
@@ -16,7 +16,7 @@
  *
  * 「**解析失败可以退化成默认值、业务能继续**」的场合：
  *   · `processedMatches` 坏了 → 当作空数组，进度显示不完整但页面能开
- *   · `scopeUsers` 坏了 → 当作空数组，逐条配置展示不完整但能看
+ *   · `params` 坏了 → 当作 null，任务详情少一段说明但能看
  *
  * ## 什么时候**不该**用
  *

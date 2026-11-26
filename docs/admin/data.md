@@ -64,9 +64,9 @@ result / error   JSON 字符串
 ```
 type           daily_incremental | nickname_refresh（unique）
 cron           标准 5 段
-scopeType      all | category | selected
+scopeType      all | category                    ← 整体定义，不存具体名单
 scopeCategory  death_note | sniper_leveled | roster_all
-scopeUsers     JSON 数组（userId）
+（已删除 scopeUsers —— 名单会腐化，改成按类别现查）
 ```
 
 `scopeType` 的三层设计是为了「一次跑全部」和「只跑重点玩家」之间切换，

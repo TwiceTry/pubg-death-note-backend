@@ -327,12 +327,24 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 | `daily_incremental` | `0 * * * *`（每小时整点） | 拉新比赛、解析、跑分析 |
 | `nickname_refresh` | `30 3 * * *`（每天 03:30） | 按 accountId 反查昵称，更新历史 |
 
-### 4.3 作用范围（scopeType 三层）
+### 4.3 作用范围（scopeType 两层）
 
 ```
-all        全部玩家
-category   按类别（见下表）
-selected   只跑 scopeUsers 里列出的
+all        当前全部目标
+category   当前属于 scopeCategory 的人
+```
+
+**两种都是「整体定义」，成员每次执行时现查。**
+
+刻意**没有** `selected`（固定用户名单）：名单存下来那一刻就开始腐化 ——
+新增的玩家不在里面、删掉的还在。它和「按类别」表达的是同一种意图，
+只是后者不会腐化。
+
+**同一 type 可以配多条**（`type` 不唯一），差异在范围 × cron：
+
+```
+daily_incremental + death_note     + 每小时       → 已生成笔记的玩家
+daily_incremental + sniper_leveled + 每 6 小时    → 可疑玩家
 ```
 
 | category | 含义 | 规模 |
@@ -347,12 +359,21 @@ selected   只跑 scopeUsers 里列出的
 
 ### 4.4 配置坏了怎么办
 
+配置里已经没有 JSON 字段了（`scopeUsers` 已删），所以不存在「解析失败」。
+剩下的防御在两处：
+
 ```ts
+// ① 注册 cron 前先试构造一次 —— 非法表达式不该被注册成「永远不触发」
 try {
-  const parsed = JSON.parse(cfg.scopeUsers)
-  ...
+  new CronJob(cfg.cron, () => undefined, null, false, 'Asia/Shanghai')
 } catch {
-  return allIds   // 退回「跑全部」
+  this.logger.error(`[定时任务] ${cfg.id} 的 cron 非法：「${cfg.cron}」，跳过注册`)
+  return
+}
+
+// ② 新建/更新时校验枚举，坏值直接 400，不落库
+if (patch.scopeType && !['all', 'category'].includes(patch.scopeType)) {
+  throw new Error('scopeType 只能是 all / category')
 }
 ```
 

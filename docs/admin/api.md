@@ -773,73 +773,170 @@ GET /admin/scheduled/tasks
   "rosterTotal": 5,
   "checkedTotal": 0,
   "refreshBatchSize": 800,
-  "categories": { "death_note": 2, "sniper_leveled": 7, "roster_all": 3310 },
+  "categories": { "death_note": 3, "sniper_leveled": 550, "roster_all": 148191 },
+  "taskScopes": {
+    "daily_incremental": { "categories": ["death_note"] },
+    "nickname_refresh": { "categories": ["sniper_leveled", "death_note", "roster_all"] }
+  },
   "configs": [
     {
+      "id": "daily_incremental",
       "type": "daily_incremental",
+      "name": null,
       "cron": "0 * * * *",
       "enabled": true,
-      "scopeType": "all",
-      "scopeUsers": [],
-      "lastRunAt": "2026-11-17T23:00:00.000Z",
-      "lastStatus": "success"
+      "scopeType": "category",
+      "scopeCategory": "death_note",
+      "lastRun": "2026-11-26T04:00:00.000Z",
+      "nextRun": "2026-11-26T05:00:00.000Z",
+      "running": false,
+      "scopeCount": 3
+    },
+    {
+      "id": "cmwx14flx0005vbh06badeod4",
+      "type": "daily_incremental",
+      "name": "可疑玩家增量",
+      "cron": "0 0 1 1 *",
+      "enabled": true,
+      "scopeType": "category",
+      "scopeCategory": "sniper_leveled",
+      "lastRun": null,
+      "nextRun": "2027-01-01T00:00:00.000Z",
+      "running": false,
+      "scopeCount": 550
     }
   ]
 }
 ```
 
+| 字段 | 说明 |
+|---|---|
+| `id` | **主键**。同一 `type` 可以有多条配置，靠它区分 |
+| `type` | 任务类型（不再唯一） |
+| `name` | 自定义名称，为空时前端显示「类型 + 作用范围」 |
+| `scopeCount` | 这次实际会覆盖多少人（后端现算） |
+| `nextRun` | 现算的，不落库 |
+| `running` | 该 `type` 是否有任务在跑（防重入是按类型的） |
+
 支持的 `type`：
 
 | type | 说明 |
 |---|---|
-| `daily_incremental` | 增量更新（对已生成死亡笔记的玩家） |
-| `nickname_refresh` | 昵称巡检（检查名册里的昵称是否变更） |
+| `daily_incremental` | 增量更新（拉新比赛并解析） |
+| `nickname_refresh` | 昵称巡检（反查当前昵称） |
 
-### 3.2 更新配置
+### 3.2 新建
 
 ```
-PUT /admin/scheduled/tasks/:type
+POST /admin/scheduled/tasks
 ```
 
 **请求体**
 
 ```json
 {
-  "cron": "0 * * * *",
-  "enabled": true,
-  "scopeType": "all",
-  "scopeUsers": ["account.0593fc..."]
+  "type": "daily_incremental",
+  "cron": "0 0 */6 * * *",
+  "name": "可疑玩家增量",
+  "scopeType": "category",
+  "scopeCategory": "sniper_leveled"
 }
 ```
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `cron` | string | 标准 5 段 cron（分 时 日 月 周） |
-| `enabled` | boolean | 是否启用 |
-| `scopeType` | `all` \| `category` \| `selected` | 全部 / 按类别 / 指定玩家 |
+| `type` | `daily_incremental` \| `nickname_refresh` | 必填 |
+| `cron` | string | 必填，标准 5 段 |
+| `name` | string? | 可选，留空则显示「类型 + 作用范围」 |
+| `enabled` | boolean | 默认 `true` |
+| `scopeType` | `all` \| `category` | 默认 `all` |
 | `scopeCategory` | `death_note` \| `sniper_leveled` \| `roster_all` | `scopeType=category` 时必填 |
-| `scopeUsers` | string[] | `scopeType=selected` 时的 userId 列表 |
+
+**同一 `type` 可以建多条**，差异在范围 × cron：
+
+```
+daily_incremental + death_note     + 每小时        → 已生成笔记的玩家
+daily_incremental + sniper_leveled + 每 6 小时     → 可疑玩家
+```
+
+**作用范围是整体定义，不是名单**：
+
+- `all` → 当前所有已生成笔记的玩家
+- `category` → 当前属于该类别的人
+
+两者都是**每次执行时现查**的。新增玩家自动纳入、移除的自动排除，
+不需要改配置。
+
+> 刻意不支持「指定用户名单」：名单存下来那一刻就开始腐化 ——
+> 新增的玩家不在里面，删掉的还在。它和「按类别」意图相同，只是会腐化。
 
 **错误**
 
 | 状态 | code | 触发 |
 |---|---|---|
-| 400 | `INVALID_CONFIG` | cron 语法不合法，或 scopeType / scopeCategory 不在枚举内 |
+| 400 | `INVALID_CONFIG` | 类型不在枚举内 / cron 语法不对 / `category` 缺 `scopeCategory` |
+
+### 3.3 更新
+
+```
+PUT /admin/scheduled/tasks/:id
+```
+
+**请求体**（都可选）
+
+```json
+{
+  "name": "改个名字",
+  "cron": "0 */2 * * *",
+  "enabled": true,
+  "scopeType": "category",
+  "scopeCategory": "watch_only"
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `name` | string?\|null | 传 `null` 清空（回退到自动描述） |
+| `type` | string | 换类型（少见，通常删了重建更清楚） |
+| `cron` | string | 标准 5 段 |
+| `enabled` | boolean | 启停 |
+| `scopeType` | `all` \| `category` | 作用范围 |
+| `scopeCategory` | `death_note` \| `sniper_leveled` \| `roster_all` | 传 `null` 清空 |
+
+保存后**立即重建 cron**，不需要重启服务。
+
+**错误**
+
+| 状态 | code | 触发 |
+|---|---|---|
+| 400 | `INVALID_CONFIG` | cron 语法不对 / scopeType 或 scopeCategory 不在枚举内 |
 
 > 原来是 **HTTP 200 + `success:false`**。前端必须同时判 `res.ok` 和 `body.success`，
 > 漏一处就会出现「提示已保存、但数据没变」。现在失败就是失败的状态码。
 
-### 3.3 立即执行
+### 3.4 删除
 
 ```
-POST /admin/scheduled/tasks/:type/run
+DELETE /admin/scheduled/tasks/:id
 ```
+
+删除配置并**立即停掉它的 cron**。历史执行记录（任务表里的那些）不受影响。
+
+### 3.5 立即执行
+
+```
+POST /admin/scheduled/tasks/:id/run
+```
+
+`:id` 也接受旧的 `type`（`daily_incremental` / `nickname_refresh`）——
+退化成「取该类型的第一条配置」，外部 cron 脚本不会突然 404。
 
 **错误**
 
 | 状态 | code | 含义 |
 |---|---|---|
-| 409 | `TASK_RUNNING` | 同名任务正在跑，本次触发被忽略（`message` 里带原因） |
+| 404 | `CONFIG_NOT_FOUND` | 既不是有效 id 也不是已知 type |
+| 409 | `TASK_RUNNING` | 该类型已有任务在跑（防重入按 type，不是按配置） |
 
 > 「已有任务在跑」不是失败，是冲突：前端应该提示「等它跑完」，
 > 而不是弹一个红色的「操作失败」。

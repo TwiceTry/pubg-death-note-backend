@@ -650,7 +650,7 @@ analyzers/sniping.analyzer.ts   目前唯一的分析器
 ### 2.5 ScheduledTaskModule — 定时任务
 
 按 cron 注册定时器，两种任务（`daily_incremental` / `nickname_refresh`），
-scopeType 三层（`all` / `category` / `selected`）。
+scopeType 两层（`all` / `category`），都是运行时现查的集合。
 完整说明见 **`admin/backend.md §4`**。
 
 ---
