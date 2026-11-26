@@ -143,7 +143,9 @@ export class PipelineService {
     }
 
     const userId = await this.resolveOwnerUserId(params);
-    const stages = await this.stagePref.resolveFor(userId);
+    // 用 defaultPipelineStages：排除 autoRun: false 的插件。
+    // 直接用 resolveFor 的话，那些插件会被当成「显式指定」放行。
+    const stages = await this.stagePref.defaultPipelineStages(userId);
     // 有 skip 说明用户只要了一部分，不算完整执行
     return { stages, markAnalyzed: !params.skip?.length };
   }
@@ -179,6 +181,8 @@ export class PipelineService {
     skipReason?: string;
     clientTab?: { key: string; label: string; order?: number };
     schedulable: boolean;
+    /** 是否自动进入每场管线 */
+    autoRun: boolean;
     costPerMatch?: number;
   }> {
     return this.analysisRunner.list();

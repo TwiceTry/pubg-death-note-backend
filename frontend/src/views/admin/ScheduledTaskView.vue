@@ -490,7 +490,13 @@ const TYPE_LABEL: Record<string, string> = {
  */
 const schedulableStages = computed(() =>
   stages.value.filter(
-    (s) => s.enabled && s.schedulable && enabledStages.value.includes(s.name),
+    (s) =>
+      s.enabled &&
+      s.schedulable &&
+      // autoRun: false 的插件不受全局开关管（它们本来就不进默认管线），
+      // 只受插件自身的 enabled 约束。否则它们永远「未启用」，
+      // 也就永远建不了定时任务 —— 而这个开关正是它们唯一的触发方式。
+      (s.autoRun === false || enabledStages.value.includes(s.name)),
   ),
 );
 

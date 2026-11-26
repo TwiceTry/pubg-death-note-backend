@@ -78,6 +78,8 @@ export class AnalysisRunnerService {
     skipReason?: string;
     clientTab?: { key: string; label: string; order?: number };
     schedulable: boolean;
+    /** 是否自动进入每场管线（false = 只由定时任务/手动触发） */
+    autoRun: boolean;
     costPerMatch?: number;
   }> {
     return this.analyzers.map((a) => ({
@@ -93,6 +95,8 @@ export class AnalysisRunnerService {
       clientTab: a.clientTab,
       // 默认 false：不确定能不能安全重跑就别让人建定时任务
       schedulable: a.schedulable === true,
+      // 默认 true：注册即入管线（保持原有行为）
+      autoRun: a.autoRun !== false,
       costPerMatch: a.costPerMatch,
     }));
   }
@@ -124,9 +128,15 @@ export class AnalysisRunnerService {
     const enabled = this.analyzers.filter((a) => a.enabled !== false);
     if (!opts?.only?.length) {
       const skip = new Set(opts?.skip ?? []);
-      return enabled.filter((a) => !skip.has(a.name));
+      // 没显式指定 = 走「默认管线」：跳过 autoRun: false 的插件。
+      //
+      // 这类插件（跨玩家统计、一次性修复工具）不该每场都跑 ——
+      // 由定时任务或手动重解析用 `only: ['x']` 显式驱动。
+      return enabled.filter((a) => a.autoRun !== false && !skip.has(a.name));
     }
 
+    // 显式指定了 stages：**无视 autoRun** ——
+    // 否则 autoRun: false 的插件永远没机会跑（定时任务正是指名道姓调它）。
     const byName = new Map(enabled.map((a) => [a.name, a]));
     const want = new Set<string>();
     const queue = [...opts.only];

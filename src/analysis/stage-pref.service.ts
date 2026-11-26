@@ -137,6 +137,33 @@ export class StagePrefService {
   }
 
   /**
+   * 默认管线要跑的 stage = `resolveFor` **再减去 `autoRun: false` 的**。
+   *
+   * ## 为什么不能直接用 `resolveFor`
+   *
+   * `autoRun: false` 的插件（跨玩家统计、一次性修复工具）虽然在全局「启用」
+   * 名单里，但不该随每场自动跑。而 `resolveFor` 的结果会被当成
+   * `only: [...]` 传给 `finalizeMatchProcessing` —— 那里**显式指定是无视
+   * autoRun 的**（否则定时任务没法点名调它们）。
+   *
+   * 两个合在一起就是：`resolveFor` 塞进来的 autoRun:false 插件，
+   * 会被当成「显式指定」放行 —— autoRun 白设了。
+   *
+   * `resolveFor` 保留原样（插件页 / 玩家页要看「启用了哪些」，
+   * 包括不进管线的那些），执行路径一律走这个方法。
+   */
+  async defaultPipelineStages(userId?: string): Promise<string[]> {
+    const stages = await this.resolveFor(userId);
+    const auto = new Set(
+      this.runner
+        .list()
+        .filter((s) => s.autoRun)
+        .map((s) => s.name),
+    );
+    return stages.filter((n) => auto.has(n));
+  }
+
+  /**
    * 和 `resolveFor` 一样，但带完整元信息 —— 前端渲染列头要用。
    *
    * 顺序按 `order`，所以「某玩家关了 sniping」时返回的列表里就没有它，

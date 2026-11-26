@@ -808,6 +808,12 @@ export interface PipelineStage {
   clientTab?: { key: string; label: string; order?: number }
   /** 能不能单独注册成定时任务 */
   schedulable?: boolean
+  /**
+   * 是否自动进入每场管线（默认 true）。
+   *
+   * false = 不随每场比赛自动跑，只能由定时任务或手动重解析显式指定。
+   */
+  autoRun?: boolean
   /** 单场大概耗时（秒），给 preview 估时用 */
   costPerMatch?: number
 }

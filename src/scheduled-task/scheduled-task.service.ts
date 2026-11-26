@@ -1334,7 +1334,8 @@ export class ScheduledTaskService implements OnModuleInit {
           // async 装饰器：拿到的是 taskId，任务在后台跑
           // 这个玩家实际要跑的插件（全局默认 − 他关掉的）。
           // 查库两次（全局 + 玩家），但一天只跑几十次，不值得缓存。
-          const stages = await this.stagePref.resolveFor(userId);
+          // 增量更新 = 拉新比赛 + 跑默认管线，所以用 defaultPipelineStages
+          const stages = await this.stagePref.defaultPipelineStages(userId);
 
           const ret = (await (
             this.pubgDeathNoteService as any

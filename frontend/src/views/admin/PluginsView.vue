@@ -43,7 +43,14 @@
               >
                 {{ st.label }}
               </span>
-              <AdTag v-if="!enabledStages.includes(st.name)" tone="muted">
+              <!--
+                只有 autoRun 的插件才受全局开关管；autoRun: false 的不进
+                默认管线，全局开关对它没意义，不该被标成「已停用」。
+              -->
+              <AdTag
+                v-if="st.autoRun !== false && !enabledStages.includes(st.name)"
+                tone="muted"
+              >
                 已停用
               </AdTag>
               <AdTag v-if="!st.enabled" tone="warn">插件自身停用</AdTag>
@@ -68,6 +75,13 @@
                 客户端 tab：{{ st.clientTab.label }}
               </span>
               <span v-if="st.schedulable" class="plugin__cap">可定时</span>
+              <!-- autoRun: false 的插件不随每场比赛跑，只有显式触发才跑 -->
+              <span
+                v-if="st.autoRun === false"
+                class="plugin__cap plugin__cap--warn"
+              >
+                不进默认管线
+              </span>
             </div>
 
             <p v-if="st.skipReason" class="plugin__hint">{{ st.skipReason }}</p>
@@ -290,6 +304,12 @@ onMounted(() => {
   background: color-mix(in srgb, var(--accent, #3b82f6) 10%, transparent);
   color: var(--accent, #3b82f6);
   font-size: 11px;
+}
+
+/* 「不进默认管线」：和「可定时」同色系但偏暖，提示要手动驱动 */
+.plugin__cap--warn {
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  color: #b45309;
 }
 
 .plugin__hint {
