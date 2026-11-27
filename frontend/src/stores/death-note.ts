@@ -17,7 +17,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const dailyRatios = ref<Record<string, number>>({})
   /** 日期 -> 当天对局数（日历背景深浅用） */
   const dailyTotals = ref<Record<string, number>>({})
-  /** matchId -> 该场狙击摘要，比赛列表徽章用 */
   const winDates = ref<string[]>([])
   // 后端会在响应中尽量提供 totalKills/totalDeaths/totalMatches（按全部/区间日期汇总）。
   // 优先使用后端值；若缺失（老后端）则回退到从已加载 days 推导，保证始终是数字，
@@ -79,29 +78,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     })
     return count
   })
-
-
-
-  /**
-   * 按当前可见场次取徽章计数。
-   *
-   * 原来这一步是 ClientLayout 在骨架层拉 matchSummaries(100) ——
-   * 返回 100 场的完整摘要（地图/模式/排名/KD，约 20KB），
-   * 实际只用来取「信号数 / top1 / 落点 / 击杀 / 高危」5 个数字，
-   * 而且不管用户在看哪个 tab 都会拉。
-   * 现在只查真正渲染出来的那些场次，且只返回计数。
-   */
-  /**
-   * 死亡笔记页的「每场狙击徽章」。
-   *
-   * **不再请求** —— 狙击分析已经是可关闭的独立插件，基础页面不该调它的接口。
-   * 保留函数签名是因为调用方（loadMatchPage / loadRange）还在调，删了要改一堆分支。
-   * 语义上等价于「永远拿不到徽章」：`snipingByMatch` 保持空对象，
-   * MatchCard 的 `v-if` 自然不渲染。
-   */
-  async function loadBadges(_name: string, _days: any[]) {
-    return;
-  }
 
   // 内部：拉取比赛数据，写入 days
   async function fetchMatchesAndSnipers(
@@ -173,7 +149,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     for (const day of data.days) if (day.matches.some((m) => m.won)) winSet.add(day.date)
     winDates.value = [...winSet].sort().reverse()
 
-    await loadBadges(name, data.days)
   }
 
   async function queryByDate(name: string, date: string, lifetime = false) {
@@ -188,7 +163,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
         aiKills: (data as any).totalAIKills,
         sniperMatches: (data as any).sniperMatchCount,
       }
-      await loadBadges(name, data.days)
     }
   }
 
@@ -206,7 +180,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       }
     }
   }
-
 
   /**
    * 确保「有对局的日期」已加载。
@@ -234,7 +207,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     try {
       // 只拉日期列表 + 每日狙击占比。
       // 逐场摘要原来也在这里拉（100 场完整数据），但它只有「按场」视图用得到，
-      // 死亡笔记/对手查询页都白拉——徽章改为按当前可见场次单独取（loadBadges）。
+      // 死亡笔记/对手查询页都白拉——基础页面也不再取徽章。
       // 不再请求狙击占比（可关闭插件的产物）。ratio 恒为 null，
       // 下面的 `if (ratio?.days)` 自然跳过。
       const data = await fetchAvailableDates(name)
