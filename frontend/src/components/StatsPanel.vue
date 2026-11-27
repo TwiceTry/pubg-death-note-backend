@@ -28,7 +28,6 @@ const props = defineProps<{
   totalMatches: number
   totalWins: number
   totalAIKills: number
-  sniperMatchCount: number
   dateRange?: string
 }>()
 
@@ -46,18 +45,13 @@ const kpis = computed(() => [
   { label: '场次', value: props.totalMatches, tone: 'default' as const },
   { label: '吃鸡', value: props.totalWins, tone: 'brand' as const },
   { label: 'AI 击杀', value: props.totalAIKills, tone: 'default' as const },
-  {
-    label: '被狙击局',
-    value: props.sniperMatchCount,
-    tone: (props.sniperMatchCount > 0 ? 'negative' : 'default') as 'negative' | 'default',
-  },
 ])
 </script>
 
 <style scoped>
 .kpi-row {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 1px;
   background: var(--c-line-1);
   border: 1px solid var(--c-line-1);
