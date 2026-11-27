@@ -278,6 +278,47 @@ export class TaskActionController {
     return this.successResponse({ disabledStages: saved });
   }
 
+  /**
+   * POST /api/v1/pubg/tasks/pipeline/plugins/:name/purge
+   *
+   * 清空某个插件写的数据。
+   *
+   * **必须显式 `{ confirm: true }`** —— 不可逆操作，不能靠「前端点了按钮」
+   * 当确认（curl 误调、脚本重放都会清库）。
+   */
+  @Post('pipeline/plugins/:name/purge')
+  async purgePlugin(
+    @Param('name') name: string,
+    @Body() body: { confirm?: boolean },
+  ) {
+    if (body?.confirm !== true) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'CONFIRM_REQUIRED',
+          code: 'CONFIRM_REQUIRED',
+          message: '清空插件数据不可逆，请求体必须带 { "confirm": true }',
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    try {
+      const deleted = await this.stagePref.purgePlugin(name);
+      return this.successResponse({ plugin: name, deleted });
+    } catch (e) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PURGE_FAILED',
+          code: 'PURGE_FAILED',
+          message: (e as Error)?.message ?? String(e),
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+
   @Post('pipeline/preview')
   @HttpCode(HttpStatus.OK)
   async previewPipelineTask(

@@ -41,6 +41,46 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly summary = 'count' as const;
   // 可以定期重算（幂等：先清该 target 的证据再插入）
   readonly schedulable = true;
+
+  /**
+   * 这个插件写的表。
+   *
+   * 顺序按语义排：证据 → 嫌疑人 → 档位变更 → 进度 → 目标 → 其余状态。
+   */
+  readonly tables = [
+    'sniper_match_evidence',
+    'sniper_suspects',
+    'sniper_transitions',
+    'sniper_ingested',
+    'sniper_targets',
+    'sniper_suspect_state',
+    'sniper_detector_stats',
+    'sniper_ingest_runs',
+  ];
+
+  /**
+   * 清空全部狙击分析数据。
+   *
+   * ⚠️ 连 `sniper_targets`（「已处理到哪」的游标）一起删 —— 下次分析
+   * 从零开始，3-4 分钟起步。想保留游标就别调这个。
+   *
+   * `sniper_suspect_state` / `sniper_detector_stats` 是算法内部状态
+   * （跨场次的 LLR 累积），删了等价于「忘掉所有历史判断」。
+   */
+  async purge(): Promise<number> {
+    const c = this.prisma.client;
+    const rs = await Promise.all([
+      c.sniperMatchEvidence.deleteMany({}),
+      c.sniperSuspect.deleteMany({}),
+      c.sniperTransition.deleteMany({}),
+      c.sniperIngested.deleteMany({}),
+      c.sniperTarget.deleteMany({}),
+      c.sniperSuspectState.deleteMany({}),
+      c.sniperDetectorStats.deleteMany({}),
+      c.sniperIngestRun.deleteMany({}),
+    ]);
+    return rs.reduce((a, b) => a + b.count, 0);
+  }
   // 街机模式没有战术含义（地图小、无限复活）—— 和 analyze() 里的
   // RANKED_MODE 判断保持一致，这里只是让前端能显示「不适用」。
   readonly skipIn = ['arcade'];

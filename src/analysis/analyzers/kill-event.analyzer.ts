@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { KillEventWriterService } from '../../match/kill-event-writer.service';
+import { PrismaService } from '../../prisma/prisma.service';
 import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
 
 /**
@@ -37,7 +38,28 @@ export class KillEventAnalyzer implements MatchAnalyzer {
   /** 同步：要在遥测还在内存里的时候跑 */
   readonly mode = 'sync' as const;
 
-  constructor(private readonly writer: KillEventWriterService) {}
+  /**
+   * 只写这一张表。
+   *
+   * 表名没有 `@@map`，SQLite 里就是 `KillEvent`（带引号，大小写敏感）。
+   */
+  readonly tables = ['KillEvent'];
+
+  constructor(
+    private readonly writer: KillEventWriterService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /**
+   * 清空击杀事件。
+   *
+   * ⚠️ 删完这些数据，`user_matches.analyzedAt` 不会自动重置 ——
+   * 「已解析」的标记还在，只是明细没了。要重建就再跑一次管线。
+   */
+  async purge(): Promise<number> {
+    const r = await this.prisma.client.killEvent.deleteMany({});
+    return r.count;
+  }
 
   async analyze(ctx: MatchAnalysisContext): Promise<void> {
     await this.writer.parseAndSaveKillEvents(ctx.matchId, ctx.telemetryEvents, {

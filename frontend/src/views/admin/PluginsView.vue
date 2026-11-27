@@ -87,14 +87,37 @@
             </div>
 
             <p v-if="st.skipReason" class="plugin__hint">{{ st.skipReason }}</p>
+
+            <!-- 数据归属：排查时知道去哪张表查，也是「清空」的边界 -->
+            <p v-if="st.tables?.length" class="plugin__tables">
+              <span class="plugin__tables-label">产出表</span>
+              <code v-for="t in st.tables" :key="t" class="plugin__table">{{
+                t
+              }}</code>
+            </p>
           </div>
 
-          <div
-            class="plugin__stat"
-            :class="{ zero: !(disabledBy[st.name] ?? 0) }"
-          >
-            <b>{{ disabledBy[st.name] ?? 0 }}</b>
-            <span>个玩家关掉</span>
+          <div class="plugin__stat">
+            <div
+              class="plugin__stat-main"
+              :class="{ zero: !(disabledBy[st.name] ?? 0) }"
+            >
+              <b>{{ disabledBy[st.name] ?? 0 }}</b>
+              <span>个玩家关掉</span>
+            </div>
+            <!--
+              清空数据：只在插件实现了 purge() 时出现。
+              二次确认里列出会被删的表 —— 「不可逆」要说清楚删的是什么。
+            -->
+            <AdButton
+              v-if="st.canPurge"
+              size="sm"
+              variant="danger"
+              :disabled="purging === st.name"
+              @click="purge(st)"
+            >
+              清空数据
+            </AdButton>
           </div>
         </li>
       </ul>
@@ -121,9 +144,11 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import { toast } from '@/composables/useAdminToast';
+import { confirmDialog } from '@/composables/useConfirm';
 import { errorText } from '@/api/errors';
 import {
   fetchPipelineConfig,
+  purgePluginData,
   setPipelineConfig,
   type PipelineStage,
 } from '@/api/admin';
@@ -154,6 +179,40 @@ function summaryText(s: PipelineStage['summary']) {
   if (s === 'flag') return '只记有无';
   if (s === 'none') return '不占列';
   return '计数';
+}
+
+const purging = ref('');
+
+/**
+ * 清空一个插件的数据。
+ *
+ * 服务端也要求 `confirm: true`，这里再确认一次是因为**不可逆** ——
+ * 误点一下库里 42 万条击杀事件就没了。
+ */
+async function purge(st: PipelineStage) {
+  const ok = await confirmDialog({
+    title: `清空「${st.label}」的全部数据？`,
+    message: [
+      `将删除这些表的全部内容：`,
+      ...(st.tables ?? []).map((t) => `· ${t}`),
+      '',
+      '不可逆。要恢复只能重跑分析。',
+    ].join('\n'),
+    confirmText: '清空',
+    danger: true,
+  });
+  if (!ok) return;
+
+  purging.value = st.name;
+  try {
+    const d = await purgePluginData(st.name);
+    toast.ok(`已清理 ${d.deleted.toLocaleString()} 条`);
+    await load();
+  } catch (e) {
+    toast.bad(errorText(e));
+  } finally {
+    purging.value = '';
+  }
 }
 
 async function load() {
@@ -326,10 +385,41 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
-  min-width: 88px;
+  /* 统计和「清空数据」之间留点空，不然按钮紧贴着数字 */
+  gap: 6px;
+  min-width: 92px;
   font-size: var(--t-xs);
   color: var(--ink-3);
+}
+
+.plugin__tables {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.plugin__tables-label {
+  color: var(--ink-3);
+}
+
+.plugin__table {
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.plugin__stat-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
 
 .plugin__stat b {

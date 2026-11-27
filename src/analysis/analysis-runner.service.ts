@@ -83,6 +83,10 @@ export class AnalysisRunnerService {
     autoRun: boolean;
     /** 运行粒度：match 每场一次 / user 每人一次 */
     scope: 'match' | 'user';
+    /** 这个插件写哪些表（SQL 表名） */
+    tables: string[];
+    /** 有没有实现 purge()（没实现的话前端不给「清空」按钮） */
+    canPurge: boolean;
     costPerMatch?: number;
   }> {
     return this.analyzers.map((a) => ({
@@ -101,6 +105,8 @@ export class AnalysisRunnerService {
       // 默认 true：注册即入管线（保持原有行为）
       autoRun: a.autoRun !== false,
       scope: a.scope ?? 'match',
+      tables: a.tables ?? [],
+      canPurge: typeof a.purge === 'function',
       costPerMatch: a.costPerMatch,
     }));
   }
@@ -210,6 +216,23 @@ export class AnalysisRunnerService {
       this.logger.log(`[分析管线] ${ctx.matchId.slice(0, 8)} 完成：${brief}`);
     }
     return results;
+  }
+
+  /**
+   * 清空某个插件写的数据。
+   *
+   * 只有实现了 `purge()` 的插件能调 —— 没实现的（纯计算不落库的）
+   * 会抛错，前端据此不显示「清空」按钮。
+   */
+  async purgePlugin(name: string): Promise<number> {
+    const a = this.analyzers.find((x) => x.name === name);
+    if (!a) throw new Error(`未知插件：「${name}」`);
+    if (!a.purge) {
+      throw new Error(`「${a.label}」没有实现 purge()，只能手工删表`);
+    }
+    const deleted = await a.purge();
+    this.logger.log(`[分析管线] 已清空「${a.label}」的数据：${deleted} 行`);
+    return deleted;
   }
 
   /**

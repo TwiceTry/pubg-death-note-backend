@@ -829,10 +829,30 @@ export interface PipelineStage {
   scope?: 'match' | 'user'
   /** 单场大概耗时（秒），给 preview 估时用 */
   costPerMatch?: number
+  /** 这个插件写哪些表（SQL 表名） */
+  tables?: string[]
+  /** 有没有实现 purge()（没实现就不显示「清空数据」） */
+  canPurge?: boolean
 }
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {
   const res = await apiFetch('/tasks/pipeline/stages')
+  return pick(await res.json())
+}
+
+/**
+ * 清空某个插件写的数据。
+ *
+ * **不可逆**。服务端要求显式 `{ confirm: true }` —— 前端调用这里之前
+ * 必须先过 `confirmDialog`。
+ */
+export async function purgePluginData(
+  name: string,
+): Promise<{ plugin: string; deleted: number }> {
+  const res = await apiFetch(
+    `/tasks/pipeline/plugins/${encodeURIComponent(name)}/purge`,
+    { method: 'POST', body: JSON.stringify({ confirm: true }) },
+  )
   return pick(await res.json())
 }
 

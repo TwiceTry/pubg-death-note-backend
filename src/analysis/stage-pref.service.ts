@@ -100,6 +100,18 @@ export class StagePrefService {
   }
 
   /**
+   * 清空某个插件写的数据（转发到 runner，顺便校验插件存在）。
+   *
+   * 放在这里是为了让 controller 只依赖一个服务 —— 它已经在用 `all()`
+   * 做插件元信息，再加一条数据操作不至于要新注入一个依赖。
+   */
+  async purgePlugin(name: string): Promise<number> {
+    const meta = this.all().find((s) => s.name === name);
+    if (!meta) throw new Error(`未知插件：「${name}」`);
+    return this.runner.purgePlugin(name);
+  }
+
+  /**
    * 每个插件被多少个玩家单独关掉了。
    *
    * 只查 `disabledStages` 非空的记录（人工设置过的那几条），

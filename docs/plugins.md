@@ -96,6 +96,8 @@ providers: [
 | `autoRun` | 要不要进**每场**默认管线（默认 `true`） |
 | `scope` | 运行粒度：`'match'`（默认）/ `'user'` |
 | `costPerMatch` | 单场耗时估算（秒）。**拿不准就别填** —— 估错不如不估 |
+| `tables` | 这个插件写哪些表（**SQL 表名**，不是 Prisma model 名）。插件页展示，也是「清空」的边界 |
+| `purge()` | 清空自己的数据（可选）。不实现就只能手工删表 |
 
 ---
 
@@ -235,10 +237,25 @@ const STAGE_PANELS: Record<string, Component> = {
 
 没写就不显示，不影响其他部分。
 
-### 5.3 数据清理不在插件契约里
+### 5.3 数据清理：有 `purge()`，但只支持全清
 
 关掉插件 = 不再产生新数据，**已有数据保留**。
-「彻底删除某个插件的数据」目前没有通用机制 —— 需要手工清表。
+
+想彻底清空，实现 `purge()` —— 插件页会出现「清空数据」按钮：
+
+```ts
+async purge(): Promise<number> {
+  const r = await this.prisma.client.someTable.deleteMany({});
+  return r.count;
+}
+```
+
+服务端要求 `{ confirm: true }`（防 curl 误调），前端再过一次 `confirmDialog`
+并列出会被删的表。**不可逆，要恢复只能重跑分析。**
+
+**只支持全清**，不支持「只清某个玩家的」—— 每张表的关联路径不同
+（`KillEvent` 只有 `matchId`，`sniper_*` 走 `targetId`），通用接口表达不了。
+
 
 ### 5.4 `skipIn` 和实际跳过是两处
 
@@ -332,6 +349,8 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 [ ] skipIn 和 analyze() 里的跳过逻辑一致
 [ ] 有 clientTab 的话，前端 PLUGIN_ROUTES 加了吗？
 [ ] 数据表建了吗？migration 写了吗？
+[ ] 声明了 `tables` 吗？（只列自己写的，读别人的不要写）
+[ ] 要不要实现 `purge()`？（不可逆，删了只能重跑）
 [ ] 跑一遍：默认管线有它 / 关掉后不再有 / 定时任务能选到
 ```
 
@@ -344,7 +363,6 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 | `costPerMatch` | 字段有，但 `pipeline/preview` 还在用全局默认 0.68s/场 | 估时不准，但不影响正确性 |
 | `recentDays` | 已接通（schema / 后端 / 前端表单）。但**端到端验证需要 user 级插件**，目前没有真实插件在跑 | — |
 | `scope: 'global'` | 没做 | 真正的全局统计（跨所有玩家）暂时只能写成 user 级 + 遍历 |
-| 数据清理 | 没有通用机制 | 移除插件时旧数据要手工清 |
 | `skipIn` 校验 | 无 | 显示和执行可能不一致 |
 
 ---

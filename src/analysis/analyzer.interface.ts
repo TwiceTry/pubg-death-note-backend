@@ -167,6 +167,32 @@ export interface MatchAnalyzer {
   readonly schedulable?: boolean;
 
   /**
+   * 这个插件**写哪些表**（SQL 表名，不是 Prisma model 名）。
+   *
+   * 三个用途：
+   * 1. 插件页显示「产出表」—— 排查时知道去哪查
+   * 2. 「清空数据」知道边界在哪
+   * 3. 导出时按这个清单打包
+   *
+   * 只列**自己写的**。读别人的表（比如 sniping 读 kill_events）不要写进来。
+   */
+  readonly tables?: string[];
+
+  /**
+   * 清空自己写的数据（可选；不提供就只能手工删表）。
+   *
+   * **只支持全清**，不支持「只清某个玩家的」—— 每张表的关联路径不同
+   * （`KillEvent` 只有 `matchId`，`sniper_*` 走 `targetId`），
+   * 通用接口表达不了。真要按玩家清，插件自己开一个专用接口。
+   *
+   * ⚠️ 实现时注意：删掉「进度类」数据（`sniper_targets` / `sniper_ingested`）
+   * 会让下次分析退化成全量重跑。要么保留它们，要么在返回值里说明。
+   *
+   * @returns 删了多少行（前端拿它显示「已清理 N 条」）
+   */
+  purge?(): Promise<number>;
+
+  /**
    * 单场大概耗时（秒）。`pipeline/preview` 用它估「跑完要多久」。
    *
    * 不给就用全局默认（0.68s/场）。给了能让预览更准 —— 但估错不如不估，
