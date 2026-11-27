@@ -205,6 +205,17 @@ export interface MatchAnalyzer {
   readonly schedulable?: boolean;
 
   /**
+   * 核心能力，**不可关闭**。
+   *
+   * 目前只有「死亡笔记」声明它 —— 它是系统的基础产出（每个玩家一份），
+   * 关掉之后整个客户端就空了，没有「我想关掉试试」的余地。
+   *
+   * 前端的开关会 disabled，`setGlobalEnabled` / `setDisabledFor` 也会
+   * 把它过滤掉（即使请求里带了）。
+   */
+  readonly core?: boolean;
+
+  /**
    * 这个插件**写哪些表**（SQL 表名，不是 Prisma model 名）。
    *
    * 三个用途：

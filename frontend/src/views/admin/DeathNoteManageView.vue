@@ -216,13 +216,15 @@
                     :key="st.name"
                     class="plugin-item"
                     :class="{
-                      'plugin-item--off': pluginDisabled.includes(st.name),
+                      'plugin-item--off':
+                        !st.core && pluginDisabled.includes(st.name),
                     }"
                   >
                     <input
                       type="checkbox"
-                      :checked="!pluginDisabled.includes(st.name)"
-                      :disabled="pluginSaving"
+                      :checked="st.core || !pluginDisabled.includes(st.name)"
+                      :disabled="pluginSaving || st.core"
+                      :title="st.core ? '核心能力，不可关闭' : undefined"
                       @change="
                         togglePlayerPlugin(
                           st.name,

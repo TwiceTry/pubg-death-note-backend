@@ -28,6 +28,43 @@ export type StageMeta = ReturnType<AnalysisRunnerService['list']>[number];
  * 后者挂在 `DeathNoteGeneration` 上，和已有的 `dailyIncrementalEnabled`
  * 是同一个思路（按玩家的布尔开关），不另开一张表。
  */
+/**
+ * 不属于 `MATCH_ANALYZERS` 的**核心能力**。
+ *
+ * 「死亡笔记」不是「对一场比赛的分析」，而是「每个玩家一份的汇总产出」——
+ * 它没有 `analyze()`，由 `GenerationService` 手动 / 定时任务触发。
+ *
+ * 但配置界面必须显示它：
+ *
+ * - 否则用户看到「插件全关」会以为系统什么都不做了
+ * - 而客户端首页就是它，关掉等于整个产品没了
+ *
+ * 所以它出现在 `all()` 里、`core: true`、前端开关 disabled、
+ * `setGlobalEnabled` / `setDisabledFor` 也会把它过滤掉（请求里带了也不认）。
+ *
+ * **它不参与管线执行**：`selectAnalyzers` 按名字找不到它，自然忽略。
+ * 这就是为什么加到 `resolveFor()` 的返回值里也无害。
+ */
+const CORE_CAPABILITIES: StageMeta[] = [
+  {
+    name: 'death_note',
+    label: '死亡笔记',
+    description: '每个玩家一份：把对局按天汇总成可读的笔记（系统基础产出）',
+    order: 0,
+    enabled: true,
+    summary: 'none',
+    schedulable: false,
+    autoRun: true,
+    scope: 'user',
+    tables: ['death_note_generations'],
+    canPurge: false,
+    core: true,
+  },
+];
+
+/** 核心能力的名字（永远启用，不可关） */
+const CORE_NAMES = new Set(CORE_CAPABILITIES.map((c) => c.name));
+
 @Injectable()
 export class StagePrefService {
   constructor(
@@ -37,15 +74,19 @@ export class StagePrefService {
 
   /** 全部注册的 stage（自描述，含 label / summary / skipIn） */
   all(): StageMeta[] {
-    return this.runner.list();
+    // 核心能力排在最前面 —— 界面上「死亡笔记」是第一个，且不可关
+    return [...CORE_CAPABILITIES, ...this.runner.list()];
   }
 
   /** 当前系统真正可用的 stage（插件可能声明 `enabled: false`） */
   private available(): string[] {
-    return this.runner
-      .list()
-      .filter((s) => s.enabled)
-      .map((s) => s.name);
+    return [
+      ...CORE_CAPABILITIES.map((c) => c.name),
+      ...this.runner
+        .list()
+        .filter((s) => s.enabled)
+        .map((s) => s.name),
+    ];
   }
 
   /**
@@ -67,15 +108,16 @@ export class StagePrefService {
 
   async setGlobalEnabled(stages: string[]): Promise<string[]> {
     const available = new Set(this.available());
-    // 只接受真实存在的 stage —— 前端传了个不存在的名字不该被存进去
-    const clean = stages.filter((s) => available.has(s));
+    // 只接受真实存在的 stage；核心能力永远启用，不存进列表
+    const clean = stages.filter((s) => available.has(s) && !CORE_NAMES.has(s));
 
     await this.prisma.client.pipelineDefault.upsert({
       where: { id: 'default' },
       create: { id: 'default', enabledStages: JSON.stringify(clean) },
       update: { enabledStages: JSON.stringify(clean) },
     });
-    return clean;
+    // 返回值带上核心 —— 前端拿它渲染「哪些启用」，少一个就少显示一行
+    return [...CORE_NAMES, ...clean];
   }
 
   /** 某玩家关掉的 stage（没有记录 = 一个都没关） */
@@ -89,8 +131,9 @@ export class StagePrefService {
   async setDisabledFor(userId: string, stages: string[]): Promise<string[]> {
     const global = new Set(await this.globalEnabled());
     // 只能关「全局开着」的 —— 关一个本来就没开的没有意义，还会在
-    // 全局重新打开时意外地把他排除在外
-    const clean = stages.filter((s) => global.has(s));
+    // 全局重新打开时意外地把他排除在外。
+    // 核心能力不接受关闭（`death_note` 关掉等于这个人没有笔记了）。
+    const clean = stages.filter((s) => global.has(s) && !CORE_NAMES.has(s));
 
     await this.prisma.client.deathNoteGeneration.update({
       where: { userId },

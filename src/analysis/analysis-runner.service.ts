@@ -91,6 +91,8 @@ export class AnalysisRunnerService {
     tables: string[];
     /** 有没有实现 purge()（没实现的话前端不给「清空」按钮） */
     canPurge: boolean;
+    /** 核心能力，不可关闭 */
+    core: boolean;
     costPerMatch?: number;
   }> {
     return this.analyzers.map((a) => ({
@@ -111,6 +113,7 @@ export class AnalysisRunnerService {
       scope: a.scope ?? 'match',
       tables: a.tables ?? [],
       canPurge: typeof a.purge === 'function',
+      core: a.core === true,
       costPerMatch: a.costPerMatch,
     }));
   }

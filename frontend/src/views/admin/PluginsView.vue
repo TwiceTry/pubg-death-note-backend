@@ -31,15 +31,16 @@
             <label class="plugin__title">
               <input
                 type="checkbox"
-                :checked="enabledStages.includes(st.name)"
-                :disabled="saving || !st.enabled"
+                :checked="st.core || enabledStages.includes(st.name)"
+                :disabled="saving || !st.enabled || st.core"
+                :title="st.core ? '核心能力，不可关闭' : undefined"
                 @change="
                   toggle(st.name, ($event.target as HTMLInputElement).checked)
                 "
               />
               <span
                 class="plugin__name"
-                :class="{ off: !enabledStages.includes(st.name) }"
+                :class="{ off: !st.core && !enabledStages.includes(st.name) }"
               >
                 {{ st.label }}
               </span>
@@ -48,7 +49,11 @@
                 默认管线，全局开关对它没意义，不该被标成「已停用」。
               -->
               <AdTag
-                v-if="st.autoRun !== false && !enabledStages.includes(st.name)"
+                v-if="
+                  !st.core &&
+                  st.autoRun !== false &&
+                  !enabledStages.includes(st.name)
+                "
                 tone="muted"
               >
                 已停用
@@ -74,7 +79,11 @@
               <span v-if="st.clientTab" class="plugin__cap">
                 客户端 tab：{{ st.clientTab.label }}
               </span>
-              <span v-if="st.schedulable" class="plugin__cap">可定时</span>
+              <!-- 核心能力：不可关闭，也不需要「可定时」（它不是按场的分析） -->
+              <span v-if="st.core" class="plugin__cap plugin__cap--core">
+                核心
+              </span>
+              <span v-else-if="st.schedulable" class="plugin__cap">可定时</span>
               <!-- 运行粒度：按人是跨场次统计，和「每场一列」不是一回事 -->
               <span v-if="st.scope === 'user'" class="plugin__cap">按人</span>
               <!-- match_user：每场 × 每个关注玩家（不是全场一次，也不是跨场次） -->
@@ -369,6 +378,13 @@ onMounted(() => {
   background: color-mix(in srgb, var(--accent, #3b82f6) 10%, transparent);
   color: var(--accent, #3b82f6);
   font-size: 11px;
+}
+
+/* 「核心」：不可关闭的基础能力，用中性色 —— 它不是能力，是前提 */
+.plugin__cap--core {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border: 1px solid var(--hairline);
 }
 
 /* 「不进默认管线」：和「可定时」同色系但偏暖，提示要手动驱动 */

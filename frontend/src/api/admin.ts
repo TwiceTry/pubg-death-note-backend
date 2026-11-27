@@ -834,6 +834,13 @@ export interface PipelineStage {
   tables?: string[]
   /** 有没有实现 purge()（没实现就不显示「清空数据」） */
   canPurge?: boolean
+  /**
+   * 核心能力，**不可关闭**。
+   *
+   * 目前只有「死亡笔记」—— 它是系统基础产出，关掉等于产品没了。
+   * 前端的开关会 disabled，服务端也会过滤掉「试图关它」的请求。
+   */
+  core?: boolean
 }
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {
