@@ -264,15 +264,7 @@ export interface MatchAnalyzer {
    *   因为「只想跑分析」的用户不会想到还得先跑击杀
    */
   readonly requires?: string[];
-  /**
-   * 执行方式，默认 'sync'。
-   *
-   * - 'sync'  ：在主流程内串行执行，能拿到 telemetryEvents（推荐，快且可控）
-   * - 'async' ：主流程结束后进后台队列，**ctx.telemetryEvents 为空数组**，
-   *             需要遥测的模块必须用 ctx.dataPath 自己读盘。
-   *             适合耗时长、且失败也不影响主流程的统计类分析。
-   */
-  readonly mode?: 'sync' | 'async';
+
   /** match 级：每场比赛跑一次。`scope: 'match'` 时必须实现。 */
   analyze?(ctx: MatchAnalysisContext): Promise<void>;
 

@@ -94,8 +94,6 @@ export class SnipingAnalyzer implements MatchAnalyzer {
    * 时才靠这个字段让 runner 自动把 `kills` 补上。
    */
   readonly requires = ['kills'];
-  /** 必须同步：要读遥测，而遥测在主流程结束后就被清空了 */
-  readonly mode = 'sync' as const;
 
   /**
    * 一场比赛跑一次，但**同时产出所有关注玩家的结论**。

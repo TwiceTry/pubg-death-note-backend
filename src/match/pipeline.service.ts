@@ -443,6 +443,12 @@ export class PipelineService {
     // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
     // 只有真会跑 sniping 才需要「都分析过了吗」的快筛 ——
     // 只跑 kills 时跳过反而会让击杀不更新。
+    //
+    // ⚠️ 这里的 'sniping' 是硬编码。严格来说该判断「有没有贵的 stage」，
+    //    插件可以用 `costPerMatch` 声明。但那个字段目前没人填值（也还没被
+    //    preview 使用），改成 `costPerMatch > 阈值` 等于 always false ——
+    //    快筛失效，3800 场每场都要解压 30MB（实测 430ms/场 ≈ 27 分钟）。
+    //    所以保留硬编码，等 `costPerMatch` 真正有值之后再换。
     const canFastSkip =
       effectiveStages.includes('sniping') && rebuild === 'none';
 

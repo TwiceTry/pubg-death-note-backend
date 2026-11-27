@@ -35,8 +35,6 @@ export class KillEventAnalyzer implements MatchAnalyzer {
   /** 必须最先 —— 后面所有分析都依赖击杀事件 */
   readonly order = 1;
   readonly needsTelemetry = true;
-  /** 同步：要在遥测还在内存里的时候跑 */
-  readonly mode = 'sync' as const;
 
   /**
    * 只写这一张表。

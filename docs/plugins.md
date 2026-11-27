@@ -69,7 +69,6 @@ providers: [
 | `order` | 必需 | 执行顺序。**kills = 1**，其他从 10 起 |
 | `requires` | `[]` | 前置 stage。指定子集时 runner 会自动补齐（`stages:['sniping']` → 自动带上 `kills`） |
 | `needsTelemetry` | `true` | `false` 时即使遥测被清空也执行 |
-| `mode` | `'sync'` | `sync` 在主流程内跑；`async` 丢后台队列 |
 | `enabled` | `true` | 插件自身开关（运维级）。前端只读展示，不建议让用户在界面上关 |
 | `skipIn` | `[]` | 哪些模式不适用。目前只支持 `'arcade'` |
 | `skipReason` | — | 为什么跳过，显示在「不适用」的悬浮提示里 |
@@ -263,6 +262,22 @@ sniping     autoRun: true,  schedulable: true   同上
 
 全部数据驱动，因为 `GET /tasks/pipeline/config` 返回的是自描述。
 
+### 但有一处不零改动：每场的**数字**
+
+玩家详情「分析」列显示「击杀 6 / 证据 46」，那个数字来自
+`UserMatchService.buildAnalysis()`：
+
+```ts
+if (s.name === 'kills')   return { ran, count: killCount, alert: 0 }
+if (s.name === 'sniping') return { ran, count: ev.n, alert: ev.alarm, detail: [...] }
+return { stage: s.name, ran: false, count: 0, alert: 0 }   // ← 新插件走这里
+```
+
+**列照占，但显示「—」。**
+
+这是有意保留的：sniping 的「46」和 kills 的「6」完全不是一个东西，
+抽象成通用接口只会更绕。加插件时在这个函数里加一个分支，**前端不用动**。
+
 ---
 
 ## 5. 硬边界（做不到的，别硬做）
@@ -357,7 +372,6 @@ export class SnipingAnalyzer implements MatchAnalyzer {
 
   readonly order = 10;
   readonly requires = ['kills'];      // 证据来自击杀事件
-  readonly mode = 'sync';             // 要读遥测，而遥测在主流程结束后清空
   readonly needsTelemetry = true;
 
   readonly summary = 'count';         // 显示证据条数
@@ -438,7 +452,8 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 
 | 项 | 现状 | 影响 |
 |---|---|---|
-| `costPerMatch` | 字段有，但 `pipeline/preview` 还在用全局默认 0.68s/场 | 估时不准，但不影响正确性 |
+| `costPerMatch` | 字段有，但 `pipeline/preview` 还在用全局默认 0.68s/场 | 估时不准，不影响正确性 |
+| `mode`（sync/async） | **已删除** —— async 从未实现，字段声明了但没有任何消费方 | 无 |
 | `recentDays` | 已接通（schema / 后端 / 前端表单）。但**端到端验证需要 user 级插件**，目前没有真实插件在跑 | — |
 | `scope: 'global'` | 没做 | 真正的全局统计（跨所有玩家）暂时只能写成 user 级 + 遍历 |
 | `skipIn` 校验 | 无 | 显示和执行可能不一致 |
