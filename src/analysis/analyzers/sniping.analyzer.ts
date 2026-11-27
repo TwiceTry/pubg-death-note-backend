@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SnipingService } from '../../sniping/sniping.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
-import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
+import { MatchAnalyzer, MatchUserContext } from '../analyzer.interface';
 
 /**
  * 狙击行为分析（原 `MatchService.ingestSnipingForMatch`）。
@@ -81,7 +81,7 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     ]);
     return rs.reduce((a, b) => a + b.count, 0);
   }
-  // 街机模式没有战术含义（地图小、无限复活）—— 和 analyze() 里的
+  // 街机模式没有战术含义（地图小、无限复活）—— 和 analyzeForUser() 里的
   // RANKED_MODE 判断保持一致，这里只是让前端能显示「不适用」。
   readonly skipIn = ['arcade'];
   readonly skipReason = '地图小、无限复活，落点与贴近没有战术含义';
@@ -96,6 +96,13 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly requires = ['kills'];
   /** 必须同步：要读遥测，而遥测在主流程结束后就被清空了 */
   readonly mode = 'sync' as const;
+
+  /**
+   * 一场比赛 × 一个关注玩家。
+   *
+   * 每场对每个「已生成死亡笔记」的参与者各跑一次 —— 「关注谁」由框架算。
+   */
+  readonly scope = 'match_user' as const;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -120,10 +127,26 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     return String(raw || '');
   }
 
-  async analyze(ctx: MatchAnalysisContext): Promise<void> {
+  /**
+   * 一场比赛 × 一个关注玩家。
+   *
+   * 「关注谁」由框架算（参与本场 + 已生成死亡笔记），这里只做两件事：
+   * 1. 确保 target 存在（首次分析时创建，幂等）
+   * 2. 把这一场的遥测交给 SnipingService 做累积判定
+   *
+   * ## 和迁移前的区别
+   *
+   * 原来 `analyze()` 自己要查 `sniper_targets` + `death_note_generations`
+   * + 从 matchData 里捞 participants —— 三段查询加一次内存比对。
+   * 每个想「按玩家拆」的插件都得重写一遍，还各自错一次（sniping 就踩过
+   * 「查已存在的 target 导致新环境永远空转」）。
+   *
+   * 现在框架传 `ctx.userId` / `ctx.nickname` 进来。
+   */
+  async analyzeForUser(ctx: MatchUserContext): Promise<void> {
     // 只对常规战术竞技做狙击分析。
-    // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有战术含义，
-    // 混进来会污染嫌疑人的长期行为统计。
+    // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有
+    // 战术含义，混进来会污染嫌疑人的长期行为统计。
     // 注意：比赛数据下载、击杀事件解析**仍然包含**街机模式，只有这个模块跳过。
     const mode = this.getGameMode(ctx.matchData);
     const type = this.getMatchType(ctx.matchData);
@@ -131,89 +154,44 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     const typeOk = !type || RANKED_TYPE.test(type);
     if (!RANKED_MODE.test(mode) || !typeOk) {
       this.logger.log(
-        `[狙击] 跳过非战术竞技对局 mode=${mode || '?'} type=${type || '?'} @ ${ctx.matchId.slice(0, 8)}`,
+        `[狙击] 跳过非战术竞技 mode=${mode || '?'} type=${type || '?'} @ ${ctx.matchId.slice(0, 8)}`,
       );
       return;
     }
 
-    const participants: Array<{ userId: string; nickname: string }> = [];
-    for (const inc of ctx.matchData?.included ?? []) {
-      if (inc?.type !== 'participant') continue;
-      const pid = inc?.attributes?.stats?.playerId;
-      const name = inc?.attributes?.stats?.name;
-      if (pid && name) participants.push({ userId: pid, nickname: name });
-    }
-    if (!participants.length) return;
+    // 首次分析这个玩家时建 target（幂等，重复调用无副作用）
+    await this.sniping.ensureTarget(ctx.userId, ctx.nickname);
 
-    // 只有被监控的目标玩家才需要分析（其余人是嫌疑人，跟着目标走）。
-    //
-    // ⚠️ 这里不能只查已存在的 target——那会形成死锁：
-    //   分析需要 target 存在，而 target 只在 ingestMatch 里创建（= 分析内部）。
-    //   新环境从来没跑过分析 → sniper_targets 空 → 每场都跳过 → 永远空。
-    //   实测：生产环境死亡笔记有 17 场，狙击分析却始终 ready=false。
-    //
-    // 正确语义：参与本场、且已建立死亡笔记的用户，就是要监控的目标。
-    // 缺 target 就地创建（ensureTarget 是幂等的）。
-    const participantIds = participants.map((x) => x.userId);
-    const nicknameById = new Map(
-      participants.map((x) => [x.userId, x.nickname]),
-    );
-
-    const existing = await this.prisma.sniperTarget.findMany({
-      where: { userId: { in: participantIds } },
-      select: { userId: true, nickname: true },
-    });
-    const known = new Set(existing.map((t) => t.userId));
-
-    const generated = await this.prisma.deathNoteGeneration.findMany({
-      where: { userId: { in: participantIds } },
-      select: { userId: true },
-    });
-    for (const g of generated) {
-      if (known.has(g.userId)) continue;
-      const nick = nicknameById.get(g.userId);
-      if (!nick) continue;
-      await this.sniping.ensureTarget(g.userId, nick);
-      existing.push({ userId: g.userId, nickname: nick });
-      known.add(g.userId);
-      this.logger.log(`[狙击] 为 ${nick} 建立分析目标（首次）`);
+    let r;
+    try {
+      r = await this.sniping.ingestMatch({
+        userId: ctx.userId,
+        nickname: ctx.nickname,
+        matchId: ctx.matchId,
+        telemetryEvents: ctx.telemetryEvents,
+        playedAt: ctx.playedAt,
+      });
+    } catch (e) {
+      // 把「哪个 target / 哪一场 / 完整错误」打出来。
+      // Prisma 的 raw query 参数错误只给 Code/Message = N/A，
+      // 不在这层补上下文就完全无法定位。
+      this.logger.error(
+        `[狙击] ingest 失败 match=${ctx.matchId.slice(0, 8)} target=${ctx.nickname}(${ctx.userId}) ` +
+          `events=${ctx.telemetryEvents?.length ?? 0} :: ${(e as Error)?.message} ` +
+          `|| stack=${((e as Error)?.stack ?? '').split('\n').slice(1, 3).join(' | ')}`,
+      );
+      throw e;
     }
 
-    const targets = existing;
-    if (!targets.length) return;
-
-    for (const t of targets) {
-      let r;
-      try {
-        r = await this.sniping.ingestMatch({
-          userId: t.userId,
-          nickname: t.nickname,
-          matchId: ctx.matchId,
-          telemetryEvents: ctx.telemetryEvents,
-          playedAt: ctx.playedAt,
-        });
-      } catch (e) {
-        // 把「哪个 target / 哪一场 / 完整错误」打出来。
-        // Prisma 的 raw query 参数错误只给 Code/Message = N/A，
-        // 不在这层补上下文就完全无法定位。
-        this.logger.error(
-          `[狙击] ingest 失败 match=${ctx.matchId.slice(0, 8)} target=${t.nickname}(${t.userId}) ` +
-            `events=${ctx.telemetryEvents?.length ?? 0} :: ${(e as Error)?.message} ` +
-            `|| stack=${((e as Error)?.stack ?? '').split('\n').slice(1, 3).join(' | ')}`,
-        );
-        throw e;
-      }
-      if (r.transitions.length) {
-        this.logger.log(
-          `[狙击] ${t.nickname} 分析后档位变化：` +
-            r.transitions
-              .map(
-                (x) =>
-                  `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`,
-              )
-              .join('，'),
-        );
-      }
+    if (r.transitions.length) {
+      this.logger.log(
+        `[狙击] ${ctx.nickname} 分析后档位变化：` +
+          r.transitions
+            .map(
+              (x) => `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`,
+            )
+            .join('，'),
+      );
     }
   }
 }

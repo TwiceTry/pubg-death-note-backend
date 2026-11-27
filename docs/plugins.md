@@ -94,64 +94,103 @@ providers: [
 | `clientTab` | 用户端 tab：`{ key, label, order }` |
 | `schedulable` | 能不能建定时任务 |
 | `autoRun` | 要不要进**每场**默认管线（默认 `true`） |
-| `scope` | 运行粒度：`'match'`（默认）/ `'user'` |
+| `scope` | 运行粒度：`'match'`（默认）/ `'match_user'` / `'user'` |
 | `costPerMatch` | 单场耗时估算（秒）。**拿不准就别填** —— 估错不如不估 |
 | `tables` | 这个插件写哪些表（**SQL 表名**，不是 Prisma model 名）。插件页展示，也是「清空」的边界 |
 | `purge()` | 清空自己的数据（可选）。不实现就只能手工删表 |
 
 ---
 
-## 2. 粒度：`match` 还是 `user`
+## 2. 粒度：三种，选错会很难受
 
 **这是最需要想清楚的一个选择。**
 
-| | `scope: 'match'` | `scope: 'user'` |
-|---|---|---|
-| 跑几次 | **每场比赛**一次 | **每个玩家**一次 |
-| 拿到的 context | 一场比赛的遥测（30MB） | 这个人的对局 id 列表 |
-| 适合 | 事件级分析（击杀、落点、武器、投掷物） | 跨场次统计（画像、习惯、趋势、异常） |
-| 成本 | 每场都跑，乘 3800 | 每人一次，乘玩家数 |
-| 能否进每场管线 | 能（默认进） | **不能**（只能定时/手动触发） |
+| | `match` | `match_user` | `user` |
+|---|---|---|---|
+| 跑几次 | 每场比赛一次 | 每场 × 每个关注玩家 | 每个玩家一次 |
+| 拿到的 context | 全场遥测 | 同一份遥测 + `userId` | 这个人的对局 id 列表 |
+| 典型问题 | 「这场发生了哪些击杀」 | 「这场对手是否在针对我」 | 「这个人最近 30 天什么习惯」 |
+| 成本 | × 场次数（3800） | × 场次数 × 关注玩家数（≈3） | × 玩家数 |
+| 进每场管线 | 是 | 是 | **否**（只能定时/手动） |
 
-### 决策
+### 先问：你关心的是「场」还是「场里的人」
 
 ```
-需要看「这一场里发生了什么」？
-  └─ 是 → scope: 'match'
-  └─ 否 → 需要跨场次聚合？
-        └─ 是 → scope: 'user'
+这场比赛里发生了什么？                → match
+这场比赛里，关于某个人发生了什么？      → match_user
+这个人长期是什么样？                   → user
 ```
 
-**为什么 user 级进不了每场管线**：`finalizeMatchProcessing(matchId)` 手上只有一场比赛的数据，没有「这个人」的视角。一场比赛有多个玩家，它不知道为谁分析。
+**大多数想做的都是 `match_user`。**「对手是否在针对我」「我和谁贴得最近」
+「我被谁杀了」—— 这些都要「一场比赛 + 一个视角主人」。
 
-> `sniping` 是个特例：它是 match 级，但内部自己查 `sniper_targets` 表按玩家拆。
-> **不要学它** —— 那是历史包袱。新插件如果需要玩家视角，直接用 `scope: 'user'`。
+### `match_user` 的关键：关注玩家由框架算
 
-### 两个 context
+```
+focusUserIds = 参与本场 且 已生成死亡笔记 的人
+```
+
+（`AnalysisRunner.resolveFocusUsers`，一条 JOIN）
+
+**不要自己查。** 这个定义是全站统一的，散在每个插件里就会各写一份、各错一次
+—— `sniping` 迁移前就踩过「查已存在的 target 导致新环境永远空转」的坑
+（新库没有 target → 每场都跳过 → 永远空）。
+
+**成本**：3 个关注玩家 × 300ms ≈ 1 秒/场，可接受。
+注意传进来的是**同一份遥测**，按 `ctx.userId` 过滤，不要重复读盘。
+
+### 为什么 `user` 进不了每场管线
+
+`finalizeMatchProcessing(matchId)` 手上只有一场比赛的数据。而且一个人几千场，
+不可能把遥测都堆在内存里 —— 它只能查聚合结果，由定时任务驱动。
+
+### 三个 context
 
 ```ts
-// match 级
+// match —— 全场事实
 interface MatchAnalysisContext {
   matchId: string;
-  matchData: any;             // 原始 match 数据
-  telemetryEvents: any[];     // 只读！清空由编排方统一做
+  matchData: any;
+  telemetryEvents: any[];      // 只读！清空由编排方统一做
   playedAt: number | null;
-  dataPath?: string | null;   // async 模块用：遥测已清空，只能自己重读盘
+  dataPath?: string | null;
+  /** 想在一次扫描里自己批量处理多个玩家时用；被框架调时不用读 */
+  focusUserIds?: Array<{ userId: string; nickname: string }>;
 }
 
-// user 级
+// match_user —— match 的 context 加一个视角主人
+interface MatchUserContext {
+  matchId: string;
+  userId: string;              // ← 视角主人
+  nickname: string;
+  matchData: any;
+  telemetryEvents: any[];
+  playedAt: number | null;
+}
+
+// user —— 跨场次
 interface UserAnalysisContext {
   userId: string;
-  nickname: string | null;    // 可能为 null，别拿它做 join
-  matchIds: string[];         // 只给 id，明细自己查
-  from?: string | null;       // 时间窗（由触发方决定，可能为 null = 全部）
+  nickname: string | null;
+  matchIds: string[];          // 只给 id，明细自己查
+  from?: string | null;
   to?: string | null;
 }
 ```
 
-**user 级只给 id 不给数据**：一个玩家 3661 场 × 30MB 遥测不可能都在内存里。需要哪几场的什么，自己查。
+### 一个插件可以有多个 scope 吗
 
----
+**不能。** `scope` 是单值，决定框架调哪个方法：
+
+```
+scope: 'match'       → analyze(ctx)
+scope: 'match_user'  → analyzeForUser(ctx)   × 每个关注玩家
+scope: 'user'        → analyzeUser(ctx)
+```
+
+需要「全场事实 + 按玩家结论」两段？拆成两个插件，或者把全场部分写成纯函数
+供 `analyzeForUser` 复用。
+
 
 ## 3. 触发方式：谁会让它跑
 
@@ -281,7 +320,7 @@ async purge(): Promise<number> {
 
 ## 7. 完整示例
 
-### 7.1 match 级（sniping 的真实声明）
+### 7.1 match_user 级（sniping 的真实声明）
 
 ```ts
 @Injectable()
@@ -289,6 +328,9 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';
   readonly label = '狙击分析';
   readonly description = '检测对手是否在针对你（同落点 / 跟随 / 击杀）';
+
+  /** 一场比赛 × 每个关注玩家：这个人的视角下，对手是否在针对他 */
+  readonly scope = 'match_user' as const;
 
   readonly order = 10;
   readonly requires = ['kills'];      // 证据来自击杀事件
@@ -303,9 +345,10 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly clientTab = { key: 'sniping', label: '狙击分析', order: 20 };
 
   readonly schedulable = true;        // 幂等：先清该 target 的证据再插入
-  // autoRun 默认 true，scope 默认 'match'
+  // autoRun 默认 true
 
-  async analyze(ctx: MatchAnalysisContext): Promise<void> { ... }
+  /** 框架对每个关注玩家调一次，传的是同一份遥测 */
+  async analyzeForUser(ctx: MatchUserContext): Promise<void> { ... }
 }
 ```
 
@@ -343,7 +386,8 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 [ ] order 避开了 1（kills 的）和 10（sniping 的）
 [ ] requires 声明了数据上的前置依赖（不是「顺序」—— 顺序靠 order）
 [ ] summary 想清楚了：会占列吗？占列的话给用户看什么数字？
-[ ] scope 想清楚了：需要「这一场」还是「这个人」？
+[ ] scope 想清楚了：`match` / `match_user` / `user` 三选一
+[ ] 选 match_user 的话，不要在内部自己查「关注谁」（框架给了 focusUserIds）
 [ ] scope=user 的话，autoRun 必须 false（它本来也进不了每场管线）
 [ ] schedulable 声明前先确认：同一输入跑两次结果一样吗？（幂等）
 [ ] skipIn 和 analyze() 里的跳过逻辑一致

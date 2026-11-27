@@ -823,10 +823,11 @@ export interface PipelineStage {
   /**
    * 运行粒度（默认 match）。
    *
-   * - `match` 每场比赛跑一次
-   * - `user`  一个玩家跑一次（拿不到遥测，只能查聚合结果）
+   * - `match`      每场比赛跑一次（看全场事实）
+   * - `match_user` 每场比赛 × 每个关注玩家一次（看「这场比赛里关于这个人的事」）
+   * - `user`       一个玩家跑一次（跨场次统计，拿不到遥测）
    */
-  scope?: 'match' | 'user'
+  scope?: 'match' | 'match_user' | 'user'
   /** 单场大概耗时（秒），给 preview 估时用 */
   costPerMatch?: number
   /** 这个插件写哪些表（SQL 表名） */

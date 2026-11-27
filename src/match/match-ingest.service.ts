@@ -216,16 +216,44 @@ export class MatchIngestService {
     // 击杀不再硬编码在这里 —— 它是管线里 order=1 的一个 stage
     // （KillEventAnalyzer）。这样「只跑击杀」「只跑分析」「跑部分插件」
     // 都是同一个入口 + 不同参数，不用为每种组合写一条分支。
-    await this.analysisRunner.runAll(
-      {
-        matchId,
-        matchData,
-        telemetryEvents: events || [],
-        playedAt: Number.isNaN(playedAt) ? null : playedAt,
-        dataPath: (matchData as any)?.dataPath ?? null,
-      },
-      opts,
-    );
+    // 「本场的关注玩家」：参与这场比赛、且已生成死亡笔记的人。
+    //
+    // 只有注册了 `match_user` 级插件才查（省两条 JOIN）。
+    //
+    // 这个定义原来散在 sniping 插件内部（查 sniper_targets + 比对参与者），
+    // 现在统一在这里算 —— 所有按玩家拆的插件拿到同一份列表。
+    const focus = this.analysisRunner.hasMatchUserScope()
+      ? await this.analysisRunner.resolveFocusUsers(matchId)
+      : [];
+
+    const ctx = {
+      matchId,
+      matchData,
+      telemetryEvents: events || [],
+      playedAt: Number.isNaN(playedAt) ? null : playedAt,
+      dataPath: (matchData as any)?.dataPath ?? null,
+      focusUserIds: focus,
+    };
+
+    // 全场事实（击杀、落点、武器……）：一场一次
+    await this.analysisRunner.runAll(ctx, opts);
+
+    // 按玩家拆的结论（对手是否针对我……）：一场 × 每个关注玩家一次
+    //
+    // 传的是同一份遥测 —— 插件按 ctx.userId 自己过滤，不要重复读盘。
+    for (const u of focus) {
+      await this.analysisRunner.runForMatchUser(
+        {
+          matchId,
+          userId: u.userId,
+          nickname: u.nickname,
+          matchData,
+          telemetryEvents: events || [],
+          playedAt: ctx.playedAt,
+        },
+        opts,
+      );
+    }
 
     // 「已分析」只在跑完整条管线时标记。
     //

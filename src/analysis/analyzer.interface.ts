@@ -38,6 +38,30 @@ export interface UserAnalysisContext {
   to?: string | null;
 }
 
+/**
+ * 一场比赛 × 一个「关注玩家」的上下文。
+ *
+ * 这是**最常用的粒度**：多数分析想回答的是「这场比赛里，关于这个人发生了什么」
+ * —— 对手是否在针对我、我和谁贴得最近、我被谁杀了。
+ *
+ * 和 `MatchAnalysisContext` 的唯一区别是多一个 `userId` / `nickname`。
+ * 和 `UserAnalysisContext` 的区别是「只有这一场」，不是跨场次统计。
+ *
+ * ## 谁会被传进来
+ *
+ * 本场的参与者中、**已生成死亡笔记**的那些人（由框架统一算出，
+ * 见 `resolveFocusUsers`）。不是全场 100 个玩家 —— 那样一个插件要跑 100 次。
+ */
+export interface MatchUserContext {
+  matchId: string;
+  /** 视角主人：本场的关注玩家之一 */
+  userId: string;
+  nickname: string;
+  matchData: any;
+  telemetryEvents: any[];
+  playedAt: number | null;
+}
+
 export interface MatchAnalysisContext {
   matchId: string;
   /** 原始 match 数据（data.attributes / included） */
@@ -57,6 +81,16 @@ export interface MatchAnalysisContext {
    * parseAndSaveKillEvents 清空，只能拿着路径自己重新读盘。
    */
   dataPath?: string | null;
+  /**
+   * 本场的「关注玩家」：参与这场比赛、且已生成死亡笔记的人。
+   *
+   * 声明了 `scope: 'match_user'` 的插件**不需要**读这个字段 ——
+   * runner 会替它对每个人调一次 `analyzeForUser`。
+   *
+   * 暴露出来是给另一种用法：一个插件想在一次扫描里同时处理多个玩家
+   * （比如批量写证据），自己遍历这份列表比被调 N 次省。
+   */
+  focusUserIds?: Array<{ userId: string; nickname: string }>;
 }
 
 export interface MatchAnalyzer {
@@ -92,14 +126,18 @@ export interface MatchAnalyzer {
   /**
    * 运行粒度，默认 `'match'`。
    *
-   * - `'match'` 每场比赛跑一次（`analyze`），拿得到该场的遥测
-   * - `'user'`  一个玩家跑一次（`analyzeUser`），拿得到这个人的对局列表
+   * - `'match'`      每场比赛跑一次（`analyze`），看全场事实（击杀、落点）
+   * - `'match_user'` 每场比赛 × 每个关注玩家跑一次（`analyzeForUser`），
+   *                  看「这场比赛里关于这个人的事」（对手是否针对我）
+   * - `'user'`       一个玩家跑一次（`analyzeUser`），跨场次统计（画像、趋势）
    *
-   * **user 级插件不参与每场管线** —— `finalizeMatchProcessing` 手上只有
-   * 一场比赛的数据，没有「这个人」的视角。它们只能由定时任务或手动触发
-   * 驱动（所以通常同时声明 `schedulable: true`）。
+   * ## 前两个和第三个的边界
+   *
+   * `'match'` 和 `'match_user'` 都在每场入库时触发，区别只是「要不要按玩家拆」。
+   * `'user'` 拿不到遥测（一个人几千场，不可能都在内存里），只能查聚合结果，
+   * 所以它**不参与每场管线**，只能由定时任务或手动触发。
    */
-  readonly scope?: 'match' | 'user';
+  readonly scope?: 'match' | 'match_user' | 'user';
   /**
    * 是否**自动**进入每场比赛的分析管线（默认 true）。
    *
@@ -237,6 +275,14 @@ export interface MatchAnalyzer {
   readonly mode?: 'sync' | 'async';
   /** match 级：每场比赛跑一次。`scope: 'match'` 时必须实现。 */
   analyze?(ctx: MatchAnalysisContext): Promise<void>;
+
+  /**
+   * match_user 级：一场比赛 × 一个关注玩家。
+   *
+   * `scope: 'match_user'` 时必须实现。框架对本场每个关注玩家各调一次，
+   * 传的是**同一份**遥测（所以别在内部再扫一遍全场，按 `ctx.userId` 过滤就好）。
+   */
+  analyzeForUser?(ctx: MatchUserContext): Promise<void>;
 
   /** user 级：一个玩家跑一次。`scope: 'user'` 时必须实现。 */
   analyzeUser?(ctx: UserAnalysisContext): Promise<void>;

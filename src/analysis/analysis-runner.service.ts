@@ -1,9 +1,11 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { PrismaService } from '../prisma/prisma.service';
 import {
   AnalyzerRunResult,
   MatchAnalysisContext,
   MatchAnalyzer,
+  MatchUserContext,
   MATCH_ANALYZERS,
   UserAnalysisContext,
 } from './analyzer.interface';
@@ -42,6 +44,8 @@ export class AnalysisRunnerService {
   constructor(
     @Optional() @Inject(MATCH_ANALYZERS) analyzers: MatchAnalyzer[] = [],
     private readonly logger: DualOutputLoggerService,
+    // 算「本场的关注玩家」要用（match_user 级插件）
+    private readonly prisma: PrismaService,
   ) {
     this.analyzers = [...(analyzers || [])].sort((a, b) => a.order - b.order);
     if (this.analyzers.length) {
@@ -82,7 +86,7 @@ export class AnalysisRunnerService {
     /** 是否自动进入每场管线（false = 只由定时任务/手动触发） */
     autoRun: boolean;
     /** 运行粒度：match 每场一次 / user 每人一次 */
-    scope: 'match' | 'user';
+    scope: 'match' | 'match_user' | 'user';
     /** 这个插件写哪些表（SQL 表名） */
     tables: string[];
     /** 有没有实现 purge()（没实现的话前端不给「清空」按钮） */
@@ -135,7 +139,7 @@ export class AnalysisRunnerService {
     only?: string[];
     skip?: string[];
     /** 只选这个粒度的插件，默认 'match' */
-    scope?: 'match' | 'user';
+    scope?: 'match' | 'match_user' | 'user';
   }): MatchAnalyzer[] {
     const scope = opts?.scope ?? 'match';
     const enabled = this.analyzers.filter(
@@ -233,6 +237,93 @@ export class AnalysisRunnerService {
     const deleted = await a.purge();
     this.logger.log(`[分析管线] 已清空「${a.label}」的数据：${deleted} 行`);
     return deleted;
+  }
+
+  /** 有没有启用中的 `match_user` 级插件。没有就不用查关注玩家了。 */
+  hasMatchUserScope(): boolean {
+    return this.analyzers.some(
+      (a) => a.enabled !== false && a.scope === 'match_user',
+    );
+  }
+
+  /**
+   * 本场的「关注玩家」：参与这场比赛、且已生成死亡笔记的人。
+   *
+   * ## 为什么放在框架里
+   *
+   * 这原来是 `sniping` 插件自己做的（查 `sniper_targets` + 比对参与者）。
+   * 但「关注谁」是**全站统一的定义**，散在每个插件里就会各写一份、各错一次
+   * —— sniping 就踩过「查已存在的 target 导致新环境永远空转」的坑。
+   *
+   * 现在所有 `match_user` 级插件拿到的是同一份列表。
+   *
+   * ## 为什么用 raw SQL
+   *
+   * `death_note_generations.userId` 和 `users.pubg_id` 之间**没有 Prisma 关系**
+   * （历史原因，靠字符串手工关联），三条 JOIN 一次查完比查三次再内存 join 清楚。
+   */
+  async resolveFocusUsers(
+    matchId: string,
+  ): Promise<Array<{ userId: string; nickname: string }>> {
+    const rows = await this.prisma.client
+      .$queryRawUnsafe<Array<{ userId: string; nickname: string }>>(
+        `SELECT um.user_id AS userId, u.nickname AS nickname
+             FROM user_matches um
+             JOIN users u ON u.pubg_id = um.user_id
+             JOIN death_note_generations d ON d.userId = um.user_id
+            WHERE um.match_id = ? AND d.isGenerated = 1`,
+        matchId,
+      )
+      .catch(() => [] as Array<{ userId: string; nickname: string }>);
+    return rows;
+  }
+
+  /**
+   * match_user 级：一场比赛 × 一个关注玩家。
+   *
+   * 和 `runAll` 的区别只是「选哪批插件」——`selectAnalyzers` 按 scope 过滤。
+   * 传进来的是**同一份**遥测（调用方只读一次盘），插件按 `ctx.userId` 自己过滤。
+   */
+  async runForMatchUser(
+    ctx: MatchUserContext,
+    opts?: { only?: string[]; skip?: string[] },
+  ): Promise<AnalyzerRunResult[]> {
+    const results: AnalyzerRunResult[] = [];
+    const selected = this.selectAnalyzers({ ...opts, scope: 'match_user' });
+
+    for (const a of selected) {
+      if (!a.analyzeForUser) {
+        this.logger.warn(`[分析管线] ${a.name} 缺 analyzeForUser()，跳过`);
+        continue;
+      }
+
+      const t0 = Date.now();
+      try {
+        await a.analyzeForUser(ctx);
+        results.push({ name: a.name, ok: true, ms: Date.now() - t0 });
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e);
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: Date.now() - t0,
+          error: msg,
+        });
+        this.logger.warn(
+          `[分析管线] ${a.name}（match_user 级）在 ${ctx.nickname} 上失败：${msg}`,
+        );
+      }
+    }
+
+    if (results.length) {
+      const brief = results
+        .map((r) => `${r.name}${r.ok ? '' : '✗'}(${r.ms}ms)`)
+        .join(' ');
+      this.logger.log(
+        `[分析管线] ${ctx.matchId.slice(0, 8)} × ${ctx.nickname} 完成：${brief}`,
+      );
+    }
+    return results;
   }
 
   /**
