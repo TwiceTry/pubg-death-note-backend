@@ -1,0 +1,365 @@
+# 插件规范
+
+> 一个「插件」= 分析管线里的一个可插拔阶段。
+>
+> 写一个类 → 实现 `MatchAnalyzer` → 注册进 `MATCH_ANALYZERS`。
+> 前端零改动（除非它需要自己的专属 UI）。
+
+---
+
+## 0. 最小可运行插件
+
+```ts
+// src/analysis/analyzers/grenade.analyzer.ts
+import { Injectable } from '@nestjs/common';
+import type { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
+
+@Injectable()
+export class GrenadeAnalyzer implements MatchAnalyzer {
+  readonly name = 'grenade';      // 唯一 id：日志、配置、DB 字段都用它
+  readonly label = '投掷物';       // 中文名，界面上显示的就是这个
+  readonly order = 20;            // 执行顺序（小的先跑）
+
+  async analyze(ctx: MatchAnalysisContext): Promise<void> {
+    // ctx.telemetryEvents 是本场的遥测事件
+  }
+}
+```
+
+注册（唯一必需的一步）：
+
+```ts
+// src/analysis/analysis.module.ts
+providers: [
+  KillEventAnalyzer,
+  SnipingAnalyzer,
+  GrenadeAnalyzer,                              // ← 加这行
+  {
+    provide: MATCH_ANALYZERS,
+    useFactory: (k, s, g) => [k, s, g],         // ← 和这行
+    inject: [KillEventAnalyzer, SnipingAnalyzer, GrenadeAnalyzer],
+  },
+],
+```
+
+**注册完就自动生效**：数据页的勾选框、插件页、玩家详情的列、任务摘要 —— 全部跟着变。
+
+---
+
+## 1. 契约：四组声明
+
+前两组**必需**，后两组**按需**。
+
+### 1.1 身份
+
+| 字段 | 必需 | 说明 |
+|---|:-:|---|
+| `name` | ✓ | 唯一 id。**一旦上线不要改** —— 存量的 `disabledStages`、任务配置、日志全靠它 |
+| `label` | ✓ | 中文名。前端所有地方都用它，不要在前端再维护映射表 |
+| `description` | | 一句话说「解决什么问题」，写在插件页标题下 |
+
+> `description` 写**业务价值**，不写实现。
+> ✅「检测对手是否在针对你（同落点 / 跟随 / 击杀）」
+> ❌「调用 SnipingService.ingestMatch() 并写 sniper_match_evidence 表」
+
+### 1.2 执行
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `order` | 必需 | 执行顺序。**kills = 1**，其他从 10 起 |
+| `requires` | `[]` | 前置 stage。指定子集时 runner 会自动补齐（`stages:['sniping']` → 自动带上 `kills`） |
+| `needsTelemetry` | `true` | `false` 时即使遥测被清空也执行 |
+| `mode` | `'sync'` | `sync` 在主流程内跑；`async` 丢后台队列 |
+| `enabled` | `true` | 插件自身开关（运维级）。前端只读展示，不建议让用户在界面上关 |
+| `skipIn` | `[]` | 哪些模式不适用。目前只支持 `'arcade'` |
+| `skipReason` | — | 为什么跳过，显示在「不适用」的悬浮提示里 |
+
+**`skipIn` 只是显示层**：真正的跳过逻辑在 `analyze()` 里（比如 sniping 用 `RANKED_MODE` 正则）。两处必须一致，改一处要改另一处。
+
+### 1.3 呈现（玩家详情「每场分析」里怎么显示）
+
+| 值 | 效果 |
+|---|---|
+| `count`（默认） | 显示条数（击杀 6 / 证据 46） |
+| `flag` | 只显示 ✓ 或 — |
+| `none` | **不占列** |
+
+> 声明 `none` 的插件不会给玩家详情表加列。
+> 每加一个插件就多一列，十个插件之后表格横向爆掉 —— 纯后台统计类插件必须用 `none`。
+
+### 1.4 能力（这个插件对外提供什么）
+
+| 字段 | 说明 |
+|---|---|
+| `clientTab` | 用户端 tab：`{ key, label, order }` |
+| `schedulable` | 能不能建定时任务 |
+| `autoRun` | 要不要进**每场**默认管线（默认 `true`） |
+| `scope` | 运行粒度：`'match'`（默认）/ `'user'` |
+| `costPerMatch` | 单场耗时估算（秒）。**拿不准就别填** —— 估错不如不估 |
+
+---
+
+## 2. 粒度：`match` 还是 `user`
+
+**这是最需要想清楚的一个选择。**
+
+| | `scope: 'match'` | `scope: 'user'` |
+|---|---|---|
+| 跑几次 | **每场比赛**一次 | **每个玩家**一次 |
+| 拿到的 context | 一场比赛的遥测（30MB） | 这个人的对局 id 列表 |
+| 适合 | 事件级分析（击杀、落点、武器、投掷物） | 跨场次统计（画像、习惯、趋势、异常） |
+| 成本 | 每场都跑，乘 3800 | 每人一次，乘玩家数 |
+| 能否进每场管线 | 能（默认进） | **不能**（只能定时/手动触发） |
+
+### 决策
+
+```
+需要看「这一场里发生了什么」？
+  └─ 是 → scope: 'match'
+  └─ 否 → 需要跨场次聚合？
+        └─ 是 → scope: 'user'
+```
+
+**为什么 user 级进不了每场管线**：`finalizeMatchProcessing(matchId)` 手上只有一场比赛的数据，没有「这个人」的视角。一场比赛有多个玩家，它不知道为谁分析。
+
+> `sniping` 是个特例：它是 match 级，但内部自己查 `sniper_targets` 表按玩家拆。
+> **不要学它** —— 那是历史包袱。新插件如果需要玩家视角，直接用 `scope: 'user'`。
+
+### 两个 context
+
+```ts
+// match 级
+interface MatchAnalysisContext {
+  matchId: string;
+  matchData: any;             // 原始 match 数据
+  telemetryEvents: any[];     // 只读！清空由编排方统一做
+  playedAt: number | null;
+  dataPath?: string | null;   // async 模块用：遥测已清空，只能自己重读盘
+}
+
+// user 级
+interface UserAnalysisContext {
+  userId: string;
+  nickname: string | null;    // 可能为 null，别拿它做 join
+  matchIds: string[];         // 只给 id，明细自己查
+  from?: string | null;       // 时间窗（由触发方决定，可能为 null = 全部）
+  to?: string | null;
+}
+```
+
+**user 级只给 id 不给数据**：一个玩家 3661 场 × 30MB 遥测不可能都在内存里。需要哪几场的什么，自己查。
+
+---
+
+## 3. 触发方式：谁会让它跑
+
+`autoRun` × `schedulable` 四象限：
+
+| | `schedulable: false` | `schedulable: true` |
+|---|---|---|
+| **`autoRun: true`** | 每场必跑 | 每场跑 + 可定期补漏 |
+| **`autoRun: false`** | 只能手动触发 | **只在定时任务里跑** |
+
+**关键规则**：显式 `stages: ['x']` 时**无视 `autoRun`**。
+否则 `autoRun: false` 的插件永远没机会跑 —— 定时任务正是指名道姓调它。
+
+### 实际配置
+
+```
+kills       autoRun: true,  schedulable: true   每场跑，也能单独重算
+sniping     autoRun: true,  schedulable: true   同上
+团伙检测     autoRun: false, schedulable: true   只在定时任务里跑（跨玩家统计）
+一次性修复    autoRun: false, schedulable: false  只在手动触发时跑
+```
+
+### 定时任务的两种模式
+
+| 插件 scope | 任务范围 | 执行方式 |
+|---|---|---|
+| `match` | 只能 `all`（全部场次） | `pipeline.run({ scope:'all', stages:[x] })` |
+| `user` | `all`（全部已生成玩家）/ `category`（某类别） | 遍历玩家 → `runForUser({ userId, matchIds })` |
+
+**match 级为什么不能按类别**：它按场跑，一场比赛里可能有多个类别的玩家，没法「只跑某类别」。
+
+---
+
+## 4. 加一个插件的实际成本
+
+| 要做的事 | 必需 | 说明 |
+|---|:-:|---|
+| 写 analyzer 类 | ✓ | |
+| 注册到 `MATCH_ANALYZERS` | ✓ | 1 行 provider + 1 行 factory |
+| 建自己的数据表 + migration | 看情况 | 插件要持久化才需要 |
+| 前端改动 | ✗ | **通常零改动** |
+| 前端「专属 UI」 | 看情况 | 见第 5 节 |
+
+**零改动能到什么程度**：
+
+- 数据页的 stage 勾选框 → `v-for="st in stages"`
+- 插件页的一行 → 同上
+- 玩家详情的「分析」列 → `v-for="st in visibleStages"`
+- 任务摘要 → 查 `label` map
+- 「不适用」标签 → 读 `skipIn`
+- 定时任务的插件下拉 → 读 `schedulable`
+
+全部数据驱动，因为 `GET /tasks/pipeline/config` 返回的是自描述。
+
+---
+
+## 5. 硬边界（做不到的，别硬做）
+
+### 5.1 客户端 tab 只能声明元信息，不能声明组件
+
+```ts
+readonly clientTab = { key: 'sniping', label: '狙击分析', order: 20 }
+```
+
+插件跑在 Node 里，**没法跨进程给前端塞 Vue 组件**。前端要维护一张映射：
+
+```ts
+// frontend/src/views/client/ClientLayout.vue
+const PLUGIN_ROUTES: Record<string, string> = { sniping: 'sniping' }
+```
+
+**没写映射的 key 会被跳过** —— 宁可少一个 tab，也不要让用户点进去 404。
+
+### 5.2 插件专属 UI 也是同理
+
+「档位分布」「嫌疑人抽屉」这种不可能抽象成通用组件。正确做法是**按 name 挂载**：
+
+```ts
+const STAGE_PANELS: Record<string, Component> = {
+  sniping: SniperSuspectDrawer,
+}
+```
+
+没写就不显示，不影响其他部分。
+
+### 5.3 数据清理不在插件契约里
+
+关掉插件 = 不再产生新数据，**已有数据保留**。
+「彻底删除某个插件的数据」目前没有通用机制 —— 需要手工清表。
+
+### 5.4 `skipIn` 和实际跳过是两处
+
+`skipIn` 只影响**显示**（前端显示「不适用」而不是「—」）。
+真正的跳过在 `analyze()` 里。**两处必须一致，但没有自动校验。**
+
+---
+
+## 6. 什么不该做成插件
+
+**判断标准：它是不是「对一场比赛（或一个玩家）的分析」？**
+
+| 不该是插件 | 为什么 | 该怎么做 |
+|---|---|---|
+| 数据同步 / 拉取 | 不是分析，是摄取 | 定时任务 |
+| 昵称巡检 | 更新 `nickname_history`，和分析无关 | 定时任务 |
+| 一次性的数据修复 | 跑一次就完，没有「每场」的概念 | 单独脚本或管理端按钮 |
+| 跨插件的编排逻辑 | 插件之间不该互相调用 | 放在 runner 里 |
+
+**反例**：把「删除过期证据」做成插件 —— 它没有 `matchId` 的语义，`order` 也没意义，跑在每场管线里纯属浪费。
+
+---
+
+## 7. 完整示例
+
+### 7.1 match 级（sniping 的真实声明）
+
+```ts
+@Injectable()
+export class SnipingAnalyzer implements MatchAnalyzer {
+  readonly name = 'sniping';
+  readonly label = '狙击分析';
+  readonly description = '检测对手是否在针对你（同落点 / 跟随 / 击杀）';
+
+  readonly order = 10;
+  readonly requires = ['kills'];      // 证据来自击杀事件
+  readonly mode = 'sync';             // 要读遥测，而遥测在主流程结束后清空
+  readonly needsTelemetry = true;
+
+  readonly summary = 'count';         // 显示证据条数
+
+  readonly skipIn = ['arcade'];       // 街机没有战术含义
+  readonly skipReason = '地图小、无限复活，落点与贴近没有战术含义';
+
+  readonly clientTab = { key: 'sniping', label: '狙击分析', order: 20 };
+
+  readonly schedulable = true;        // 幂等：先清该 target 的证据再插入
+  // autoRun 默认 true，scope 默认 'match'
+
+  async analyze(ctx: MatchAnalysisContext): Promise<void> { ... }
+}
+```
+
+### 7.2 user 级（模板）
+
+```ts
+@Injectable()
+export class PlaystyleAnalyzer implements MatchAnalyzer {
+  readonly name = 'playstyle';
+  readonly label = '打法画像';
+  readonly description = '按场次统计落点偏好 / 交战距离 / 生存时长';
+  readonly order = 50;
+
+  readonly summary = 'none';    // 不进「每场分析」的列
+  readonly scope = 'user';      // 每人跑一次
+  readonly autoRun = false;     // 不进每场管线
+  readonly schedulable = true;  // 由定时任务驱动
+
+  async analyzeUser(ctx: UserAnalysisContext): Promise<void> {
+    // ctx.matchIds 是这个人的对局 id（可能已按时间窗过滤）
+    // 需要明细就自己查：kill_events / sniper_match_evidence / ...
+  }
+}
+```
+
+---
+
+## 8. 检查清单
+
+写新插件时逐条过：
+
+```
+[ ] name 是全小写 + 下划线，且不和已有插件冲突
+[ ] label 是中文，且在前端任何地方都不需要再映射一次
+[ ] order 避开了 1（kills 的）和 10（sniping 的）
+[ ] requires 声明了数据上的前置依赖（不是「顺序」—— 顺序靠 order）
+[ ] summary 想清楚了：会占列吗？占列的话给用户看什么数字？
+[ ] scope 想清楚了：需要「这一场」还是「这个人」？
+[ ] scope=user 的话，autoRun 必须 false（它本来也进不了每场管线）
+[ ] schedulable 声明前先确认：同一输入跑两次结果一样吗？（幂等）
+[ ] skipIn 和 analyze() 里的跳过逻辑一致
+[ ] 有 clientTab 的话，前端 PLUGIN_ROUTES 加了吗？
+[ ] 数据表建了吗？migration 写了吗？
+[ ] 跑一遍：默认管线有它 / 关掉后不再有 / 定时任务能选到
+```
+
+---
+
+## 9. 已知未完成
+
+| 项 | 现状 | 影响 |
+|---|---|---|
+| `costPerMatch` | 字段有，但 `pipeline/preview` 还在用全局默认 0.68s/场 | 估时不准，但不影响正确性 |
+| `recentDays` | 已接通（schema / 后端 / 前端表单）。但**端到端验证需要 user 级插件**，目前没有真实插件在跑 | — |
+| `scope: 'global'` | 没做 | 真正的全局统计（跨所有玩家）暂时只能写成 user 级 + 遍历 |
+| 数据清理 | 没有通用机制 | 移除插件时旧数据要手工清 |
+| `skipIn` 校验 | 无 | 显示和执行可能不一致 |
+
+---
+
+## 10. 相关代码位置
+
+```
+接口定义        src/analysis/analyzer.interface.ts
+两个实现        src/analysis/analyzers/*.analyzer.ts
+注册            src/analysis/analysis.module.ts
+执行（match）    src/analysis/analysis-runner.service.ts → runAll()
+执行（user）     src/analysis/analysis-runner.service.ts → runForUser()
+自描述接口       src/analysis/stage-pref.service.ts → all() / list()
+管理端接口       src/admin/task-action.controller.ts → GET /pipeline/config
+用户端 tab       src/analysis/plugins.controller.ts → GET /plugins/client-tabs
+前端插件页       frontend/src/views/admin/PluginsView.vue
+前端 tab 映射     frontend/src/views/client/ClientLayout.vue → PLUGIN_ROUTES
+```
