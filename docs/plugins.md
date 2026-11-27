@@ -452,7 +452,7 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 
 | 项 | 现状 | 影响 |
 |---|---|---|
-| `costPerMatch` | 字段有，但 `pipeline/preview` 还在用全局默认 0.68s/场 | 估时不准，不影响正确性 |
+| `costPerMatch` | **已接通**：`preview` 按它累加估时；`canFastSkip` 用它判断「贵不贵」（≥0.2s 才做快筛）。没声明的插件按 0.2 算 | — |
 | `mode`（sync/async） | **已删除** —— async 从未实现，字段声明了但没有任何消费方 | 无 |
 | `recentDays` | 已接通（schema / 后端 / 前端表单）。但**端到端验证需要 user 级插件**，目前没有真实插件在跑 | — |
 | `scope: 'global'` | 没做 | 真正的全局统计（跨所有玩家）暂时只能写成 user 级 + 遍历 |

@@ -94,6 +94,15 @@ export class SnipingAnalyzer implements MatchAnalyzer {
    * 时才靠这个字段让 runner 自动把 `kills` 补上。
    */
   readonly requires = ['kills'];
+  /**
+   * 单场耗时估算（秒）。
+   *
+   * 实测 449ms（2 个关注玩家，一次扫描 + 两人落库）。取 0.45。
+   *
+   * 它超过 `PipelineService` 的「贵 stage」阈值（0.2），
+   * 所以跑 sniping 时才会做「都分析过了吗」的跳过快筛。
+   */
+  readonly costPerMatch = 0.45;
 
   /**
    * 一场比赛跑一次，但**同时产出所有关注玩家的结论**。

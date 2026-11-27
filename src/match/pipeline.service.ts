@@ -72,7 +72,7 @@ export interface PipelinePreview {
   willClear: { suspects: number; evidence: number; transitions: number };
   /** 会被保留的行数（analysis 档的 transitions） */
   willKeep: { transitions: number };
-  /** 粗估耗时（秒），按 0.68 秒/场 */
+  /** 粗估耗时（秒），按各 stage 的 `costPerMatch` 累加 */
   estimatedSeconds: number;
 }
 
@@ -105,6 +105,16 @@ export interface PipelinePreview {
  * 新增一个分析维度：写一个 `implements MatchAnalyzer` + 在 AnalysisModule 注册，
  * **这个接口和前端都不用改** —— `GET /stages` 会自动多出一项。
  */
+/** 没声明 `costPerMatch` 的插件按这个算（中等成本） */
+const DEFAULT_STAGE_COST = 0.2;
+
+/**
+ * 单场耗时超过这个值就算「贵 stage」，值得做跳过快筛。
+ *
+ * 0.2 秒：kills(0.1) 不算、sniping(0.45) 算。
+ */
+const COSTLY_STAGE_SECONDS = 0.2;
+
 @Injectable()
 export class PipelineService {
   constructor(
@@ -134,6 +144,20 @@ export class PipelineService {
    * 不解析会出现：玩家关掉了 sniping，但每小时的任务还在跑它 ——
    * 白烧 CPU，而且 `analyzedAt` 也不准。
    */
+  /**
+   * 一个 stage 的单场耗时估算（秒）。
+   *
+   * 用插件声明的 `costPerMatch`；没声明的用 `DEFAULT_STAGE_COST`。
+   *
+   * 默认值取 0.2 —— 比 kills（0.1）大、比 sniping（0.45）小。这样
+   * 「新插件忘了声明」会被当成中等成本：快筛偏保守（多做一次检查），
+   * 但不会因为「默认 0」导致该快筛的不快筛（3800 场 × 430ms 解压）。
+   */
+  private stageCost(name: string): number {
+    const meta = this.stagePref.all().find((s) => s.name === name);
+    return meta?.costPerMatch ?? DEFAULT_STAGE_COST;
+  }
+
   private async resolveStages(params: PipelineParams): Promise<{
     stages: string[];
     markAnalyzed: boolean;
@@ -341,6 +365,14 @@ export class PipelineService {
 
     const matchCount = (await this.resolveMatches(params)).length;
 
+    // 本次实际要跑哪些 stage —— 和 run() 用同一套解析，
+    // 避免「preview 说跑 2 个、实际跑 3 个」这种不一致
+    const { stages: previewStages } = await this.resolveStages(params);
+    const perMatchSeconds = previewStages.reduce(
+      (sum, n) => sum + this.stageCost(n),
+      0,
+    );
+
     return {
       scope: params.scope,
       rebuild,
@@ -357,8 +389,8 @@ export class PipelineService {
       willKeep: {
         transitions: rebuild === 'analysis' ? transitions : 0,
       },
-      // 按实测 0.68 秒/场估算，只用于给用户一个量级感
-      estimatedSeconds: Math.round(matchCount * 0.68),
+      // 按本次实际要跑的 stage 累加（每个插件的 costPerMatch）
+      estimatedSeconds: Math.round(matchCount * perMatchSeconds),
     };
   }
 
@@ -444,13 +476,12 @@ export class PipelineService {
     // 只有真会跑 sniping 才需要「都分析过了吗」的快筛 ——
     // 只跑 kills 时跳过反而会让击杀不更新。
     //
-    // ⚠️ 这里的 'sniping' 是硬编码。严格来说该判断「有没有贵的 stage」，
-    //    插件可以用 `costPerMatch` 声明。但那个字段目前没人填值（也还没被
-    //    preview 使用），改成 `costPerMatch > 阈值` 等于 always false ——
-    //    快筛失效，3800 场每场都要解压 30MB（实测 430ms/场 ≈ 27 分钟）。
-    //    所以保留硬编码，等 `costPerMatch` 真正有值之后再换。
+    // 「贵」由插件声明的 `costPerMatch` 判断：
+    //   kills 0.1s < 0.2 → 不快筛（快筛会让击杀漏更新）
+    //   sniping 0.45s ≥ 0.2 → 快筛（跳过已分析过的场次，省 430ms/场解压）
     const canFastSkip =
-      effectiveStages.includes('sniping') && rebuild === 'none';
+      rebuild === 'none' &&
+      effectiveStages.some((n) => this.stageCost(n) >= COSTLY_STAGE_SECONDS);
 
     await this.taskRunner.drain(taskId, async (item) => {
       try {

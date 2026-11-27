@@ -35,6 +35,15 @@ export class KillEventAnalyzer implements MatchAnalyzer {
   /** 必须最先 —— 后面所有分析都依赖击杀事件 */
   readonly order = 1;
   readonly needsTelemetry = true;
+  /**
+   * 单场耗时估算（秒）。
+   *
+   * 实测 51~154ms（取决于该场死亡事件数）。取 0.1 做保守估计 ——
+   * 它被 `preview` 累加估时，也决定「要不要做跳过快筛」（见
+   * `PipelineService.canFastSkip`）：0.1 < 阈值 0.2，所以只跑 kills
+   * 时不做快筛（快筛会让击杀漏更新）。
+   */
+  readonly costPerMatch = 0.1;
 
   /**
    * 只写这一张表。
