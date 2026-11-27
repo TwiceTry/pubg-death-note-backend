@@ -39,12 +39,12 @@
             'range-start': calStore.selectedRange.start === day.dateStr,
             'range-end': calStore.selectedRange.end === day.dateStr,
             'has-kills': availableDates.includes(day.dateStr),
-            ['load-' + loadLevel(day.dateStr)]: loadLevel(day.dateStr) > 0,
+            ['load-' + bgLevel(day.dateStr)]: bgLevel(day.dateStr) > 0,
 
-            'heat-1': heat(day.dateStr) === 1,
-            'heat-2': heat(day.dateStr) === 2,
-            'heat-3': heat(day.dateStr) === 3,
-            'heat-4': heat(day.dateStr) === 4,
+            'heat-1': heatBy === 'count' && heat(day.dateStr) === 1,
+            'heat-2': heatBy === 'count' && heat(day.dateStr) === 2,
+            'heat-3': heatBy === 'count' && heat(day.dateStr) === 3,
+            'heat-4': heatBy === 'count' && heat(day.dateStr) === 4,
           }"
           @click="onDayClick(day.dateStr)"
         >
@@ -66,12 +66,12 @@
             'range-start': calStore.selectedRange.start === day.dateStr,
             'range-end': calStore.selectedRange.end === day.dateStr,
             'has-kills': availableDates.includes(day.dateStr),
-            ['load-' + loadLevel(day.dateStr)]: loadLevel(day.dateStr) > 0,
+            ['load-' + bgLevel(day.dateStr)]: bgLevel(day.dateStr) > 0,
 
-            'heat-1': heat(day.dateStr) === 1,
-            'heat-2': heat(day.dateStr) === 2,
-            'heat-3': heat(day.dateStr) === 3,
-            'heat-4': heat(day.dateStr) === 4,
+            'heat-1': heatBy === 'count' && heat(day.dateStr) === 1,
+            'heat-2': heatBy === 'count' && heat(day.dateStr) === 2,
+            'heat-3': heatBy === 'count' && heat(day.dateStr) === 3,
+            'heat-4': heatBy === 'count' && heat(day.dateStr) === 4,
           }"
           @click="onDayClick(day.dateStr)"
         >
@@ -111,6 +111,15 @@ const props = defineProps<{
   dailyTotals?: Record<string, number>
   /** 状态作用域：两个页面各用一份独立的日历状态，互不影响 */
   scope?: 'deathnote' | 'sniping'
+  /**
+   * 背景深浅按什么算：
+   * - `'count'`（默认）当天打了几局 —— 活跃度
+   * - `'ratio'`          当天被狙击的程度 —— 狙击分析页
+   *
+   * 两种都用 `.load-N` 的配色，只是取数口径不同。`'ratio'` 模式下
+   * 不再画右下角小点（背景已经在表达同一个维度了）。
+   */
+  heatBy?: 'count' | 'ratio'
 }>()
 
 /**
@@ -129,6 +138,16 @@ function loadLevel(dateStr: string): number {
   if (n >= 10) return 3
   if (n >= 5) return 2
   return 1
+}
+
+/**
+ * 背景档位。按 `heatBy` 决定用哪个口径 —— 两者都映射到 `.load-N` 的配色。
+ *
+ * 死亡笔记页用 `'count'`（打了几局），狙击页用 `'ratio'`（被盯得多狠）。
+ * 用同一套颜色，视觉上两张日历长得一样，只是含义不同。
+ */
+function bgLevel(dateStr: string): number {
+  return props.heatBy === 'ratio' ? heat(dateStr) : loadLevel(dateStr)
 }
 
 function heat(dateStr: string): number {

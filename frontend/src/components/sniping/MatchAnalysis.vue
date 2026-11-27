@@ -64,7 +64,11 @@
       <div v-for="g in grouped" :key="g.day" class="day">
         <div class="day-head">
           <span class="day-date">{{ g.label }}</span>
-          <span class="day-count">{{ g.items.length }} 场</span>
+          <div class="day-stats">
+            <span class="day-stat">{{ g.items.length }} 场</span>
+            <span class="day-stat kills">{{ g.kills }} 杀</span>
+            <span class="day-stat deaths">{{ g.deaths }} 死</span>
+          </div>
         </div>
 
         <div class="list">
@@ -307,11 +311,26 @@ const filtered = computed(() => {
 
 /** 按天分组：平铺 50 场很难定位，分组后能按日期找 */
 const grouped = computed(() => {
-  const map = new Map<string, { day: string; label: string; items: SnipingMatchSummary[] }>()
+  const map = new Map<
+    string,
+    {
+      day: string
+      label: string
+      items: SnipingMatchSummary[]
+      kills: number
+      deaths: number
+    }
+  >()
   for (const r of filtered.value) {
     const day = (r.playedAt || '').slice(0, 10)
-    if (!map.has(day)) map.set(day, { day, label: dayLabel(r.playedAt), items: [] })
-    map.get(day)!.items.push(r)
+    if (!map.has(day)) {
+      map.set(day, { day, label: dayLabel(r.playedAt), items: [], kills: 0, deaths: 0 })
+    }
+    const g = map.get(day)!
+    g.items.push(r)
+    // 和死亡笔记的日卡一样显示「N 场 · N 杀 · N 死」
+    g.kills += r.myKills || 0
+    g.deaths += r.myDeaths || 0
   }
   return [...map.values()]
 })
@@ -687,20 +706,44 @@ watch(() => [props.nickname, props.from, props.to], load, { immediate: true })
   flex-direction: column;
   gap: 18px;
 }
+/* 和死亡笔记的 `.day-card` 保持同一套视觉 —— 两个页面的「按场」长得一样 */
+.day {
+  background: rgba(255, 165, 0, 0.05);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.day:last-child {
+  margin-bottom: 0;
+}
 .day-head {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 2px 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 2px solid rgba(255, 165, 0, 0.4);
 }
 .day-date {
-  font-size: var(--fs-md);
-  color: var(--c-text-2);
-  font-weight: 600;
+  font-size: var(--fs-body-lg);
+  font-weight: 700;
+  color: var(--c-brand);
 }
-.day-count {
+.day-stats {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.day-stat {
   font-size: var(--fs-xs);
   color: var(--c-text-3);
+}
+.day-stat.kills {
+  color: var(--c-brand);
+}
+.day-stat.deaths {
+  color: var(--c-danger, #e5484d);
 }
 .list {
   display: flex;

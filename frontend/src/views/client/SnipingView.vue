@@ -45,8 +45,8 @@
           <AppSegmented
             :model-value="viewMode"
             :options="[
-              { value: 'person', label: '按对手' },
               { value: 'match', label: '按场' },
+              { value: 'person', label: '排行榜' },
             ]"
             @update:model-value="(v) => setView(v as 'person' | 'match')"
           />
@@ -70,19 +70,22 @@
           >
             {{ q.label }}
           </AppButton>
-          <span class="dp-cur">{{ showCalendar ? '在日历中选择' : currentLabel }}</span>
+          <span class="dp-cur">{{ currentLabel }}</span>
           <span class="spacer"></span>
-          <AppButton size="sm" variant="ghost" @click="showCalendar = !showCalendar">
-            {{ showCalendar ? '收起日历' : '选择日期' }}
-          </AppButton>
         </div>
 
-        <div v-if="showCalendar" class="dp-cal">
+        <div class="dp-cal">
+          <!--
+            和死亡笔记用同一个组件（视觉一模一样），两处差异：
+            1. `heat-by="ratio"` —— 背景深浅表示「当天被狙击的程度」
+            2. `win-dates` 也传上 —— 吃鸡日标记两边一致
+          -->
           <DeathNoteCalendar
             :available-dates="dnStore.availableDates"
-            :win-dates="[]"
+            :win-dates="dnStore.winDates"
             :daily-ratios="dnStore.dailyRatios"
-        :daily-totals="dnStore.dailyTotals"
+            :daily-totals="dnStore.dailyTotals"
+            heat-by="ratio"
             scope="sniping"
             @select-date="onPickDate"
             @select-range="onPickRange"
@@ -357,10 +360,11 @@ const showMore = ref(false)
 
 // ---- 日期范围：复用死亡笔记的 calendarStore ----
 const calStore = useSnipingCalendarStore()
-/** 日历面板是否展开（注意：calStore.expanded 是周/月视图切换，不是显示开关） */
-const showCalendar = ref(false)
 /** 视图：按对手（榜单）/ 按场（逐局） */
-const viewMode = ref<'person' | 'match'>((route.query.view as string) === 'match' ? 'match' : 'person')
+// 默认「按场」—— 和死亡笔记的浏览习惯一致；「按对手」是排行榜视角，按需切
+const viewMode = ref<'person' | 'match'>(
+  (route.query.view as string) === 'person' ? 'person' : 'match',
+)
 /** 从死亡笔记指定要展开的场次 */
 const focusMatch = (route.query.match as string) || ''
 const dnStore = useDeathNoteStore()
