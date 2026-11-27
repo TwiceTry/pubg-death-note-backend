@@ -342,6 +342,12 @@ export class SnipingIngestService {
     return det;
   }
 
+  /**
+   * 单 target 入口（保持兼容）。
+   *
+   * 内部走 `ingestMatchMulti` —— 「一个 target」和「多个 target」是同一条
+   * 代码路径，不会出现两条路径行为不一致。
+   */
   async ingestMatch(params: {
     userId: string;
     nickname: string;
@@ -349,131 +355,172 @@ export class SnipingIngestService {
     telemetryEvents: unknown[];
     playedAt: number | null;
   }): Promise<IngestResult> {
-    // 阶段标记：出错时能直接看出是哪个 await 炸的。
-    // Prisma 的 raw query 参数错误只给 "Code: N/A / Message: N/A"，
-    // 不标阶段就只能一路二分。
-    let step = 'ensureTarget';
-
-    // 阶段计时：INGEST_PROFILE=1 时打印各步骤耗时。
-    // 用于定位「分析为什么慢」—— 之前只记录步骤名（出错时才有用），
-    // 拿不到耗时分布，只能靠猜。
-    const profiling = process.env.INGEST_PROFILE === '1';
-    const t0 = Date.now();
-    let tPrev = t0;
-    const profile: string[] = [];
-
-    try {
-      return await this.ingestMatchInner(params, (v) => {
-        step = v;
-        if (profiling) {
-          const now = Date.now();
-          profile.push(`${v}=${now - tPrev}`);
-          tPrev = now;
-        }
-      });
-    } catch (e) {
-      const err = e as Error;
-      throw new Error(
-        `ingestMatch[${step}] match=${params.matchId?.slice(0, 8)} target=${params.nickname} :: ${err?.message}`,
-      );
-    } finally {
-      if (profiling && profile.length) {
-        this.logger.log(
-          `[ingest 计时] ${params.matchId.slice(0, 8)} ${profile.join(' | ')} | 合计 ${Date.now() - t0}ms`,
-        );
-      }
-    }
-  }
-
-  private async ingestMatchInner(
-    params: {
-      userId: string;
-      nickname: string;
-      matchId: string;
-      telemetryEvents: unknown[];
-      playedAt: number | null;
-    },
-    mark: (step: string) => void,
-  ): Promise<IngestResult> {
-    const target = await this.ensureTarget(params.userId, params.nickname);
-    mark('detector');
-    const det = await this.detector(target.id);
-
-    // 幂等：原来查 detector 内存里的 Set，现在查 sniper_ingested 表
-    mark('isMatchIngested');
-    if (await isMatchIngested(this.prisma, target.id, params.matchId)) {
-      return {
-        processed: false,
-        reason: 'already-ingested',
-        events: 0,
-        transitions: [],
-      };
-    }
-
-    mark('extractSignals');
-    const signals = await extractMatchSignalsFromEvents(
-      params.matchId,
-      params.telemetryEvents as never[],
-      new Set([params.userId]),
-    );
-    if (!signals.names.has(params.userId)) {
-      return {
+    const out = await this.ingestMatchMulti({
+      matchId: params.matchId,
+      telemetryEvents: params.telemetryEvents,
+      playedAt: params.playedAt,
+      targets: [{ userId: params.userId, nickname: params.nickname }],
+    });
+    return (
+      out.get(params.userId) ?? {
         processed: false,
         reason: 'target-absent',
         events: 0,
         transitions: [],
-      };
+      }
+    );
+  }
+
+  /**
+   * 多个 target 共享一次遥测扫描。
+   *
+   * ## 为什么能共享
+   *
+   * `extractMatchSignals` 产出的 `MatchSignals` 里：
+   *
+   * ```
+   * names / positions / landing / teams / damage*   全场共享，与 target 无关
+   * attacks / vehicles                              Map<accountId, ...>，按人分组
+   * ```
+   *
+   * 后两个虽然由 `interesting` 过滤，但过滤只是「省内存」——
+   * 传所有 target 的并集，`attacks.get(targetId)` 拿到的仍然只有这个
+   * target 自己的记录。
+   *
+   * 所以「3 个 target 共享一次」和「1 个 target 跑 3 次」结果完全一致，
+   * 只是遥测少遍历 2 遍（30MB × 2）。
+   */
+  async ingestMatchMulti(params: {
+    matchId: string;
+    telemetryEvents: unknown[];
+    playedAt: number | null;
+    targets: Array<{ userId: string; nickname: string }>;
+  }): Promise<Map<string, IngestResult>> {
+    const out = new Map<string, IngestResult>();
+    if (!params.targets.length) return out;
+
+    const profiling = process.env.INGEST_PROFILE === '1';
+    const t0 = Date.now();
+
+    // ① 一次提取（interesting = 所有 target 的并集）
+    const signals = await extractMatchSignalsFromEvents(
+      params.matchId,
+      params.telemetryEvents as never[],
+      new Set(params.targets.map((t) => t.userId)),
+    );
+
+    if (profiling) {
+      this.logger.log(
+        `[ingest 计时] ${params.matchId.slice(0, 8)} extractSignals=${Date.now() - t0}ms` +
+          `（${params.targets.length} 个 target 共享）`,
+      );
     }
 
-    // 共同存活 + 接触 + 本场同场者：纯计算，不碰 DB
-    const ctx = this.buildMatchContext(signals, params);
+    // ② 每个 target 走各自的落库流程
+    for (const t of params.targets) {
+      out.set(t.userId, await this.applySignals(t, signals, params));
+    }
+    return out;
+  }
 
-    // 变更前的档位：只为本场涉及的人查，避免全量快照
-    mark('prevSuspects');
-    const prev = await this.loadPrevSuspects(target.id, ctx.contactPids);
+  /**
+   * 用已提取的 signals 跑一个 target 的落库流程。
+   *
+   * 从原来的 `ingestMatchInner` 拆出来的 —— 那时「提取 signals」和「落库」
+   * 是一个方法，导致 N 个 target 要扫 N 遍遥测。
+   */
+  private async applySignals(
+    target: { userId: string; nickname: string },
+    signals: MatchSignals,
+    params: { matchId: string; playedAt: number | null },
+  ): Promise<IngestResult> {
+    // 阶段标记：出错时能直接看出是哪个 await 炸的。
+    // Prisma 的 raw query 参数错误只给 "Code: N/A / Message: N/A"。
+    let step = 'ensureTarget';
 
-    mark(`loadSuspectStates(${ctx.sameMatchPids.length})`);
-    const loaded = await loadSuspectStates(
-      this.prisma,
-      target.id,
-      ctx.sameMatchPids,
-    );
-    det.state.suspects = Object.fromEntries(loaded);
+    try {
+      const t = await this.ensureTarget(target.userId, target.nickname);
 
-    mark('det.ingest');
-    const events = det.ingest(signals, params.playedAt, params.matchId, {
-      spec: ctx.spec,
-      contacts: ctx.contacts,
-    });
+      step = 'detector';
+      const det = await this.detector(t.id);
 
-    // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
-    // 必须落盘——否则重启后该场会被重复处理（幂等性依赖 ingested 集合持久化）。
-    mark(`persist(suspects=${Object.keys(det.state.suspects).length})`);
-    const transitions = await this.persist(
-      target.id,
-      det,
-      ctx.contactPids,
-      prev.prevLevel,
-      prev.prevNickname,
-      params.playedAt,
-    );
+      // 幂等：同一场对同一个 target 只处理一次
+      step = 'isMatchIngested';
+      if (await isMatchIngested(this.prisma, t.id, params.matchId)) {
+        return {
+          processed: false,
+          reason: 'already-ingested',
+          events: 0,
+          transitions: [],
+        };
+      }
 
-    // 逐场证据（全量）：只记"贴近过"的人，字段足以离线复算
-    mark('persistEvidence');
-    await this.persistEvidence(
-      target.id,
-      ctx.spec,
-      ctx.contacts,
-      params.matchId,
-      params.playedAt,
-    );
+      // 这个 target 没参与本场（观战 / 掉线 / 数据缺失）
+      if (!signals.names.has(target.userId)) {
+        return {
+          processed: false,
+          reason: 'target-absent',
+          events: 0,
+          transitions: [],
+        };
+      }
 
-    // 状态行已由 persist 写回，这里标记本场已处理并释放本场对象
-    mark('markMatchIngested');
-    await markMatchIngested(this.prisma, target.id, params.matchId);
-    det.state.suspects = {};
+      step = 'buildMatchContext';
+      // 共同存活 + 接触 + 本场同场者：纯计算，不碰 DB
+      const ctx = this.buildMatchContext(signals, { userId: target.userId });
 
-    return { processed: true, events: events.length, transitions };
+      // 变更前的档位：只为本场涉及的人查，避免全量快照
+      step = 'prevSuspects';
+      const prev = await this.loadPrevSuspects(t.id, ctx.contactPids);
+
+      step = `loadSuspectStates(${ctx.sameMatchPids.length})`;
+      const loaded = await loadSuspectStates(
+        this.prisma,
+        t.id,
+        ctx.sameMatchPids,
+      );
+      det.state.suspects = Object.fromEntries(loaded);
+
+      step = 'det.ingest';
+      const events = det.ingest(signals, params.playedAt, params.matchId, {
+        spec: ctx.spec,
+        contacts: ctx.contacts,
+      });
+
+      // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
+      // 必须落盘——否则重启后该场会被重复处理（幂等性依赖 ingested 持久化）。
+      step = `persist(suspects=${Object.keys(det.state.suspects).length})`;
+      const transitions = await this.persist(
+        t.id,
+        det,
+        ctx.contactPids,
+        prev.prevLevel,
+        prev.prevNickname,
+        params.playedAt,
+      );
+
+      // 逐场证据（全量）：只记「贴近过」的人，字段足以离线复算
+      step = 'persistEvidence';
+      await this.persistEvidence(
+        t.id,
+        ctx.spec,
+        ctx.contacts,
+        params.matchId,
+        params.playedAt,
+      );
+
+      // 状态行已由 persist 写回，这里标记本场已处理并释放本场对象
+      step = 'markMatchIngested';
+      await markMatchIngested(this.prisma, t.id, params.matchId);
+      det.state.suspects = {};
+
+      return { processed: true, events: events.length, transitions };
+    } catch (e) {
+      const err = e as Error;
+      throw new Error(
+        `applySignals[${step}] match=${params.matchId?.slice(0, 8)} target=${target.nickname} :: ${err?.message}`,
+      );
+    }
   }
 
   /**

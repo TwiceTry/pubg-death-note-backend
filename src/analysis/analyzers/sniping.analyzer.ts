@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SnipingService } from '../../sniping/sniping.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
-import { MatchAnalyzer, MatchUserContext } from '../analyzer.interface';
+import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
 
 /**
  * 狙击行为分析（原 `MatchService.ingestSnipingForMatch`）。
@@ -98,11 +98,17 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly mode = 'sync' as const;
 
   /**
-   * 一场比赛 × 一个关注玩家。
+   * 一场比赛跑一次，但**同时产出所有关注玩家的结论**。
    *
-   * 每场对每个「已生成死亡笔记」的参与者各跑一次 —— 「关注谁」由框架算。
+   * ## 为什么不用 match_user
+   *
+   * `match_user` 会让框架对每个关注玩家各调一次 —— 每次都要重扫一遍遥测。
+   * 3 个关注玩家 = 30MB × 3；涨到 20 个就是 600MB 的扫描。
+   *
+   * 而 `extractMatchSignals` 的产出里 `attacks` / `vehicles` 本来就是
+   * `Map<accountId, ...>`，天然按人分组 —— 一次提取、多人复用完全等价。
    */
-  readonly scope = 'match_user' as const;
+  readonly scope = 'match' as const;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -143,7 +149,13 @@ export class SnipingAnalyzer implements MatchAnalyzer {
    *
    * 现在框架传 `ctx.userId` / `ctx.nickname` 进来。
    */
-  async analyzeForUser(ctx: MatchUserContext): Promise<void> {
+  /**
+   * 一场比赛跑一次：提取一次信号，产出**所有关注玩家**的证据。
+   *
+   * 关注玩家由框架算好（`ctx.focusUserIds` = 参与本场 + 已生成死亡笔记），
+   * 这里不查表 —— 那是全站统一的定义，散在插件里会各写一份、各错一次。
+   */
+  async analyze(ctx: MatchAnalysisContext): Promise<void> {
     // 只对常规战术竞技做狙击分析。
     // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有
     // 战术含义，混进来会污染嫌疑人的长期行为统计。
@@ -159,33 +171,37 @@ export class SnipingAnalyzer implements MatchAnalyzer {
       return;
     }
 
-    // 首次分析这个玩家时建 target（幂等，重复调用无副作用）
-    await this.sniping.ensureTarget(ctx.userId, ctx.nickname);
+    const targets = ctx.focusUserIds ?? [];
+    if (!targets.length) {
+      // 本场没有已生成死亡笔记的参与者（新环境 / 全是路人）
+      return;
+    }
 
-    let r;
+    let results;
     try {
-      r = await this.sniping.ingestMatch({
-        userId: ctx.userId,
-        nickname: ctx.nickname,
+      results = await this.sniping.ingestMatchMulti({
         matchId: ctx.matchId,
         telemetryEvents: ctx.telemetryEvents,
         playedAt: ctx.playedAt,
+        targets,
       });
     } catch (e) {
-      // 把「哪个 target / 哪一场 / 完整错误」打出来。
+      // 把「哪一场 / 几个 target / 完整错误」打出来。
       // Prisma 的 raw query 参数错误只给 Code/Message = N/A，
       // 不在这层补上下文就完全无法定位。
       this.logger.error(
-        `[狙击] ingest 失败 match=${ctx.matchId.slice(0, 8)} target=${ctx.nickname}(${ctx.userId}) ` +
+        `[狙击] ingest 失败 match=${ctx.matchId.slice(0, 8)} targets=${targets.length} ` +
           `events=${ctx.telemetryEvents?.length ?? 0} :: ${(e as Error)?.message} ` +
           `|| stack=${((e as Error)?.stack ?? '').split('\n').slice(1, 3).join(' | ')}`,
       );
       throw e;
     }
 
-    if (r.transitions.length) {
+    // 档位变化（每个 target 各自的 transitions）
+    for (const [, r] of results) {
+      if (!r.transitions.length) continue;
       this.logger.log(
-        `[狙击] ${ctx.nickname} 分析后档位变化：` +
+        `[狙击] 分析后档位变化：` +
           r.transitions
             .map(
               (x) => `${x.nickname} ${x.from}→${x.to}(LLR ${x.llr.toFixed(1)})`,

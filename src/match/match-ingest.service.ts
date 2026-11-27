@@ -218,13 +218,12 @@ export class MatchIngestService {
     // 都是同一个入口 + 不同参数，不用为每种组合写一条分支。
     // 「本场的关注玩家」：参与这场比赛、且已生成死亡笔记的人。
     //
-    // 只有注册了 `match_user` 级插件才查（省两条 JOIN）。
+    // **无条件算**：`match` 级插件也可能用（sniping 就是靠它一次扫描多视角），
+    // `match_user` 级插件则靠它决定「对谁调 analyzeForUser」。
     //
-    // 这个定义原来散在 sniping 插件内部（查 sniper_targets + 比对参与者），
-    // 现在统一在这里算 —— 所有按玩家拆的插件拿到同一份列表。
-    const focus = this.analysisRunner.hasMatchUserScope()
-      ? await this.analysisRunner.resolveFocusUsers(matchId)
-      : [];
+    // 一条 JOIN 约 1ms —— 为省它加判断反而埋坑：第一版按 hasMatchUserScope
+    // 判断，sniping 从 match_user 改成 match 之后拿到空数组，静默 0ms 跳过。
+    const focus = await this.analysisRunner.resolveFocusUsers(matchId);
 
     const ctx = {
       matchId,

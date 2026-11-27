@@ -139,6 +139,24 @@ focusUserIds = 参与本场 且 已生成死亡笔记 的人
 **成本**：3 个关注玩家 × 300ms ≈ 1 秒/场，可接受。
 注意传进来的是**同一份遥测**，按 `ctx.userId` 过滤，不要重复读盘。
 
+### 什么时候该用 `match` + `focusUserIds` 而不是 `match_user`
+
+**关注玩家可能很多的时候。**
+
+`match_user` 的语义最清晰（框架对每个人各调一次），但成本是
+**场次 × 人数 次遥测扫描**。3 个人还好，20 个人就是 20 倍。
+
+如果插件能在**一次遍历**里产出多个人的结果（像 sniping 那样），
+就用 `match` + 读 `ctx.focusUserIds` 自己循环：
+
+```
+match_user   框架循环 → 每次重扫遥测      语义清晰，人数少时用
+match       插件循环 → 一次扫描多人复用    人数多时用
+```
+
+**判断标准**：你的「提取信号」和「按人下结论」能不能拆开？
+能拆就用 `match`；必须边扫边判（且每个人判定逻辑不同）才用 `match_user`。
+
 ### 为什么 `user` 进不了每场管线
 
 `finalizeMatchProcessing(matchId)` 手上只有一场比赛的数据。而且一个人几千场，
@@ -320,7 +338,7 @@ async purge(): Promise<number> {
 
 ## 7. 完整示例
 
-### 7.1 match_user 级（sniping 的真实声明）
+### 7.1 match 级 + 一次扫描多视角（sniping 的真实声明）
 
 ```ts
 @Injectable()
@@ -329,8 +347,13 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly label = '狙击分析';
   readonly description = '检测对手是否在针对你（同落点 / 跟随 / 击杀）';
 
-  /** 一场比赛 × 每个关注玩家：这个人的视角下，对手是否在针对他 */
-  readonly scope = 'match_user' as const;
+  /**
+   * 一场比赛跑一次，但**同时产出所有关注玩家的结论**。
+   *
+   * 不用 `match_user` 是因为那会让框架对每个玩家各调一次，
+   * 每次都重扫一遍遥测 —— 关注玩家涨到 20 个就是 20 倍扫描。
+   */
+  readonly scope = 'match' as const;
 
   readonly order = 10;
   readonly requires = ['kills'];      // 证据来自击杀事件
@@ -347,8 +370,19 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   readonly schedulable = true;        // 幂等：先清该 target 的证据再插入
   // autoRun 默认 true
 
-  /** 框架对每个关注玩家调一次，传的是同一份遥测 */
-  async analyzeForUser(ctx: MatchUserContext): Promise<void> { ... }
+  async analyze(ctx: MatchAnalysisContext): Promise<void> {
+    // 「关注谁」由框架算（参与本场 + 已生成死亡笔记）
+    const targets = ctx.focusUserIds ?? [];
+    if (!targets.length) return;
+
+    // 一次提取信号，产出所有人的证据
+    await this.sniping.ingestMatchMulti({
+      matchId: ctx.matchId,
+      telemetryEvents: ctx.telemetryEvents,
+      playedAt: ctx.playedAt,
+      targets,
+    });
+  }
 }
 ```
 

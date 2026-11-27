@@ -386,6 +386,20 @@ export class SnipingService {
     return this.ingest.ingestMatch(params);
   }
 
+  /**
+   * 多个玩家共享一次遥测扫描（`analyze` 走这条）。
+   *
+   * 单 target 走 `ingestMatch`，内部同样是这条路 —— 只有一次遍历。
+   */
+  async ingestMatchMulti(params: {
+    matchId: string;
+    telemetryEvents: unknown[];
+    playedAt: number | null;
+    targets: Array<{ userId: string; nickname: string }>;
+  }): Promise<Map<string, IngestResult>> {
+    return this.ingest.ingestMatchMulti(params);
+  }
+
   memoryStats(): {
     rangeCacheEntries: number;
     rangeCacheMB: number;
