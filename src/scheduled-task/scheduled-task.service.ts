@@ -195,7 +195,10 @@ export class ScheduledTaskService implements OnModuleInit {
 
     // user 级插件走「每个玩家跑一次」，塞不进按场的管线
     if (meta.scope === 'user') {
-      await this.runUserStage(cfg, meta);
+      await this.runUserStage(
+        { id: cfg.id, stage: cfg.stage, recentDays: cfg.recentDays },
+        meta,
+      );
     } else {
       this.logger.log(`[阶段任务] 开始：${meta.label}（补跑未分析的场次）`);
       await this.pipeline.run({
@@ -223,12 +226,21 @@ export class ScheduledTaskService implements OnModuleInit {
    * 笔记的，`category` = 某个类别，成员每次现查）。
    */
   private async runUserStage(
-    cfg: { id: string; stage: string | null },
+    cfg: { id: string; stage: string | null; recentDays: number | null },
     meta: { label: string },
   ): Promise<void> {
     const userIds = await this.resolveTargetUsers(cfg.id);
+
+    // 时间窗：`recentDays` 设了就只看最近 N 天。
+    // 一个 3661 场的玩家全量跑几分钟，限定 30 天通常只要几十秒。
+    const since = cfg.recentDays
+      ? new Date(Date.now() - cfg.recentDays * 24 * 60 * 60 * 1000)
+      : null;
+
     this.logger.log(
-      `[阶段任务] 开始：${meta.label}（user 级，${userIds.length} 个玩家）`,
+      `[阶段任务] 开始：${meta.label}（user 级，${userIds.length} 个玩家` +
+        (since ? `，最近 ${cfg.recentDays} 天` : '，全部对局') +
+        '）',
     );
 
     let ok = 0;
@@ -238,7 +250,10 @@ export class ScheduledTaskService implements OnModuleInit {
       try {
         // 只给 id 列表 —— 需要哪几场的明细由插件自己查
         const rows = await this.prisma.client.userMatch.findMany({
-          where: { userId },
+          where: {
+            userId,
+            ...(since ? { match: { playedAt: { gte: since } } } : {}),
+          },
           select: { matchId: true },
         });
 
@@ -247,6 +262,9 @@ export class ScheduledTaskService implements OnModuleInit {
             userId,
             nickname: null, // 要昵称自己查，这里少一次 join
             matchIds: rows.map((r) => r.matchId),
+            // 时间窗也告诉插件：它可能想按同样范围做自己的聚合
+            from: since ? since.toISOString().slice(0, 10) : null,
+            to: null,
           },
           { only: [cfg.stage!] },
         );
@@ -937,6 +955,7 @@ export class ScheduledTaskService implements OnModuleInit {
           scopeCategory: c.scopeCategory,
           // 阶段任务跑哪个插件（前端显示「跑插件：狙击分析」用）
           stage: c.stage,
+          recentDays: c.recentDays,
           lastRun: c.lastRun,
           // 现算，不存库：cron 可能被改、enabled 可能被关、进程可能停机 ——
           // 落库的 nextRun 一秒后就可能是错的。它本来就是 cron + now 的纯函数。
@@ -1006,6 +1025,7 @@ export class ScheduledTaskService implements OnModuleInit {
       scopeType?: string;
       scopeCategory?: string | null;
       stage?: string | null;
+      recentDays?: number | null;
     },
   ) {
     if (patch.cron) {
@@ -1038,6 +1058,17 @@ export class ScheduledTaskService implements OnModuleInit {
     if (patch.scopeType !== undefined) data.scopeType = patch.scopeType;
     if (patch.scopeCategory !== undefined) {
       data.scopeCategory = patch.scopeCategory || null;
+    }
+    if (patch.recentDays !== undefined) {
+      if (
+        patch.recentDays != null &&
+        (!Number.isInteger(patch.recentDays) ||
+          patch.recentDays < 1 ||
+          patch.recentDays > 3650)
+      ) {
+        throw new Error('recentDays 必须是 1~3650 的整数（null = 全部对局）');
+      }
+      data.recentDays = patch.recentDays ?? null;
     }
     if (patch.stage !== undefined) {
       // 换回非 stage_run 类型时清空；否则校验插件
@@ -1079,6 +1110,8 @@ export class ScheduledTaskService implements OnModuleInit {
     scopeCategory?: string;
     /** type=stage_run 时跑哪个插件 */
     stage?: string;
+    /** 只分析最近 N 天（null/不传 = 全部）；仅 user 级插件有意义 */
+    recentDays?: number | null;
   }) {
     if (!SCHEDULABLE_TYPES.includes(input.type)) {
       throw new Error(
@@ -1123,6 +1156,14 @@ export class ScheduledTaskService implements OnModuleInit {
       }
     }
 
+    // 时间窗：只对 user 级有意义（match 级按场跑，无所谓「最近几天」）
+    const rd = input.recentDays;
+    if (rd != null) {
+      if (!Number.isInteger(rd) || rd < 1 || rd > 3650) {
+        throw new Error('recentDays 必须是 1~3650 的整数（不填 = 全部对局）');
+      }
+    }
+
     const cfg = await this.prisma.scheduledTaskConfig.create({
       data: {
         type: input.type,
@@ -1133,6 +1174,7 @@ export class ScheduledTaskService implements OnModuleInit {
         scopeCategory:
           scopeType === 'category' ? input.scopeCategory || null : null,
         stage,
+        recentDays: input.recentDays ?? null,
       },
     });
 

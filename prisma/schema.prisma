@@ -227,6 +227,14 @@ model ScheduledTaskConfig {
   /// 不该让一个每小时触发的 cron 做不可逆的事。
   stage         String?
 
+  /// 只分析最近 N 天的对局（null = 全部）。
+  ///
+  /// 只对 **user 级插件**有意义 —— match 级按场跑，没有时间窗的概念。
+  ///
+  /// 为什么放在配置上而不是让插件自己猜：一个 3661 场的玩家全量跑一遍要几分钟，
+  /// 而「最近 30 天」通常只有几十场。这是**使用者的意图**，不是插件能推断的。
+  recentDays    Int?
+
   lastRun       DateTime?
   /// 注意：这里**没有** nextRun 字段。
   /// 「下次执行时间」是 (cron, enabled, now) 的纯函数，落库必然过期 ——

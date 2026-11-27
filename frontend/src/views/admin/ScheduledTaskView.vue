@@ -131,6 +131,27 @@
                 </p>
               </div>
 
+              <!-- 时间窗：只对 user 级插件有意义（match 级按场跑） -->
+              <div
+                v-if="draft.type === 'stage_run' && isUserStage"
+                class="field"
+              >
+                <span class="ad-eyebrow">时间窗</span>
+                <div class="cron-line">
+                  <input
+                    v-model="draft.recentDays"
+                    class="input mono"
+                    inputmode="numeric"
+                    placeholder="留空 = 全部对局"
+                  />
+                  <span class="ad-hint">天</span>
+                </div>
+                <p class="ad-hint">
+                  一个 3000 场的玩家全量跑一遍要几分钟，限定 30
+                  天通常只要几十秒。
+                </p>
+              </div>
+
               <div class="field">
                 <span class="ad-eyebrow">名称（可选）</span>
                 <input
@@ -449,6 +470,8 @@ const draft = reactive({
   scopeCategory: 'death_note',
   /** type=stage_run 时跑哪个插件 */
   stage: '',
+  /** 时间窗（天），空字符串 = 全部；仅 user 级插件有意义 */
+  recentDays: '',
 });
 
 /** 类别元信息：说明每类实际是什么，避免选错 */
@@ -612,6 +635,7 @@ function toggleEdit(c: ScheduledTaskConfig) {
     scopeType: c.scopeType,
     scopeCategory: c.scopeCategory ?? 'death_note',
     stage: c.stage ?? '',
+    recentDays: c.recentDays == null ? '' : String(c.recentDays),
   });
 }
 
@@ -626,6 +650,7 @@ function startCreate() {
     scopeType: 'category',
     scopeCategory: 'death_note',
     stage: '',
+    recentDays: '',
   });
 }
 
@@ -669,6 +694,11 @@ async function save() {
     const stage = draft.type === 'stage_run' ? draft.stage : null;
     // match 级的阶段任务只有「全部场次」；user 级才需要选范围
     const stageForcesAll = draft.type === 'stage_run' && !isUserStage.value;
+    // 时间窗只对 user 级有意义；空字符串 = 全部
+    const recentDays =
+      draft.type === 'stage_run' && isUserStage.value && draft.recentDays
+        ? Number(draft.recentDays)
+        : null;
 
     if (draft.id) {
       await updateScheduledTask(draft.id, {
@@ -678,6 +708,7 @@ async function save() {
         scopeType: stageForcesAll ? 'all' : draft.scopeType,
         scopeCategory: stageForcesAll ? null : scopeCategory,
         stage,
+        recentDays,
       });
       flash('已保存，立即生效');
     } else {
@@ -688,6 +719,7 @@ async function save() {
         scopeType: stageForcesAll ? 'all' : draft.scopeType,
         scopeCategory: stageForcesAll ? null : scopeCategory,
         stage: draft.type === 'stage_run' ? draft.stage : undefined,
+        recentDays,
       });
       flash('已创建，立即生效');
     }
