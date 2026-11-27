@@ -5,6 +5,7 @@ import {
   MatchAnalysisContext,
   MatchAnalyzer,
   MATCH_ANALYZERS,
+  UserAnalysisContext,
 } from './analyzer.interface';
 
 /**
@@ -80,6 +81,8 @@ export class AnalysisRunnerService {
     schedulable: boolean;
     /** 是否自动进入每场管线（false = 只由定时任务/手动触发） */
     autoRun: boolean;
+    /** 运行粒度：match 每场一次 / user 每人一次 */
+    scope: 'match' | 'user';
     costPerMatch?: number;
   }> {
     return this.analyzers.map((a) => ({
@@ -97,6 +100,7 @@ export class AnalysisRunnerService {
       schedulable: a.schedulable === true,
       // 默认 true：注册即入管线（保持原有行为）
       autoRun: a.autoRun !== false,
+      scope: a.scope ?? 'match',
       costPerMatch: a.costPerMatch,
     }));
   }
@@ -124,8 +128,13 @@ export class AnalysisRunnerService {
   private selectAnalyzers(opts?: {
     only?: string[];
     skip?: string[];
+    /** 只选这个粒度的插件，默认 'match' */
+    scope?: 'match' | 'user';
   }): MatchAnalyzer[] {
-    const enabled = this.analyzers.filter((a) => a.enabled !== false);
+    const scope = opts?.scope ?? 'match';
+    const enabled = this.analyzers.filter(
+      (a) => a.enabled !== false && (a.scope ?? 'match') === scope,
+    );
     if (!opts?.only?.length) {
       const skip = new Set(opts?.skip ?? []);
       // 没显式指定 = 走「默认管线」：跳过 autoRun: false 的插件。
@@ -163,6 +172,11 @@ export class AnalysisRunnerService {
     const selected = this.selectAnalyzers(opts);
 
     for (const a of selected) {
+      // scope 过滤已排除 user 级；这里兜一层「声明 match 却没实现 analyze」
+      if (!a.analyze) {
+        this.logger.warn(`[分析管线] ${a.name} 缺 analyze()，跳过`);
+        continue;
+      }
       if (a.needsTelemetry !== false && !hasTelemetry) continue;
 
       const t0 = Date.now();
@@ -194,6 +208,57 @@ export class AnalysisRunnerService {
         .map((r) => `${r.name}${r.ok ? '' : '✗'}(${r.ms}ms)`)
         .join(' ');
       this.logger.log(`[分析管线] ${ctx.matchId.slice(0, 8)} 完成：${brief}`);
+    }
+    return results;
+  }
+
+  /**
+   * 用户级插件的执行入口（`scope: 'user'`）。
+   *
+   * 和 `runAll` 是一对：那边是「一场比赛 × 所有 match 级插件」，
+   * 这边是「一个玩家 × 所有 user 级插件」。
+   *
+   * ## 不做遥测检查
+   *
+   * `needsTelemetry` 对 user 级没有意义 —— 一个玩家几百场，
+   * 不可能把遥测都堆在内存里。插件自己去查需要的聚合结果。
+   */
+  async runForUser(
+    ctx: UserAnalysisContext,
+    opts?: { only?: string[]; skip?: string[] },
+  ): Promise<AnalyzerRunResult[]> {
+    const results: AnalyzerRunResult[] = [];
+    const selected = this.selectAnalyzers({ ...opts, scope: 'user' });
+
+    for (const a of selected) {
+      if (!a.analyzeUser) {
+        this.logger.warn(`[分析管线] ${a.name} 缺 analyzeUser()，跳过`);
+        continue;
+      }
+
+      const t0 = Date.now();
+      try {
+        await a.analyzeUser(ctx);
+        results.push({ name: a.name, ok: true, ms: Date.now() - t0 });
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e);
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: Date.now() - t0,
+          error: msg,
+        });
+        this.logger.warn(`[分析管线] ${a.name}（user 级）失败：${msg}`);
+      }
+    }
+
+    if (results.length) {
+      const brief = results
+        .map((r) => `${r.name}${r.ok ? '' : '✗'}(${r.ms}ms)`)
+        .join(' ');
+      this.logger.log(
+        `[分析管线] 用户 ${ctx.userId.slice(0, 14)} 完成：${brief}`,
+      );
     }
     return results;
   }

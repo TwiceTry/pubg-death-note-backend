@@ -114,7 +114,12 @@
                       type="radio"
                       :value="st.name"
                     />
-                    <span>{{ st.label }}</span>
+                    <span>
+                      {{ st.label }}
+                      <em v-if="st.scope === 'user'" class="stage-scope">
+                        （按人，每人跑一次）
+                      </em>
+                    </span>
                   </label>
                   <span v-if="!schedulableStages.length" class="ad-hint">
                     没有可定时执行的插件（需要在「插件」页启用）
@@ -158,7 +163,10 @@
                 <p class="ad-hint">{{ describeCron(draft.cron) }}</p>
               </div>
 
-              <div v-if="draft.type !== 'stage_run'" class="field">
+              <div
+                v-if="draft.type !== 'stage_run' || isUserStage"
+                class="field"
+              >
                 <span class="ad-eyebrow">作用范围</span>
                 <div class="radios">
                   <label class="radio">
@@ -500,6 +508,19 @@ const schedulableStages = computed(() =>
   ),
 );
 
+/** 当前选中的插件（决定「跑插件」要不要显示作用范围） */
+const selectedStageMeta = computed(() =>
+  stages.value.find((s) => s.name === draft.stage),
+);
+
+/**
+ * 选中的是不是 user 级插件。
+ *
+ * user 级按玩家跑 → 要选「哪些玩家」（all / category）；
+ * match 级按场跑 → 只有「全部场次」一种，不显示作用范围。
+ */
+const isUserStage = computed(() => selectedStageMeta.value?.scope === 'user');
+
 /** 插件 name → 中文名（阶段任务显示「跑插件：狙击分析」用） */
 function labelOf(name: string | null | undefined) {
   if (!name) return '';
@@ -646,14 +667,16 @@ async function save() {
       draft.scopeType === 'category' ? draft.scopeCategory : null;
 
     const stage = draft.type === 'stage_run' ? draft.stage : null;
+    // match 级的阶段任务只有「全部场次」；user 级才需要选范围
+    const stageForcesAll = draft.type === 'stage_run' && !isUserStage.value;
 
     if (draft.id) {
       await updateScheduledTask(draft.id, {
         name: draft.name.trim() || null,
         cron: draft.cron.trim(),
         // 阶段任务只能跑全部场次，作用范围不传
-        scopeType: draft.type === 'stage_run' ? 'all' : draft.scopeType,
-        scopeCategory: draft.type === 'stage_run' ? null : scopeCategory,
+        scopeType: stageForcesAll ? 'all' : draft.scopeType,
+        scopeCategory: stageForcesAll ? null : scopeCategory,
         stage,
       });
       flash('已保存，立即生效');
@@ -662,8 +685,8 @@ async function save() {
         type: draft.type,
         name: draft.name.trim() || undefined,
         cron: draft.cron.trim(),
-        scopeType: draft.type === 'stage_run' ? 'all' : draft.scopeType,
-        scopeCategory: draft.type === 'stage_run' ? null : scopeCategory,
+        scopeType: stageForcesAll ? 'all' : draft.scopeType,
+        scopeCategory: stageForcesAll ? null : scopeCategory,
         stage: draft.type === 'stage_run' ? draft.stage : undefined,
       });
       flash('已创建，立即生效');
@@ -830,6 +853,12 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
+}
+
+.stage-scope {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .cron-line {

@@ -9,6 +9,35 @@
  * 由它按 order 依次执行注册的分析模块。新增分析维度只要写一个 implements
  * 并在 AnalysisModule 里注册，不用再改任何调用点。
  */
+/**
+ * 用户级分析的上下文：**一个玩家**，不是一场比赛。
+ *
+ * 和 `MatchAnalysisContext` 的区别：
+ *
+ * ```
+ * match 级   一场比赛的遥测 → 事件级分析（击杀、落点、武器）
+ * user 级    一个人的全部对局 → 跨场次统计（画像、习惯、异常趋势）
+ * ```
+ *
+ * 后者拿不到遥测（几百场 × 30MB 不可能都在内存里），只能拿 id 自己按需查。
+ */
+export interface UserAnalysisContext {
+  /** PUBG account id（`account.xxx`） */
+  userId: string;
+  /** 当前昵称，查不到时为 null（插件别依赖它做 join） */
+  nickname: string | null;
+  /**
+   * 这个玩家的对局 id 列表（时间倒序）。
+   *
+   * 只给 id，不给数据 —— 插件通常只需要其中一小部分，
+   * 一次性把几千场的击杀/证据都读出来是浪费。
+   */
+  matchIds: string[];
+  /** 可选时间窗（由触发方决定；插件可以不理会） */
+  from?: string | null;
+  to?: string | null;
+}
+
 export interface MatchAnalysisContext {
   matchId: string;
   /** 原始 match 数据（data.attributes / included） */
@@ -60,6 +89,17 @@ export interface MatchAnalyzer {
   readonly needsTelemetry?: boolean;
   /** 运行开关，默认 true */
   readonly enabled?: boolean;
+  /**
+   * 运行粒度，默认 `'match'`。
+   *
+   * - `'match'` 每场比赛跑一次（`analyze`），拿得到该场的遥测
+   * - `'user'`  一个玩家跑一次（`analyzeUser`），拿得到这个人的对局列表
+   *
+   * **user 级插件不参与每场管线** —— `finalizeMatchProcessing` 手上只有
+   * 一场比赛的数据，没有「这个人」的视角。它们只能由定时任务或手动触发
+   * 驱动（所以通常同时声明 `schedulable: true`）。
+   */
+  readonly scope?: 'match' | 'user';
   /**
    * 是否**自动**进入每场比赛的分析管线（默认 true）。
    *
@@ -169,7 +209,11 @@ export interface MatchAnalyzer {
    *             适合耗时长、且失败也不影响主流程的统计类分析。
    */
   readonly mode?: 'sync' | 'async';
-  analyze(ctx: MatchAnalysisContext): Promise<void>;
+  /** match 级：每场比赛跑一次。`scope: 'match'` 时必须实现。 */
+  analyze?(ctx: MatchAnalysisContext): Promise<void>;
+
+  /** user 级：一个玩家跑一次。`scope: 'user'` 时必须实现。 */
+  analyzeUser?(ctx: UserAnalysisContext): Promise<void>;
 }
 
 /** 单个模块的执行结果，用于日志汇总 */

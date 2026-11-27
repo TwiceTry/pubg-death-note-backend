@@ -75,6 +75,8 @@
                 客户端 tab：{{ st.clientTab.label }}
               </span>
               <span v-if="st.schedulable" class="plugin__cap">可定时</span>
+              <!-- 运行粒度：按人是跨场次统计，和「每场一列」不是一回事 -->
+              <span v-if="st.scope === 'user'" class="plugin__cap">按人</span>
               <!-- autoRun: false 的插件不随每场比赛跑，只有显式触发才跑 -->
               <span
                 v-if="st.autoRun === false"

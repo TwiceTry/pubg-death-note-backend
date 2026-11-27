@@ -814,6 +814,13 @@ export interface PipelineStage {
    * false = 不随每场比赛自动跑，只能由定时任务或手动重解析显式指定。
    */
   autoRun?: boolean
+  /**
+   * 运行粒度（默认 match）。
+   *
+   * - `match` 每场比赛跑一次
+   * - `user`  一个玩家跑一次（拿不到遥测，只能查聚合结果）
+   */
+  scope?: 'match' | 'user'
   /** 单场大概耗时（秒），给 preview 估时用 */
   costPerMatch?: number
 }

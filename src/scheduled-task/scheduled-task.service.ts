@@ -6,6 +6,7 @@ import { DeathNoteGeneratorService } from '../death-note/generation/generation.s
 import { MatchService } from '../match/match.service';
 import { StagePrefService } from '../analysis/stage-pref.service';
 import { PipelineService } from '../match/pipeline.service';
+import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -69,6 +70,8 @@ export class ScheduledTaskService implements OnModuleInit {
     private stagePref: StagePrefService,
     // 阶段任务（stage_run）直接调管线
     private pipeline: PipelineService,
+    // user 级插件（scope: 'user'）走这个，不经过按场管线
+    private analysisRunner: AnalysisRunnerService,
   ) {}
 
   async onModuleInit() {
@@ -190,18 +193,78 @@ export class ScheduledTaskService implements OnModuleInit {
       return;
     }
 
-    this.logger.log(`[阶段任务] 开始：${meta.label}（补跑未分析的场次）`);
-
-    await this.pipeline.run({
-      scope: 'all',
-      stages: [cfg.stage],
-      rebuild: 'none',
-    });
+    // user 级插件走「每个玩家跑一次」，塞不进按场的管线
+    if (meta.scope === 'user') {
+      await this.runUserStage(cfg, meta);
+    } else {
+      this.logger.log(`[阶段任务] 开始：${meta.label}（补跑未分析的场次）`);
+      await this.pipeline.run({
+        scope: 'all',
+        stages: [cfg.stage],
+        rebuild: 'none',
+      });
+    }
 
     await this.prisma.scheduledTaskConfig.updateMany({
       where: { id: cfg.id },
       data: { lastRun: new Date() },
     });
+  }
+
+  /**
+   * 跑一个 **user 级**插件：对配置覆盖的每个玩家各跑一次。
+   *
+   * ```
+   * match 级   pipeline.run({ scope:'all', stages:[x] })   ← 按场，一次任务
+   * user 级    遍历玩家 → runForUser({ userId, matchIds }) ← 按人，N 次
+   * ```
+   *
+   * 玩家范围用 `resolveTargetUsers`（和增量更新同一套口径：`all` = 已生成
+   * 笔记的，`category` = 某个类别，成员每次现查）。
+   */
+  private async runUserStage(
+    cfg: { id: string; stage: string | null },
+    meta: { label: string },
+  ): Promise<void> {
+    const userIds = await this.resolveTargetUsers(cfg.id);
+    this.logger.log(
+      `[阶段任务] 开始：${meta.label}（user 级，${userIds.length} 个玩家）`,
+    );
+
+    let ok = 0;
+    let failed = 0;
+
+    for (const userId of userIds) {
+      try {
+        // 只给 id 列表 —— 需要哪几场的明细由插件自己查
+        const rows = await this.prisma.client.userMatch.findMany({
+          where: { userId },
+          select: { matchId: true },
+        });
+
+        const results = await this.analysisRunner.runForUser(
+          {
+            userId,
+            nickname: null, // 要昵称自己查，这里少一次 join
+            matchIds: rows.map((r) => r.matchId),
+          },
+          { only: [cfg.stage!] },
+        );
+
+        if (results.some((r) => !r.ok)) failed++;
+        else ok++;
+      } catch (e) {
+        failed++;
+        this.logger.warn(
+          `[阶段任务] ${meta.label} 在 ${userId.slice(0, 14)} 失败：${(e as Error)?.message ?? e}`,
+        );
+      }
+    }
+
+    this.logger.log(
+      `[阶段任务] ${meta.label} 完成：${ok} 个玩家成功` +
+        (failed ? `，${failed} 个失败` : ''),
+    );
   }
 
   private async fireConfig(configId: string): Promise<void> {
@@ -1047,7 +1110,13 @@ export class ScheduledTaskService implements OnModuleInit {
     let stage: string | null = null;
     if (input.type === 'stage_run') {
       stage = this.resolveStageForSchedule(input.stage);
-      if (scopeType !== 'all') {
+      const stageMeta = this.stagePref.all().find((s) => s.name === stage);
+      if (stageMeta?.scope === 'user') {
+        // user 级：按玩家跑，天然支持 all / category
+        if (scopeType === 'category' && !input.scopeCategory) {
+          throw new Error('scopeType=category 时必须指定 scopeCategory');
+        }
+      } else if (scopeType !== 'all') {
         throw new Error(
           '阶段任务只能跑「全部场次」（scopeType=all）—— 插件按场分析，没有「某个类别」的概念',
         );
