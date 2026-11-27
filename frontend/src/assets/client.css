@@ -413,32 +413,32 @@ body[data-area='client'] input[type="date"]:focus {
 /* 深浅必须单调递增，且都高于「无对局」的基准 0.05，
    否则会出现「打了 1 局的日子比没打的日子还暗」。 */
 .calendar-day.load-1:not(.selected) {
-  background: rgba(88, 148, 255, 0.16);
+  background: hsl(218 58% 18%);
 }
 .calendar-day.load-2:not(.selected) {
-  background: rgba(88, 148, 255, 0.27);
+  background: hsl(218 58% 26%);
 }
 .calendar-day.load-3:not(.selected) {
-  background: rgba(88, 148, 255, 0.38);
+  background: hsl(218 58% 35%);
 }
 .calendar-day.load-4:not(.selected) {
-  background: rgba(88, 148, 255, 0.52);
+  background: hsl(218 58% 46%);
 }
 
 /* 狙击分析页：背景深浅表示「当天被狙击的程度」，换成警示红。
    同一个 `.load-N` 档位，只是色相不同 —— 蓝色是「打得多」，红色是「被盯得狠」。
    透明度阶梯与蓝色保持一致，深浅关系不变。 */
 .calendar-section.scope-sniping .calendar-day.load-1:not(.selected) {
-  background: rgba(255, 92, 92, 0.14);
+  background: hsl(2 55% 20%);
 }
 .calendar-section.scope-sniping .calendar-day.load-2:not(.selected) {
-  background: rgba(255, 92, 92, 0.26);
+  background: hsl(2 55% 28%);
 }
 .calendar-section.scope-sniping .calendar-day.load-3:not(.selected) {
-  background: rgba(255, 92, 92, 0.4);
+  background: hsl(2 55% 37%);
 }
 .calendar-section.scope-sniping .calendar-day.load-4:not(.selected) {
-  background: rgba(255, 92, 92, 0.56);
+  background: hsl(2 55% 47%);
 }
 
 /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚。
@@ -450,7 +450,7 @@ body[data-area='client'] input[type="date"]:focus {
 .calendar-day.load-2:not(.in-range):not(.range-start):not(.range-end),
 .calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
 .calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
-  border-color: rgba(88, 148, 255, 0.45);
+  border-color: hsl(218 70% 55% / 0.55);
 }
 
 /* 狙击页：描边同样换红，跟底色呼应 */
@@ -462,7 +462,7 @@ body[data-area='client'] input[type="date"]:focus {
   .calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
 .calendar-section.scope-sniping
   .calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
-  border-color: rgba(255, 92, 92, 0.45);
+  border-color: hsl(2 75% 62% / 0.55);
 }
 
 /* 深蓝底上的灰色数字读不清 */
