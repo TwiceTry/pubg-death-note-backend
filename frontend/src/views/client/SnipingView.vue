@@ -524,6 +524,8 @@ async function init() {
     firstLoading.value = false
     return
   }
+  // 日历彩点（每日狙击占比）—— 只有这个页面需要，基础页面不调。
+  void dnStore.loadDailyRatios(props.nickname)
   // 从死亡笔记跳过来时可能带了时间范围：写进 calendarStore 后由 watch 统一触发加载，
   // 这里不再额外请求一次（否则 setRange + 手动查询会打两次接口）
   const qf = route.query.from as string

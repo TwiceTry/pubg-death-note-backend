@@ -174,6 +174,38 @@ export class UserMatchService {
    * @param matchIds - 比赛 ID 列表
    * @returns 吃鸡日期列表（YYYY-MM-DD 格式，降序）
    */
+  /**
+   * 日期 → 当天参与的对局数。
+   *
+   * 日历的「背景深浅」（活跃度）用它。
+   *
+   * ## 为什么用 `user_matches` 而不是 `kill_events`
+   *
+   * 后者只统计「有击杀/被击杀」的场次 —— 一场落地就死的比赛不会记进去，
+   * 但那确实是「打过一局」。日历要的是**参与度**，不是击杀活跃度。
+   *
+   * ## 为什么放在这里
+   *
+   * `getAvailableDates` 已经查了 `user_matches` 相关的东西，放在一起
+   * 语义上属于「这个玩家的对局概况」。之前这个数据是从狙击分析的
+   * `daily-ratio` 接口顺带拿的 —— 那是可关闭插件，不该当基础数据源。
+   */
+  async getDailyMatchCounts(userId: string): Promise<Record<string, number>> {
+    const rows = await this.prisma.client.userMatch.findMany({
+      where: { userId },
+      select: { match: { select: { playedAt: true } } },
+    });
+
+    const out: Record<string, number> = {};
+    for (const r of rows) {
+      const at = r.match?.playedAt;
+      if (!at) continue;
+      const day = this.time.dayKey(at);
+      out[day] = (out[day] || 0) + 1;
+    }
+    return out;
+  }
+
   async getWinDates(userId: string, matchIds: string[]): Promise<string[]> {
     const userMatches = await this.findMatchesByUserIdAndMatchIds(
       userId,

@@ -277,29 +277,39 @@ export class DeathNoteService {
    * @param nickname - 用户昵称
    * @returns 有数据的日期列表和吃鸡日期列表
    */
-  async getAvailableDates(
-    nickname: string,
-  ): Promise<{ dates: string[]; winDates: string[] }> {
-    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:dates`;
-    const cached = await cache.get<{ dates: string[]; winDates: string[] }>(
-      cacheKey,
-    );
+  async getAvailableDates(nickname: string): Promise<{
+    dates: string[];
+    winDates: string[];
+    /** 日期 → 当天对局数（日历背景深浅用） */
+    dailyTotals: Record<string, number>;
+  }> {
+    // 缓存 key 带 v2：结构变了（加了 dailyTotals），旧缓存会让前端拿到 undefined
+    const cacheKey = `deathnote:${this.time.timezone}:${nickname}:dates:v2`;
+    const cached = await cache.get<{
+      dates: string[];
+      winDates: string[];
+      dailyTotals: Record<string, number>;
+    }>(cacheKey);
     if (cached) {
       return cached;
     }
 
     const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
     if (!cachedUser) {
-      return { dates: [], winDates: [] };
+      return { dates: [], winDates: [], dailyTotals: {} };
     }
 
     const userId = cachedUser.pubgId;
-    const allDates = await this.killEventService.getMatchDates(userId);
+    const [allDates, dailyTotals] = await Promise.all([
+      this.killEventService.getMatchDates(userId),
+      // 每天打了几局 —— 日历背景深浅。不依赖任何插件的接口。
+      this.userMatchService.getDailyMatchCounts(userId),
+    ]);
 
     const matchIds = await this.getMatchIdsFromDates(userId, allDates);
     const winDates = await this.userMatchService.getWinDates(userId, matchIds);
 
-    const result = { dates: allDates, winDates };
+    const result = { dates: allDates, winDates, dailyTotals };
     await cache.set(cacheKey, result, this.CACHE_TTL);
     return result;
   }

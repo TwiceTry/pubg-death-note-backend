@@ -48,6 +48,8 @@ export interface DeathNoteResponse {
 }
 
 export interface AvailableDatesResponse {
+  /** 日期 → 当天对局数（日历背景深浅用） */
+  dailyTotals?: Record<string, number>
   success: boolean
   dates: string[]
   winDates: string[]

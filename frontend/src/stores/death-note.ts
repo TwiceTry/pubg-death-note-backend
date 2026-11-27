@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { fetchMatches, fetchAvailableDates } from '@/api/death-note'
+import { fetchSnipingDailyRatio } from '@/api/sniping'
 import type { DayData } from '@/api/types'
 
 export const useDeathNoteStore = defineStore('death-note', () => {
@@ -203,6 +204,28 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     return availableLoading
   }
 
+  /**
+   * 拉「每日狙击占比」—— 日历**彩点**（`.heat-N`）。
+   *
+   * **只有狙击分析页调**。它是可关闭插件的产物，基础页面不该依赖：
+   * 不调 → `dailyRatios` 空 → `heat()` 返回 0 → 不出彩点。
+   *
+   * 背景深浅（`.load-N`）走的是另一条路（`dailyTotals`，后端直接给）。
+   */
+  async function loadDailyRatios(name: string) {
+    if (!name) return
+    try {
+      const res = await fetchSnipingDailyRatio(name)
+      const m: Record<string, number> = {}
+      for (const d of res?.days ?? []) {
+        m[d.date] = d.total > 0 ? d.alarmMatches / d.total : 0
+      }
+      dailyRatios.value = m
+    } catch {
+      /* 彩点失败不影响日历本身 */
+    }
+  }
+
   async function doLoadAvailableDates(name: string) {
     try {
       // 只拉日期列表 + 每日狙击占比。
@@ -215,6 +238,8 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       if (data.success) {
         availableDates.value = data.dates
         winDates.value = data.winDates || []
+        // 每天打了几局 —— 后端直接算好（不依赖狙击插件）
+        dailyTotals.value = data.dailyTotals || {}
       }
       if (ratio?.days) {
         const m: Record<string, number> = {}
@@ -244,6 +269,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     victimTarget,
     availableDates,
     dailyRatios,
+    loadDailyRatios,
     dailyTotals,
     winDates,
     totalMatches,
