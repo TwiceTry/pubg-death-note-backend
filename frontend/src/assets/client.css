@@ -425,6 +425,22 @@ body[data-area='client'] input[type="date"]:focus {
   background: rgba(88, 148, 255, 0.52);
 }
 
+/* 狙击分析页：背景深浅表示「当天被狙击的程度」，换成警示红。
+   同一个 `.load-N` 档位，只是色相不同 —— 蓝色是「打得多」，红色是「被盯得狠」。
+   透明度阶梯与蓝色保持一致，深浅关系不变。 */
+.calendar-section.scope-sniping .calendar-day.load-1:not(.selected) {
+  background: rgba(255, 92, 92, 0.14);
+}
+.calendar-section.scope-sniping .calendar-day.load-2:not(.selected) {
+  background: rgba(255, 92, 92, 0.26);
+}
+.calendar-section.scope-sniping .calendar-day.load-3:not(.selected) {
+  background: rgba(255, 92, 92, 0.4);
+}
+.calendar-section.scope-sniping .calendar-day.load-4:not(.selected) {
+  background: rgba(255, 92, 92, 0.56);
+}
+
 /* 有对局的日子用蓝调描边：既与底色呼应，也比白色描边更清楚。
    只改边框，不动背景 —— 区间选择时局数深浅必须保留，
    否则「这几天里哪天打得多」就看不出来了。
@@ -435,6 +451,18 @@ body[data-area='client'] input[type="date"]:focus {
 .calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
 .calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
   border-color: rgba(88, 148, 255, 0.45);
+}
+
+/* 狙击页：描边同样换红，跟底色呼应 */
+.calendar-section.scope-sniping
+  .calendar-day.load-1:not(.in-range):not(.range-start):not(.range-end),
+.calendar-section.scope-sniping
+  .calendar-day.load-2:not(.in-range):not(.range-start):not(.range-end),
+.calendar-section.scope-sniping
+  .calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
+.calendar-section.scope-sniping
+  .calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
+  border-color: rgba(255, 92, 92, 0.45);
 }
 
 /* 深蓝底上的灰色数字读不清 */

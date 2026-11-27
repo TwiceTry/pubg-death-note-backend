@@ -1,5 +1,13 @@
 <template>
-  <div class="calendar-section show" ref="rootEl">
+  <!--
+    `scope-sniping` 让 CSS 能按页面换配色：
+    死亡笔记的背景蓝调 = 打了几局（中性），狙击页红调 = 被盯得多狠（警示）。
+  -->
+  <div
+    class="calendar-section show"
+    :class="`scope-${scope || 'deathnote'}`"
+    ref="rootEl"
+  >
     <div class="calendar-header">
       <AppButton variant="icon" title="上一周期" @click="calStore.navigatePrevCycle()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6l-6 6 6 6"/><path d="M18 6l-6 6 6 6"/></svg></AppButton>
       <AppButton variant="icon" title="前一天" @click="calStore.navigatePrev()"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></AppButton>
