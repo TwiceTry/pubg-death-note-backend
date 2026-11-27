@@ -4,7 +4,9 @@
     <header class="site-head">
       <h1>PUBG DEATH NOTE</h1>
       <div class="head-sub" v-if="store.pageNickname">
-        <span class="subtitle"><span>{{ store.pageNickname }}</span> 的死亡笔记</span>
+        <span class="subtitle"
+          ><span>{{ store.pageNickname }}</span> 的死亡笔记</span
+        >
         <AppButton
           v-if="store.shareLink"
           variant="ghost"
@@ -40,34 +42,34 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useDeathNoteStore } from '@/stores/death-note'
-import { useI18nStore } from '@/stores/i18n'
-import { useToast } from '@/composables/useToast'
-import ToastContainer from '@/components/ToastContainer.vue'
-import AppButton from '@/components/ui/AppButton.vue'
+import { ref, computed, watch, onMounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useDeathNoteStore } from '@/stores/death-note';
+import { useI18nStore } from '@/stores/i18n';
+import { useToast } from '@/composables/useToast';
+import ToastContainer from '@/components/ToastContainer.vue';
+import AppButton from '@/components/ui/AppButton.vue';
 
-const route = useRoute()
-const router = useRouter()
-const store = useDeathNoteStore()
-const i18nStore = useI18nStore()
-const toast = useToast()
+const route = useRoute();
+const router = useRouter();
+const store = useDeathNoteStore();
+const i18nStore = useI18nStore();
+const toast = useToast();
 
-const currentTab = ref('deathnote')
+const currentTab = ref('deathnote');
 
 const routeNickname = computed(() => {
-  return (route.params.nickname as string) || ''
-})
+  return (route.params.nickname as string) || '';
+});
 
 interface TabItem {
-  key: string
-  label: string
+  key: string;
+  label: string;
 }
 
 /** 内置 tab —— 它们不是插件，固定在两端 */
-const TAB_DEATHNOTE: TabItem = { key: 'deathnote', label: '死亡笔记' }
-const TAB_VICTIM: TabItem = { key: 'victim', label: '对手查询' }
+const TAB_DEATHNOTE: TabItem = { key: 'deathnote', label: '死亡笔记' };
+const TAB_VICTIM: TabItem = { key: 'victim', label: '对手查询' };
 
 /**
  * 插件 tab 的 `key → 路由名`。
@@ -79,21 +81,24 @@ const TAB_VICTIM: TabItem = { key: 'victim', label: '对手查询' }
  */
 const PLUGIN_ROUTES: Record<string, string> = {
   sniping: 'sniping',
-}
+};
 
 /** 从接口拿到的插件 tab（已按 order 排好） */
-const pluginTabs = ref<TabItem[]>([])
+const pluginTabs = ref<TabItem[]>([]);
 
 const tabs = computed<TabItem[]>(() => [
   TAB_DEATHNOTE,
   ...pluginTabs.value,
   TAB_VICTIM,
-])
+]);
 
 function switchTab(key: string) {
-  currentTab.value = key
-  const routeName = PLUGIN_ROUTES[key] ?? key
-  router.replace({ name: routeName, params: { nickname: routeNickname.value } })
+  currentTab.value = key;
+  const routeName = PLUGIN_ROUTES[key] ?? key;
+  router.replace({
+    name: routeName,
+    params: { nickname: routeNickname.value },
+  });
 }
 
 /**
@@ -103,53 +108,57 @@ function switchTab(key: string) {
  */
 async function loadPluginTabs() {
   try {
-    const res = await fetch(`${window.location.origin}/api/v1/plugins/client-tabs`)
-    const body = await res.json()
-    const list: Array<{ key: string; label: string }> = body?.data?.tabs ?? []
+    const res = await fetch(
+      `${window.location.origin}/api/v1/plugins/client-tabs`,
+    );
+    const body = await res.json();
+    const list: Array<{ key: string; label: string }> = body?.data?.tabs ?? [];
     pluginTabs.value = list
       .filter((t) => PLUGIN_ROUTES[t.key])
-      .map((t) => ({ key: t.key, label: t.label }))
+      .map((t) => ({ key: t.key, label: t.label }));
   } catch {
-    pluginTabs.value = []
+    pluginTabs.value = [];
   }
 }
 
 function onQueryDone(nickname: string) {
   if (routeNickname.value !== nickname) {
-    router.replace({ name: 'deathnote', params: { nickname } })
+    router.replace({ name: 'deathnote', params: { nickname } });
   }
 }
 
 function copyShareLink() {
   if (navigator.clipboard) {
-    navigator.clipboard.writeText(store.shareLink).then(() => toast.success('链接已复制'))
+    navigator.clipboard
+      .writeText(store.shareLink)
+      .then(() => toast.success('链接已复制'));
   }
 }
 
 onMounted(async () => {
-  void loadPluginTabs()
-  await i18nStore.load()
+  void loadPluginTabs();
+  await i18nStore.load();
 
   if (routeNickname.value) {
-    store.pageNickname = routeNickname.value
-    await store.loadAvailableDates(routeNickname.value)
+    store.pageNickname = routeNickname.value;
+    await store.loadAvailableDates(routeNickname.value);
   }
-})
+});
 
 watch(
   () => route.name,
   (name) => {
-    const n = String(name ?? '')
+    const n = String(name ?? '');
     // 插件的子路由（sniping-suspect / sniping-matches）归到父 tab。
     // 用前缀匹配而不是逐个列名字 —— 插件加子路由时不用改这里。
     const hit = pluginTabs.value.find(
       (t) => n === t.key || n.startsWith(t.key + '-'),
-    )
-    if (hit) currentTab.value = hit.key
-    else currentTab.value = n === 'victim' ? 'victim' : 'deathnote'
+    );
+    if (hit) currentTab.value = hit.key;
+    else currentTab.value = n === 'victim' ? 'victim' : 'deathnote';
   },
   { immediate: true },
-)
+);
 </script>
 
 <style scoped>
@@ -203,10 +212,70 @@ watch(
   background: rgba(106, 176, 255, 0.12);
 }
 
-
 @media (max-width: 560px) {
   .site-head h1 {
     font-size: 1.5em;
   }
+}
+
+.tabs {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 15px;
+  flex-wrap: wrap;
+}
+
+.tab {
+  flex: 1;
+  min-width: 120px;
+  padding: 10px 15px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-brand-border);
+  color: var(--c-text-1);
+  cursor: pointer;
+  font-family: 'Roboto Condensed', sans-serif;
+  font-size: var(--fs-body-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: all 0.3s;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.tab:hover {
+  background: var(--c-brand-hover);
+}
+
+.tab.active {
+  background: linear-gradient(
+    135deg,
+    var(--c-brand) 0%,
+    var(--c-brand-strong) 100%
+  );
+  color: #000;
+  border-color: var(--c-brand);
+}
+
+/*
+ * `.panel` 不加作用域前缀（其他的同名类都加了，唯独这个不行）。
+ *
+ * 原因：`.panel` 和 `.panel.active` 是一对开关 ——
+ * `.panel { display: none }` 隐藏，`.panel.active { display: block }` 显示。
+ *
+ * 只给前者加 `body[data-area='client']` 前缀会让特异性从 (0,1,0) 升到 (0,2,1)，
+ * 反而压过 `.panel.active` 的 (0,2,0) —— 于是**两个 tab 的内容永远 display:none**。
+ *
+ * 管理端没有 `.panel` 这个类（它用 AdCard），所以不需要前缀。
+ */
+body[data-area='client'] .panel {
+  display: none;
+  background: rgba(20, 20, 20, 0.9);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+  padding: 20px;
+}
+
+body[data-area='client'] .panel.active {
+  display: block;
 }
 </style>

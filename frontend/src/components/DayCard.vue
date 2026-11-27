@@ -19,17 +19,80 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useFormat } from '@/composables/useFormat'
+import { ref } from 'vue';
+import { useFormat } from '@/composables/useFormat';
 
-const { fmtDayCn } = useFormat()
+const { fmtDayCn } = useFormat();
 
-import type { DayData } from '@/api/types'
-import MatchCard from './MatchCard.vue'
+import type { DayData } from '@/api/types';
+import MatchCard from './MatchCard.vue';
 
 defineProps<{
-  day: DayData
-}>()
+  day: DayData;
+}>();
 
-const collapsed = ref(false)
+const collapsed = ref(false);
 </script>
+
+<style scoped>
+/* 日期卡片：原来在 assets/client.css 的全局样式，收在组件内 */
+/* ==================== 日期卡片 ==================== */
+
+.day-card {
+  background: rgba(255, 165, 0, 0.05);
+  border: 1px solid var(--c-brand-hover);
+  border-radius: 4px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.day-card:last-child {
+  margin-bottom: 0;
+}
+
+.day-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 2px solid rgba(255, 165, 0, 0.4);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.day-header:hover {
+  background: rgba(255, 165, 0, 0.1);
+}
+
+.day-date {
+  font-size: var(--fs-body-lg);
+  font-weight: 700;
+  color: var(--c-brand);
+}
+
+.day-stats {
+  display: flex;
+  gap: 10px;
+}
+
+.day-stat {
+  font-size: var(--fs-caption);
+  color: var(--c-text-2);
+  padding: 3px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 2px;
+}
+
+.day-stat.kills {
+  color: var(--c-ok);
+}
+
+.day-stat.deaths {
+  color: var(--c-negative);
+}
+
+.day-matches {
+  padding: 10px;
+}
+</style>
