@@ -10,25 +10,8 @@
         <AppTag v-if="match.ranking === 1" tone="brand" strong>
           {{ isArcade ? '胜利' : '吃鸡' }}
         </AppTag>
-        <!-- 该场出现「高度可疑」档的数量（展开后看具体是谁） -->
-        <span
-          class="snipe-badges"
-          v-if="badge && badge.alarmCount > 0"
-          :title="`这一局有 ${badge.alarmCount} 个玩家的行为高度可疑（反复跟随/同点/击杀），点开看是谁`"
-        >
-          <AppTag tone="alarm" strong>{{ badge.alarmCount }} 人可疑</AppTag>
-        </span>
       </div>
       <div class="match-actions">
-        <AppButton
-          size="sm"
-          variant="outline"
-          class="snipe-jump"
-          title="查看这一场的狙击分析"
-          @click.stop="goMatchAnalysis"
-        >
-          狙击分析
-        </AppButton>
         <div class="match-stats">
           <div class="match-stat">
             <div class="match-stat-value kills">{{ match.kills }}</div>
@@ -68,24 +51,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, inject } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, computed } from 'vue'
+import { useRoute } from 'vue-router'
 import type { MatchDetail } from '@/api/types'
 import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
 import { shortTime } from '@/utils/sniping'
-import { snipingMatchKey } from '@/composables/snipingMatch'
 import KillItem from './KillItem.vue'
 import { fetchMatchKillDetails } from '@/api/death-note'
 import AppTag from '@/components/ui/AppTag.vue'
-import AppButton from '@/components/ui/AppButton.vue'
 
 const props = defineProps<{
   match: MatchDetail
 }>()
 
 const route = useRoute()
-const router = useRouter()
 const i18n = useI18nStore()
 // 时间只显示 HH:mm —— 日期由分组标题（DayCard 的「11 月 21 日 周六」）给出，
 // 条目里再写一遍既冗余，也会让人以为两处日期不一致。
@@ -141,65 +121,11 @@ const modeInfo = computed(() => parseMode(props.match.gameMode, props.match.matc
 
 const isArcade = computed(() => isArcadeMode(props.match.gameMode))
 
-/** 跳到「按场查看」并自动展开这一场 */
-function goMatchAnalysis() {
-  const nickname = (route.params.nickname as string) || ''
-  if (!nickname || !props.match.matchId) return
-  router.push({
-    name: 'sniping',
-    params: { nickname },
-    query: { view: 'match', match: props.match.matchId },
-  })
-}
-
-// 该场的狙击摘要（由 DeathNoteView 注入），没有就返回 undefined
-const snipingByMatch = inject(snipingMatchKey, null)
-const badge = computed(() => snipingByMatch?.value?.[props.match.matchId])
 </script>
-
 
 <style scoped>
 
-.snipe-badges {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: 8px;
-  vertical-align: 1px;
-}
-.snipe-badge {
-  font-size: var(--fs-label-xs);
-  border-radius: 3px;
-  padding: 1px 5px;
-  white-space: nowrap;
-}
-.snipe-badge.alarm {
-  color: #fff;
-  background: rgba(255, 107, 107, 0.9);
-  font-weight: 600;
-}
-.snipe-badge.follow {
-  color: var(--c-alarm-weak);
-  background: rgba(255, 107, 107, 0.14);
-}
-.snipe-badge.drop {
-  color: var(--c-prelim-weak);
-  background: rgba(72, 219, 251, 0.13);
-}
-.snipe-badge.kill {
-  color: #fff;
-  background: rgba(176, 54, 54, 0.85);
-}
-
 /* 可疑徽章前的警示点（替代 ⚠ 字符，避免字体缺失变豆腐块） */
-.snipe-badge .warn-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  margin-right: 5px;
-  vertical-align: 1px;
-}
 /* 展开箭头用 CSS 三角，不依赖字体 */
 .match-toggle {
   display: inline-block;

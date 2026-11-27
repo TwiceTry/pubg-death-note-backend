@@ -18,7 +18,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   /** 日期 -> 当天对局数（日历背景深浅用） */
   const dailyTotals = ref<Record<string, number>>({})
   /** matchId -> 该场狙击摘要，比赛列表徽章用 */
-  const snipingByMatch = ref<Record<string, { signals: number; top1Count: number; dropCount: number; killCount: number; alarmCount: number }>>({})
   const winDates = ref<string[]>([])
   // 后端会在响应中尽量提供 totalKills/totalDeaths/totalMatches（按全部/区间日期汇总）。
   // 优先使用后端值；若缺失（老后端）则回退到从已加载 days 推导，保证始终是数字，
@@ -273,7 +272,6 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     availableDates,
     dailyRatios,
     dailyTotals,
-    snipingByMatch,
     winDates,
     totalMatches,
     totalKills,
