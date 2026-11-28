@@ -46,6 +46,23 @@ export class KillEventAnalyzer implements MatchAnalyzer {
   // 可以单独重跑（比如「只重算击杀事件」）—— 幂等，同一场跑两次结果一样
   readonly schedulable = true;
   /** 必须最先 —— 后面所有分析都依赖击杀事件 */
+  /**
+   * 核心插件，**不可关闭**。
+   *
+   * 所有分析都以击杀事件为基础（`sniping` 的 `requires: ['kills']`）——
+   * 关掉它不会「少一个功能」，而是整条分析链静默瘫掉：
+   *
+   * ```
+   * kills 关 → outputs.kills 不存在
+   *          → sniping 被 dependency-failed 跳过
+   *          → 所有依赖击杀的分析全部消失
+   * ```
+   *
+   * 和死亡笔记的 `core: true` 同一个语义：可以改、可以重跑，
+   * 但「关掉整个能力」这件事没有意义 —— 用户会说「我的死亡笔记怎么不动了」。
+   */
+  readonly core = true;
+
   readonly order = 1;
   readonly needsTelemetry = true;
   /**

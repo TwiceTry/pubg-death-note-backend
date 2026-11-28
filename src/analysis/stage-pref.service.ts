@@ -62,8 +62,8 @@ const CORE_CAPABILITIES: StageMeta[] = [
   },
 ];
 
-/** 核心能力的名字（永远启用，不可关） */
-const CORE_NAMES = new Set(CORE_CAPABILITIES.map((c) => c.name));
+/** 虚拟核心能力的名字 */
+const CORE_CAPABILITY_NAMES = CORE_CAPABILITIES.map((c) => c.name);
 
 @Injectable()
 export class StagePrefService {
@@ -73,6 +73,27 @@ export class StagePrefService {
   ) {}
 
   /** 全部注册的 stage（自描述，含 label / summary / skipIn） */
+  /**
+   * 所有「不可关闭」的名字。
+   *
+   * 两个来源：
+   *
+   * - `CORE_CAPABILITIES` —— 不是分析器的虚拟条目（死亡笔记）
+   * - 真实插件里声明了 `core: true` 的（`kills`）
+   *
+   * 每次现算而不是缓存：插件注册表在启动后不变，但这里调用频率很低
+   * （只在开关读写时），没必要为它引入缓存失效逻辑。
+   */
+  private coreNames(): Set<string> {
+    return new Set([
+      ...CORE_CAPABILITY_NAMES,
+      ...this.runner
+        .list()
+        .filter((s) => s.core)
+        .map((s) => s.name),
+    ]);
+  }
+
   all(): StageMeta[] {
     // 核心能力排在最前面 —— 界面上「死亡笔记」是第一个，且不可关
     return [...CORE_CAPABILITIES, ...this.runner.list()];
@@ -109,7 +130,8 @@ export class StagePrefService {
   async setGlobalEnabled(stages: string[]): Promise<string[]> {
     const available = new Set(this.available());
     // 只接受真实存在的 stage；核心能力永远启用，不存进列表
-    const clean = stages.filter((s) => available.has(s) && !CORE_NAMES.has(s));
+    const core = this.coreNames();
+    const clean = stages.filter((s) => available.has(s) && !core.has(s));
 
     await this.prisma.client.pipelineDefault.upsert({
       where: { id: 'default' },
@@ -117,7 +139,7 @@ export class StagePrefService {
       update: { enabledStages: JSON.stringify(clean) },
     });
     // 返回值带上核心 —— 前端拿它渲染「哪些启用」，少一个就少显示一行
-    return [...CORE_NAMES, ...clean];
+    return [...core, ...clean];
   }
 
   /** 某玩家关掉的 stage（没有记录 = 一个都没关） */
@@ -133,7 +155,8 @@ export class StagePrefService {
     // 只能关「全局开着」的 —— 关一个本来就没开的没有意义，还会在
     // 全局重新打开时意外地把他排除在外。
     // 核心能力不接受关闭（`death_note` 关掉等于这个人没有笔记了）。
-    const clean = stages.filter((s) => global.has(s) && !CORE_NAMES.has(s));
+    const core = this.coreNames();
+    const clean = stages.filter((s) => global.has(s) && !core.has(s));
 
     await this.prisma.client.deathNoteGeneration.update({
       where: { userId },
