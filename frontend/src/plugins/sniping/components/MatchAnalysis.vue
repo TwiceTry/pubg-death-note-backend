@@ -219,9 +219,9 @@ import {
   type SnipingMatchSummary,
   type SnipingMatchSuspect,
 } from '@/api/sniping'
-import LevelTag from '@/components/sniping/LevelTag.vue'
-import SignalBadges from '@/components/sniping/SignalBadges.vue'
-import { durText } from '@/utils/sniping'
+import LevelTag from './LevelTag.vue'
+import SignalBadges from './SignalBadges.vue'
+import { durText } from '../utils'
 import { useI18nStore } from '@/stores/i18n'
 import { useFormat } from '@/composables/useFormat'
 

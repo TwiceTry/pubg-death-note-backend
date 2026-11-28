@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { PLUGIN_ROUTES } from '@/plugins/registry'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -22,25 +23,8 @@ const router = createRouter({
           name: 'victim',
           component: () => import('@/views/client/VictimQueryView.vue'),
         },
-        {
-          path: 'sniping',
-          name: 'sniping',
-          component: () => import('@/views/client/SnipingView.vue'),
-        },
-        {
-          // 「按场」现在是狙击分析页的一个视图，旧链接重定向过去，保持兼容
-          path: 'sniping/matches',
-          redirect: (to) => ({
-            name: 'sniping',
-            params: to.params,
-            query: { ...to.query, view: 'match' },
-          }),
-        },
-        {
-          path: 'sniping/:suspect',
-          name: 'sniping-suspect',
-          component: () => import('@/views/client/SnipingSuspectView.vue'),
-        },
+        // 插件的子路由由 registry 展开 —— 加插件的 UI 只改 plugins/ 目录
+        ...PLUGIN_ROUTES,
       ],
     },
     {

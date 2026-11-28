@@ -4,15 +4,24 @@
     <!-- 首次加载：用骨架占位。之前这里直接判断 !status.ready，
          会导致请求还没回来就先闪一下"还没有分析数据"。 -->
     <div v-if="firstLoading" class="page-sk">
-      <div class="sk sk-line" style="width: 34%; height: 22px; margin-bottom: 10px"></div>
+      <div
+        class="sk sk-line"
+        style="width: 34%; height: 22px; margin-bottom: 10px"
+      ></div>
       <div class="sk sk-line w60"></div>
       <div class="sk-stats">
         <div v-for="i in 3" :key="i" class="sk-stat">
-          <div class="sk sk-line" style="width: 44px; height: 24px; margin: 0 auto 8px"></div>
+          <div
+            class="sk sk-line"
+            style="width: 44px; height: 24px; margin: 0 auto 8px"
+          ></div>
           <div class="sk sk-line" style="width: 56px; margin: 0 auto"></div>
         </div>
       </div>
-      <div class="sk sk-line" style="height: 44px; margin-top: 16px; border-radius: var(--r-md)"></div>
+      <div
+        class="sk sk-line"
+        style="height: 44px; margin-top: 16px; border-radius: var(--r-md)"
+      ></div>
     </div>
 
     <div v-else-if="!status?.ready" class="empty">
@@ -37,7 +46,8 @@
             </template>
           </template>
           <template v-else>
-            {{ status.range?.from ? currentLabel + ' ' : '' }}每一局里，谁在 100 米内跟着你、谁击杀你
+            {{ status.range?.from ? currentLabel + ' ' : '' }}每一局里，谁在 100
+            米内跟着你、谁击杀你
           </template>
         </template>
 
@@ -94,108 +104,144 @@
       </div>
 
       <template v-if="viewMode === 'person'">
-      <!-- 筛选 -->
-      <div class="bar">
-        <AppSegmented
-          :model-value="level"
-          :options="levelOptions"
-          size="sm"
-          @update:model-value="(v) => changeLevel(v)"
-        />
-        <div class="sort">
-          <select v-model="sort" @change="loadLevel">
-            <option v-for="o in sortOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="tier-hint">{{ levelHint(level) }}</div>
-
-      <!-- 切换档位时保留旧列表 + 顶部进度，避免整块闪成骨架 -->
-      <div v-if="loading && !rows.length" class="sk-list">
-        <div v-for="i in 4" :key="i" class="sk-card">
-          <div class="sk" style="width: 3px; align-self: stretch"></div>
-          <div class="sk-body">
-            <div class="sk sk-line w40"></div>
-            <div class="sk sk-line w80"></div>
-            <div class="sk sk-line w60"></div>
+        <!-- 筛选 -->
+        <div class="bar">
+          <AppSegmented
+            :model-value="level"
+            :options="levelOptions"
+            size="sm"
+            @update:model-value="(v) => changeLevel(v)"
+          />
+          <div class="sort">
+            <select v-model="sort" @change="loadLevel">
+              <option v-for="o in sortOptions" :key="o.key" :value="o.key">
+                {{ o.label }}
+              </option>
+            </select>
           </div>
         </div>
-      </div>
-      <div v-else-if="!rows.length" class="hint">
-        <template v-if="currentRange.from">
-          {{ currentLabel }} 这一档没有人。<br />
-          <span class="hint-link" @click="pickAll">查看全部历史</span>
-        </template>
-        <template v-else>这一档暂时没有人。</template>
-      </div>
 
-      <!-- 卡片列表：每人一行"结论 + 证据" -->
-      <div v-else class="list">
-        <div v-for="r in rows" :key="r.id" class="card" :class="r.level" @click="goDetail(r)">
-          <div class="card-bar" :style="{ background: levelColor(r.level) }"></div>
+        <div class="tier-hint">{{ levelHint(level) }}</div>
 
-          <div class="card-body">
-            <div class="card-top">
-              <span class="nick">{{ r.nickname }}</span>
-              <span
-                v-if="r.formerNames?.length"
-                class="former"
-                :title="'曾用名：' + r.formerNames.join('、')"
-              >曾用名 {{ r.formerNames[r.formerNames.length - 1] }}</span>
-              <LevelTag :level="r.level" size="sm" />
-              <span class="score" :class="'tone-' + scoreTone(suspectScore(scoreOf(r)))" :title="scoreTitle(r)">
-                <!-- 分数按档位色上色：极高=红 / 较高=黄 / 中等=蓝 / 较低=灰，
-                     与左侧档位色条、档位标签同一套颜色。 -->
-                <span class="score-num">{{ suspectScore(scoreOf(r)) }}</span>
-                <span class="score-band">{{ scoreBand(suspectScore(scoreOf(r))) }}</span>
-                <span v-if="useRangeScore" class="score-scope">本段</span>
-              </span>
+        <!-- 切换档位时保留旧列表 + 顶部进度，避免整块闪成骨架 -->
+        <div v-if="loading && !rows.length" class="sk-list">
+          <div v-for="i in 4" :key="i" class="sk-card">
+            <div class="sk" style="width: 3px; align-self: stretch"></div>
+            <div class="sk-body">
+              <div class="sk sk-line w40"></div>
+              <div class="sk sk-line w80"></div>
+              <div class="sk sk-line w60"></div>
             </div>
+          </div>
+        </div>
+        <div v-else-if="!rows.length" class="hint">
+          <template v-if="currentRange.from">
+            {{ currentLabel }} 这一档没有人。<br />
+            <span class="hint-link" @click="pickAll">查看全部历史</span>
+          </template>
+          <template v-else>这一档暂时没有人。</template>
+        </div>
 
-            <!-- 主因也跟着排序口径走：按本段排时说「这段里」的事，
+        <!-- 卡片列表：每人一行"结论 + 证据" -->
+        <div v-else class="list">
+          <div
+            v-for="r in rows"
+            :key="r.id"
+            class="card"
+            :class="r.level"
+            @click="goDetail(r)"
+          >
+            <div
+              class="card-bar"
+              :style="{ background: levelColor(r.level) }"
+            ></div>
+
+            <div class="card-body">
+              <div class="card-top">
+                <span class="nick">{{ r.nickname }}</span>
+                <span
+                  v-if="r.formerNames?.length"
+                  class="former"
+                  :title="'曾用名：' + r.formerNames.join('、')"
+                  >曾用名 {{ r.formerNames[r.formerNames.length - 1] }}</span
+                >
+                <LevelTag :level="r.level" size="sm" />
+                <span
+                  class="score"
+                  :class="'tone-' + scoreTone(suspectScore(scoreOf(r)))"
+                  :title="scoreTitle(r)"
+                >
+                  <!-- 分数按档位色上色：极高=红 / 较高=黄 / 中等=蓝 / 较低=灰，
+                     与左侧档位色条、档位标签同一套颜色。 -->
+                  <span class="score-num">{{ suspectScore(scoreOf(r)) }}</span>
+                  <span class="score-band">{{
+                    scoreBand(suspectScore(scoreOf(r)))
+                  }}</span>
+                  <span v-if="useRangeScore" class="score-scope">本段</span>
+                </span>
+              </div>
+
+              <!-- 主因也跟着排序口径走：按本段排时说「这段里」的事，
                  不能一边按 7 天排序、一边用三个月前的战绩当标题。 -->
-            <div class="card-reason">{{ primaryReason(r) }}</div>
+              <div class="card-reason">{{ primaryReason(r) }}</div>
 
-            <!-- 事实行按当前口径分主次：一级（当前口径）正常字重，
+              <!-- 事实行按当前口径分主次：一级（当前口径）正常字重，
                  二级（另一口径）缩小降对比。两行平铺时看不出来
                  「我到底该看哪个」。 -->
-            <template v-if="useRangeScore">
-              <div class="fact-row primary range" v-if="rangeFacts(r).length">
-                <span class="fact-label">本段</span>
-                <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
-              </div>
-              <div class="fact-row secondary" v-if="cumulativeFacts(r).length">
-                <span class="fact-label">累计</span>
-                <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
-              </div>
-            </template>
-            <template v-else>
-              <div class="fact-row primary" v-if="cumulativeFacts(r).length">
-                <span class="fact-label">累计</span>
-                <span class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</span>
-              </div>
-              <div class="fact-row secondary range" v-if="rangeFacts(r).length">
-                <span class="fact-label">本段</span>
-                <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
-              </div>
-            </template>
-
+              <template v-if="useRangeScore">
+                <div class="fact-row primary range" v-if="rangeFacts(r).length">
+                  <span class="fact-label">本段</span>
+                  <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
+                </div>
+                <div
+                  class="fact-row secondary"
+                  v-if="cumulativeFacts(r).length"
+                >
+                  <span class="fact-label">累计</span>
+                  <span class="fact-list">{{
+                    cumulativeFacts(r).join(' · ')
+                  }}</span>
+                </div>
+              </template>
+              <template v-else>
+                <div class="fact-row primary" v-if="cumulativeFacts(r).length">
+                  <span class="fact-label">累计</span>
+                  <span class="fact-list">{{
+                    cumulativeFacts(r).join(' · ')
+                  }}</span>
+                </div>
+                <div
+                  class="fact-row secondary range"
+                  v-if="rangeFacts(r).length"
+                >
+                  <span class="fact-label">本段</span>
+                  <span class="fact-list">{{ rangeFacts(r).join(' · ') }}</span>
+                </div>
+              </template>
+            </div>
           </div>
         </div>
-      </div>
 
-            <div class="legend">
-        <b>可疑度</b>是模型根据"同场频率 / 100 米内共处时长 / 跳点重合 / 击杀"综合算出的 0-100 分，
-        不是判定结论，只用来排序。
-        <span class="legend-more" @click="showMore = !showMore">{{ showMore ? '收起' : '这是怎么算的' }}</span>
-        <div v-if="showMore" class="legend-detail">
-          · <b>100 米内最关注你</b>：那一场他和你共处的时间，超过和场上任何其他人<br />
-          · <b>贴身并打中你</b>：既是最关注你的人，又同时在 100 米内对你造成 50 点以上伤害<br />
-          · <b>跳同一个点</b>：开局落点在你附近（且这局落点不算热门，排除"机场人人都跳"的情况）<br />
-          · <b>高度可疑 / 中度可疑 / 轻度可疑</b>：三个证据强度档，轻度可疑只有一次同点证据，可能只是巧合
+        <div class="legend">
+          <b>可疑度</b>是模型根据"同场频率 / 100 米内共处时长 / 跳点重合 /
+          击杀"综合算出的 0-100 分， 不是判定结论，只用来排序。
+          <span class="legend-more" @click="showMore = !showMore">{{
+            showMore ? '收起' : '这是怎么算的'
+          }}</span>
+          <div v-if="showMore" class="legend-detail">
+            ·
+            <b>100 米内最关注你</b
+            >：那一场他和你共处的时间，超过和场上任何其他人<br />
+            · <b>贴身并打中你</b>：既是最关注你的人，又同时在 100 米内对你造成
+            50 点以上伤害<br />
+            ·
+            <b>跳同一个点</b
+            >：开局落点在你附近（且这局落点不算热门，排除"机场人人都跳"的情况）<br />
+            ·
+            <b>高度可疑 / 中度可疑 / 轻度可疑</b
+            >：三个证据强度档，轻度可疑只有一次同点证据，可能只是巧合
+          </div>
         </div>
-      </div>
       </template>
 
       <!-- 按场：同一时间段内逐局的接触对象 -->
@@ -212,22 +258,22 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { useSnipingCalendarStore } from '@/stores/calendar'
-import { useDeathNoteStore } from '@/stores/death-note'
-import DeathNoteCalendar from './DeathNoteCalendar.vue'
-import MatchAnalysis from '@/components/sniping/MatchAnalysis.vue'
+import { ref, computed, watch } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import { useSnipingCalendarStore } from '@/stores/calendar';
+import { useDeathNoteStore } from '@/stores/death-note';
+import DeathNoteCalendar from '@/views/client/DeathNoteCalendar.vue';
+import MatchAnalysis from './components/MatchAnalysis.vue';
 import {
   fetchSnipingStatus,
   fetchSnipingBoard,
   type SnipingStatus,
   type SnipingSuspect,
-} from '@/api/sniping'
-import LevelTag from '@/components/sniping/LevelTag.vue'
-import AppButton from '@/components/ui/AppButton.vue'
-import AppPageHead from '@/components/ui/AppPageHead.vue'
-import AppSegmented from '@/components/ui/AppSegmented.vue'
+} from '@/api/sniping';
+import LevelTag from './components/LevelTag.vue';
+import AppButton from '@/components/ui/AppButton.vue';
+import AppPageHead from '@/components/ui/AppPageHead.vue';
+import AppSegmented from '@/components/ui/AppSegmented.vue';
 import {
   levelColor,
   levelHint,
@@ -239,11 +285,11 @@ import {
   mainReason,
   mainReasonRange,
   shortDate,
-} from '@/utils/sniping'
+} from './utils';
 
-const props = defineProps<{ nickname: string }>()
-const router = useRouter()
-const route = useRoute()
+const props = defineProps<{ nickname: string }>();
+const router = useRouter();
+const route = useRoute();
 
 /** tab 上的数字：'all' 显示三类之和，其余取对应档位的计数 */
 function tabCount(key: string) {
@@ -253,8 +299,12 @@ function tabCount(key: string) {
   // 13 万个），列出来既没意义又会把真正要看的几百个可疑对象淹掉。
   // 「一个可疑的都没有」这种情况就是空列表，不做额外提示。
   if (key === 'all')
-    return (counts.value.alarm || 0) + (counts.value.watch || 0) + (counts.value.prelim || 0)
-  return (counts.value as any)[key] || 0
+    return (
+      (counts.value.alarm || 0) +
+      (counts.value.watch || 0) +
+      (counts.value.prelim || 0)
+    );
+  return (counts.value as any)[key] || 0;
 }
 
 /**
@@ -275,14 +325,19 @@ const quickRanges = computed(() => [
   { label: '近 7 天', active: () => isQuick(7), pick: () => pickQuick(7) },
   { label: '近 30 天', active: () => isQuick(30), pick: () => pickQuick(30) },
   { label: '近 90 天', active: () => isQuick(90), pick: () => pickQuick(90) },
-])
+]);
 
 /** 当前范围是否正好是「近 N 天」 */
 function isQuick(days: number): boolean {
-  const { from, to } = currentRange.value
-  if (!from || !to) return false
-  const d = Math.round((new Date(to + 'T00:00:00').getTime() - new Date(from + 'T00:00:00').getTime()) / 86400000) + 1
-  return d === days
+  const { from, to } = currentRange.value;
+  if (!from || !to) return false;
+  const d =
+    Math.round(
+      (new Date(to + 'T00:00:00').getTime() -
+        new Date(from + 'T00:00:00').getTime()) /
+        86400000,
+    ) + 1;
+  return d === days;
 }
 
 const levelOptions = computed(() =>
@@ -292,24 +347,23 @@ const levelOptions = computed(() =>
     count: tabCount(t.key),
     tone: t.key === 'all' ? undefined : (t.key as 'alarm' | 'watch' | 'prelim'),
   })),
-)
+);
 
 const levels = [
   { key: 'alarm', label: '高度可疑' },
   { key: 'watch', label: '中度可疑' },
   { key: 'prelim', label: '轻度可疑' },
   { key: 'all', label: '全部' },
-]
+];
 
-
-const status = ref<SnipingStatus | null>(null)
-const rows = ref<SnipingSuspect[]>([])
-const level = ref('alarm')
-const sort = ref('llr')
+const status = ref<SnipingStatus | null>(null);
+const rows = ref<SnipingSuspect[]>([]);
+const level = ref('alarm');
+const sort = ref('llr');
 
 /** 卡片显示哪个分数：本段排序用 rangeLlr，其余用累计 llr */
 function scoreOf(r: any): number {
-  return useRangeScore.value ? (r.rangeLlr ?? r.llr ?? 0) : (r.llr ?? 0)
+  return useRangeScore.value ? (r.rangeLlr ?? r.llr ?? 0) : (r.llr ?? 0);
 }
 
 /**
@@ -321,73 +375,76 @@ function scoreOf(r: any): number {
  */
 function primaryReason(r: any): string {
   if (useRangeScore.value) {
-    const t = mainReasonRange(r)
-    if (t) return t
+    const t = mainReasonRange(r);
+    if (t) return t;
   }
-  return mainReason(r)
+  return mainReason(r);
 }
 
 function scoreTitle(r: any): string {
-  const cur = Math.round((r.llr ?? 0) * 10) / 10
-  const rng = Math.round((r.rangeLlr ?? 0) * 10) / 10
-  return useRangeScore.value ? `本段证据度 ${rng}（整体 ${cur}）` : `整体可疑度 ${cur}（本段 ${rng}）`
+  const cur = Math.round((r.llr ?? 0) * 10) / 10;
+  const rng = Math.round((r.rangeLlr ?? 0) * 10) / 10;
+  return useRangeScore.value
+    ? `本段证据度 ${rng}（整体 ${cur}）`
+    : `整体可疑度 ${cur}（本段 ${rng}）`;
 }
-const loading = ref(false)
+const loading = ref(false);
 /** 首次加载（用来区分"还没开始"与"确实没有数据"） */
-const firstLoading = ref(true)
+const firstLoading = ref(true);
 
 /**
  * 空态文案按实际原因分三种，而不是笼统一句「稍后再来看看」。
  * 之前那句在「有对局但分析没跑过」时是错的——它永远等不到。
  */
 const emptyTitle = computed(() => {
-  const st = status.value as any
-  if (st?.matchCount > 0) return '分析还没跑过'
-  if (st?.hasDeathNote) return '还没有比赛数据'
-  return '还没有生成死亡笔记'
-})
+  const st = status.value as any;
+  if (st?.matchCount > 0) return '分析还没跑过';
+  if (st?.hasDeathNote) return '还没有比赛数据';
+  return '还没有生成死亡笔记';
+});
 const emptySub = computed(() => {
-  const st = status.value as any
+  const st = status.value as any;
   if (st?.matchCount > 0) {
-    return `该玩家已有 ${st.matchCount} 场对局，但狙击分析尚未执行。在管理端点「增量更新」或「重新拉取比赛数据」即可生成。`
+    return `该玩家已有 ${st.matchCount} 场对局，但狙击分析尚未执行。在管理端点「增量更新」或「重新拉取比赛数据」即可生成。`;
   }
   if (st?.hasDeathNote) {
-    return '死亡笔记已创建，但还没有拉取到对局。先去完成一次生成。'
+    return '死亡笔记已创建，但还没有拉取到对局。先去完成一次生成。';
   }
-  return '先在死亡笔记首页生成该玩家的数据，分析会在下载比赛时自动进行。'
-})
-const showMore = ref(false)
+  return '先在死亡笔记首页生成该玩家的数据，分析会在下载比赛时自动进行。';
+});
+const showMore = ref(false);
 
 // ---- 日期范围：复用死亡笔记的 calendarStore ----
-const calStore = useSnipingCalendarStore()
+const calStore = useSnipingCalendarStore();
 /** 视图：按对手（榜单）/ 按场（逐局） */
 // 默认「按场」—— 和死亡笔记的浏览习惯一致；「按对手」是排行榜视角，按需切
 const viewMode = ref<'person' | 'match'>(
   (route.query.view as string) === 'person' ? 'person' : 'match',
-)
+);
 /** 从死亡笔记指定要展开的场次 */
-const focusMatch = (route.query.match as string) || ''
-const dnStore = useDeathNoteStore()
+const focusMatch = (route.query.match as string) || '';
+const dnStore = useDeathNoteStore();
 
 function ymd(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** 当前生效的 from/to（空对象表示全部历史） */
 const currentRange = computed<{ from?: string; to?: string }>(() => {
-  const { start, end } = calStore.selectedRange
-  if (start && end) return { from: start, to: end }
-  if (calStore.selectedDate) return { from: calStore.selectedDate, to: calStore.selectedDate }
-  return {}
-})
+  const { start, end } = calStore.selectedRange;
+  if (start && end) return { from: start, to: end };
+  if (calStore.selectedDate)
+    return { from: calStore.selectedDate, to: calStore.selectedDate };
+  return {};
+});
 
 /**
  * 从别处跳进来时，目标场次可能远在当前窗口之外。
  * 子组件会告诉我们它属于哪一天，这里把日历切到那一天（范围自然收窄）。
  */
 function onFocusDate(day: string) {
-  if (!day) return
-  calStore.setDate(day)
+  if (!day) return;
+  calStore.setDate(day);
 }
 
 /**
@@ -403,18 +460,21 @@ const sortOptions = computed(() => {
       { key: 'rangeLlr', label: '本段证据度' },
       { key: 'llr', label: '整体可疑度' },
       { key: 'recent', label: '最近出现' },
-    ]
+    ];
   }
   return [
     { key: 'llr', label: '整体可疑度' },
     { key: 'recent', label: '最近出现' },
-  ]
-})
+  ];
+});
 
 /** 是否按「本段」口径显示分数（决定卡片上那个数字取哪个） */
 const useRangeScore = computed(
-  () => !!currentRange.value.from && sort.value !== 'llr' && sort.value !== 'recent',
-)
+  () =>
+    !!currentRange.value.from &&
+    sort.value !== 'llr' &&
+    sort.value !== 'recent',
+);
 
 // 范围切换时同步排序默认值：
 //   进入范围 → llr 切到 rangeLlr（此时用户想看的是本段）
@@ -422,139 +482,155 @@ const useRangeScore = computed(
 watch(
   () => currentRange.value.from,
   (f) => {
-    if (f && sort.value === 'llr') sort.value = 'rangeLlr'
-    else if (!f && sort.value === 'rangeLlr') sort.value = 'llr'
+    if (f && sort.value === 'llr') sort.value = 'rangeLlr';
+    else if (!f && sort.value === 'rangeLlr') sort.value = 'llr';
   },
-)
+);
 
-const isAll = computed(() => !calStore.selectedDate && !calStore.selectedRange.start)
+const isAll = computed(
+  () => !calStore.selectedDate && !calStore.selectedRange.start,
+);
 
 const currentLabel = computed(() => {
-  const r = currentRange.value
-  if (!r.from) return '全部历史'
-  const f = (d: string) => d.slice(5)
-  return r.from === r.to ? `${f(r.from)} 当天` : `${f(r.from)} ~ ${f(r.to || r.from)}`
-})
+  const r = currentRange.value;
+  if (!r.from) return '全部历史';
+  const f = (d: string) => d.slice(5);
+  return r.from === r.to
+    ? `${f(r.from)} 当天`
+    : `${f(r.from)} ~ ${f(r.to || r.from)}`;
+});
 
 function pickAll() {
-  calStore.clearSelection()
+  calStore.clearSelection();
 }
 
 function pickQuick(days: number) {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(to.getDate() - (days - 1))
-  calStore.setRange(ymd(from), ymd(to))
+  const to = new Date();
+  const from = new Date();
+  from.setDate(to.getDate() - (days - 1));
+  calStore.setRange(ymd(from), ymd(to));
 }
 
 function onPickDate(dateStr: string) {
-  calStore.setDate(dateStr)
+  calStore.setDate(dateStr);
 }
 
 function onPickRange(start: string, end: string) {
-  calStore.setRange(start, end)
+  calStore.setRange(start, end);
 }
 
 async function reloadAll() {
-  if (!props.nickname) return
-  const r = currentRange.value
+  if (!props.nickname) return;
+  const r = currentRange.value;
   try {
-    status.value = await fetchSnipingStatus(props.nickname, r)
+    status.value = await fetchSnipingStatus(props.nickname, r);
   } catch {
-    status.value = { ready: false, nickname: props.nickname }
-    firstLoading.value = false
-    return
+    status.value = { ready: false, nickname: props.nickname };
+    firstLoading.value = false;
+    return;
   }
-  firstLoading.value = false
+  firstLoading.value = false;
   // 当前档位没数据时，落到第一个非空档，避免切完日期看到空列表。
   // 'all' 是"三类混合"，counts 里没有对应键，要单独放过，否则会被重置掉。
-  const c = status.value?.counts
+  const c = status.value?.counts;
   if (c && level.value !== 'all' && !(c as any)[level.value]) {
-    if (c.alarm) level.value = 'alarm'
-    else if (c.watch) level.value = 'watch'
-    else if (c.prelim) level.value = 'prelim'
+    if (c.alarm) level.value = 'alarm';
+    else if (c.watch) level.value = 'watch';
+    else if (c.prelim) level.value = 'prelim';
     // 三个可疑档都是 0（数据量小、没人达到阈值）—— 落到「全部」，
     // 至少能看到 normal 玩家。原来没有这个 else，level 停在 alarm，
     // 四个 tab 全 0、列表永远空，用户只会以为数据丢了。
-    else level.value = 'all'
+    else level.value = 'all';
   }
-  await loadLevel()
+  await loadLevel();
 }
 
 const counts = computed<Record<string, number>>(
-  () => (status.value?.counts as Record<string, number>) || { alarm: 0, watch: 0, prelim: 0, normal: 0 },
-)
+  () =>
+    (status.value?.counts as Record<string, number>) || {
+      alarm: 0,
+      watch: 0,
+      prelim: 0,
+      normal: 0,
+    },
+);
 
 /** 分析覆盖的场次：用"正常"档人数无法代表，改从统计里取 total（后端未提供时退回 0 不显示） */
-const totalMatches = computed(() => (status.value as any)?.matches ?? 0)
+const totalMatches = computed(() => (status.value as any)?.matches ?? 0);
 
 function setView(v: 'person' | 'match') {
-  viewMode.value = v
-  router.replace({ query: { ...route.query, view: v === 'match' ? 'match' : undefined } })
+  viewMode.value = v;
+  router.replace({
+    query: { ...route.query, view: v === 'match' ? 'match' : undefined },
+  });
 }
 
 function goDetail(r: SnipingSuspect) {
   router.push({
     name: 'sniping-suspect',
     params: { nickname: props.nickname, suspect: r.suspectUserId },
-  })
+  });
 }
 
 async function loadLevel() {
-  if (!props.nickname) return
-  loading.value = true
+  if (!props.nickname) return;
+  loading.value = true;
   try {
     const res = await fetchSnipingBoard(props.nickname, {
       level: level.value,
       limit: 200,
       sort: sort.value,
       ...currentRange.value,
-    })
-    rows.value = res.items || []
+    });
+    rows.value = res.items || [];
   } catch {
-    rows.value = []
+    rows.value = [];
   } finally {
-    loading.value = false
+    loading.value = false;
   }
 }
 
 async function changeLevel(k: string) {
-  level.value = k
-  await loadLevel()
+  level.value = k;
+  await loadLevel();
 }
 
 async function init() {
   if (!props.nickname) {
-    firstLoading.value = false
-    return
+    firstLoading.value = false;
+    return;
   }
   // 日历彩点（每日狙击占比）—— 只有这个页面需要，基础页面不调。
-  void dnStore.loadDailyRatios(props.nickname)
+  void dnStore.loadDailyRatios(props.nickname);
   // 从死亡笔记跳过来时可能带了时间范围：写进 calendarStore 后由 watch 统一触发加载，
   // 这里不再额外请求一次（否则 setRange + 手动查询会打两次接口）
-  const qf = route.query.from as string
-  const qt = route.query.to as string
+  const qf = route.query.from as string;
+  const qt = route.query.to as string;
   if (qf) {
-    calStore.setRange(qf, qt || qf)
-    return
+    calStore.setRange(qf, qt || qf);
+    return;
   }
 
   // 没有任何选择时默认近 30 天：全历史有十几万人，一上来铺满屏反而不好读。
   // 已有选择（比如从死亡笔记带回来的）则尊重它。
   if (!calStore.selectedDate && !calStore.selectedRange.start) {
-    pickQuick(7)
-    return
+    pickQuick(7);
+    return;
   }
-  await reloadAll()
+  await reloadAll();
 }
 
 // 日历选择变化（两个页面共享同一个 store）→ 重新取数
 watch(
-  () => [calStore.selectedDate, calStore.selectedRange.start, calStore.selectedRange.end],
+  () => [
+    calStore.selectedDate,
+    calStore.selectedRange.start,
+    calStore.selectedRange.end,
+  ],
   () => reloadAll(),
-)
+);
 
-watch(() => props.nickname, init, { immediate: true })
+watch(() => props.nickname, init, { immediate: true });
 </script>
 
 <style scoped>
@@ -795,7 +871,9 @@ watch(() => props.nickname, init, { immediate: true })
   border-radius: var(--r-md);
   overflow: hidden;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 .card:hover {
   background: var(--c-bg-3);

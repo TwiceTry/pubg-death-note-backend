@@ -282,20 +282,51 @@ return { stage: s.name, ran: false, count: 0, alert: 0 }   // ← 新插件走�
 
 ## 5. 硬边界（做不到的，别硬做）
 
-### 5.1 客户端 tab 只能声明元信息，不能声明组件
+### 5.1 客户端 tab：后端声明元信息，前端注册路由
 
 ```ts
+// 后端
 readonly clientTab = { key: 'sniping', label: '狙击分析', order: 20 }
 ```
 
-插件跑在 Node 里，**没法跨进程给前端塞 Vue 组件**。前端要维护一张映射：
+插件跑在 Node 里，**没法跨进程给前端塞 Vue 组件**。所以两边用 `key` 对齐：
 
-```ts
-// frontend/src/views/client/ClientLayout.vue
-const PLUGIN_ROUTES: Record<string, string> = { sniping: 'sniping' }
+```
+后端 clientTab   key / label / order      ← 声明「有这么一个 tab」（数据）
+前端 registry    key → 路由 + 组件        ← 声明「这个 tab 长什么样」（代码）
 ```
 
-**没写映射的 key 会被跳过** —— 宁可少一个 tab，也不要让用户点进去 404。
+前端注册表：`frontend/src/plugins/registry.ts`
+
+```ts
+export const CLIENT_PLUGINS: ClientPlugin[] = [
+  {
+    key: 'sniping',                    // 和后端 clientTab.key 对齐
+    entryName: 'sniping',              // tab 点击跳哪个路由名
+    routeNames: ['sniping', 'sniping-matches', 'sniping-suspect'],  // tab 高亮用
+    routes: snipingRoutes,             // plugins/sniping/routes.ts
+  },
+]
+```
+
+**加一个客户端插件 UI 做三件事**：
+
+```
+① 建 frontend/src/plugins/xxx/（view + components + routes.ts）
+② registry.ts 的 CLIENT_PLUGINS 加一项
+③ 后端 analyzer 声明 clientTab —— 这一步不做，tab 不会出现（它是开关）
+```
+
+两边缺一边的后果：
+
+```
+只做 ①② 不做 ③   路由能直接访问，但 tab 不显示
+只做 ③ 不做 ①②   tab 被前端过滤掉（PLUGIN_BY_KEY.has(key) 检查）
+                 宁可少一个 tab，也不要让用户点进去 404
+```
+
+**插件目录是自包含的**：`plugins/sniping/` 里的组件用相对路径互相引用，
+只有 `@/api/*`、`@/stores/*`、`@/components/ui/*` 这几个共享层用别名。
 
 ### 5.2 插件专属 UI 也是同理
 
@@ -439,7 +470,7 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 [ ] scope=user 的话，autoRun 必须 false（它本来也进不了每场管线）
 [ ] schedulable 声明前先确认：同一输入跑两次结果一样吗？（幂等）
 [ ] skipIn 和 analyze() 里的跳过逻辑一致
-[ ] 有 clientTab 的话，前端 PLUGIN_ROUTES 加了吗？
+[ ] 有 clientTab 的话：前端建 `plugins/xxx/` 了吗？registry 里加了吗？
 [ ] 数据表建了吗？migration 写了吗？
 [ ] 声明了 `tables` 吗？（只列自己写的，读别人的不要写）
 [ ] 要不要实现 `purge()`？（不可逆，删了只能重跑）
@@ -472,5 +503,6 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 管理端接口       src/admin/task-action.controller.ts → GET /pipeline/config
 用户端 tab       src/analysis/plugins.controller.ts → GET /plugins/client-tabs
 前端插件页       frontend/src/views/admin/PluginsView.vue
-前端 tab 映射     frontend/src/views/client/ClientLayout.vue → PLUGIN_ROUTES
+前端插件注册表   frontend/src/plugins/registry.ts → CLIENT_PLUGINS
+前端插件目录     frontend/src/plugins/sniping/（view + components + routes.ts）
 ```

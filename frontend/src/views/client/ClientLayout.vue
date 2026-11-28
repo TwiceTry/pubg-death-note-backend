@@ -42,13 +42,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDeathNoteStore } from '@/stores/death-note';
 import { useI18nStore } from '@/stores/i18n';
 import { useToast } from '@/composables/useToast';
 import ToastContainer from '@/components/ToastContainer.vue';
 import AppButton from '@/components/ui/AppButton.vue';
+import { CLIENT_PLUGINS, PLUGIN_BY_KEY } from '@/plugins/registry';
 
 const route = useRoute();
 const router = useRouter();
@@ -56,7 +57,19 @@ const store = useDeathNoteStore();
 const i18nStore = useI18nStore();
 const toast = useToast();
 
-const currentTab = ref('deathnote');
+/**
+ * 当前 tab —— 从路由推导，而不是「上次点了谁」。
+ *
+ * 用 computed 而不是 ref + watch：直接访问 `/n/xxx/sniping`（分享链接、刷新、
+ * 旧书签重定向）时，ref 的初始值会先渲染成「死亡笔记」，等 watch 触发才纠正
+ * —— 那一帧是错的。computed 没有这个中间态。
+ */
+const currentTab = computed(() => {
+  const name = route.name as string | undefined;
+  if (!name) return 'deathnote';
+  const plugin = CLIENT_PLUGINS.find((p) => p.routeNames.includes(name));
+  return plugin?.key ?? name;
+});
 
 const routeNickname = computed(() => {
   return (route.params.nickname as string) || '';
@@ -71,18 +84,6 @@ interface TabItem {
 const TAB_DEATHNOTE: TabItem = { key: 'deathnote', label: '死亡笔记' };
 const TAB_VICTIM: TabItem = { key: 'victim', label: '对手查询' };
 
-/**
- * 插件 tab 的 `key → 路由名`。
- *
- * **这是插件化在客户端的边界**：插件能声明「我有一个叫『狙击分析』的 tab」，
- * 但没法跨进程给前端塞 Vue 组件 —— 组件映射必须手写。
- *
- * 没写映射的 key 会被跳过（宁可少一个 tab，也不要让用户点进去 404）。
- */
-const PLUGIN_ROUTES: Record<string, string> = {
-  sniping: 'sniping',
-};
-
 /** 从接口拿到的插件 tab（已按 order 排好） */
 const pluginTabs = ref<TabItem[]>([]);
 
@@ -93,8 +94,7 @@ const tabs = computed<TabItem[]>(() => [
 ]);
 
 function switchTab(key: string) {
-  currentTab.value = key;
-  const routeName = PLUGIN_ROUTES[key] ?? key;
+  const routeName = PLUGIN_BY_KEY.get(key)?.entryName ?? key;
   router.replace({
     name: routeName,
     params: { nickname: routeNickname.value },
@@ -114,7 +114,8 @@ async function loadPluginTabs() {
     const body = await res.json();
     const list: Array<{ key: string; label: string }> = body?.data?.tabs ?? [];
     pluginTabs.value = list
-      .filter((t) => PLUGIN_ROUTES[t.key])
+      // 只保留前端注册了路由的 —— 后端声明了但前端没实现的，点了会 404
+      .filter((t) => PLUGIN_BY_KEY.has(t.key))
       .map((t) => ({ key: t.key, label: t.label }));
   } catch {
     pluginTabs.value = [];
@@ -144,21 +145,6 @@ onMounted(async () => {
     await store.loadAvailableDates(routeNickname.value);
   }
 });
-
-watch(
-  () => route.name,
-  (name) => {
-    const n = String(name ?? '');
-    // 插件的子路由（sniping-suspect / sniping-matches）归到父 tab。
-    // 用前缀匹配而不是逐个列名字 —— 插件加子路由时不用改这里。
-    const hit = pluginTabs.value.find(
-      (t) => n === t.key || n.startsWith(t.key + '-'),
-    );
-    if (hit) currentTab.value = hit.key;
-    else currentTab.value = n === 'victim' ? 'victim' : 'deathnote';
-  },
-  { immediate: true },
-);
 </script>
 
 <style scoped>

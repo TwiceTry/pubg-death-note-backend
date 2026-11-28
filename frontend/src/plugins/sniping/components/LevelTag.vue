@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import { levelColor, levelLabel } from '@/utils/sniping'
+import { levelColor, levelLabel } from '../utils'
 
 /**
  * 档位标签。抽出来是因为三处（单人详情头部、逐场明细、比赛徽标）各写了一遍，

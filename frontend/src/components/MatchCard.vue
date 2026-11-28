@@ -62,7 +62,7 @@ import { useRoute } from 'vue-router';
 import type { MatchDetail } from '@/api/types';
 import { useI18nStore } from '@/stores/i18n';
 import { useFormat } from '@/composables/useFormat';
-import { shortTime } from '@/utils/sniping';
+import { shortTime } from '@/utils/format';
 import KillItem from './KillItem.vue';
 import { fetchMatchKillDetails } from '@/api/death-note';
 import AppTag from '@/components/ui/AppTag.vue';
