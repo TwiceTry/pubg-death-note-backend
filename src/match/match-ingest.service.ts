@@ -232,10 +232,12 @@ export class MatchIngestService {
       playedAt: Number.isNaN(playedAt) ? null : playedAt,
       dataPath: (matchData as any)?.dataPath ?? null,
       focusUserIds: focus,
+      // 满足类型：runAll 内部会换成「上游插件的输出」
+      deps: {},
     };
 
     // 全场事实（击杀、落点、武器……）：一场一次
-    await this.analysisRunner.runAll(ctx, opts);
+    const { outputs } = await this.analysisRunner.runAll(ctx, opts);
 
     // 按玩家拆的结论（对手是否针对我……）：一场 × 每个关注玩家一次
     //
@@ -249,8 +251,10 @@ export class MatchIngestService {
           matchData,
           telemetryEvents: events || [],
           playedAt: ctx.playedAt,
+          deps: outputs,
         },
         opts,
+        outputs,
       );
     }
 
@@ -451,7 +455,7 @@ export class MatchIngestService {
     matchId: string,
     telemetryEvents: TelemetryEvent[],
     opts: { keepTelemetry?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<number> {
     return this.killEventWriter.parseAndSaveKillEvents(
       matchId,
       telemetryEvents,

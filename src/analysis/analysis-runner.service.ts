@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  AnalyzerDeps,
   AnalyzerRunResult,
   MatchAnalysisContext,
   MatchAnalyzer,
@@ -179,23 +180,62 @@ export class AnalysisRunnerService {
   async runAll(
     ctx: MatchAnalysisContext,
     opts?: { only?: string[]; skip?: string[] },
-  ): Promise<AnalyzerRunResult[]> {
+  ): Promise<{ results: AnalyzerRunResult[]; outputs: AnalyzerDeps }> {
     const results: AnalyzerRunResult[] = [];
+    // 插件之间的数据流：每个插件的返回值按 name 存进来，作为下游的 ctx.deps
+    const outputs: Record<string, unknown> = {};
     const hasTelemetry = !!ctx.telemetryEvents?.length;
     const selected = this.selectAnalyzers(opts);
+    const selectedNames = new Set(selected.map((a) => a.name));
 
     for (const a of selected) {
       // scope 过滤已排除 user 级；这里兜一层「声明 match 却没实现 analyze」
       if (!a.analyze) {
         this.logger.warn(`[分析管线] ${a.name} 缺 analyze()，跳过`);
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'not-implemented',
+        });
         continue;
       }
-      if (a.needsTelemetry !== false && !hasTelemetry) continue;
+      if (a.needsTelemetry !== false && !hasTelemetry) {
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'no-telemetry',
+        });
+        continue;
+      }
+
+      // 依赖检查：requires 里的插件必须已经产出。
+      //
+      // 只检查「本次选中」的 —— requires 一个没被选中的插件时，
+      // 那不是失败，是调用方只要跑这一部分。
+      const missing = (a.requires ?? []).filter(
+        (r) => selectedNames.has(r) && !(r in outputs),
+      );
+      if (missing.length) {
+        this.logger.warn(
+          `[分析管线] ${a.name} 跳过：依赖未产出（${missing.join(', ')}）`,
+        );
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'dependency-failed',
+          error: `依赖未产出：${missing.join(', ')}`,
+        });
+        continue;
+      }
 
       const t0 = Date.now();
       try {
-        await a.analyze(ctx);
+        const out = await a.analyze({ ...ctx, deps: outputs });
         results.push({ name: a.name, ok: true, ms: Date.now() - t0 });
+        if (out !== undefined) outputs[a.name] = out;
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
         results.push({
@@ -222,7 +262,7 @@ export class AnalysisRunnerService {
         .join(' ');
       this.logger.log(`[分析管线] ${ctx.matchId.slice(0, 8)} 完成：${brief}`);
     }
-    return results;
+    return { results, outputs: outputs };
   }
 
   /**
@@ -290,19 +330,53 @@ export class AnalysisRunnerService {
   async runForMatchUser(
     ctx: MatchUserContext,
     opts?: { only?: string[]; skip?: string[] },
+    /**
+     * 上游（`match` 级插件）的输出。
+     *
+     * 这是「`match` 级 → `match_user` 级」的桥：`kills` 跑完把结果放这儿，
+     * 每个关注玩家的 `match_user` 插件都能从 `ctx.deps` 拿到。
+     */
+    upstream?: AnalyzerDeps,
   ): Promise<AnalyzerRunResult[]> {
     const results: AnalyzerRunResult[] = [];
+    // 继承上游输出，本层插件之间也能互相传
+    const outputs: Record<string, unknown> = { ...(upstream ?? {}) };
     const selected = this.selectAnalyzers({ ...opts, scope: 'match_user' });
+    const selectedNames = new Set(selected.map((a) => a.name));
 
     for (const a of selected) {
       if (!a.analyzeForUser) {
         this.logger.warn(`[分析管线] ${a.name} 缺 analyzeForUser()，跳过`);
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'not-implemented',
+        });
+        continue;
+      }
+
+      const missing = (a.requires ?? []).filter(
+        (r) => selectedNames.has(r) && !(r in outputs),
+      );
+      if (missing.length) {
+        this.logger.warn(
+          `[分析管线] ${a.name} 跳过：依赖未产出（${missing.join(', ')}）`,
+        );
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'dependency-failed',
+          error: `依赖未产出：${missing.join(', ')}`,
+        });
         continue;
       }
 
       const t0 = Date.now();
       try {
-        await a.analyzeForUser(ctx);
+        const out = await a.analyzeForUser({ ...ctx, deps: outputs });
+        if (out !== undefined) outputs[a.name] = out;
         results.push({ name: a.name, ok: true, ms: Date.now() - t0 });
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
@@ -345,17 +419,41 @@ export class AnalysisRunnerService {
     opts?: { only?: string[]; skip?: string[] },
   ): Promise<AnalyzerRunResult[]> {
     const results: AnalyzerRunResult[] = [];
+    // user 级没有上游（定时任务单独跑），但同级插件之间可以互相传
+    const outputs: Record<string, unknown> = {};
     const selected = this.selectAnalyzers({ ...opts, scope: 'user' });
+    const selectedNames = new Set(selected.map((a) => a.name));
 
     for (const a of selected) {
       if (!a.analyzeUser) {
         this.logger.warn(`[分析管线] ${a.name} 缺 analyzeUser()，跳过`);
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'not-implemented',
+        });
+        continue;
+      }
+
+      const missing = (a.requires ?? []).filter(
+        (r) => selectedNames.has(r) && !(r in outputs),
+      );
+      if (missing.length) {
+        results.push({
+          name: a.name,
+          ok: false,
+          ms: 0,
+          skipped: 'dependency-failed',
+          error: `依赖未产出：${missing.join(', ')}`,
+        });
         continue;
       }
 
       const t0 = Date.now();
       try {
-        await a.analyzeUser(ctx);
+        const out = await a.analyzeUser({ ...ctx, deps: outputs });
+        if (out !== undefined) outputs[a.name] = out;
         results.push({ name: a.name, ok: true, ms: Date.now() - t0 });
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);

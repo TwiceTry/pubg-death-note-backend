@@ -265,6 +265,8 @@ export class ScheduledTaskService implements OnModuleInit {
             // 时间窗也告诉插件：它可能想按同样范围做自己的聚合
             from: since ? since.toISOString().slice(0, 10) : null,
             to: null,
+            // user 级没有上游（它是定时任务单独触发的）
+            deps: {},
           },
           { only: [cfg.stage!] },
         );

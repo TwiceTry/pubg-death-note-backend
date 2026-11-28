@@ -24,6 +24,19 @@ import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
  * 后面还有 stage 要读遥测，所以这里**不能清空**。
  * 清空由 `finalizeMatchProcessing` 在所有 stage 跑完后统一做。
  */
+/**
+ * 声明这个插件给下游提供什么。
+ *
+ * `declare module` 是 TS 的声明合并 —— 任何插件写 `ctx.deps.kills` 都会有类型，
+ * 不需要手动 `as`，拼错名字 TS 直接报。
+ */
+declare module '../analyzer.interface' {
+  interface AnalyzerOutputs {
+    /** 这场解析出多少条击杀事件（去重后） */
+    kills: { killCount: number };
+  }
+}
+
 @Injectable()
 export class KillEventAnalyzer implements MatchAnalyzer {
   readonly name = 'kills';
@@ -68,9 +81,13 @@ export class KillEventAnalyzer implements MatchAnalyzer {
     return r.count;
   }
 
-  async analyze(ctx: MatchAnalysisContext): Promise<void> {
-    await this.writer.parseAndSaveKillEvents(ctx.matchId, ctx.telemetryEvents, {
-      keepTelemetry: true,
-    });
+  async analyze(ctx: MatchAnalysisContext): Promise<{ killCount: number }> {
+    const killCount = await this.writer.parseAndSaveKillEvents(
+      ctx.matchId,
+      ctx.telemetryEvents,
+      { keepTelemetry: true },
+    );
+    // 返回值进 ctx.deps.kills —— 后面的插件不用重复解析击杀
+    return { killCount };
   }
 }

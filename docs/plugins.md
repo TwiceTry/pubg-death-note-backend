@@ -241,6 +241,91 @@ sniping     autoRun: true,  schedulable: true   同上
 
 ---
 
+## 3.5 插件之间传数据（`deps`）
+
+每个插件是一个函数：
+
+```
+(ctx) => output
+```
+
+框架按 `order` 串行跑，把 `output` 按插件 `name` 存起来，作为**后面所有插件**的 `ctx.deps`：
+
+```ts
+const outputs = {}
+for (const a of 排好序的插件) {
+  outputs[a.name] = await a.analyze({ ...ctx, deps: outputs })
+}
+```
+
+### 用法
+
+**产出方**：直接 return，并声明输出类型（声明合并）：
+
+```ts
+declare module '../analysis/analyzer.interface' {
+  interface AnalyzerOutputs {
+    kills: { killCount: number }
+  }
+}
+
+async analyze(ctx): Promise<{ killCount: number }> {
+  const killCount = await this.writer.saveKills(ctx)
+  return { killCount }
+}
+```
+
+**消费方**：`requires` 里列上，然后从 `ctx.deps` 取：
+
+```ts
+readonly requires = ['kills']
+
+async analyze(ctx) {
+  const { killCount } = ctx.deps.kills   // 有类型，写错名字 TS 报错
+  if (killCount === 0) return            // 这场没击杀，不用往下分析
+}
+```
+
+### 三条规则
+
+**① 只有 `requires` 里列过的才保证有值**
+
+`deps` 的类型是 `Partial<AnalyzerOutputs>` —— 没列的可能 undefined。
+
+**② 依赖失败会连带跳过**
+
+```
+kills 抛错
+  → outputs.kills 不存在
+  → sniping（requires: ['kills']）被跳过，记 skipped: 'dependency-failed'
+```
+
+不会「kills 挂了 sniping 还硬跑一遍」—— 那会静默变慢，而且两边数据对不上。
+
+**③ 输出只在一次管线执行内有效**
+
+不是缓存。下一场重新来过。要跨场次复用就写库。
+
+### 跨 scope 也能传
+
+`match` 级插件的输出会传给 `match_user` 级：
+
+```ts
+const { outputs } = await runAll(ctx)
+for (const u of focus) {
+  await runForMatchUser({ ...ctx, deps: outputs }, opts, outputs)
+}
+```
+
+`user` 级（定时任务单独跑）没有上游，`deps` 恒空。
+
+### 现在谁在用
+
+```
+kills     返回 { killCount }                —— 顺手，本来就是它算的
+sniping   requires: ['kills']，用 killCount 做「0 击杀短路」
+```
+
 ## 4. 加一个插件的实际成本
 
 | 要做的事 | 必需 | 说明 |
@@ -472,6 +557,8 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 [ ] skipIn 和 analyze() 里的跳过逻辑一致
 [ ] 有 clientTab 的话：前端建 `plugins/xxx/` 了吗？registry 里加了吗？
 [ ] 数据表建了吗？migration 写了吗？
+[ ] 要给别人用结果吗？return 出去 + `declare module` 声明类型
+[ ] 用别人的结果吗？`requires` 里列上，然后从 `ctx.deps` 取
 [ ] 声明了 `tables` 吗？（只列自己写的，读别人的不要写）
 [ ] 要不要实现 `purge()`？（不可逆，删了只能重跑）
 [ ] 跑一遍：默认管线有它 / 关掉后不再有 / 定时任务能选到

@@ -36,6 +36,13 @@ export interface UserAnalysisContext {
   /** 可选时间窗（由触发方决定；插件可以不理会） */
   from?: string | null;
   to?: string | null;
+  /**
+   * 上游插件的返回值。
+   *
+   * **user 级永远是空的** —— 它在定时任务里单独跑，不接在每场管线后面，
+   * 没有「上游」。留着这个字段是为了三个 context 形状一致。
+   */
+  deps: AnalyzerDeps;
 }
 
 /**
@@ -60,6 +67,12 @@ export interface MatchUserContext {
   matchData: any;
   telemetryEvents: any[];
   playedAt: number | null;
+  /**
+   * 上游插件的返回值（`requires` 里列过的才有）。
+   *
+   * 框架按 `order` 串行跑，把每个插件的 `analyze()` 返回值按 name 存进来。
+   */
+  deps: AnalyzerDeps;
 }
 
 export interface MatchAnalysisContext {
@@ -91,7 +104,68 @@ export interface MatchAnalysisContext {
    * （比如批量写证据），自己遍历这份列表比被调 N 次省。
    */
   focusUserIds?: Array<{ userId: string; nickname: string }>;
+  /**
+   * 上游插件的返回值（`requires` 里列过的才有）。
+   *
+   * 框架按 `order` 串行跑，把每个插件的 `analyze()` 返回值按 name 存进来。
+   */
+  deps: AnalyzerDeps;
 }
+
+/**
+ * 插件之间的**数据流**：上游插件的返回值。
+ *
+ * ## 模型
+ *
+ * 每个插件是一个函数：
+ *
+ * ```
+ * (ctx) => output
+ * ```
+ *
+ * 框架按 `order` 串行执行，把 `output` 按插件 `name` 存进一个对象，
+ * 作为后面插件的 `ctx.deps`：
+ *
+ * ```
+ * outputs = {}
+ * for (a of 排好序的插件) {
+ *   outputs[a.name] = await a.analyze({ ...ctx, deps: outputs })
+ * }
+ * ```
+ *
+ * 插件用 `requires: ['kills']` 声明「我要 kills 的输出」，
+ * 框架保证 kills 先跑完，且 `ctx.deps.kills` 有值。
+ *
+ * ## 声明自己的输出类型
+ *
+ * 在插件文件里做**声明合并**：
+ *
+ * ```ts
+ * declare module '../analysis/analyzer.interface' {
+ *   interface AnalyzerOutputs {
+ *     kills: { killCount: number }
+ *   }
+ * }
+ * ```
+ *
+ * 之后任何插件写 `ctx.deps.kills.killCount` 都有类型检查，
+ * 拼错名字 TS 会报 —— 不需要手动 `as`。
+ */
+
+// 空接口是刻意的：插件用 declare module 往里加字段（声明合并）。
+// 换成 type 就没法合并了。
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface AnalyzerOutputs {
+  // 由插件通过 declare module 扩展。这里是空的，别删。
+}
+
+/**
+ * 上游输出。
+ *
+ * 只有「声明过 + `requires` 里列过」的才保证有值 —— `Partial` 是刻意的：
+ * 没在 requires 里列的插件，`deps.xxx` 可能是 undefined。
+ */
+export type AnalyzerDeps = Readonly<Partial<AnalyzerOutputs>>;
 
 export interface MatchAnalyzer {
   /** 唯一标识，用于日志与开关 */
@@ -277,7 +351,13 @@ export interface MatchAnalyzer {
   readonly requires?: string[];
 
   /** match 级：每场比赛跑一次。`scope: 'match'` 时必须实现。 */
-  analyze?(ctx: MatchAnalysisContext): Promise<void>;
+  /**
+   * `match` 级：每场一次。
+   *
+   * 返回值会成为后面插件的 `ctx.deps[this.name]`。
+   * 不需要传东西给下游就返回 void。
+   */
+  analyze?(ctx: MatchAnalysisContext): Promise<unknown>;
 
   /**
    * match_user 级：一场比赛 × 一个关注玩家。
@@ -285,10 +365,10 @@ export interface MatchAnalyzer {
    * `scope: 'match_user'` 时必须实现。框架对本场每个关注玩家各调一次，
    * 传的是**同一份**遥测（所以别在内部再扫一遍全场，按 `ctx.userId` 过滤就好）。
    */
-  analyzeForUser?(ctx: MatchUserContext): Promise<void>;
+  analyzeForUser?(ctx: MatchUserContext): Promise<unknown>;
 
   /** user 级：一个玩家跑一次。`scope: 'user'` 时必须实现。 */
-  analyzeUser?(ctx: UserAnalysisContext): Promise<void>;
+  analyzeUser?(ctx: UserAnalysisContext): Promise<unknown>;
 }
 
 /** 单个模块的执行结果，用于日志汇总 */
@@ -297,6 +377,14 @@ export interface AnalyzerRunResult {
   ok: boolean;
   ms: number;
   error?: string;
+  /**
+   * 没跑的原因（`ok: false` 时才有）。
+   *
+   * - `no-telemetry`      这场没有遥测，而插件需要
+   * - `dependency-failed` `requires` 里的插件没产出（它自己失败了）
+   * - `not-implemented`   声明了 scope 却没实现对应方法
+   */
+  skipped?: 'no-telemetry' | 'dependency-failed' | 'not-implemented';
   /** async 模块：已入队，结果不可同步获取 */
   queued?: boolean;
 }

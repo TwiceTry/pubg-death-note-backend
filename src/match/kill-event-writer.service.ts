@@ -51,7 +51,7 @@ export class KillEventWriterService {
     matchId: string,
     telemetryEvents: TelemetryEvent[],
     opts: { keepTelemetry?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<number> {
     const killEvents = telemetryEvents.filter(
       (event) => event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
     ) as TelemetryKillEventV2[];
@@ -63,7 +63,7 @@ export class KillEventWriterService {
 
     if (killEvents.length === 0) {
       this.logger.log(`No kill events found in telemetry for match ${matchId}`);
-      return;
+      return 0;
     }
 
     const parsedEvents = killEvents
@@ -74,7 +74,7 @@ export class KillEventWriterService {
 
     if (parsedEvents.length === 0) {
       this.logger.log(`No valid kill events found for match ${matchId}`);
-      return;
+      return 0;
     }
 
     // 按 (victimId, timestamp) 去重。
@@ -122,6 +122,10 @@ export class KillEventWriterService {
     this.logger.log(
       `Successfully saved ${uniqueEvents.length} kill events for match ${matchId}`,
     );
+
+    // 返回条数给下游：`kills` 插件把它作为 analyze() 的返回值，
+    // 后面的插件可以从 ctx.deps.kills.killCount 拿到。
+    return uniqueEvents.length;
   }
 
   private parseKillEvent(event: TelemetryKillEventV2): {

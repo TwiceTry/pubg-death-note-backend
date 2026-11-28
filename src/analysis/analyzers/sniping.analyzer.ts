@@ -167,6 +167,27 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有
     // 战术含义，混进来会污染嫌疑人的长期行为统计。
     // 注意：比赛数据下载、击杀事件解析**仍然包含**街机模式，只有这个模块跳过。
+    // 上游 kills 已经解析完了，直接从 deps 拿条数 —— 这是管线内数据流的最小用法。
+    //
+    // 一场 0 击杀的比赛（全队掉线 / 压根没打）没有狙击分析的意义，
+    // 早退比跑完 449ms 再发现没数据划算。
+    const killCount = ctx.deps.kills?.killCount;
+    // 有 requires: ['kills'] 时框架不会让这里走到 undefined ——
+    // 除非 kills 自己失败了（那 sniping 会被 dependency-failed 跳过）。
+    // 兜一层是给「抄这段但没加 requires」的人一个明确错误，而不是静默跑空。
+    if (killCount === undefined) {
+      this.logger.warn(
+        `[狙击] 拿不到上游 kills 的产出，跳过 @ ${ctx.matchId.slice(0, 8)}`,
+      );
+      return;
+    }
+    if (killCount === 0) {
+      this.logger.log(
+        `[狙击] 跳过：这场没有击杀事件 @ ${ctx.matchId.slice(0, 8)}`,
+      );
+      return;
+    }
+
     const mode = this.getGameMode(ctx.matchData);
     const type = this.getMatchType(ctx.matchData);
     // matchType 缺失时放行（老数据 / API 未返回），只在明确是特殊类型时跳过
