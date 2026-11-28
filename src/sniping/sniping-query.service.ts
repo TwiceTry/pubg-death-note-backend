@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { KillEventQueryService } from '../match/kill-event-query.service';
 import { TimeUtil } from '../common/time.util';
 import { estimateSize } from '../common/cache.utils';
 import { SnipingMatchViewService } from './sniping-match-view.service';
@@ -54,7 +55,81 @@ export class SnipingQueryService {
     private readonly prisma: PrismaService,
     private readonly time: TimeUtil,
     private readonly matchView: SnipingMatchViewService,
+    /** 击杀事件的查询口（反杀统计要从 kill_events 算，但不能直接读它的表） */
+    private readonly killsQuery: KillEventQueryService,
   ) {}
+
+  /**
+   * ⚠️ 下面两个方法**不是给狙击页面自己用的**，是暴露给外部（玩家详情、筛选器）。
+   *
+   * 别的地方不该直接查 `sniper_match_evidence` / `sniper_suspects` ——
+   * 那是这个插件的数据表。要数据就调这里的方法，拿到的是「结论」不是「行」。
+   *
+   * 好处：证据表加字段、换存储方式、拆表，只要签名不变，调用方一行都不用改。
+   */
+
+  /**
+   * 某个 target 有狙击证据的 matchId 列表。
+   *
+   * 用于比赛列表的 `filter=no-sniping`（「只看没被盯过的场次」）。
+   */
+  async matchIdsWithEvidence(targetId: number): Promise<string[]> {
+    const rows = await this.prisma.client.sniperMatchEvidence.findMany({
+      where: { targetId },
+      select: { matchId: true },
+      distinct: ['matchId'],
+    });
+    return rows.map((r) => r.matchId);
+  }
+
+  /**
+   * 每场的证据摘要（条数 / 跟随 / 同跳点 / 被击杀 / 重点档人数）。
+   *
+   * 用于玩家详情的「分析」列 —— 显示「证据 46 · 重点 3」。
+   *
+   * 为什么不在 SQL 里做：条件聚合 + JOIN 都表达不了，改成拉行后 JS 累计。
+   * 数据量可控：当前页最多 30 场 × 每场几十行。
+   */
+  async evidenceStatsByMatch(
+    targetId: number,
+    matchIds: string[],
+  ): Promise<
+    Map<
+      string,
+      { n: number; follow: number; drop: number; kill: number; alarm: number }
+    >
+  > {
+    const out = new Map<
+      string,
+      { n: number; follow: number; drop: number; kill: number; alarm: number }
+    >();
+    if (!matchIds.length) return out;
+
+    const rows = await this.prisma.client.sniperMatchEvidence.findMany({
+      where: { targetId, matchId: { in: matchIds } },
+      select: {
+        matchId: true,
+        top1: true,
+        dropOverlap: true,
+        kill: true,
+        suspect: { select: { level: true } },
+      },
+    });
+
+    for (const e of rows) {
+      let a = out.get(e.matchId);
+      if (!a) {
+        a = { n: 0, follow: 0, drop: 0, kill: 0, alarm: 0 };
+        out.set(e.matchId, a);
+      }
+      a.n += 1;
+      if (e.top1) a.follow += 1;
+      if (e.dropOverlap) a.drop += 1;
+      if (e.kill) a.kill += 1;
+      if (e.suspect?.level === 'alarm') a.alarm += 1;
+    }
+    return out;
+  }
 
   async findSuspectsByName(targetId: number, name: string) {
     const q = (name || '').trim();
@@ -300,18 +375,13 @@ export class SnipingQueryService {
         .map((x) => x.suspectUserId)
         .filter(Boolean);
       if (uids.length) {
-        const killRows = await this.prisma.killEvent.groupBy({
-          by: ['victimId'],
-          where: {
-            killerId: targets.userId,
-            victimId: { in: uids },
-            ...(from || to ? { timestamp: tsWhere } : {}),
-          },
-          _count: { _all: true },
-        });
-        for (const r of killRows) {
-          if (r.victimId) deathByUid.set(r.victimId, r._count._all);
-        }
+        // 「这段时间我杀了他几次」—— 调 kills 的查询口
+        const killed = await this.killsQuery.killsByKillerAgainst(
+          targets.userId,
+          uids,
+          { from, to },
+        );
+        for (const [vid, cnt] of killed) deathByUid.set(vid, cnt);
       }
     }
 

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { KillEventQueryService } from './kill-event-query.service';
 import { KillEventWriterService } from './kill-event-writer.service';
 
 /**
@@ -25,7 +26,7 @@ import { KillEventWriterService } from './kill-event-writer.service';
  * ```
  */
 @Module({
-  providers: [KillEventWriterService],
-  exports: [KillEventWriterService],
+  providers: [KillEventWriterService, KillEventQueryService],
+  exports: [KillEventWriterService, KillEventQueryService],
 })
 export class KillEventWriterModule {}

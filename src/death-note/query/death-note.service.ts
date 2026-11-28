@@ -457,12 +457,6 @@ export class DeathNoteService {
         ? await this.computeLifetimeTotals(
             userId,
             await this.killEventService.getMatchDates(userId),
-            (
-              await this.prisma.sniperTarget.findUnique({
-                where: { userId },
-                select: { id: true },
-              })
-            )?.id ?? null,
           )
         : { totalKills, totalDeaths, totalMatches: dayMatches.length }),
     };
@@ -806,65 +800,6 @@ export class DeathNoteService {
    * 用于补全响应中缺失的 totalKills/totalDeaths/totalMatches（前端面板依赖这些字段）
    */
   /**
-   * 「被狙击局数」：场上有 alarm/watch 档的嫌疑人，且与他**有过击杀关系**
-   * （他杀你，或你杀他），按场次去重。
-   *
-   * 原来是三层嵌套的 raw SQL（COUNT DISTINCT + JOIN + EXISTS 子查询）。
-   * 用 `SniperSuspect.evidence` 反向关系换个方向就能精确表达：
-   *
-   *   ① 取 alarm/watch 的嫌疑人，连同他们的 evidence（只需 matchId + kill）
-   *      · kill=true 的场次 → 他杀你的场
-   *      · 全部场次记下来 → 后面判断「我杀他」时要求这场也有 evidence
-   *        （原 SQL 的 EXISTS 在 evidence 循环里，隐含这个约束）
-   *   ② 查「我杀了这些人的场次」，只保留①里该嫌疑人也有 evidence 的
-   *   ③ 合并去重
-   *
-   * 实测：旧 raw 118ms / 747 场 → 本实现 32ms / 747 场（一致且快 3.7×）
-   */
-  private async countSniperMatches(targetId: number): Promise<number> {
-    const target = await this.prisma.client.sniperTarget.findUnique({
-      where: { id: targetId },
-      select: { userId: true },
-    });
-    if (!target) return 0;
-
-    const suspects = await this.prisma.client.sniperSuspect.findMany({
-      where: { targetId, level: { in: ['alarm', 'watch'] } },
-      select: {
-        suspectUserId: true,
-        evidence: { select: { matchId: true, kill: true } },
-      },
-    });
-
-    // suspectUserId → 他在这场有 evidence 的 matchId 集合
-    const evBySuspect = new Map<string, Set<string>>();
-    const hit = new Set<string>(); // 结果：满足条件的 matchId
-    for (const s of suspects) {
-      const set = new Set<string>();
-      for (const e of s.evidence) {
-        set.add(e.matchId);
-        if (e.kill) hit.add(e.matchId); // 他杀了 target
-      }
-      evBySuspect.set(s.suspectUserId, set);
-    }
-
-    const uids = [...evBySuspect.keys()];
-    if (!uids.length) return hit.size;
-
-    // 我杀了这些人的场次；但只算「该嫌疑人在这场也有 evidence」的
-    // ——原 SQL 的 EXISTS 写在 evidence 的循环里，隐含这个约束
-    const myKills = await this.prisma.client.killEvent.findMany({
-      where: { killerId: target.userId, victimId: { in: uids } },
-      select: { matchId: true, victimId: true },
-    });
-    for (const k of myKills) {
-      if (evBySuspect.get(k.victimId)?.has(k.matchId)) hit.add(k.matchId);
-    }
-
-    return hit.size;
-  }
-
-  /**
    * 某一天（请求时区下的那一天）的闭区间 [起, 止]。
    *
    * 下游 `findByUserIdAndDateRange` / KillEvent 查询用的是 `gte` + `lte`，
@@ -885,14 +820,12 @@ export class DeathNoteService {
   private async computeLifetimeTotals(
     userId: string,
     allDates: string[],
-    targetId?: number | null,
   ): Promise<{
     totalKills: number;
     totalDeaths: number;
     totalMatches: number;
     totalWins: number;
     totalAIKills: number;
-    sniperMatchCount: number;
   }> {
     if (allDates.length === 0) {
       return {
@@ -901,7 +834,6 @@ export class DeathNoteService {
         totalMatches: 0,
         totalWins: 0,
         totalAIKills: 0,
-        sniperMatchCount: 0,
       };
     }
     // 按**请求时区**切天（与分组名同口径）；allDates 上面已判非空
@@ -922,7 +854,7 @@ export class DeathNoteService {
     // 吃鸡 / AI 击杀 / 被狙击局数也一并按全量算。
     // KPI 面板是并排展示的，三项累计三项当天会让人以为数据错了
     // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
-    const [winRow, aiRow, sniperRow] = await Promise.all([
+    const [winRow, aiRow] = await Promise.all([
       this.prisma.client.userMatch.count({ where: { userId, won: true } }),
       // AI 击杀数。原来是 `lower(victimId) LIKE 'ai%'`。
       //
@@ -934,7 +866,6 @@ export class DeathNoteService {
       this.prisma.client.killEvent.count({
         where: { killerId: userId, victimId: { startsWith: 'ai' } },
       }),
-      targetId ? this.countSniperMatches(targetId) : Promise.resolve(0),
     ]);
 
     return {
@@ -945,7 +876,6 @@ export class DeathNoteService {
       totalWins: Number(winRow ?? 0),
       // aiRow 现在是 count() 返回的 number（原来是 raw 的 [{ n }]）
       totalAIKills: Number(aiRow ?? 0),
-      sniperMatchCount: Number(sniperRow ?? 0),
     };
   }
 

@@ -5,6 +5,7 @@ import { TimeUtil } from '../common/time.util';
 import { Prisma } from '@prisma/client';
 import { UserMatchInfo } from '../death-note/generation/types';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
+import { SnipingQueryService } from '../sniping/sniping-query.service';
 
 @Injectable()
 export class UserMatchService {
@@ -14,6 +15,13 @@ export class UserMatchService {
     // 「每场跑了哪些分析」的 stage 列表来自这里 —— 不是写死的两个。
     // 加一个 analyzer，这个接口的返回结构会自动多一项。
     private readonly analysisRunner: AnalysisRunnerService,
+    /**
+     * 狙击分析的**查询口**。
+     *
+     * 玩家详情的「证据 46 · 重点 3」来自 `sniper_match_evidence`，
+     * 但那是狙击分析的数据表 —— 这里调它的方法，不直接查表。
+     */
+    private readonly snipingQuery: SnipingQueryService,
   ) {}
 
   /**
@@ -321,14 +329,13 @@ export class UserMatchService {
     return ums.map((u) => u.matchId).filter((id) => !exists.has(id));
   }
 
-  /** 某 target 有狙击证据的 matchId 列表（用于 `filter=no-sniping`） */
-  private async findMatchIdsWithEvidence(targetId: number): Promise<string[]> {
-    const rows = await this.prisma.client.sniperMatchEvidence.findMany({
-      where: { targetId },
-      select: { matchId: true },
-      distinct: ['matchId'],
-    });
-    return rows.map((r) => r.matchId);
+  /**
+   * 某 target 有狙击证据的 matchId 列表（用于 `filter=no-sniping`）。
+   *
+   * 转调狙击分析的查询口 —— 它的数据表不在这里读。
+   */
+  private findMatchIdsWithEvidence(targetId: number): Promise<string[]> {
+    return this.snipingQuery.matchIdsWithEvidence(targetId);
   }
 
   /**
@@ -506,34 +513,20 @@ export class UserMatchService {
     // 每场的狙击证据聚合（4 个条件计数 + JOIN suspects 取 level）。
     // 条件聚合 + JOIN 都无法用 Prisma 表达，改成拉行后在 JS 里累计。
     // 数据量：当前页最多 limit(30) 场 × 每场几十行。
-    const evBy = new Map<
-      string,
-      { n: number; follow: number; drop: number; kill: number; alarm: number }
-    >();
-    if (targetId && ids.length) {
-      const evRows = await this.prisma.client.sniperMatchEvidence.findMany({
-        where: { targetId, matchId: { in: ids } },
-        select: {
-          matchId: true,
-          top1: true,
-          dropOverlap: true,
-          kill: true,
-          suspect: { select: { level: true } },
-        },
-      });
-      for (const e of evRows) {
-        let a = evBy.get(e.matchId);
-        if (!a) {
-          a = { n: 0, follow: 0, drop: 0, kill: 0, alarm: 0 };
-          evBy.set(e.matchId, a);
-        }
-        a.n += 1;
-        if (e.top1) a.follow += 1;
-        if (e.dropOverlap) a.drop += 1;
-        if (e.kill) a.kill += 1;
-        if (e.suspect?.level === 'alarm') a.alarm += 1;
-      }
-    }
+    // 每场的狙击证据摘要 —— 转调狙击分析的查询口（不读它的表）
+    const evBy =
+      targetId && ids.length
+        ? await this.snipingQuery.evidenceStatsByMatch(targetId, ids)
+        : new Map<
+            string,
+            {
+              n: number;
+              follow: number;
+              drop: number;
+              kill: number;
+              alarm: number;
+            }
+          >();
 
     const rows = pageRows.map((r) => {
       const k = killBy.get(r.matchId) || { k: 0, d: 0 };

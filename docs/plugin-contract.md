@@ -63,69 +63,104 @@
 
 ## 三、数据访问规范
 
-### 3.1 三类数据
+### 3.1 三类表
 
 ```
-① 公共表      Match / user_matches / users / death_note_generations
-              —— 任何插件可读，不用声明
+① 公共表        任何代码可读，不用声明
+                 Match / user_matches / users / death_note_generations
+                 kill_events
 
-② 自己的表    声明在 tables 里，自己读写
+② 插件私有表    只有插件自己读写
+                 sniper_*（sniping）
 
-③ 别人的表    要读就声明在 reads 里，而且只能在「展示层」读
+③ 框架管理读    pipeline / 定时任务 / 管理端读插件表来驱动和观测
+                 ← 特例，见 3.4
 ```
 
-**判断标准**：这张表是「业务事实」还是「某个分析的结果」？
+### 3.2 硬规则：不读别人的私有表
 
-```
-Match / user_matches / users   业务事实        公共
-kill_events                    遥测的持久化形式  ← 灰色，见 3.3
-sniper_*                       狙击分析的结论   自己的
-```
-
-### 3.2 分层约束
-
-| 层 | 允许读 | 为什么 |
-|---|---|---|
-| **分析层**（`analyze*` 调用链） | 自己的 `tables` + 公共表 + `deps` | 保证「同样的输入 → 同样的结论」，不受其他插件状态影响 |
-| **展示层**（查询服务） | 上面 + `reads` 里声明的 | 页面要拼跨插件的数据（「用什么武器杀的」只有 kill_events 有） |
-
-**分析层里读别人的表是错的**——应该通过 `deps` 拿。举例：
+**插件 A 需要插件 B 的数据 → 调 B 暴露的查询方法，不直接查 B 的表。**
 
 ```ts
-// ✗ 错：分析时直接查别人的表
-const kills = await this.prisma.client.killEvent.findMany({ where: { matchId } })
+// ✗ 违规：玩家详情直接查狙击分析的表
+const rows = await this.prisma.client.sniperMatchEvidence.findMany({
+  where: { targetId, matchId: { in: ids } },
+})
 
-// ✅ 对：从上游拿
-readonly requires = ['kills']
-const { killCount } = ctx.deps.kills
+// ✓ 正确：调它暴露的查询口
+const evBy = await this.snipingQuery.evidenceStatsByMatch(targetId, ids)
 ```
 
-### 3.3 `kill_events` 是灰色地带
+**为什么**：表结构会变（加字段、拆表、换存储），方法签名不会。
+依赖也变显式了 —— 看 import 就知道谁依赖谁。
 
-它名义上是 `kills` 插件的产出（`tables: ['KillEvent']`），但本质是**遥测的持久化形式**——比 `sniper_*` 更接近业务数据。
+### 3.3 每个插件该暴露什么
 
-正因为如此：
-
-- `sniping` 的展示层读它 3 次（击杀距离 / 武器 / 反杀统计）——**目前没声明，靠约定**
-- 关掉 `kills` 后表还在，但**不再更新** → 展示层拿到旧数据
-
-**待办**：要么把它提升为「公共表」（框架负责写，插件只读），要么在 `reads` 里显式声明。
-
-### 3.4 空表规范（还没实现）
+**凡是「别的模块可能要的数据」，都要有查询方法。**
 
 ```ts
-readonly tables = ['sniper_*']       // 已有：我写哪些
-readonly reads?: string[]            // 待加：我读哪些别人的
+// src/sniping/sniping-query.service.ts —— 狙击分析的对外口径
+
+/** 有证据的 matchId 列表（比赛列表的 `filter=no-sniping`） */
+async matchIdsWithEvidence(targetId: number): Promise<string[]>
+
+/** 每场证据摘要（玩家详情「证据 46 · 重点 3」） */
+async evidenceStatsByMatch(targetId, matchIds): Promise<Map<...>>
 ```
 
-有了 `reads` 之后可以做两件事：
+```ts
+// src/match/kill-event-query.service.ts —— 击杀事件的对外口径
 
-1. 插件页显示「读 / 写」，关插件前知道影响面
-2. **静态检查脚本**：扫 `prisma.client.<model>`，对照声明，不一致就报错
+myKillDeathByMatch(userId, matchIds)        按场统计「我杀几次/死几次」
+killersOfVictimInMatch(matchId, victimId)   某场「谁杀了我（武器/距离/爆头）」
+topKillersOf(victimId)                      「谁杀我最多」
+killsByKillerAgainst(killerId, victimIds)   我杀了这些人各几次
+```
 
-**运行时隔离**（`ctx.db` 只暴露白名单）暂时不做——2 个插件、1 个作者，不值得。
+**这几个方法只返回「结论」，不含判定逻辑**。谁是嫌疑人、什么档位 —— 那是插件自己的领域，不出这个门。
 
----
+### 3.4 为什么 `kill_events` 是公共表
+
+它是**遥测的持久化形式**，不是某个分析的结论：
+
+```
+写入   只经 kills 插件（保证格式一致、去重规则统一）
+读取   死亡笔记 39 处 / 玩家详情 5 处 / 狙击分析 4 处
+```
+
+如果要求「只能通过查询接口」，得给 kills 加 40 个方法 —— 而那些查询是各页面的
+read-model SQL，本来就该在各自的地方写。
+
+**所以定成**：读不限，写只经一个入口。
+
+（狙击分析那 4 处已经收进 `KillEventQueryService` —— 但那不是为了隔离，
+是因为「谁杀我最多」这种查询将来别的插件也会要，收起来能复用。）
+
+### 3.5 框架读插件表：一个必须存在的特例
+
+`pipeline.service.ts` 读了 19 处 `sniper_*`：
+
+```
+决定跑哪些 target          sniper_targets
+快筛（这场分析过没）        sniper_ingested
+统计（表里有多少行）        sniper_suspect / evidence / transition
+rebuild 前后对比           evidence 计数
+```
+
+**这些是「框架要驱动和观测插件」，不是「插件互读」。** 框架不知道插件的内部逻辑，
+但必须知道「跑了没」「跑了多少」—— 只能读表。
+
+**边界**：框架读插件表**只用于驱动/观测**，不做业务判定。一旦出现
+「if (sniper_suspects.level === 'alarm') 就怎样」，那就是业务逻辑漏到框架里了。
+
+### 3.6 新增插件时的自检
+
+```
+□ 我的表名有前缀吗？（sniper_* 这样）
+□ 别人可能要我哪些数据？开查询方法了吗？
+□ 我读别人的表了吗？→ 有就改成调它的 query service
+□ 我读的公共表（Match / user_matches / kill_events）用对了吗？
+```
 
 ## 四、边界：谁都不能越
 
@@ -159,8 +194,9 @@ readonly reads?: string[]            // 待加：我读哪些别人的
 | `tables` / `purge()` / `core` | ✅ |
 | `clientTab` + 前端 registry | ✅ |
 | 定时任务 `stage_run` + `recentDays` | ✅ |
-| `reads` 声明 | ❌ 字段未加 |
-| 静态检查脚本 | ❌ 未做 |
+| 插件私有表隔离 | ✅ 玩家详情 / 死亡笔记已改成调 query service |
+| 查询能力暴露 | ✅ `KillEventQueryService` / `SnipingQueryService` |
+| 静态检查脚本 | ❌ 未做（靠 review） |
 | 玩家详情列的通用渲染 | ⚠️ 硬编码（`buildAnalysis` 里 `if (name === 'kills')`） |
 | `kill_events` 的归属定性 | ⚠️ 灰色，待定 |
 | 运行时数据隔离 | ❌ 有意不做 |
@@ -175,7 +211,8 @@ readonly reads?: string[]            // 待加：我读哪些别人的
 □ 幂等实现了吗？（重跑一次看数据翻不翻倍）
 □ tables 只列了自己写的吗？
 □ requires 和「实际读的 deps」一致吗？
-□ analyze* 里有没有查别人的表？
+□ 有没有直接读别人的私有表（`xxx_*`）？→ 改成调它的 query service
+□ 我的数据被谁用？→ 该开查询方法吗？
 □ summary 显式声明了吗？（尤其纯统计类要写 none）
 □ 有 clientTab 的话，前端 registry 加了没？
 □ costPerMatch 填的是实测值吗？

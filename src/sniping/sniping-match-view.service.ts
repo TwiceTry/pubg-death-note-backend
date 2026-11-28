@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { KillEventQueryService } from '../match/kill-event-query.service';
 import { TimeUtil } from '../common/time.util';
 import { estimateSize } from '../common/cache.utils';
 
@@ -63,6 +64,13 @@ export class SnipingMatchViewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly time: TimeUtil,
+    /**
+     * 击杀事件的查询口。
+     *
+     * 展示层要「谁用什么武器在多远杀了我」这类数据 —— 那在 `kill_events` 里，
+     * 但那是 kills 插件的表，不该直接查。调这里的方法拿结论。
+     */
+    private readonly killsQuery: KillEventQueryService,
   ) {}
 
   /**
@@ -402,29 +410,8 @@ export class SnipingMatchViewService {
     // 原来是 `SUM(CASE WHEN killerId=? THEN 1 ELSE 0 END)` 两个条件聚合。
     // Prisma 没有条件聚合，改成两次 groupBy（各带一个 where 条件）后合并。
     // 实测这类拆分慢约 3 倍但绝对值只差几毫秒（1.03ms → 3.29ms，20 场）。
-    const killBy = new Map<string, { k: number; d: number }>();
-    if (ids.length) {
-      const [killGroups, deathGroups] = await Promise.all([
-        this.prisma.client.killEvent.groupBy({
-          by: ['matchId'],
-          where: { matchId: { in: ids }, killerId: me },
-          _count: { _all: true },
-        }),
-        this.prisma.client.killEvent.groupBy({
-          by: ['matchId'],
-          where: { matchId: { in: ids }, victimId: me },
-          _count: { _all: true },
-        }),
-      ]);
-      for (const g of killGroups) {
-        killBy.set(g.matchId, { k: g._count._all, d: 0 });
-      }
-      for (const g of deathGroups) {
-        const cur = killBy.get(g.matchId);
-        if (cur) cur.d = g._count._all;
-        else killBy.set(g.matchId, { k: 0, d: g._count._all });
-      }
-    }
+    // 击杀表是 kills 插件的，这里调它暴露的查询拿「每场我杀几次/死几次」
+    const killBy = await this.killsQuery.myKillDeathByMatch(me, ids);
 
     const toDate = (v: any): Date | null => {
       if (v === null || v === undefined) return null;
@@ -444,8 +431,8 @@ export class SnipingMatchViewService {
           ? null
           : Number(r.ranking),
       won: !!Number(r.won || 0),
-      myKills: killBy.get(r.matchId)?.k ?? 0,
-      myDeaths: killBy.get(r.matchId)?.d ?? 0,
+      myKills: killBy.get(r.matchId)?.kills ?? 0,
+      myDeaths: killBy.get(r.matchId)?.deaths ?? 0,
       total: Number(r.total || 0),
       signals: Number(r.signals || 0),
       top1Count: Number(r.top1 || 0),
@@ -506,32 +493,10 @@ export class SnipingMatchViewService {
       where: { id: targetId },
       select: { userId: true },
     });
-    const kills = target
-      ? await this.prisma.killEvent.findMany({
-          where: { matchId, victimId: target.userId },
-          select: {
-            killerId: true,
-            weaponId: true,
-            distance: true,
-            isHeadshot: true,
-          },
-        })
-      : [];
-    const killBy = new Map<
-      string,
-      { weapon: string; distM: number; headshot: boolean }
-    >();
-    for (const k of kills) {
-      if (!k.killerId) continue;
-      killBy.set(k.killerId, {
-        // 原样返回 weaponId，翻译交给前端（前端的 i18n store 有完整字典）。
-        // 这里不做任何裁剪：replace(/^Weap/).replace(/_C$/) 会把
-        // BP_ZU_WeapM249_C 切成 BP_ZU_WeapM249，反而更难对账。
-        weapon: k.weaponId || '',
-        distM: Math.round((k.distance || 0) / 100),
-        headshot: !!k.isHeadshot,
-      });
-    }
+    // 击杀距离/武器在 kill_events 里（证据表没存）—— 调 kills 的查询口拿
+    const killBy = target
+      ? await this.killsQuery.killersOfVictimInMatch(matchId, target.userId)
+      : new Map<string, { weapon: string; distM: number; headshot: boolean }>();
 
     const suspects = rows
       .map((r) => ({
@@ -829,26 +794,8 @@ export class SnipingMatchViewService {
     // 之前是手写 SQL，理由是「groupBy 慢 1.9 倍」（19.26ms → 36.61ms）。
     // 但实测两者结果**完全一致**（2845 组，0 差异），而一致性比这 17ms 重要
     // —— 现在这条查询只在榜单刷新时跑一次。
-    const rows = await this.prisma.client.killEvent.groupBy({
-      by: ['killerId'],
-      where: { victimId: targetUserId, killerId: { not: null } },
-      _max: { killerName: true, timestamp: true },
-      _count: { _all: true },
-    });
-
-    const out = new Map<
-      string,
-      { name: string; kills: number; lastAt: Date | null }
-    >();
-    for (const r of rows) {
-      if (!r.killerId) continue;
-      out.set(r.killerId, {
-        name: r._max.killerName || '',
-        kills: r._count._all,
-        lastAt: r._max.timestamp ?? null,
-      });
-    }
-    return out;
+    // 「谁杀我最多」—— 调 kills 的查询口，不直接读它的表
+    return this.killsQuery.topKillersOf(targetUserId);
   }
 
   /**
