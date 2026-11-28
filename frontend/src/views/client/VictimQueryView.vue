@@ -47,14 +47,13 @@
           <template v-else>
             <div
               v-for="(r, i) in suggestions"
-              :key="r.suspectUserId"
+              :key="r.userId"
               class="sg-item"
               :class="{ active: i === cursor }"
               @mouseenter="cursor = i"
               @mousedown.prevent="pickSuggestion(r)"
             >
-              <span class="sg-name" :class="r.level">{{ r.nickname }}</span>
-              <span class="sg-dot" :class="r.level"></span>
+              <span class="sg-name">{{ r.nickname }}</span>
             </div>
           </template>
         </div>
@@ -63,9 +62,6 @@
     <div class="victim-buttons">
       <AppButton variant="primary" :loading="loading" @click="queryVictim"
         >查询互动记录</AppButton
-      >
-      <AppButton variant="secondary" @click="goSnipingBoard"
-        >TA 如何盯我 →</AppButton
       >
     </div>
 
@@ -150,16 +146,14 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { useRouter } from 'vue-router';
 import { useDeathNoteStore } from '@/stores/death-note';
 import AppButton from '@/components/ui/AppButton.vue';
 import { useToast } from '@/composables/useToast';
 import { fetchVictimHistory, fetchKilledBy } from '@/api/death-note';
-import { fetchSnipingFind, type SnipingFindRow } from '@/api/sniping';
+import { fetchOpponents, type OpponentRow } from '@/api/death-note';
 import type { VsKillSummary, VictimResult } from '@/api/types';
 import KillItem from '@/components/KillItem.vue';
 
-const router = useRouter();
 const store = useDeathNoteStore();
 const toast = useToast();
 
@@ -174,14 +168,8 @@ const error = ref('');
 const victimResult = ref<VictimResult | null>(null);
 
 // 查询 name 与 target 的相互击杀汇总
-/**
- * 查看「输入的这个对手」对我的狙击分析。
- *
- * 先按昵称在他的嫌疑人库里找人，命中就直接进单人详情——
- * 那边展示的是"他在这段时间里怎么盯我"，正是这里想看的。
- */
 // ---------------- 防抖候选 ----------------
-const suggestions = ref<SnipingFindRow[]>([]);
+const suggestions = ref<OpponentRow[]>([]);
 const suggesting = ref(false);
 const showSuggest = ref(false);
 /** 键盘上下键当前选中项 */
@@ -208,7 +196,8 @@ watch(targetNickname, (v) => {
     showSuggest.value = true;
     cursor.value = -1;
     try {
-      const res = await fetchSnipingFind(store.pageNickname, q);
+      // 「和我交过手的人」—— 来自 kill_events，不依赖狙击分析插件
+      const res = await fetchOpponents(store.pageNickname, q);
       suggestions.value = res.items || [];
     } catch {
       suggestions.value = [];
@@ -233,7 +222,7 @@ function moveCursor(delta: number) {
 }
 
 /** 点候选：只把昵称填进输入框，不做其他动作 */
-function pickSuggestion(r: SnipingFindRow) {
+function pickSuggestion(r: OpponentRow) {
   targetNickname.value = r.nickname;
   showSuggest.value = false;
   cursor.value = -1;
@@ -264,41 +253,6 @@ onUnmounted(() => {
   document.removeEventListener('mousedown', onDocClick);
   if (debounceTimer) clearTimeout(debounceTimer);
 });
-
-async function goSnipingBoard() {
-  if (!store.pageNickname) {
-    toast.error('请先查询死亡笔记');
-    return;
-  }
-  const q = store.victimTarget.trim();
-  if (!q) {
-    toast.error('请先填写另一位玩家昵称');
-    return;
-  }
-  try {
-    const res = await fetchSnipingFind(store.pageNickname, q);
-    const rows = res.items || [];
-    if (!rows.length) {
-      toast.error(`没有找到「${q}」与你的同场记录`);
-      return;
-    }
-    // 匹配优先级：当前昵称精确 → 曾用名精确 → 可疑度最高
-    const lower = q.toLowerCase();
-    const hit =
-      rows.find((r) => r.nickname.toLowerCase() === lower) ||
-      rows.find((r) => r.matchedFormerName?.toLowerCase() === lower) ||
-      rows[0];
-    if (hit.matchedFormerName) {
-      toast.success(`${hit.matchedFormerName} 已改名为 ${hit.nickname}`);
-    }
-    router.push({
-      name: 'sniping-suspect',
-      params: { nickname: store.pageNickname, suspect: hit.suspectUserId },
-    });
-  } catch {
-    toast.error('查询失败，请稍后再试');
-  }
-}
 
 async function queryVs(target: string): Promise<VsKillSummary> {
   const [data1, data2] = await Promise.all([

@@ -134,6 +134,36 @@ export class DeathNoteController {
   }
 
   /**
+   * 找「和我交过手的人」（对手查询页的输入联想）。
+   * GET /api/v1/death-note/nickname/:nickname/opponents?q=xxx
+   *
+   * 不依赖任何插件 —— 数据来自 `kill_events`（我杀的 + 杀我的）。
+   */
+  @Get('nickname/:nickname/opponents')
+  async findOpponents(
+    @Param('nickname') nickname: string,
+    @Query('q') q?: string,
+  ) {
+    try {
+      validateNickname(nickname);
+      const items = await this.deathNoteService.findOpponents(
+        nickname,
+        q ?? '',
+      );
+      return this.successResponse({ items });
+    } catch (error) {
+      this.logger.error(`Error finding opponents for ${nickname}:`, error);
+      throw new HttpException(
+        {
+          success: false,
+          message: '查询对手失败',
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
    * 获取有数据的日期列表（轻量级，用于日历绿点显示）
    * GET /api/v1/death-note/nickname/:nickname/available-dates
    */

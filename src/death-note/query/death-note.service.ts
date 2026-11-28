@@ -315,6 +315,68 @@ export class DeathNoteService {
   }
 
   /**
+   * 找「和我交过手的人」（昵称模糊匹配 q）。
+   *
+   * ## 数据源：`kill_events`，不依赖任何插件
+   *
+   * 我杀过的人 + 杀过我的人 —— 这两个方向合起来就是「交手记录」。
+   * `KillEvent` 自带 `killerName` / `victimName`，不用 JOIN `users`。
+   *
+   * **为什么不用 `sniper_suspects`**：那是狙击分析的产物（带 level / llr 档位），
+   * 关掉插件就没了。而「我和谁交过手」是基础事实，应该由基础数据回答。
+   *
+   * ## 和 sniper 版的语义差异
+   *
+   * sniper 版返回「所有接触过的人」（含只是靠近过、没交火的）；
+   * 这里只返回「有击杀关系的人」——对「对手查询」够用，
+   * 因为那个页面的核心就是对比击杀/被杀次数。
+   */
+  async findOpponents(
+    nickname: string,
+    q: string,
+  ): Promise<Array<{ userId: string; nickname: string }>> {
+    const qq = (q || '').trim();
+    if (!qq) return [];
+
+    const user = await this.pubgUserService.findUserByNickname(nickname);
+    if (!user) return [];
+    const me = user.pubgId;
+
+    const [killed, killedBy] = await Promise.all([
+      // 我杀的
+      this.prisma.client.killEvent.findMany({
+        where: { killerId: me, victimName: { contains: qq } },
+        select: { victimId: true, victimName: true },
+        distinct: ['victimId'],
+        take: 10,
+      }),
+      // 杀我的
+      this.prisma.client.killEvent.findMany({
+        where: {
+          victimId: me,
+          killerId: { not: null },
+          killerName: { contains: qq },
+        },
+        select: { killerId: true, killerName: true },
+        distinct: ['killerId'],
+        take: 10,
+      }),
+    ]);
+
+    const out = new Map<string, string>();
+    for (const r of killed) {
+      if (r.victimId) out.set(r.victimId, r.victimName);
+    }
+    for (const r of killedBy) {
+      if (r.killerId && r.killerName) out.set(r.killerId, r.killerName);
+    }
+
+    return [...out]
+      .slice(0, 10)
+      .map(([userId, nickname]) => ({ userId, nickname }));
+  }
+
+  /**
    * 按日期查询死亡笔记数据
    *
    * 功能说明：
