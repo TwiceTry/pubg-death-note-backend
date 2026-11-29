@@ -315,4 +315,28 @@ const isArcade = computed(() => isArcadeMode(props.match.gameMode));
   font-size: var(--fs-caption);
   color: var(--c-text-3);
 }
+/* 击杀 / 被击杀 的小标题。
+   ⚠️ 这两条原来写在 KillItem.vue 里，但元素在**这个**组件里 ——
+   scoped 的 [data-v-xxx] 对不上，规则一条都没生效：
+   标题变成 16px 默认白字、没有绿/红底、也没有上下间距。 */
+.kill-section-title,
+.death-section-title {
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 10px 0 6px 0;
+  padding: 4px 8px;
+  border-radius: 2px;
+}
+
+.kill-section-title {
+  color: var(--c-ok);
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.death-section-title {
+  color: var(--c-negative);
+  background: rgba(255, 71, 87, 0.1);
+}
 </style>

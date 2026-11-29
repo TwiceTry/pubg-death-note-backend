@@ -85,27 +85,6 @@ const isAI = computed(() => isAIPlayer(relevantId.value));
   background: var(--c-alarm);
 }
 
-.kill-section-title,
-.death-section-title {
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin: 10px 0 6px 0;
-  padding: 4px 8px;
-  border-radius: 2px;
-}
-
-.kill-section-title {
-  color: var(--c-ok);
-  background: rgba(46, 213, 115, 0.1);
-}
-
-.death-section-title {
-  color: var(--c-negative);
-  background: rgba(255, 71, 87, 0.1);
-}
-
 .kill-left {
   display: flex;
   align-items: center;
