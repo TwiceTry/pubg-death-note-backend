@@ -23,7 +23,7 @@ import { PrismaService } from '../prisma/prisma.service';
  * 好处不是性能，是**只改一处**：击杀表加字段、换存储方式、拆分逻辑，
  * 只要这几个方法签名不变，调用方一行都不用动。
  *
- * ## 为什么放在 `KillEventWriterModule`
+ * ## 为什么放在 `KillEventModule`
  *
  * 那个模块的注释写了原因：它不含业务依赖，`AnalysisModule` 和
  * `MatchModule` 都只依赖它。`SnipingModule` 现在也依赖它 —— 如果走

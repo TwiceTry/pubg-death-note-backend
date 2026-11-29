@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from '../sniping/sniping.module';
-import { KillEventWriterModule } from '../match/kill-event-writer.module';
+import { KillEventModule } from '../match/kill-event.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
 import { StagePrefService } from './stage-pref.service';
 import { PluginsController } from './plugins.controller';
@@ -28,7 +28,7 @@ import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
   imports: [
     PrismaModule,
     SnipingModule,
-    KillEventWriterModule,
+    KillEventModule,
     DiscoveryModule,
   ],
   // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）

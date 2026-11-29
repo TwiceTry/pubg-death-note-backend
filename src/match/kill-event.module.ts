@@ -20,7 +20,7 @@ import { KillEventWriterService } from './kill-event-writer.service';
  * 单独抽一个不含任何业务依赖的模块，两边都只依赖它：
  *
  * ```
- *            KillEventWriterModule
+ *            KillEventModule
  *              ↑              ↑
  *      AnalysisModule    MatchModule
  * ```
@@ -29,4 +29,4 @@ import { KillEventWriterService } from './kill-event-writer.service';
   providers: [KillEventWriterService, KillEventQueryService],
   exports: [KillEventWriterService, KillEventQueryService],
 })
-export class KillEventWriterModule {}
+export class KillEventModule {}
