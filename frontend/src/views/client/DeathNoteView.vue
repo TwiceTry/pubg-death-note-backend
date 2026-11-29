@@ -1,7 +1,12 @@
 <template>
   <div class="panel active" id="panel-deathnote">
-    <!-- 日期：默认周视图，点击标题可展开整月，点外部自动收回 -->
-    <div class="cal-wrap" v-if="store.pageNickname">
+    <!-- 日期：快捷区间 + 日历（和狙击分析页同一个组件） -->
+    <AppDateBar
+      v-if="store.pageNickname"
+      :from="barRange.from"
+      :to="barRange.to"
+      @pick="onPickQuickRange"
+    >
       <DeathNoteCalendar
         scope="deathnote"
         :available-dates="store.availableDates"
@@ -11,7 +16,7 @@
         @select-date="onSelectDate"
         @select-range="onSelectRange"
       />
-    </div>
+    </AppDateBar>
 
     <!-- 结果区域 -->
     <div class="result" :class="{ show: true }">
@@ -80,6 +85,7 @@ import { useFormat } from '@/composables/useFormat';
 import StatsPanel from '@/components/StatsPanel.vue';
 import DayCard from '@/components/DayCard.vue';
 import DeathNoteCalendar from './DeathNoteCalendar.vue';
+import AppDateBar from '@/components/ui/AppDateBar.vue';
 
 const props = defineProps<{ nickname?: string }>();
 
@@ -90,6 +96,19 @@ const route = useRoute();
 // 死亡笔记页**不再注入狙击数据** —— 狙击分析是可关闭的独立插件，
 // 基础页面不依赖它。KillItem / MatchCard 的 inject 拿不到值，
 // 它们内部都有 `?.` / 默认值兜底，自然不渲染标红和徽章。
+
+/**
+ * 日期条要显示的区间。
+ *
+ * 单日选择（点日历某一天）也要算 —— 否则条上会写「全部历史」，
+ * 而下面明明只显示那一天的场次。狙击页的 `currentRange` 是同一个逻辑。
+ */
+const barRange = computed<{ from: string | null; to: string | null }>(() => {
+  const { start, end } = calendarStore.selectedRange;
+  if (start && end) return { from: start, to: end };
+  const d = calendarStore.selectedDate;
+  return { from: d, to: d };
+});
 
 const currentDateRange = computed(() => {
   const { start, end } = calendarStore.selectedRange;
@@ -115,6 +134,19 @@ async function onSelectRange(start: string, end: string) {
   if (!store.pageNickname) return;
   calendarStore.setRange(start, end);
   await store.queryByDateRange(store.pageNickname, start, end);
+}
+
+/** 快捷区间：「全部」回到全量列表，其余当区间查 */
+async function onPickQuickRange(
+  range: { start: string; end: string } | null,
+): Promise<void> {
+  if (!store.pageNickname) return;
+  if (!range) {
+    calendarStore.clearSelection();
+    await store.queryDeathNote(store.pageNickname, 1, 30);
+    return;
+  }
+  await onSelectRange(range.start, range.end);
 }
 
 // 如果路由带了昵称（分享链接），自动加载
@@ -164,25 +196,6 @@ watch(
 </script>
 
 <style scoped>
-.cal-wrap {
-  margin-top: 12px;
-  padding: 10px 12px 6px;
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-line-1);
-  border-radius: var(--r-md);
-}
-.cal-wrap :deep(.calendar-section) {
-  margin-top: 0;
-  padding: 0;
-  background: transparent;
-  border: none;
-}
-.cal-cur {
-  font-size: var(--fs-sm);
-  color: var(--c-link);
-}
-/* 日历组件自带外边距，嵌进来后压平 */
-
 .so-title {
   font-size: var(--fs-body-sm);
   color: var(--c-text-1);

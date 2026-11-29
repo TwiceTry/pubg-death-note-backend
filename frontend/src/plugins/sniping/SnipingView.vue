@@ -58,21 +58,13 @@
         </template>
       </AppPageHead>
 
-      <!-- 日期筛选：复用死亡笔记的日历（同一份 calendarStore，两个页面状态互通） -->
-      <div class="date-panel">
-        <div class="dp-row">
-          <span class="dp-title">日期</span>
-          <AppButton
-            v-for="q in quickRanges"
-            :key="q.label"
-            variant="chip"
-            :active="q.active()"
-            @click="q.pick()"
-          >
-            {{ q.label }}
-          </AppButton>
-          <span class="dp-cur">{{ currentLabel }}</span>
-          <span class="spacer"></span>
+      <!-- 日期筛选：和死亡笔记页同一个组件（各用各的 store 实例） -->
+      <AppDateBar
+        :from="currentRange.from"
+        :to="currentRange.to"
+        @pick="onPickQuickRange"
+      >
+        <template #end>
           <!-- 排行榜的入口：和死亡笔记的「看和谁交过手」同一套（主次关系用入口表达） -->
           <router-link
             v-if="viewMode === 'match'"
@@ -84,26 +76,24 @@
           >
             看谁在盯着你 →
           </router-link>
-        </div>
+        </template>
 
-        <div class="dp-cal">
-          <!--
-            和死亡笔记用同一个组件（视觉一模一样），两处差异：
-            1. `heat-by="ratio"` —— 背景深浅表示「当天被狙击的程度」
-            2. `win-dates` 也传上 —— 吃鸡日标记两边一致
-          -->
-          <DeathNoteCalendar
-            :available-dates="dnStore.availableDates"
-            :win-dates="dnStore.winDates"
-            :daily-ratios="dnStore.dailyRatios"
-            :daily-totals="dnStore.dailyTotals"
-            heat-by="ratio"
-            scope="sniping"
-            @select-date="onPickDate"
-            @select-range="onPickRange"
-          />
-        </div>
-      </div>
+        <!--
+          和死亡笔记用同一个组件（视觉一模一样），两处差异：
+          1. `heat-by="ratio"` —— 背景深浅表示「当天被狙击的程度」
+          2. `win-dates` 也传上 —— 吃鸡日标记两边一致
+        -->
+        <DeathNoteCalendar
+          :available-dates="dnStore.availableDates"
+          :win-dates="dnStore.winDates"
+          :daily-ratios="dnStore.dailyRatios"
+          :daily-totals="dnStore.dailyTotals"
+          heat-by="ratio"
+          scope="sniping"
+          @select-date="onPickDate"
+          @select-range="onPickRange"
+        />
+      </AppDateBar>
 
       <template v-if="viewMode === 'person'">
         <!-- 筛选 -->
@@ -139,7 +129,9 @@
         <div v-else-if="!rows.length" class="hint">
           <template v-if="currentRange.from">
             {{ currentLabel }} 这个等级没有人。<br />
-            <span class="hint-link" @click="pickAll">查看全部历史</span>
+            <span class="hint-link" @click="onPickQuickRange(null)"
+              >查看全部历史</span
+            >
           </template>
           <template v-else>这个等级暂时没有人。</template>
         </div>
@@ -262,6 +254,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { useSnipingCalendarStore } from '@/stores/calendar';
 import { useDeathNoteStore } from '@/stores/death-note';
 import DeathNoteCalendar from '@/views/client/DeathNoteCalendar.vue';
+import AppDateBar from '@/components/ui/AppDateBar.vue';
 import MatchAnalysis from './components/MatchAnalysis.vue';
 import {
   fetchSnipingStatus,
@@ -270,7 +263,6 @@ import {
   type SnipingSuspect,
 } from '@/api/sniping';
 import LevelTag from './components/LevelTag.vue';
-import AppButton from '@/components/ui/AppButton.vue';
 import AppPageHead from '@/components/ui/AppPageHead.vue';
 import AppSegmented from '@/components/ui/AppSegmented.vue';
 import {
@@ -312,33 +304,6 @@ function tabCount(key: string) {
  * 顺带把「全部」留空 tone，其余按档位色 —— 原来 .tab 是用 CSS 类名
  * （.alarm / .watch / .prelim）表达色彩，样式和数据耦合在一起。
  */
-/**
- * 日期快捷选项。
- *
- * 原来四个 <button class="dp-chip"> 各写一个 @click，选中态靠
- * :class="{ active: isAll }" 硬绑 —— 「近 7/30/90 天」都没有选中态，
- * 点完之后看不出当前是哪一档。
- */
-const quickRanges = computed(() => [
-  { label: '全部', active: () => isAll.value, pick: () => pickAll() },
-  { label: '近 7 天', active: () => isQuick(7), pick: () => pickQuick(7) },
-  { label: '近 30 天', active: () => isQuick(30), pick: () => pickQuick(30) },
-  { label: '近 90 天', active: () => isQuick(90), pick: () => pickQuick(90) },
-]);
-
-/** 当前范围是否正好是「近 N 天」 */
-function isQuick(days: number): boolean {
-  const { from, to } = currentRange.value;
-  if (!from || !to) return false;
-  const d =
-    Math.round(
-      (new Date(to + 'T00:00:00').getTime() -
-        new Date(from + 'T00:00:00').getTime()) /
-        86400000,
-    ) + 1;
-  return d === days;
-}
-
 const levelOptions = computed(() =>
   levels.map((t) => ({
     value: t.key,
@@ -514,10 +479,6 @@ watch(
   },
 );
 
-const isAll = computed(
-  () => !calStore.selectedDate && !calStore.selectedRange.start,
-);
-
 const currentLabel = computed(() => {
   const r = currentRange.value;
   if (!r.from) return '全部历史';
@@ -527,23 +488,21 @@ const currentLabel = computed(() => {
     : `${f(r.from)} ~ ${f(r.to || r.from)}`;
 });
 
-function pickAll() {
-  calStore.clearSelection();
-}
-
-function pickQuick(days: number) {
-  const to = new Date();
-  const from = new Date();
-  from.setDate(to.getDate() - (days - 1));
-  calStore.setRange(ymd(from), ymd(to));
-}
-
 function onPickDate(dateStr: string) {
   calStore.setDate(dateStr);
 }
 
 function onPickRange(start: string, end: string) {
   calStore.setRange(start, end);
+}
+
+/** 日期条的快捷区间 —— 组件只发事件，写哪个 store 由页面决定 */
+function onPickQuickRange(range: { start: string; end: string } | null): void {
+  if (!range) {
+    calStore.clearSelection();
+    return;
+  }
+  calStore.setRange(range.start, range.end);
 }
 
 async function reloadAll() {
@@ -634,7 +593,11 @@ async function init() {
   // 没有任何选择时默认近 30 天：全历史有十几万人，一上来铺满屏反而不好读。
   // 已有选择（比如从死亡笔记带回来的）则尊重它。
   if (!calStore.selectedDate && !calStore.selectedRange.start) {
-    pickQuick(7);
+    // 默认近 7 天（原来走 quickRanges 的 pickQuick，现在直接算）
+    const to = new Date();
+    const from = new Date();
+    from.setDate(to.getDate() - 6);
+    onPickQuickRange({ start: ymd(from), end: ymd(to) });
     return;
   }
   await reloadAll();
@@ -731,45 +694,6 @@ watch(() => props.nickname, init, { immediate: true });
 }
 .view-entry:hover {
   color: var(--c-link-hover);
-}
-.date-panel {
-  margin-top: 14px;
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-line-1);
-  border-radius: var(--r-md);
-  padding: 10px 14px;
-}
-.dp-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.dp-title {
-  font-size: var(--fs-caption);
-  color: var(--c-text-2);
-  margin-right: 2px;
-}
-.dp-cur {
-  font-size: var(--fs-caption);
-  color: var(--c-link);
-  margin-left: 4px;
-}
-.dp-row .spacer {
-  flex: 1;
-}
-.dp-cal {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--c-line-1);
-}
-/* 日历组件自带 margin/padding/边框/底色（为死亡笔记页设计），
-   在筛选面板里会套成两层框，这里压平一层 */
-.dp-cal :deep(.calendar-section) {
-  margin-top: 0;
-  padding: 6px 2px;
-  background: transparent;
-  border: none;
 }
 .hero-stats {
   display: flex;
