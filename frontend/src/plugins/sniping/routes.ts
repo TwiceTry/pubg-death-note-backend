@@ -5,15 +5,19 @@ import type { RouteRecordRaw } from 'vue-router';
  *
  * 挂在 `/n/:nickname` 下面（ClientLayout 的 children）—— 所以 `path` 不带前导斜杠。
  *
- * 三条路由对应两个组件：
+ * 四条路由对应两个组件：
  *
  * ```
- * sniping            按场 / 排行榜（默认「按场」）
- * sniping/matches    同上，带 ?view=match&match=xxx（从死亡笔记点「狙击分析」跳过来）
+ * sniping            按场查看（默认页）
+ * sniping/ranking    排行榜 —— 从按场页的入口进去，不占 tab
+ * sniping/matches    历史链接，redirect 到 sniping
  * sniping/:suspect   某个嫌疑人的详情
  * ```
  *
- * 前两条是同一个组件 —— `sniping/matches` 只是历史入口，靠 query 区分初始视图。
+ * 排行榜和按场是**同一个组件的两种视图**，但入口方式不同：
+ * 不做成并列 tab 或切换器，而是「按场页 → 看谁在盯着你 →」。
+ * 理由和死亡笔记的「交手记录」一样 —— 这两个视角是主次关系，
+ * 并列会让人以为它们同等重要。
  */
 const routes: RouteRecordRaw[] = [
   {
@@ -28,8 +32,15 @@ const routes: RouteRecordRaw[] = [
     redirect: (to) => ({
       name: 'sniping',
       params: to.params,
-      query: { ...to.query, view: 'match' },
+      // 不再附加 `view=match` —— 「按场」就是默认视图，带上只是噪音
+      query: to.query,
     }),
+  },
+  {
+    // 必须排在 `sniping/:suspect` 前面 —— 否则 "ranking" 会被当成嫌疑人 id
+    path: 'sniping/ranking',
+    name: 'sniping-ranking',
+    component: () => import('./SnipingView.vue'),
   },
   {
     path: 'sniping/:suspect',

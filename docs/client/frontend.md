@@ -45,8 +45,9 @@
 | `/` | — | 重定向到默认玩家 |
 | `/n/:nickname?` | `ClientLayout` | 客户端外壳（前缀标签页 + 分享） |
 | `/n/:nickname` | `DeathNoteView` | 死亡笔记（默认子路由） |
-| `/n/:nickname/sniping` | `SnipingView` | 狙击分析（按对手） |
-| `/n/:nickname/sniping/matches` | `SnipingView` | 同上，`view=match`（按场） |
+| `/n/:nickname/sniping` | `SnipingView` | 狙击分析 · 按场查看（默认页） |
+| `/n/:nickname/sniping/ranking` | `SnipingView` | 狙击分析 · 排行榜（子页，不占 tab） |
+| `/n/:nickname/sniping/matches` | — | 历史链接，redirect 到 `sniping` |
 | `/n/:nickname/sniping/:suspect` | `SnipingSuspectView` | 单个嫌疑人详情 |
 | `/n/:nickname/victim` | `VictimQueryView` | 交手记录（死亡笔记子页，不占 tab） |
 | `/admin` | `OverviewView` | 概览 |
@@ -377,7 +378,17 @@ fetchFlaggedIds         哪些场次有可疑对象（打标用，比 board 轻 
 
 ### 1.3 SnipingView — 狙击分析
 
-**用途**：谁在盯着我。按对手（榜单）或按场（逐局接触）两个视角。
+**用途**：谁在盯着我。
+
+**两个视图不是并列的**：`按场查看` 是默认页，`排行榜` 是它的子页 ——
+从按场页右上角「看谁在盯着你 →」进去，子页点「← 返回按场查看」回来。
+
+> 和死亡笔记的「交手记录」同一个处理方式：两个视角是主次关系，
+> 用「入口」表达，不用「切换器」表达（切换暗示两者同等重要）。
+>
+> 技术上它们是**同一个组件的两种视图**，视图由路由推导
+> （`sniping` / `sniping-ranking`），不是本地状态 —— 这样刷新、
+> 分享链接、浏览器后退都落对地方。
 
 **数据**
 
@@ -391,8 +402,8 @@ fetchSnipingDailyRatio  每日可疑比例（日历热力）
 **布局**
 
 ```
-┌─ 谁在盯着你 ────────────────────── [按对手|按场] ┐
-│  11-12 ~ 11-19 出现过的对象 · 档位为累计值，按本段/整体排序 │
+┌─ 谁在盯着你 ──────────────────── ← 返回按场查看 ┐
+│  11-12 ~ 11-19 出现过的对手 · 等级按累计计算，可切本段/整体 │
 ├─ [高度可疑 6][中度可疑 8][轻度可疑 10][全部 24] ─┤  ← AppSegmented 带 count
 ├─ 排序：[本段证据度|整体可疑度|最近出现]  [全部][近7天]… ┤
 ├─ 榜单 ────────────────────────────────────────┤

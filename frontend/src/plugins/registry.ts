@@ -1,5 +1,5 @@
-import type { RouteRecordRaw } from 'vue-router'
-import snipingRoutes from './sniping/routes'
+import type { RouteRecordRaw } from 'vue-router';
+import snipingRoutes from './sniping/routes';
 
 /**
  * 客户端插件的注册表。
@@ -32,27 +32,32 @@ import snipingRoutes from './sniping/routes'
  */
 export interface ClientPlugin {
   /** 和后端 `clientTab.key` 对齐 */
-  key: string
+  key: string;
   /** tab 点击跳到哪个路由（通常是主路由的 name） */
-  entryName: string
+  entryName: string;
   /** 属于这个插件的所有路由 name —— tab 高亮时用 */
-  routeNames: string[]
-  routes: RouteRecordRaw[]
+  routeNames: string[];
+  routes: RouteRecordRaw[];
 }
 
 export const CLIENT_PLUGINS: ClientPlugin[] = [
   {
     key: 'sniping',
     entryName: 'sniping',
-    routeNames: ['sniping', 'sniping-matches', 'sniping-suspect'],
+    routeNames: [
+      'sniping',
+      'sniping-matches',
+      'sniping-ranking',
+      'sniping-suspect',
+    ],
     routes: snipingRoutes,
   },
-]
+];
 
 /** key → 插件（ClientLayout 查 entryName 用） */
-export const PLUGIN_BY_KEY = new Map(CLIENT_PLUGINS.map((p) => [p.key, p]))
+export const PLUGIN_BY_KEY = new Map(CLIENT_PLUGINS.map((p) => [p.key, p]));
 
 /** 所有插件的路由，展开给 router 的 children */
 export const PLUGIN_ROUTES: RouteRecordRaw[] = CLIENT_PLUGINS.flatMap(
   (p) => p.routes,
-)
+);

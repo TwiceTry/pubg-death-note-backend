@@ -52,18 +52,26 @@
         </template>
 
         <template #aside>
-          <AppSegmented
-            :model-value="viewMode"
-            :options="[
-              { value: 'match', label: '按场' },
-              { value: 'person', label: '排行榜' },
-            ]"
-            @update:model-value="(v) => setView(v as 'person' | 'match')"
-          />
-          <!-- 这里原来放三个 AppStat（高度/中度/轻度可疑人数），
-               但下方档位 tabs 已经带了同样的数字 + 档位色 + 可点击，
-               同一组数字在一屏里出现两次，反而显得乱。
-               删掉，右上角只留视图切换。 -->
+          <!-- 排行榜是子页，不做成并列 tab/切换器 ——
+               和死亡笔记的「交手记录」同一个处理方式：主次关系用「入口」表达，
+               不用「切换」表达（切换暗示两者同等重要）。 -->
+          <router-link
+            v-if="viewMode === 'match'"
+            class="view-link"
+            :to="{
+              name: 'sniping-ranking',
+              params: { nickname: props.nickname },
+            }"
+          >
+            看谁在盯着你 →
+          </router-link>
+          <router-link
+            v-else
+            class="view-link"
+            :to="{ name: 'sniping', params: { nickname: props.nickname } }"
+          >
+            ← 返回按场查看
+          </router-link>
         </template>
       </AppPageHead>
 
@@ -417,10 +425,37 @@ const showMore = ref(false);
 
 // ---- 日期范围：复用死亡笔记的 calendarStore ----
 const calStore = useSnipingCalendarStore();
-/** 视图：按对手（榜单）/ 按场（逐局） */
-// 默认「按场」—— 和死亡笔记的浏览习惯一致；「按对手」是排行榜视角，按需切
-const viewMode = ref<'person' | 'match'>(
-  (route.query.view as string) === 'person' ? 'person' : 'match',
+/**
+ * 视图：按对手（榜单）/ 按场（逐局）。
+ *
+ * 从**路由**推导，不是本地状态 —— 排行榜是独立子页（`sniping/ranking`），
+ * 这样刷新、分享链接、浏览器后退都落对地方。
+ * `?view=person` 是旧链接的兼容（原来靠 query 切视图）。
+ */
+const viewMode = computed<'person' | 'match'>(() =>
+  route.name === 'sniping-ranking' || route.query.view === 'person'
+    ? 'person'
+    : 'match',
+);
+
+/**
+ * 旧链接兼容：`?view=person` 统一跳到排行榜子页。
+ *
+ * 不这么做的话，同一份内容有两个地址（`/sniping?view=person` 和
+ * `/sniping/ranking`）—— 分享出去的两个链接看起来像两回事。
+ */
+watch(
+  () => [route.name, route.query.view, props.nickname] as const,
+  ([name, view, nick]) => {
+    if (name === 'sniping' && view === 'person' && nick) {
+      void router.replace({
+        name: 'sniping-ranking',
+        params: { nickname: nick },
+        query: { ...route.query, view: undefined },
+      });
+    }
+  },
+  { immediate: true },
 );
 /** 从死亡笔记指定要展开的场次 */
 const focusMatch = (route.query.match as string) || '';
@@ -558,13 +593,6 @@ const counts = computed<Record<string, number>>(
 
 /** 分析覆盖的场次：用"正常"档人数无法代表，改从统计里取 total（后端未提供时退回 0 不显示） */
 const totalMatches = computed(() => (status.value as any)?.matches ?? 0);
-
-function setView(v: 'person' | 'match') {
-  viewMode.value = v;
-  router.replace({
-    query: { ...route.query, view: v === 'match' ? 'match' : undefined },
-  });
-}
 
 function goDetail(r: SnipingSuspect) {
   router.push({
@@ -1151,5 +1179,19 @@ watch(() => props.nickname, init, { immediate: true });
   opacity: 0.85;
   margin-left: 3px;
   vertical-align: super;
+}
+
+/* 排行榜入口 / 返回 —— 和死亡笔记的「看和谁交过手」同一套视觉 */
+.view-link {
+  font-size: 12.5px;
+  color: var(--c-link);
+  text-decoration: none;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+.view-link:hover {
+  color: var(--c-link-hover);
+  opacity: 1;
+  text-decoration: underline;
 }
 </style>
