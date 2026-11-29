@@ -307,4 +307,12 @@ const isArcade = computed(() => isArcadeMode(props.match.gameMode));
   color: var(--c-text-2);
   text-transform: uppercase;
 }
+
+/* 展开卡片时的「加载明细…」—— 之前没有任何样式，是一行贴在顶部的裸文字 */
+.details-loading {
+  padding: 12px 4px;
+  text-align: center;
+  font-size: var(--fs-caption);
+  color: var(--c-text-3);
+}
 </style>

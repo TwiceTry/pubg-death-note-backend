@@ -417,4 +417,100 @@ body[data-area='client'] input[type='date']:focus {
   opacity: 1;
   text-decoration: underline;
 }
+
+/* ── 输入框 + 昵称补全下拉 ────────────────────────────────────────────
+   这组样式在 2026-11 精简 client.css 时丢了，但模板一直在用 ——
+   结果下拉是一个「没有背景、没有定位、没有边框」的裸列表，
+   直接盖在表单上、把下面的按钮挤走。
+
+   放在这里（而不是 client.css）：只有这个页面有补全下拉。 */
+
+.input-wrap {
+  position: relative;
+}
+
+.suggest {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 264px;
+  overflow-y: auto;
+  background: #141414;
+  border: 1px solid var(--c-line-2);
+  border-radius: var(--r-md);
+  box-shadow: 0 10px 28px #0009;
+  padding: 4px;
+  animation: sg-in 0.12s ease-out;
+}
+
+.suggest::-webkit-scrollbar {
+  width: 8px;
+}
+
+.suggest::-webkit-scrollbar-thumb {
+  background: #2e2e2e;
+  border-radius: 4px;
+}
+
+.suggest::-webkit-scrollbar-thumb:hover {
+  background: #3c3c3c;
+}
+
+.suggest::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sg-hint {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+}
+
+.sg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.sg-item.active {
+  background: #242424;
+}
+
+.sg-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-md);
+  color: var(--c-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sg-item.active .sg-name {
+  color: #fff;
+}
+
+@keyframes sg-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suggest {
+    animation: none;
+  }
+}
 </style>

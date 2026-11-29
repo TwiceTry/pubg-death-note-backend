@@ -305,3 +305,90 @@ body[data-area='client'] .result.success {
     padding: 2px 6px;
   }
 }
+
+/* ════════════════════════════════════════════════════════════════════
+   骨架屏 + 顶部进度条
+   --------------------------------------------------------------------
+   这两组是**跨页面共用**的加载态样式（死亡笔记 / 交手记录 / 狙击分析的
+   三个视图都在用），容器部分（.page-sk / .sk-list）各页 scoped 里自己写。
+
+   ⚠️ 2026-11 精简 client.css 时整组被误删，但模板一直在用，后果是：
+
+     .sk / .sk-line 没有高度和背景 → 占位块成了 0×0 的空 div
+     首次加载时页面看起来是「一片空白」，而不是「内容正在来」
+
+   .top-progress 同理 —— 它没了之后，切换日期/筛选时完全没有「正在查」
+   的反馈（列表还是旧的，看起来像没反应）。
+   ════════════════════════════════════════════════════════════════════ */
+
+.sk {
+  background: linear-gradient(90deg, #191919 25%, #242424 37%, #191919 63%);
+  background-size: 400% 100%;
+  animation: sk-shimmer 1.4s ease infinite;
+  border-radius: var(--r-sm);
+}
+
+.sk-line {
+  height: 12px;
+  margin-bottom: 8px;
+}
+
+.sk-line.w40 {
+  width: 40%;
+}
+
+.sk-line.w60 {
+  width: 60%;
+}
+
+.sk-line.w80 {
+  width: 80%;
+}
+
+.sk-circle {
+  border-radius: 50%;
+}
+
+@keyframes sk-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+
+.top-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 999;
+  background: linear-gradient(90deg, transparent, var(--c-link), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: tp-slide 0.9s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes tp-slide {
+  0% {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+    background: #1e1e1e;
+  }
+  .top-progress {
+    animation: none;
+    background: var(--c-link);
+    opacity: 0.6;
+  }
+}
