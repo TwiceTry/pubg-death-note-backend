@@ -1,7 +1,8 @@
 <template>
   <div class="date-bar">
     <div class="bar-row">
-      <span class="bar-title">日期</span>
+      <!-- 当前范围占原来「日期」标签的位置。固定宽度见 .bar-cur 的注释。 -->
+      <span class="bar-cur">{{ label }}</span>
       <AppButton
         v-for="q in quicks"
         :key="q.key"
@@ -11,7 +12,6 @@
       >
         {{ q.label }}
       </AppButton>
-      <span class="bar-cur">{{ label }}</span>
       <span class="spacer" />
       <!-- 右端：页面自己的入口（如「看谁在盯着你 →」） -->
       <slot name="end" />
@@ -116,16 +116,21 @@ function pick(key: 'all' | 7 | 30 | 90): void {
   flex-wrap: wrap;
 }
 
-.bar-title {
-  font-size: var(--fs-caption);
-  color: var(--c-text-2);
-  margin-right: 2px;
-}
-
 .bar-cur {
+  /* 固定宽度 —— 这个位置会显示三种长度差别很大的文案：
+   *
+   *   全部历史          4 个字
+   *   11-29 当天        5 + 2 个字
+   *   10-31 ~ 11-29     13 个字符（最长）
+   *
+   * 不定宽的话，每切一次日期，右边的四个 chip 就跟着平移一次 ——
+   * 点「近 7 天」时按钮会从手指下跑开。 */
+  flex: 0 0 96px;
+  width: 96px;
   font-size: var(--fs-caption);
   color: var(--c-link);
-  margin-left: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .spacer {
