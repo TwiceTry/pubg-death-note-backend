@@ -47,8 +47,10 @@ defineProps<{
   display: flex;
   align-items: center;
   gap: 12px;
-  /* 放在日历上方，是内容区的第一个元素 —— 上边距就是它与 tab 栏的间距 */
-  margin: 14px 0 0;
+  /* 不带上下边距：上面与 tab 栏的距离由布局给（两页都是 15px），
+     下面与下一个块的距离由那个块自己的 margin 决定。
+     自带 margin 会和容器的 padding 叠加 —— 死亡笔记页就是这么高出来的。 */
+  margin: 0;
   padding: 11px 14px;
   border: 1px solid var(--c-brand-border, rgba(255, 165, 0, 0.3));
   border-radius: var(--r-md);
