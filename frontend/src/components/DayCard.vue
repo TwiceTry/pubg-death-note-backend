@@ -41,6 +41,13 @@ const collapsed = ref(false);
 .day-card {
   background: rgba(255, 165, 0, 0.05);
   border: 1px solid var(--c-brand-hover);
+  /* 第一级（日）：品牌橙粗条。
+     三级用三种色相，靠左条的粗细+颜色就能看出「这一块是哪一层」：
+       日  橙 #ffa500   4px
+       场  蓝 #6ab0ff   3px
+       行  中性白       —
+     之前三级全是橙，展开后一整片橙色，层级读不出来。 */
+  border-left: 4px solid var(--c-brand);
   border-radius: 4px;
   margin-bottom: 12px;
   overflow: hidden;

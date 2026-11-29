@@ -46,8 +46,10 @@ const isAI = computed(() => isAIPlayer(relevantId.value));
   justify-content: space-between;
   align-items: center;
   padding: 8px 10px;
-  background: rgba(255, 165, 0, 0.05);
-  border: 1px solid rgba(255, 165, 0, 0.1);
+  /* 第三级（单条击杀）：中性底。
+     之前是橙色淡底，和「日」「场」两层同色系，整片糊在一起。 */
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   /* 与全局圆角一致（原来是 2px，在一排 4px 的容器里显得很硬） */
   border-radius: 4px;
   margin-bottom: 6px;

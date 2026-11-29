@@ -182,7 +182,9 @@ const isArcade = computed(() => isArcadeMode(props.match.gameMode));
 
 .match-card {
   background: rgba(0, 0, 0, 0.3);
-  border-left: 3px solid var(--c-brand);
+  /* 第二级（场）：从品牌橙改成蓝 —— 橙色留给「日」那一级，
+     否则同一屏里两条橙竖条并排，谁包着谁看不出来。 */
+  border-left: 3px solid rgba(106, 176, 255, 0.65);
   border-radius: 0 4px 4px 0;
   margin-bottom: 10px;
   overflow: hidden;
