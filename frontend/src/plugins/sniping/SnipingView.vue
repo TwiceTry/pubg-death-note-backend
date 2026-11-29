@@ -30,12 +30,12 @@
     </div>
 
     <template v-else>
-      <!-- 头部：结论先行 -->
-      <AppPageHead :title="viewMode === 'person' ? '谁在盯着你' : '按场查看'">
-        <!-- 只有排行榜有副标题。「按场查看」不带 —— 下面就是日历 + 逐局卡片，
-             那句「每一局里，谁在 100 米内跟着你、谁击杀你」等于把标题和内容
-             各重复一遍。条件插槽是为了让 AppPageHead 不渲染空行。 -->
-        <template v-if="viewMode === 'person'" #sub>
+      <!-- 只有排行榜有标题。
+           「按场查看」不设标题 —— tab 已经写着「狙击分析」，下面就是日期条
+           和逐局卡片，那个标题只是在复述视图名。排行榜的入口挪进日期条右侧，
+           省掉整整一行。 -->
+      <AppPageHead v-if="viewMode === 'person'" title="谁在盯着你">
+        <template #sub>
           <template v-if="status.range?.from">
             {{ currentLabel }} 出现过的对手
             <span class="sep">·</span>
@@ -49,21 +49,7 @@
         </template>
 
         <template #aside>
-          <!-- 排行榜是子页，不做成并列 tab/切换器 ——
-               和死亡笔记的「交手记录」同一个处理方式：主次关系用「入口」表达，
-               不用「切换」表达（切换暗示两者同等重要）。 -->
           <router-link
-            v-if="viewMode === 'match'"
-            class="view-link"
-            :to="{
-              name: 'sniping-ranking',
-              params: { nickname: props.nickname },
-            }"
-          >
-            看谁在盯着你 →
-          </router-link>
-          <router-link
-            v-else
             class="view-link"
             :to="{ name: 'sniping', params: { nickname: props.nickname } }"
           >
@@ -87,6 +73,17 @@
           </AppButton>
           <span class="dp-cur">{{ currentLabel }}</span>
           <span class="spacer"></span>
+          <!-- 排行榜的入口：和死亡笔记的「看和谁交过手」同一套（主次关系用入口表达） -->
+          <router-link
+            v-if="viewMode === 'match'"
+            class="view-link"
+            :to="{
+              name: 'sniping-ranking',
+              params: { nickname: props.nickname },
+            }"
+          >
+            看谁在盯着你 →
+          </router-link>
         </div>
 
         <div class="dp-cal">

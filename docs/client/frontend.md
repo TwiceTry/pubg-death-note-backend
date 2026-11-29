@@ -45,7 +45,7 @@
 | `/` | — | 重定向到默认玩家 |
 | `/n/:nickname?` | `ClientLayout` | 客户端外壳（前缀标签页 + 分享） |
 | `/n/:nickname` | `DeathNoteView` | 死亡笔记（默认子路由） |
-| `/n/:nickname/sniping` | `SnipingView` | 狙击分析 · 按场查看（默认页） |
+| `/n/:nickname/sniping` | `SnipingView` | 狙击分析（默认页，逐局） |
 | `/n/:nickname/sniping/ranking` | `SnipingView` | 狙击分析 · 排行榜（子页，不占 tab） |
 | `/n/:nickname/sniping/matches` | — | 历史链接，redirect 到 `sniping` |
 | `/n/:nickname/sniping/:suspect` | `SnipingSuspectView` | 单个嫌疑人详情 |
@@ -380,8 +380,12 @@ fetchFlaggedIds         哪些场次有可疑对象（打标用，比 board 轻 
 
 **用途**：谁在盯着我。
 
-**两个视图不是并列的**：`按场查看` 是默认页，`排行榜` 是它的子页 ——
-从按场页右上角「看谁在盯着你 →」进去，子页点「← 返回按场查看」回来。
+**两个视图不是并列的**：逐局是默认页，`排行榜` 是它的子页 ——
+入口在日期条右侧「看谁在盯着你 →」，子页点「← 返回按场查看」回来。
+
+**逐局页没有标题**：tab 已经写着「狙击分析」，下面就是日期条 + 逐局卡片，
+一个「按场查看」的标题只是在复述视图名。排行榜页有标题（「谁在盯着你」），
+因为它需要一行副标题说明排序的两个维度。
 
 > 和死亡笔记的「交手记录」同一个处理方式：两个视角是主次关系，
 > 用「入口」表达，不用「切换器」表达（切换暗示两者同等重要）。
