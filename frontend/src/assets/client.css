@@ -177,13 +177,24 @@ body[data-area='client'] .result {
   margin-top: 15px;
   padding: 15px;
   background: rgba(0, 0, 0, 0.4);
-  border-left: 3px solid var(--c-brand);
-  border-radius: 0 4px 4px 0;
+  /* 不再带左侧品牌橙竖条 —— 里面的「日卡片」自己有一根 4px 橙条，
+     两条橙线上下叠着，反而分不清哪个是容器边界。 */
+  /* 原来是 `0 4px 4px 0`（左边直角配左竖条）—— 去掉竖条后左边也补上，
+     仍用 4px 和日卡片的圆角对齐（--r-md 是 8px，比周围更圆） */
+  border-radius: 4px;
   display: none;
 }
 
 body[data-area='client'] .result.show {
   display: block;
+}
+
+/* 出错 / 成功仍然用左条上色 —— 这两个状态需要「一眼看出不对劲」，
+   而且此时容器里没有日卡片，不会和橙条撞。 */
+body[data-area='client'] .result.error,
+body[data-area='client'] .result.success {
+  border-left: 3px solid;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
 }
 
 body[data-area='client'] .result.error {
