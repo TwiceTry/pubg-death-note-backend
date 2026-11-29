@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { loadCurrentNicknames } from '../../../user/nickname-history.util';
 import { KillEventQueryService } from '../kills/kill-event-query.service';
 import { TimeUtil } from '../../../common/time.util';
 import { estimateSize } from '../../../common/cache.utils';
@@ -137,81 +138,81 @@ export class SnipingQueryService {
     return out;
   }
 
+  /**
+   * 按昵称搜嫌疑人（输入联想用）。
+   *
+   * ## 为什么不能再用 `suspects.nickname LIKE`
+   *
+   * `sniper_suspects` 以前存了一份昵称副本，搜索直接 LIKE 那一列、吃
+   * `(targetId, level, llr)` 复合索引。但副本会过时 —— 那个玩家改名后，
+   * 列表里还是旧名（实测 143 条）。
+   *
+   * 现在改成先查权威源 `nickname_history`（有 `(pubgId, nickname)` 覆盖索引，
+   * 扫 15.6 万行约 10~20ms），拿到 pubgId 再回查 suspects。
+   *
+   * 顺带一个收益：**曾用名也能搜到了** —— 用户记得的往往是旧名，
+   * 以前要单独走一次「历史表 → pubgId」的补查，现在合并成一条路径。
+   */
   async findSuspectsByName(targetId: number, name: string) {
     const q = (name || '').trim();
     if (!q) return [];
 
     const SELECT = {
       id: true,
-      nickname: true,
       suspectUserId: true,
       level: true,
       llr: true,
       specMatches: true,
     } as const;
 
-    // ① 当前昵称匹配 —— 分档查，每档都能吃满 (targetId, level, llr) 索引
+    // ① 名字 → pubgId（当前名和曾用名都在这一张表里）
+    const hist = await this.prisma.nicknameHistory
+      .findMany({
+        where: { nickname: { contains: q } },
+        select: { pubgId: true, nickname: true },
+        orderBy: { lastSeenAt: 'desc' },
+        take: 200,
+      })
+      .catch(() => [] as Array<{ pubgId: string; nickname: string }>);
+
+    if (!hist.length) return [];
+
+    const hitNameByUid = new Map<string, string>();
+    for (const h of hist) {
+      if (!hitNameByUid.has(h.pubgId)) hitNameByUid.set(h.pubgId, h.nickname);
+    }
+    const uids = [...hitNameByUid.keys()];
+
+    // ② 分档查这些人的 suspect 行（等值 level，仍然吃目标索引）
     //
-    // 写成单条 `targetId + nickname LIKE + ORDER BY llr` 时，SQLite 会放弃
-    // 复合索引（level 是范围条件，第三列 llr 排不上序），改走 targetId 唯一索引
-    // 扫全部 13.2 万行再临时排序 —— 实测 344ms。
-    // 拆成三个等值条件后走 targetId_level_llr_idx，只扫对应档位的几十~几百行，49ms。
-    //
-    // 只查可疑档：输入建议是给「查这个人是谁」，13 万个 normal 里搜出来没有意义。
+    // 写成单条 `targetId + suspectUserId IN + ORDER BY llr` 时，SQLite 会放弃
+    // 复合索引（level 是范围条件，第三列 llr 排不上序）—— 和原来那个
+    // 344ms → 49ms 的坑一样，必须拆成三个等值条件。
     const LEVELS = ['alarm', 'watch', 'prelim'] as const;
     const parts = await Promise.all(
       LEVELS.map((lv) =>
         this.prisma.sniperSuspect.findMany({
-          where: { targetId, level: lv, nickname: { contains: q } },
+          where: { targetId, level: lv, suspectUserId: { in: uids } },
           select: SELECT,
           orderBy: { llr: 'desc' },
           take: 10,
         }),
       ),
     );
-    const byName = parts
+
+    const rows = parts
       .flat()
       .sort((a, b) => (b.llr || 0) - (a.llr || 0))
       .slice(0, 10);
 
-    // ② 曾用名匹配：历史表 → pubgId → 当前记录
-    // 这一步是必要的：对方改名后当前昵称里已经没有旧名了，
-    // 但用户记得的往往正是那个旧名（实测 167 个重点对象里有 11 个改过名）。
-    const merged: Array<
-      (typeof byName)[number] & { matchedFormerName?: string }
-    > = byName.map((r) => ({ ...r }));
-    const seen = new Set(byName.map((r) => r.suspectUserId));
+    const withNames = await this.attachCurrentNames(rows);
 
-    try {
-      const hist = await this.prisma.nicknameHistory.findMany({
-        where: { nickname: { contains: q } },
-        select: { pubgId: true, nickname: true },
-        orderBy: { lastSeenAt: 'desc' },
-        take: 50,
-      });
-      const formerByUid = new Map<string, string>();
-      for (const h of hist) {
-        if (!formerByUid.has(h.pubgId)) formerByUid.set(h.pubgId, h.nickname);
-      }
-      const uids = [...formerByUid.keys()].filter((u) => !seen.has(u));
-      if (uids.length) {
-        const extra = await this.prisma.sniperSuspect.findMany({
-          where: { targetId, suspectUserId: { in: uids } },
-          select: SELECT,
-          orderBy: { llr: 'desc' },
-        });
-        for (const r of extra) {
-          merged.push({
-            ...r,
-            matchedFormerName: formerByUid.get(r.suspectUserId),
-          });
-        }
-      }
-    } catch {
-      // 历史表查不到不影响当前昵称的结果
+    // 命中的是「曾用名」时标出来 —— 用户搜的是旧名，界面要能解释为什么出现这个人
+    for (const r of withNames) {
+      const matched = hitNameByUid.get(r.suspectUserId as string);
+      if (matched && matched !== r.nickname) r.matchedFormerName = matched;
     }
-
-    return merged.sort((a, b) => (b.llr || 0) - (a.llr || 0)).slice(0, 10);
+    return withNames;
   }
 
   async listInRange(
@@ -238,7 +239,6 @@ export class SnipingQueryService {
     const LEVELS = ['alarm', 'watch', 'prelim'] as const;
     const selectFields = {
       id: true,
-      nickname: true,
       suspectUserId: true,
       level: true,
       llr: true,
@@ -280,6 +280,9 @@ export class SnipingQueryService {
       this.setRangeCache(key, []);
       return [];
     }
+
+    // 昵称不在业务表里了 —— 按 suspectUserId 批量取当前名
+    await this.attachCurrentNames(suspects);
 
     const ids = suspects.map((x) => x.id);
 
@@ -595,7 +598,9 @@ export class SnipingQueryService {
         // 默认：本段证据度
         return b.rangeLlr - a.rangeLlr || b.llr - a.llr;
       });
-      return this.attachFormerNames(list.slice(0, opts.limit ?? 50));
+      return this.attachFormerNames(
+        await this.attachCurrentNames(list.slice(0, opts.limit ?? 50)),
+      );
     }
 
     const sortMap: Record<string, any[]> = {
@@ -687,7 +692,7 @@ export class SnipingQueryService {
       const cap = opts.limit ?? 50;
       if (rows.length > cap) rows.length = cap;
     }
-    return this.attachFormerNames(rows);
+    return this.attachFormerNames(await this.attachCurrentNames(rows));
   }
 
   async transitions(targetId: number, days = 7) {
@@ -715,6 +720,22 @@ export class SnipingQueryService {
     return out;
   }
 
+  /**
+   * 用 `nickname_history` 的当前昵称补齐 `nickname` 字段。
+   *
+   * 业务表不再存名字副本（存了就会过时），读的时候按 `suspectUserId`
+   * 批量取 —— 一次 IN 查询，不是每行各查一次。
+   */
+  private async attachCurrentNames(
+    rows: Array<Record<string, any>>,
+  ): Promise<Array<Record<string, any>>> {
+    if (!rows.length) return rows;
+    const uids = [...new Set(rows.map((r) => r.suspectUserId).filter(Boolean))];
+    const map = await loadCurrentNicknames(this.prisma, uids as string[]);
+    for (const r of rows) r.nickname = map.get(r.suspectUserId as string) ?? '';
+    return rows;
+  }
+
   private async attachFormerNames(
     rows: Array<Record<string, any>>,
   ): Promise<Array<Record<string, any>>> {
@@ -738,40 +759,39 @@ export class SnipingQueryService {
     return rows;
   }
 
+  /**
+   * 按 id 或昵称找嫌疑人。
+   *
+   * 昵称这条路要先解析成 pubgId —— 因为 `sniper_suspects` 不再存名字。
+   * 好处是当前名和曾用名走同一条路径（以前是两段，先查副本再补查历史）。
+   */
   async findSuspect(targetId: number, key: string) {
     const byId = await this.prisma.sniperSuspect.findUnique({
       where: { targetId_suspectUserId: { targetId, suspectUserId: key } },
     });
     if (byId) {
-      const [withNames] = await this.attachFormerNames([{ ...byId }]);
-      return withNames;
+      const named = await this.attachCurrentNames([{ ...byId }]);
+      return (await this.attachFormerNames(named))[0];
     }
 
-    const byName = await this.prisma.sniperSuspect.findFirst({
-      where: { targetId, nickname: key },
-      orderBy: { llr: 'desc' },
-    });
-    if (byName) {
-      const [withNames] = await this.attachFormerNames([{ ...byName }]);
-      return withNames;
-    }
-
-    // 按旧名查：历史表 → pubgId → 当前 suspect。
-    // 没有这一步，对方改名后你搜旧名就彻底失联了。
+    // 按名字查：历史表 → pubgId → suspect
+    // 优先取「当前名」的行（同一字面串可能是别人的旧名，也可能是这人的当前名）
     const hist = await this.prisma.nicknameHistory.findFirst({
       where: { nickname: key },
-      orderBy: { lastSeenAt: 'desc' },
+      orderBy: [{ isCurrent: 'desc' }, { lastSeenAt: 'desc' }],
       select: { pubgId: true },
     });
     if (!hist) return null;
+
     const row = await this.prisma.sniperSuspect.findUnique({
       where: {
         targetId_suspectUserId: { targetId, suspectUserId: hist.pubgId },
       },
     });
     if (!row) return null;
-    const [withNames] = await this.attachFormerNames([{ ...row }]);
-    return withNames;
+
+    const named = await this.attachCurrentNames([{ ...row }]);
+    return (await this.attachFormerNames(named))[0];
   }
 
   async evidence(targetId: number, suspectUserId: string, limit = 200) {

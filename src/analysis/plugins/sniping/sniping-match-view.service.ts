@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { KillEventQueryService } from '../kills/kill-event-query.service';
 import { TimeUtil } from '../../../common/time.util';
+import { loadCurrentNicknames } from '../../../user/nickname-history.util';
 import { estimateSize } from '../../../common/cache.utils';
 
 /**
@@ -476,7 +477,6 @@ export class SnipingMatchViewService {
         // 用 specMatches（其中有贴近的）会和详情页的「同场 2 场（1 场贴近过）」矛盾。
         suspect: {
           select: {
-            nickname: true,
             level: true,
             llr: true,
             suspectUserId: true,
@@ -498,11 +498,17 @@ export class SnipingMatchViewService {
       ? await this.killsQuery.killersOfVictimInMatch(matchId, target.userId)
       : new Map<string, { weapon: string; distM: number; headshot: boolean }>();
 
+    // 昵称不在 suspects 表里了 —— 一次批量取回
+    const nameMap = await loadCurrentNicknames(
+      this.prisma,
+      rows.map((r) => r.suspect.suspectUserId),
+    );
+
     const suspects = rows
       .map((r) => ({
         // suspectUserId 必须返回：前端要能点进这个人的详情（否则只能回榜单里翻）
         suspectUserId: r.suspect.suspectUserId,
-        nickname: r.suspect.nickname,
+        nickname: nameMap.get(r.suspect.suspectUserId) ?? '',
         level: r.suspect.level,
         llr: r.suspect.llr,
         specMatches: r.suspect.specMatches,

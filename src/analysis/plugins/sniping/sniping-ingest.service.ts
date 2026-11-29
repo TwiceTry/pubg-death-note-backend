@@ -494,7 +494,6 @@ export class SnipingIngestService {
         det,
         ctx.contactPids,
         prev.prevLevel,
-        prev.prevNickname,
         params.playedAt,
       );
 
@@ -574,20 +573,17 @@ export class SnipingIngestService {
     contactPids: Set<string>,
   ): Promise<{
     prevLevel: Map<string, string>;
-    prevNickname: Map<string, string>;
   }> {
     const pids = [...contactPids];
     const prev = pids.length
       ? await this.prisma.sniperSuspect.findMany({
           where: { targetId, suspectUserId: { in: pids } },
-          select: { suspectUserId: true, level: true, nickname: true },
+          select: { suspectUserId: true, level: true },
         })
       : [];
 
     return {
       prevLevel: new Map(prev.map((r) => [r.suspectUserId, r.level])),
-      // 旧昵称：undefined 表示首次接触（要落一条历史），有值且不同表示改名
-      prevNickname: new Map(prev.map((r) => [r.suspectUserId, r.nickname])),
     };
   }
 
@@ -611,7 +607,6 @@ export class SnipingIngestService {
     det: OnlineDetector,
     contactPids: Set<string>,
     prevLevel: Map<string, string>,
-    prevNickname: Map<string, string>,
     playedAt: number | null,
   ): Promise<IngestResult['transitions']> {
     // ⚠️ 必须用**交互式事务**（`$transaction(async (tx) => ...)`），
@@ -637,7 +632,6 @@ export class SnipingIngestService {
         det,
         contactPids,
         prevLevel,
-        prevNickname,
         playedAt,
       );
       // 逐个 await：每条的 SQL 形态固定
@@ -662,7 +656,6 @@ export class SnipingIngestService {
     det: OnlineDetector,
     contactPids: Set<string>,
     prevLevel: Map<string, string>,
-    prevNickname: Map<string, string>,
     playedAt: number | null,
   ): Promise<{
     touched: SuspectSnapshot[];
@@ -681,7 +674,7 @@ export class SnipingIngestService {
     // 逐个 upsert 会产生 N 次往返（288 人 ≈ 1.4s），改用一次性事务批量提交
     const ops = touched.map((s) => {
       const common = {
-        nickname: s.nickname,
+        // 不存昵称副本 —— 只有 nickname_history 是权威源，读时按 id 批量取
         level: s.level,
         llr: s.llr,
         specMatches: s.specMatches,

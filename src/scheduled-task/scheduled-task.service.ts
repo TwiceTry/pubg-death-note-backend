@@ -496,11 +496,9 @@ export class ScheduledTaskService implements OnModuleInit {
             await op;
           }
 
-          // 4) 榜单/证据里到处在用 suspects.nickname，必须同步
-          await tx.sniperSuspect.updateMany({
-            where: { suspectUserId: r.pubgId },
-            data: { nickname: cur },
-          });
+          // 4) 原来这里要把新名字同步回 `sniper_suspects.nickname`。
+          //    那份副本已经删了 —— 榜单/证据读的时候按 suspectUserId
+          //    批量查 nickname_history，改名天然生效，不用任何同步。
 
           // 5) 巡检状态
           await tx.nicknameCheckState.upsert({

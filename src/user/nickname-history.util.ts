@@ -86,9 +86,16 @@ export async function refreshCurrentNicknameOps(
 }
 
 /**
- * 全量重算（运维用）：把所有 pubgId 的 isCurrent 按时间规则重新标记一遍。
+ * 全量重算（运维用）：把所有 pubgId 的 `isCurrent` 按时间规则重新标记一遍。
  *
  * 13.9 万行的窗口函数大约 1~2 秒，只在数据修复时手动跑。
+ *
+ * ```bash
+ * sqlite3 prisma/dev.db "<下面的 SQL>"   # 或包进 node 脚本
+ * ```
+ *
+ * **2026-11-29 跑过一次**：修了 7,532 个「有昵称历史但没有 current 行」的 pubgId
+ * （它们导致管理端按当前名查不到人）。之后再出现同类脏数据，直接重跑。
  */
 export const REFRESH_ALL_CURRENT_SQL = `
   UPDATE nickname_history
@@ -101,3 +108,37 @@ export const REFRESH_ALL_CURRENT_SQL = `
     ) THEN 1 ELSE 0
   END
 `;
+
+/**
+ * 按 pubgId 批量取「当前昵称」。
+ *
+ * ## 为什么要有这个
+ *
+ * 昵称只有一个权威源：`nickname_history` 里 `isCurrent=1` 的那行。
+ * 各处业务表**不该再存名字副本** —— 存了就会过时（实测 `sniper_suspects`
+ * 有 143 条显示的是改名前的旧名）。
+ *
+ * 一次查一批（页面级 10~50 个 id），比每行各查一次快一个数量级。
+ *
+ * ## 取不到怎么办
+ *
+ * 返回的 Map 里没有这个 id —— 调用方自己决定降级（现在统一显示 `''`，
+ * 前端会退化成「未知玩家」）。真正「一次都没采集过」的极少（4 个），
+ * 大部分是 `isCurrent` 没裁决，跑一次 `REFRESH_ALL_CURRENT_SQL` 就好。
+ */
+export async function loadCurrentNicknames(
+  client: any,
+  pubgIds: readonly string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = [...new Set(pubgIds.filter(Boolean))];
+  if (!ids.length) return out;
+
+  const rows = (await client.nicknameHistory.findMany({
+    where: { pubgId: { in: ids }, isCurrent: true },
+    select: { pubgId: true, nickname: true },
+  })) as Array<{ pubgId: string; nickname: string }>;
+
+  for (const r of rows) out.set(r.pubgId, r.nickname);
+  return out;
+}

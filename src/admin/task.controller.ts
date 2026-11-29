@@ -11,6 +11,7 @@ import {
   UseGuards,
   Body,
 } from '@nestjs/common';
+import { loadCurrentNicknames } from '../user/nickname-history.util';
 import { MatchService } from '../match/match.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserService } from '../user/user.service';
@@ -416,7 +417,7 @@ export class TaskController {
           id: true,
           targetId: true,
           suspectUserId: true,
-          nickname: true,
+          // 不选 nickname —— 那张表已经不存名字了，下面按 id 批量取当前名
           level: true,
           llr: true,
           matches: true,
@@ -434,13 +435,19 @@ export class TaskController {
       }),
     ]);
 
+    // 昵称不在 `sniper_suspects` 里了：按 suspectUserId 批量取当前名
+    const nameMap = await loadCurrentNicknames(
+      prisma,
+      rows.map((r: any) => r.suspectUserId),
+    );
+
     return this.successResponse({
       items: rows.map((r: any) => ({
         id: r.id,
         targetId: r.targetId,
         targetNickname: r.target?.nickname ?? '',
         suspectUserId: r.suspectUserId,
-        nickname: r.nickname,
+        nickname: nameMap.get(r.suspectUserId) ?? '',
         level: r.level,
         llr: Number(r.llr ?? 0),
         matches: r.matches,

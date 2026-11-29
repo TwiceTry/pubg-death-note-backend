@@ -158,6 +158,34 @@ targetIds = user_matches WHERE match_id = ?     // 本场我们追踪的玩家
 关掉 sniping 昵称就停更。2026-11 抽成 `roster` 插件，改从
 `LogMatchStart` 采全场。）
 
+### 3.1.2 昵称：只存 id，不存副本
+
+**唯一权威源是 `nickname_history` 里 `isCurrent=1` 那行。** 业务表不要存名字副本。
+
+存副本的代价是**永远要同步**，而同步总会漏：
+
+```
+2026-11 之前：sniper_suspects.nickname 存了副本
+  → 159,375 行里有 143 行显示改名前的旧名
+  → roster_all 定时任务里专门有一段「把新名字写回 suspects」，就是维护它的成本
+```
+
+现在改为读时批量取（`loadCurrentNicknames()`，一次 IN 查询）。顺带的好处：
+
+```
+改名立刻生效（不需要任何同步）
+搜旧名也能搜到（曾用名和当前名在同一张表里）
+```
+
+**例外（点时间语义，必须存）**：
+
+```
+KillEvent.killerName / victimName    「那场杀你的时候他叫什么」
+SniperTransition.nickname            「什么时候改的名」时间线
+```
+
+这类要的是**当时**的名字，不能用当前名替代。
+
 ### 3.2 硬规则：不读别人的私有表
 
 **插件 A 需要插件 B 的数据 → 调 B 暴露的查询方法，不直接查 B 的表。**

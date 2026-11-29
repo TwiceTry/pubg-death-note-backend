@@ -25,7 +25,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 |---|---:|---:|---|
 | `KillEvent` | 7,417 | 3 | **只存与目标相关**的击杀（2026-11 起过滤，原 43 万行全量） |
 | `sniper_match_evidence` | 165,466 | 4 | 逐场证据，第二大 |
-| `sniper_suspects` | 83,575 | 3 | 每个「目标×嫌疑人」一行（物化结果） |
+| `sniper_suspects` | 159,375 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
 | `sniper_suspect_state` | 149,592 | 3 | 算法运行状态，每人一行（JSON） |
 | `sniper_detector_stats` | 3 | 1 | 每目标一行的全局计数 |
 | `sniper_ingested` | 2,102 | 1 | 已处理场次的幂等集合 |

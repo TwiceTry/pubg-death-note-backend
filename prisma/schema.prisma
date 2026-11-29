@@ -378,7 +378,7 @@ model SniperSuspect {
   id                  Int       @id @default(autoincrement())
   targetId            Int
   suspectUserId       String
-  nickname            String
+  // 不存昵称：只有 nickname_history 是权威源，读时按 suspectUserId 批量取
   level               String    @default("normal") // alarm | watch | prelim | normal
   llr                 Float     @default(0) // 证据强度（nats），榜单排序键
   // 判据分解：三个维度各自贡献多少 nats（界面上用来解释"凭什么是他"）
