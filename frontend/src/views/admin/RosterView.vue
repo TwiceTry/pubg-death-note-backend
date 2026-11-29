@@ -1,8 +1,8 @@
 <template>
   <AdPage>
     <AdPageHead
-      eyebrow="Tools"
-      title="名册"
+      eyebrow="Data"
+      title="昵称"
       :sub="`共 ${total.toLocaleString()} 个账号 id · 改过名的保留全部历史昵称`"
     >
       <template #actions>

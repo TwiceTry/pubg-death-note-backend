@@ -1,5 +1,5 @@
-import { createRouter, createWebHistory } from 'vue-router'
-import { PLUGIN_ROUTES } from '@/plugins/registry'
+import { createRouter, createWebHistory } from 'vue-router';
+import { PLUGIN_ROUTES } from '@/plugins/registry';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -48,27 +48,49 @@ const router = createRouter({
           name: 'admin-player-detail',
           component: () => import('@/views/admin/PlayerDetailView.vue'),
         },
+        // ── 数据（二级菜单：昵称 / 比赛 / 狙击）──
+        //
+        // 三页都是「看库里存了什么」，但各自属于不同的数据来源：
+        //
+        //   昵称   nickname_history（roster 插件的产出）
+        //   比赛   Match / KillEvent（入库 + 对账）
+        //   狙击   sniper_*（sniping 插件的产出）
+        //
+        // 之所以不并列成顶层菜单，是因为它们性质相同（只读浏览），
+        // 混在「定时 / 插件 / API / 日志」这些运维动作里会显得零碎。
         {
           path: 'data',
           name: 'admin-data',
+          redirect: '/admin/data/nicknames',
+        },
+        {
+          path: 'data/nicknames',
+          name: 'admin-data-nicknames',
+          component: () => import('@/views/admin/RosterView.vue'),
+        },
+        {
+          path: 'data/matches',
+          name: 'admin-data-matches',
           component: () => import('@/views/admin/DataSyncView.vue'),
         },
         {
-          path: 'roster',
-          name: 'admin-roster',
-          component: () => import('@/views/admin/RosterView.vue'),
+          path: 'data/sniping',
+          name: 'admin-data-sniping',
+          component: () => import('@/views/admin/SnipingDataView.vue'),
         },
+        // 旧链接保持可用
+        { path: 'roster', redirect: '/admin/data/nicknames' },
         {
           path: 'scheduled',
           name: 'admin-scheduled',
           component: () => import('@/views/admin/ScheduledTaskView.vue'),
         },
-          {
-            // 分析插件的注册与开关（全局）。玩家级的在「玩家」页逐行设置。
-            path: 'plugins',
-            name: 'admin-plugins',
-            component: () => import('@/views/admin/PluginsView.vue'),
-          },
+        {
+          // 分析插件的注册与开关（全局）。玩家级的在「玩家」页逐行设置。
+          path: 'plugins',
+          name: 'admin-plugins',
+          component: () => import('@/views/admin/PluginsView.vue'),
+        },
         {
           path: 'tasks',
           name: 'admin-tasks',
@@ -87,7 +109,7 @@ const router = createRouter({
         // 「队列」已并入「任务」页，旧链接重定向
         { path: 'jobs', redirect: '/admin/tasks' },
         // 旧链接保持可用
-        { path: 'sync', redirect: '/admin/data' },
+        { path: 'sync', redirect: '/admin/data/matches' },
         { path: 'deathnote', redirect: '/admin/players' },
       ],
     },
@@ -99,7 +121,7 @@ const router = createRouter({
       component: () => import('@/views/NotFoundView.vue'),
     },
   ],
-})
+});
 
 /**
  * 给 body 打上「当前属于哪个端」的标记。
@@ -112,8 +134,8 @@ const router = createRouter({
  * 用 area-client / area-admin 把两套 body 样式分开。
  */
 router.afterEach((to) => {
-  const isAdmin = to.path.startsWith('/admin')
-  document.body.dataset.area = isAdmin ? 'admin' : 'client'
-})
+  const isAdmin = to.path.startsWith('/admin');
+  document.body.dataset.area = isAdmin ? 'admin' : 'client';
+});
 
-export default router
+export default router;

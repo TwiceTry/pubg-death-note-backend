@@ -1,8 +1,8 @@
 <template>
   <AdPage>
     <AdPageHead
-      eyebrow="Tools"
-      title="数据"
+      eyebrow="Data"
+      title="比赛"
       sub="把 game-data 目录里的原始 JSON 灌进数据库，并在这里对账"
     >
       <template #actions>

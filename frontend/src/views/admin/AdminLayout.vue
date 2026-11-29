@@ -24,23 +24,23 @@
  * 分两组：主流程（概览 / 玩家 / 任务）与工具（数据 / 名册 / 定时 / API / 日志）。
  * 组名用大写眉标 —— 它只是路标，不该和导航项抢字号。
  */
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { useI18nStore } from '@/stores/i18n'
-import { useTasksStore } from '@/stores/tasks'
-import { setAdminToken, getAdminToken } from '@/api/admin'
-import AdActivityBar from '@/components/admin/ui/AdActivityBar.vue'
-import AdConfirm from '@/components/admin/ui/AdConfirm.vue'
-import AdToaster from '@/components/admin/ui/AdToaster.vue'
-import '@/styles/admin-tokens.css'
-import '@/styles/admin-base.css'
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { useRoute } from 'vue-router';
+import { useI18nStore } from '@/stores/i18n';
+import { useTasksStore } from '@/stores/tasks';
+import { setAdminToken, getAdminToken } from '@/api/admin';
+import AdActivityBar from '@/components/admin/ui/AdActivityBar.vue';
+import AdConfirm from '@/components/admin/ui/AdConfirm.vue';
+import AdToaster from '@/components/admin/ui/AdToaster.vue';
+import '@/styles/admin-tokens.css';
+import '@/styles/admin-base.css';
 
-const route = useRoute()
+const route = useRoute();
 
-const token = ref(getAdminToken())
-const reveal = ref(false)
-const showToken = ref(false)
-const saved = ref(false)
+const token = ref(getAdminToken());
+const reveal = ref(false);
+const showToken = ref(false);
+const saved = ref(false);
 
 const groups = [
   {
@@ -52,45 +52,63 @@ const groups = [
     ],
   },
   {
+    // 「数据」是一组**只读浏览**页，按数据来源分：
+    //   昵称 → nickname_history（roster 插件产出）
+    //   比赛 → Match / KillEvent（入库 + 对账）
+    //   狙击 → sniper_*（sniping 插件产出）
+    //
+    // 它们和下面的「定时 / 插件 / API / 日志」（运维动作）性质不同，
+    // 混在一组里会显得零碎。
+    label: '数据',
+    items: [
+      {
+        to: '/admin/data/nicknames',
+        label: '昵称',
+        name: 'admin-data-nicknames',
+      },
+      { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
+      { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
+    ],
+  },
+  {
     label: '工具',
     items: [
-      { to: '/admin/data', label: '数据', name: 'admin-data' },
-      { to: '/admin/roster', label: '名册', name: 'admin-roster' },
       { to: '/admin/scheduled', label: '定时', name: 'admin-scheduled' },
       { to: '/admin/plugins', label: '插件', name: 'admin-plugins' },
       { to: '/admin/api', label: 'API', name: 'admin-api' },
       { to: '/admin/logs', label: '日志', name: 'admin-logs' },
     ],
   },
-]
+];
 
 /** 概览是 /admin 本身，用路径精确匹配；其余按路由名 */
 const activeName = computed(() => {
-  if (route.path === '/admin' || route.path === '/admin/') return 'admin-overview'
+  if (route.path === '/admin' || route.path === '/admin/')
+    return 'admin-overview';
   // 玩家详情挂在玩家列表下面，导航项应该保持高亮
-  if (route.name === 'admin-player-detail') return 'admin-players'
-  return route.name as string
-})
+  if (route.name === 'admin-player-detail') return 'admin-players';
+  return route.name as string;
+});
 
 function saveToken() {
-  setAdminToken(token.value.trim())
-  saved.value = true
-  setTimeout(() => (saved.value = false), 1600)
+  setAdminToken(token.value.trim());
+  saved.value = true;
+  setTimeout(() => (saved.value = false), 1600);
 }
 
-const i18nStore = useI18nStore()
-const tasks = useTasksStore()
+const i18nStore = useI18nStore();
+const tasks = useTasksStore();
 
 onMounted(() => {
-  void i18nStore.load()
-  const t = getAdminToken()
-  if (t) token.value = t
-  if (!t) showToken.value = true
+  void i18nStore.load();
+  const t = getAdminToken();
+  if (t) token.value = t;
+  if (!t) showToken.value = true;
   // 全站唯一的任务轮询器：跨页面常驻，左下角活动条 + 完成通知都靠它
-  tasks.start()
-})
+  tasks.start();
+});
 
-onUnmounted(() => tasks.stop())
+onUnmounted(() => tasks.stop());
 </script>
 
 <template>
@@ -121,7 +139,11 @@ onUnmounted(() => tasks.stop())
       </nav>
 
       <div class="foot">
-        <button class="conn" :class="{ ok: !!token }" @click="showToken = !showToken">
+        <button
+          class="conn"
+          :class="{ ok: !!token }"
+          @click="showToken = !showToken"
+        >
           <span class="dot" aria-hidden="true" />
           <span>{{ token ? '已连接' : '未连接' }}</span>
           <span class="conn__hint">{{ showToken ? '收起' : 'Token' }}</span>
