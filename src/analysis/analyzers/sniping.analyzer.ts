@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Analyzer } from '../analyzer.registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SnipingService } from '../../sniping/sniping.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
@@ -27,6 +28,7 @@ const RANKED_MODE = /^(solo|duo|squad)(-fpp)?$/i;
  */
 const RANKED_TYPE = /^(official|competitive)$/i;
 
+@Analyzer()
 @Injectable()
 export class SnipingAnalyzer implements MatchAnalyzer {
   readonly name = 'sniping';

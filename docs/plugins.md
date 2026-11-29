@@ -32,17 +32,29 @@ export class GrenadeAnalyzer implements MatchAnalyzer {
 注册（唯一必需的一步）：
 
 ```ts
+// src/analysis/analyzers/grenade.analyzer.ts
+@Analyzer()          // ← 标一下，自动进注册表
+@Injectable()
+export class GrenadeAnalyzer implements MatchAnalyzer { ... }
+```
+
+```ts
 // src/analysis/analysis.module.ts
+import { GrenadeAnalyzer } from './analyzers/grenade.analyzer';
+
 providers: [
   KillEventAnalyzer,
   SnipingAnalyzer,
-  GrenadeAnalyzer,                              // ← 加这行
-  {
-    provide: MATCH_ANALYZERS,
-    useFactory: (k, s, g) => [k, s, g],         // ← 和这行
-    inject: [KillEventAnalyzer, SnipingAnalyzer, GrenadeAnalyzer],
-  },
-],
+  GrenadeAnalyzer,        // ← 就这一行
+]
+```
+
+**工厂函数不用改** —— 它用 `DiscoveryService` 自动收集所有标了 `@Analyzer()` 的类：
+
+```ts
+// 以前要在这里加参数、加数组项、加 inject，三处顺序还得对齐
+useFactory: (kills, sniping) => [kills, sniping],
+inject: [KillEventAnalyzer, SnipingAnalyzer],
 ```
 
 **注册完就自动生效**：数据页的勾选框、插件页、玩家详情的列、任务摘要 —— 全部跟着变。
@@ -334,7 +346,7 @@ sniping   requires: ['kills']，用 killCount 做「0 击杀短路」
 | 要做的事 | 必需 | 说明 |
 |---|:-:|---|
 | 写 analyzer 类 | ✓ | |
-| 注册到 `MATCH_ANALYZERS` | ✓ | 1 行 provider + 1 行 factory |
+| 注册 | ✓ | 类上标 `@Analyzer()` + providers 加一行 |
 | 建自己的数据表 + migration | 看情况 | 插件要持久化才需要 |
 | 前端改动 | ✗ | **通常零改动** |
 | 前端「专属 UI」 | 看情况 | 见第 5 节 |

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
+import { ModuleRef } from '@nestjs/core';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from '../sniping/sniping.module';
 import { KillEventWriterModule } from '../match/kill-event-writer.module';
@@ -7,7 +9,6 @@ import { StagePrefService } from './stage-pref.service';
 import { PluginsController } from './plugins.controller';
 import { KillEventAnalyzer } from './analyzers/kill-event.analyzer';
 import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
-import { MATCH_ANALYZERS } from './analyzer.interface';
 
 /**
  * 赛后分析模块。
@@ -25,21 +26,17 @@ import { MATCH_ANALYZERS } from './analyzer.interface';
  *   90  预留：汇总类（依赖前面模块的产出）
  */
 @Module({
-  imports: [PrismaModule, SnipingModule, KillEventWriterModule],
+  imports: [
+    PrismaModule,
+    SnipingModule,
+    KillEventWriterModule,
+    DiscoveryModule,
+  ],
   // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）
   controllers: [PluginsController],
   providers: [
     KillEventAnalyzer,
     SnipingAnalyzer,
-    {
-      provide: MATCH_ANALYZERS,
-      // 顺序无关紧要 —— runner 会按 order 排（kills=1 在前）
-      useFactory: (kills: KillEventAnalyzer, sniping: SnipingAnalyzer) => [
-        kills,
-        sniping,
-      ],
-      inject: [KillEventAnalyzer, SnipingAnalyzer],
-    },
     AnalysisRunnerService,
     StagePrefService,
   ],

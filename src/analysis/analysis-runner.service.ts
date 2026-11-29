@@ -1,5 +1,7 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { DiscoveryService } from '@nestjs/core';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { getAnalyzerClasses } from './analyzer.registry';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AnalyzerDeps,
@@ -7,7 +9,7 @@ import {
   MatchAnalysisContext,
   MatchAnalyzer,
   MatchUserContext,
-  MATCH_ANALYZERS,
+  // MATCH_ANALYZERS 已不再注入（改用 DiscoveryService 自动收集）
   UserAnalysisContext,
 } from './analyzer.interface';
 
@@ -39,22 +41,62 @@ import {
  * 因为分析失败不应该影响对局入库本身。
  */
 @Injectable()
-export class AnalysisRunnerService {
-  private readonly analyzers: MatchAnalyzer[] = [];
+export class AnalysisRunnerService implements OnModuleInit {
+  private analyzers: MatchAnalyzer[] = [];
 
   constructor(
-    @Optional() @Inject(MATCH_ANALYZERS) analyzers: MatchAnalyzer[] = [],
     private readonly logger: DualOutputLoggerService,
     // 算「本场的关注玩家」要用（match_user 级插件）
     private readonly prisma: PrismaService,
-  ) {
-    this.analyzers = [...(analyzers || [])].sort((a, b) => a.order - b.order);
+    /**
+     * 自动发现插件。
+     *
+     * ## 为什么不在构造函数里收集
+     *
+     * `DiscoveryService.getProviders()` 只能看到**已经实例化**的 provider。
+     * 构造函数执行时，同模块的 `KillEventAnalyzer` / `SnipingAnalyzer` 可能还没创建
+     * —— 收集出来是空的。
+     *
+     * 挪到 `onModuleInit`：那时本模块所有 provider 都实例化完了。
+     * （Nest 会等所有 `onModuleInit` 完成后才开始接请求。）
+     */
+    private readonly discovery: DiscoveryService,
+  ) {}
+
+  onModuleInit(): void {
+    this.analyzers = this.collectAnalyzers();
     if (this.analyzers.length) {
       this.logger.log(
         `[分析管线] 已注册 ${this.analyzers.length} 个模块：` +
           this.analyzers.map((a) => `${a.order}.${a.name}`).join(' → '),
       );
+    } else {
+      this.logger.warn(
+        '[分析管线] 没有发现任何插件（检查 @Analyzer() 标注和 providers）',
+      );
     }
+  }
+
+  /**
+   * 从 DI 容器里捞出所有插件实例。
+   *
+   * 判定标准：**provider 的 metatype 在 `ANALYZER_CLASSES` 里**（即标了 `@Analyzer()`）。
+   *
+   * 为什么不用「鸭子类型」（看有没有 `analyze` 方法）：任何恰好有个 `analyze`
+   * 的 service 都会被误收 —— 显式标注更可靠。
+   */
+  private collectAnalyzers(): MatchAnalyzer[] {
+    const registered = getAnalyzerClasses();
+    const found: MatchAnalyzer[] = [];
+
+    for (const wrapper of this.discovery.getProviders()) {
+      const meta = wrapper.metatype as unknown;
+      if (!meta || !wrapper.instance) continue;
+      if (!registered.includes(meta as (typeof registered)[number])) continue;
+      found.push(wrapper.instance as MatchAnalyzer);
+    }
+
+    return found.sort((a, b) => a.order - b.order);
   }
 
   /** 运行时追加模块（例如按配置动态启用） */

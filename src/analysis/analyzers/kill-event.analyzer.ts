@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Analyzer } from '../analyzer.registry';
 import { KillEventWriterService } from '../../match/kill-event-writer.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
@@ -37,6 +38,7 @@ declare module '../analyzer.interface' {
   }
 }
 
+@Analyzer()
 @Injectable()
 export class KillEventAnalyzer implements MatchAnalyzer {
   readonly name = 'kills';
