@@ -58,6 +58,15 @@
         </template>
       </AppPageHead>
 
+      <!-- 排行榜是子页：入口做成横幅（和死亡笔记的「交手记录」同一个组件、
+           同一个位置 —— 日历上方），小字链接在日期条右端太容易漏。 -->
+      <AppEntryBanner
+        v-if="viewMode === 'match'"
+        :to="{ name: 'sniping-ranking', params: { nickname: props.nickname } }"
+        title="排行榜"
+        sub="谁最常盯着你 —— 按可疑度排序"
+      />
+
       <!-- 日期筛选：和死亡笔记页同一个组件（各用各的 store 实例） -->
       <AppDateBar
         :from="currentRange.from"
@@ -80,15 +89,6 @@
           @select-range="onPickRange"
         />
       </AppDateBar>
-
-      <!-- 排行榜是子页：入口做成横幅（和死亡笔记的「交手记录」同一个组件、
-           同一个位置），小字链接在日期条右端太容易漏。 -->
-      <AppEntryBanner
-        v-if="viewMode === 'match'"
-        :to="{ name: 'sniping-ranking', params: { nickname: props.nickname } }"
-        title="排行榜"
-        sub="谁最常盯着你 —— 按可疑度排序"
-      />
 
       <template v-if="viewMode === 'person'">
         <!-- 筛选 -->

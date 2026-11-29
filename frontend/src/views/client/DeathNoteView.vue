@@ -1,5 +1,15 @@
 <template>
   <div class="panel active" id="panel-deathnote">
+    <!-- 交手记录属于这本笔记：看「我和谁交过手」是笔记的一部分，
+         不做成并列 tab（那会让人以为是两件独立的事）。
+         横幅放在日历上方，整行可点 —— 小字链接扫读时会被略过。 -->
+    <AppEntryBanner
+      v-if="store.pageNickname"
+      :to="`/n/${encodeURIComponent(store.pageNickname)}/victim`"
+      title="交手记录"
+      sub="看你和谁交过手、互相杀过几次"
+    />
+
     <!-- 日期：快捷区间 + 日历（和狙击分析页同一个组件） -->
     <AppDateBar
       v-if="store.pageNickname"
@@ -17,16 +27,6 @@
         @select-range="onSelectRange"
       />
     </AppDateBar>
-
-    <!-- 交手记录属于这本笔记：看「我和谁交过手」是笔记的一部分，
-         不做成并列 tab（那会让人以为是两件独立的事）。
-         横幅放在日期条下面，整行可点 —— 小字链接扫读时会被略过。 -->
-    <AppEntryBanner
-      v-if="store.pageNickname"
-      :to="`/n/${encodeURIComponent(store.pageNickname)}/victim`"
-      title="交手记录"
-      sub="看你和谁交过手、互相杀过几次"
-    />
 
     <!-- 结果区域 -->
     <div class="result" :class="{ show: true }">
