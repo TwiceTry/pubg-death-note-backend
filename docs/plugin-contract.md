@@ -94,30 +94,79 @@ const evBy = await this.snipingQuery.evidenceStatsByMatch(targetId, ids)
 **为什么**：表结构会变（加字段、拆表、换存储），方法签名不会。
 依赖也变显式了 —— 看 import 就知道谁依赖谁。
 
-### 3.3 每个插件该暴露什么
+### 3.3 怎么开查询口
 
-**凡是「别的模块可能要的数据」，都要有查询方法。**
+**什么时候要开**
+
+别的模块需要你的数据时。判断标准只有一条：
+
+```
+我的表里有没有「别人可能要用」的数据？
+  有 → 开方法
+  没有 → 不开（别为了对称硬造）
+```
+
+**四个约定**
+
+| 项 | 要求 | 反例 |
+|---|---|---|
+| **位置** | `src/<plugin>/<name>-query.service.ts`；已经有 query service 的就往里加 | 散落在 controller 里 |
+| **命名** | 按**用途** | `matchIdsWithEvidence` ✓ / `selectFromEvidenceTable` ✗ |
+| **返回** | 结构化结论（`Map` / 数组 / 数字） | 直接返回 Prisma 行数组 ✗ |
+| **边界** | 不带判定逻辑 | 「顺便算出可疑度」✗ |
+
+**为什么返回不能是 Prisma 行**
+
+返回行 = 把表结构暴露出去。之后你加个字段、改个类型、拆个表，调用方全得跟着改。
+返回 `Map<matchId, {n, follow, drop}>` 这种结论，表怎么变都不影响他们。
+
+**必须标 `@public-api`**
 
 ```ts
-// src/sniping/sniping-query.service.ts —— 狙击分析的对外口径
-
-/** 有证据的 matchId 列表（比赛列表的 `filter=no-sniping`） */
+/**
+ * 某个 target 有狙击证据的 matchId 列表。
+ *
+ * @public-api 比赛列表的 `filter=no-sniping`（`UserMatchService.findMatchIdsWithEvidence`）
+ */
 async matchIdsWithEvidence(targetId: number): Promise<string[]>
-
-/** 每场证据摘要（玩家详情「证据 46 · 重点 3」） */
-async evidenceStatsByMatch(targetId, matchIds): Promise<Map<...>>
 ```
+
+**标记后面要写「谁调」。** 半年后有人想改这个方法：
+
+```
+搜 @public-api  →  找到调用方  →  通知 / 一起改
+没标的         →  内部实现，随手改
+```
+
+**一个 service 里混着两类方法时**
+
+`SnipingQueryService` 同时服务两个方向：
+
+```
+@public-api    matchIdsWithEvidence / evidenceStatsByMatch    ← 给玩家详情、筛选器
+其余 10 个      board / listInRange / findSuspect …            ← 狙击页 controller 自己用
+```
+
+**靠 JSDoc 标记区分，不拆类。** 拆成两个 service 会多一层转调，收益不抵。
+但**新插件如果一开始就知道要对外**，直接把对外方法放一个独立的
+`xxx-query.service.ts` 更清楚。
+
+**现有清单**
 
 ```ts
 // src/match/kill-event-query.service.ts —— 击杀事件的对外口径
-
 myKillDeathByMatch(userId, matchIds)        按场统计「我杀几次/死几次」
 killersOfVictimInMatch(matchId, victimId)   某场「谁杀了我（武器/距离/爆头）」
 topKillersOf(victimId)                      「谁杀我最多」
 killsByKillerAgainst(killerId, victimIds)   我杀了这些人各几次
+
+// src/sniping/sniping-query.service.ts —— 狙击分析的对外口径
+matchIdsWithEvidence(targetId)              有证据的 matchId 列表
+evidenceStatsByMatch(targetId, matchIds)    每场证据摘要
 ```
 
-**这几个方法只返回「结论」，不含判定逻辑**。谁是嫌疑人、什么档位 —— 那是插件自己的领域，不出这个门。
+**这几个方法只返回结论，不含判定逻辑。** 谁是嫌疑人、什么档位 ——
+那是插件自己的领域，不出这个门。
 
 ### 3.4 为什么 `kill_events` 是公共表
 
@@ -195,7 +244,7 @@ rebuild 前后对比           evidence 计数
 | `clientTab` + 前端 registry | ✅ |
 | 定时任务 `stage_run` + `recentDays` | ✅ |
 | 插件私有表隔离 | ✅ 玩家详情 / 死亡笔记已改成调 query service |
-| 查询能力暴露 | ✅ `KillEventQueryService` / `SnipingQueryService` |
+| 查询能力暴露 | ✅ 两个 service，6 个方法，都标了 `@public-api` |
 | 静态检查脚本 | ❌ 未做（靠 review） |
 | 玩家详情列的通用渲染 | ⚠️ 硬编码（`buildAnalysis` 里 `if (name === 'kills')`） |
 | `kill_events` 的归属定性 | ⚠️ 灰色，待定 |
@@ -212,6 +261,7 @@ rebuild 前后对比           evidence 计数
 □ tables 只列了自己写的吗？
 □ requires 和「实际读的 deps」一致吗？
 □ 有没有直接读别人的私有表（`xxx_*`）？→ 改成调它的 query service
+□ 我的对外方法标 `@public-api` 了吗？注释里写了「谁调」吗？
 □ 我的数据被谁用？→ 该开查询方法吗？
 □ summary 显式声明了吗？（尤其纯统计类要写 none）
 □ 有 clientTab 的话，前端 registry 加了没？

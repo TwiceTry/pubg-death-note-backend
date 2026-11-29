@@ -41,7 +41,7 @@ export class KillEventQueryService {
   /**
    * ① 按场统计「我杀了几次 / 死了几次」。
    *
-   * 用于比赛列表上「K/D 是多少」。
+   * @public-api 狙击页的比赛列表（`SnipingMatchViewService`）用它填 K/D 列
    */
   async myKillDeathByMatch(
     userId: string,
@@ -79,7 +79,7 @@ export class KillEventQueryService {
   /**
    * ② 某一场里「谁杀了我」，带武器 / 距离 / 是否爆头。
    *
-   * 用于单场详情：「这一把我被谁打了、用什么枪、多远」。
+   * @public-api 狙击页的单场详情（`SnipingMatchViewService`）
    */
   async killersOfVictimInMatch(
     matchId: string,
@@ -121,7 +121,7 @@ export class KillEventQueryService {
   /**
    * ③ 「谁杀我最多」—— 按次数降序的击杀者聚合。
    *
-   * 用于榜单：「这个人长期被谁拿捏」。
+   * @public-api 狙击页的榜单（`SnipingMatchViewService`）
    */
   async topKillersOf(
     victimId: string,
@@ -156,8 +156,7 @@ export class KillEventQueryService {
   /**
    * ④ 我杀了这些对手各几次（可选时间窗）。
    *
-   * 用于「嫌疑人卡片里的『我反杀过他几次』」—— 证据表没有这个字段，
-   * 得从击杀事件算。
+   * @public-api 狙击页的嫌疑人卡片（`SnipingQueryService`）算「我反杀过他几次」
    */
   async killsByKillerAgainst(
     killerId: string,

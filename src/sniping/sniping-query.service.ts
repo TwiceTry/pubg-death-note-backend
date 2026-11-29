@@ -31,6 +31,20 @@ import { postLlr } from './core/online';
  * 只有 `rangeCache`：按「参数组合」缓存的榜单查询结果，
  * 16 条 / 32MB 上限 / 60 秒 TTL。不含算法状态。
  */
+/**
+ * 狙击分析的查询服务。
+ *
+ * ## 两类方法，别混
+ *
+ * ```
+ * @public-api   别的模块调（玩家详情、比赛列表的筛选器）
+ *               改签名要通知调用方
+ * 其余          狙击页面自己的 controller 调，属于内部实现
+ * ```
+ *
+ * 对外方法在 JSDoc 里标了 `@public-api`，注释里写了「谁调」。
+ * 判断一个方法能不能随手改：搜 `@public-api`。
+ */
 @Injectable()
 export class SnipingQueryService {
   private readonly logger = new Logger(SnipingQueryService.name);
@@ -60,18 +74,9 @@ export class SnipingQueryService {
   ) {}
 
   /**
-   * ⚠️ 下面两个方法**不是给狙击页面自己用的**，是暴露给外部（玩家详情、筛选器）。
-   *
-   * 别的地方不该直接查 `sniper_match_evidence` / `sniper_suspects` ——
-   * 那是这个插件的数据表。要数据就调这里的方法，拿到的是「结论」不是「行」。
-   *
-   * 好处：证据表加字段、换存储方式、拆表，只要签名不变，调用方一行都不用改。
-   */
-
-  /**
    * 某个 target 有狙击证据的 matchId 列表。
    *
-   * 用于比赛列表的 `filter=no-sniping`（「只看没被盯过的场次」）。
+   * @public-api 比赛列表的 `filter=no-sniping`（`UserMatchService.findMatchIdsWithEvidence`）
    */
   async matchIdsWithEvidence(targetId: number): Promise<string[]> {
     const rows = await this.prisma.client.sniperMatchEvidence.findMany({
@@ -85,7 +90,8 @@ export class SnipingQueryService {
   /**
    * 每场的证据摘要（条数 / 跟随 / 同跳点 / 被击杀 / 重点档人数）。
    *
-   * 用于玩家详情的「分析」列 —— 显示「证据 46 · 重点 3」。
+   * @public-api 玩家详情的「分析」列（`UserMatchService.buildAnalysis`）——
+   * 显示「证据 46 · 重点 3」
    *
    * 为什么不在 SQL 里做：条件聚合 + JOIN 都表达不了，改成拉行后 JS 累计。
    * 数据量可控：当前页最多 30 场 × 每场几十行。
