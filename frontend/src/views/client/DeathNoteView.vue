@@ -18,6 +18,16 @@
       />
     </AppDateBar>
 
+    <!-- 交手记录属于这本笔记：看「我和谁交过手」是笔记的一部分，
+         不做成并列 tab（那会让人以为是两件独立的事）。
+         横幅放在日期条下面，整行可点 —— 小字链接扫读时会被略过。 -->
+    <AppEntryBanner
+      v-if="store.pageNickname"
+      :to="`/n/${encodeURIComponent(store.pageNickname)}/victim`"
+      title="交手记录"
+      sub="看你和谁交过手、互相杀过几次"
+    />
+
     <!-- 结果区域 -->
     <div class="result" :class="{ show: true }">
       <!-- 切换日期时保留已有列表，只在顶部走一条进度；首次加载才用骨架 -->
@@ -53,17 +63,6 @@
           :total-a-i-kills="store.totalAIKills"
           :date-range="currentDateRange"
         />
-        <!-- 交手记录属于这本笔记：看「我和谁交过手」是笔记的一部分，
-             不做成并列 tab（那会让人以为是两件独立的事） -->
-        <div class="note-tools">
-          <router-link
-            class="note-tool"
-            :to="`/n/${encodeURIComponent(store.pageNickname)}/victim`"
-          >
-            看和谁交过手 →
-          </router-link>
-        </div>
-
         <div style="margin-top: 15px">
           <DayCard v-for="(day, idx) in store.days" :key="idx" :day="day" />
         </div>
@@ -86,6 +85,7 @@ import StatsPanel from '@/components/StatsPanel.vue';
 import DayCard from '@/components/DayCard.vue';
 import DeathNoteCalendar from './DeathNoteCalendar.vue';
 import AppDateBar from '@/components/ui/AppDateBar.vue';
+import AppEntryBanner from '@/components/ui/AppEntryBanner.vue';
 
 const props = defineProps<{ nickname?: string }>();
 
@@ -254,22 +254,5 @@ watch(
   background: var(--c-bg-2);
   border: 1px solid var(--c-line-1);
   border-radius: var(--r-md);
-}
-
-.note-tools {
-  display: flex;
-  justify-content: flex-end;
-  margin: 0 0 12px;
-}
-.note-tool {
-  font-size: 12.5px;
-  color: var(--c-link);
-  text-decoration: none;
-  opacity: 0.85;
-}
-.note-tool:hover {
-  color: var(--c-link-hover);
-  opacity: 1;
-  text-decoration: underline;
 }
 </style>

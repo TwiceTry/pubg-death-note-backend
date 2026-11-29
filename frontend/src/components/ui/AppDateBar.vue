@@ -12,9 +12,6 @@
       >
         {{ q.label }}
       </AppButton>
-      <span class="spacer" />
-      <!-- 右端：页面自己的入口（如「看谁在盯着你 →」） -->
-      <slot name="end" />
     </div>
 
     <!-- 默认插槽：日历。分隔线和「压平日历自带卡片」的样式在这一层，
@@ -27,7 +24,7 @@
 
 <script setup lang="ts">
 /**
- * 日期筛选条（面板 + 快捷区间 + 当前范围 + 右端插槽 + 日历插槽）。
+ * 日期筛选条（面板 + 快捷区间 + 当前范围 + 日历插槽）。
  *
  * ## 为什么抽出来
  *
@@ -131,10 +128,6 @@ function pick(key: 'all' | 7 | 30 | 90): void {
   color: var(--c-link);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.spacer {
-  flex: 1;
 }
 
 .bar-body {
