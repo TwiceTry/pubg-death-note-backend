@@ -25,7 +25,7 @@ Prisma 7           ORM（SQLite + better-sqlite3 adapter，单文件 prisma/dev.
 TypeScript 5.9     strict 模式
 ```
 
-**规模**：`src/` 共 **24,248 行 TS / 96 个文件**，其中 `sniping/core` 的算法占 3,265 行（8 个文件）。
+**规模**：`src/` 共 **27,829 行 TS / 103 个文件**，其中 `analysis/plugins/sniping/core` 的算法占 3,265 行（8 个文件）。
 
 ```
 src/
@@ -40,13 +40,21 @@ src/
 ├── telemetry/           遥测读取与解析（worker 池）
 ├── user/                玩家域（昵称 / ID / 改名历史）
 ├── match/               比赛域（Match / KillEvent / userMatch / 赛季）
-├── sniping/             狙击分析（4 个服务 + core 算法）
 ├── death-note/
 │   ├── query/               客户端查询（读）
 │   └── generation/          生成编排（写）+ 生成记录
 │
+├── analysis/            分析管线 + 插件
+│   ├── analyzer.interface.ts       插件契约（19 字段 + 4 方法 + 5 生命周期钩子）
+│   ├── analyzer.registry.ts        @Analyzer() 自登记
+│   ├── analysis-runner.service.ts  调度（order / requires / deps / 生命周期批量调用）
+│   ├── stage-pref.service.ts       开关（全局 + 玩家级，core 不可关）
+│   ├── plugins.controller.ts       用户端 tab 列表
+│   └── plugins/                    ← **每个插件的代码都在这里**
+│       ├── kills/                  4 文件：analyzer + writer + query + module
+│       └── sniping/                16 文件：analyzer + 4 服务 + controller + core 算法
+│
 ├── task/                任务状态机（队列 / 调度 / 装饰器）
-├── analysis/            分析管线调度（每场 × 分析器）
 ├── scheduled-task/      定时任务（cron）
 ├── admin/               管理端 HTTP 入口
 └── game-data-i18n/      游戏字典（地图 / 武器 / 模式）
@@ -56,18 +64,21 @@ src/
 
 | 模块 | 文件 | 行数 | 说明 |
 |---|---:|---:|---|
-| `sniping` | 15 | 6,829 | 4 个服务 + core 算法 3,265 |
-| `match` | 10 | 4,028 | 比赛入库 / 重解析 / 击杀 / 对局 |
-| `death-note` | 10 | 2,911 | query（读）+ generation（写） |
-| `api-client` | 8 | 2,044 | 外部 API 客户端 |
-| `task` | 9 | 1,927 | 任务状态机 + 取消轮询 |
-| `admin` | 6 | 1,863 | 管理端 controller |
-| `scheduled-task` | 3 | 1,136 | cron 驱动 |
+| `analysis` | 26 | 9,455 | 管线调度 + 两个插件 |
+| `analysis/plugins/sniping` | 16 | 7,342 | 4 个服务 + controller + core 算法 3,265 |
+| `analysis/plugins/kills` | 4 | 574 | analyzer + 写入 + 查询口 + module |
+| `match` | 11 | 4,263 | 比赛入库 / 重解析 / 击杀 / 对局 |
+| `death-note` | 10 | 3,002 | query（读）+ generation（写） |
+| `task` | 8 | 2,129 | 任务状态机 + 取消轮询 |
+| `api-client` | 8 | 2,045 | 外部 API 客户端 |
+| `admin` | 6 | 2,018 | 管理端 controller |
+| `scheduled-task` | 3 | 1,745 | cron 驱动 |
 | `common` | 12 | 980 | 跨域基础设施 |
-| `telemetry` | 5 | 851 | 遥测读取 + worker 解压解析 |
-| `user` | 3 | 390 | 玩家 + 昵称历史 |
-| `analysis` | 4 | 381 | 管线调度 |
+| `telemetry` | 5 | 867 | 遥测读取 + worker 解压解析 |
+| `user` | 3 | 401 | 玩家 + 昵称历史 |
 | `prisma` | 2 | 302 | ORM 封装 |
+
+> 下文出现的 `sniping/xxx.ts` 均指 `src/analysis/plugins/sniping/xxx.ts`。
 | `bootstrap` | 1 | 209 | 启动钩子 |
 | `config` | 1 | 65 | 环境变量校验 |
 | `game-data-i18n` | 2 | 58 | 游戏字典 |
@@ -445,7 +456,7 @@ death-note/   给人看的结论            query（读） + generation（写）
 **上游 → 下游**：
 
 ```
-api-client ← telemetry ← match ← sniping
+api-client ← telemetry ← match ← analysis/plugins
                             ↓
                       death-note/generation
                             ↓

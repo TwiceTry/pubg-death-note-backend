@@ -112,6 +112,25 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 | `costPerMatch` | 单场耗时估算（秒）。**拿不准就别填** —— 估错不如不估 |
 | `tables` | 这个插件写哪些表（**SQL 表名**，不是 Prisma model 名）。插件页展示，也是「清空」的边界 |
 | `purge()` | 清空自己的数据（可选）。不实现就只能手工删表 |
+| `core` | 核心能力，**不可关闭**（全局 / 玩家级都过滤掉）。目前只有 `kills` 用 |
+| `summarize()` | 玩家详情「分析」列的数字。**一次给整页 matchIds**，不是每场调一次 |
+
+### 1.5 生命周期钩子（全部可选）
+
+框架在特定时机对**所有插件**调用，插件按需实现：
+
+| 钩子 | 时机 | 不实现的后果 |
+|---|---|---|
+| `setBatchMode(on)` | 跑大批量前后各一次 | 不能降频，写库可能碎 |
+| `flushState()` | 跑批每 N 场 / 批量结束 / 退出前 | **进程被杀会丢一截内存状态** |
+| `releaseResources()` | 跑批每 N 场 / rebuild 前 | 内存不缩回，大数据量下 OOM |
+| `memoryStats()` | 管理端 `GET /pubg/api/memory` | 监控里看不到这个插件 |
+| `resetState({all/targetId})` | rebuild | 数据保持原样（多半不是你想要的） |
+
+框架统一调（`analysisRunner.flushAllStates()` / `releaseAllResources()` / …），
+**加第三个插件不用改框架的调用点**。
+
+细节和「为什么要有这层」见 `plugin-contract.md` 2.3。
 
 ---
 
@@ -582,86 +601,29 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 
 ## 9. 已知未完成
 
-| 项 | 现状 | 影响 |
-|---|---|---|
-| `costPerMatch` | **已接通**：`preview` 按它累加估时；`canFastSkip` 用它判断「贵不贵」（≥0.2s 才做快筛）。没声明的插件按 0.2 算 | — |
-| `mode`（sync/async） | **已删除** —— async 从未实现，字段声明了但没有任何消费方 | 无 |
-| `recentDays` | 已接通（schema / 后端 / 前端表单）。但**端到端验证需要 user 级插件**，目前没有真实插件在跑 | — |
-| `scope: 'global'` | 没做 | 真正的全局统计（跨所有玩家）暂时只能写成 user 级 + 遍历 |
-| `skipIn` 校验 | 无 | 显示和执行可能不一致 |
+### 9.1 已经做完的（留档，别再问）
 
----
+| 项 | 现状 |
+|---|---|
+| `costPerMatch` | ✅ `preview` 按它累加估时；`canFastSkip` 用它判断「贵不贵」（≥0.2s 才快筛） |
+| `mode`（sync/async） | ✅ **已删除** —— async 从未实现，字段声明了但零消费方 |
+| `summarize()` | ✅ 玩家详情的数字由插件算（一次整页，不是每场一次） |
+| 生命周期钩子 | ✅ 5 个：`setBatchMode` / `flushState` / `releaseResources` / `memoryStats` / `resetState` |
+| 查询口规范 | ✅ 四约定 + `@public-api` 标注（`KillEventQueryService` / `SnipingQueryService`） |
+| 插件目录 | ✅ 统一到 `analysis/plugins/<name>/` |
+| `recentDays` | ✅ 已接通（schema / 后端 / 前端表单）；端到端验证需要真实的 user 级插件 |
 
-## 10. 代码地图
+### 9.2 没做的（附理由，不是「忘了」）
 
-### 10.1 框架（和具体插件无关）
+| 项 | 为什么不做 |
+|---|---|
+| `scope: 'global'` | **没有用例**。现在加就得猜它的 ctx（全量 matchId？时间窗？增量？），猜错比不做更贵 |
+| `reads` 声明 | **概念不成立** —— 「读谁的产出」就是 `requires`，不该拆成两个字段 |
+| 静态检查脚本（扫 `prisma.client.xxx` 对照 `tables`） | 2 个插件、1 个作者，code review 够用 |
+| 运行时数据隔离（`ctx.db` 只暴露白名单） | 同上。而且插件里 20+ 处 `this.prisma` 要层层传 `db`，改造量远大于收益 |
+| `skipIn` 的显示/执行一致性校验 | 只影响「不适用」标签的准确性，不影响数据 |
+| 管理端插件专属接口 | `admin/task-data.controller` 还在调 `snipingService.board()` —— 插件自己有 `/sniping/nickname/:nickname/board`，这是重复接口 |
 
-```
-接口定义        src/analysis/analyzer.interface.ts
-插件注册表      src/analysis/analyzer.registry.ts → @Analyzer()
-两个实现        src/analysis/plugins/*/*.analyzer.ts
-注册            src/analysis/analysis.module.ts
-执行（match）    src/analysis/analysis-runner.service.ts → runAll()
-执行（user）     src/analysis/analysis-runner.service.ts → runForUser()
-自描述接口       src/analysis/stage-pref.service.ts → all() / list()
-管理端接口       src/admin/task-action.controller.ts → GET /pipeline/config
-用户端 tab       src/analysis/plugins.controller.ts → GET /plugins/client-tabs
-前端插件页       frontend/src/views/admin/PluginsView.vue
-前端插件注册表   frontend/src/plugins/registry.ts → CLIENT_PLUGINS
-```
-
-### 10.2 每个插件的代码都在 `analysis/plugins/<name>/`
-
-**kills**
-
-```
-src/analysis/plugins/kills/
-  kill-event.analyzer.ts          插件本体（@Analyzer，注册进 MATCH_ANALYZERS）
-  kill-event-writer.service.ts    写入层：解析遥测 → kill_events
-  kill-event-query.service.ts     对外查询口（4 个 @public-api 方法）
-  kill-event.module.ts            这个插件的模块
-```
-
-⚠️ **`src/match/kill-event.service.ts` 不属于插件** —— 它读的是公共表
-`kill_events`（死亡笔记那边 39 处也在用），属于基础层。
-判断标准：**只读不写 + 服务多个调用方 → 基础层**。
-
-**sniping**
-
-```
-src/analysis/plugins/sniping/
-  sniping.analyzer.ts             插件本体
-  sniping.service.ts              门面（转发给下面几个）
-  sniping-ingest.service.ts       写库（遥测 → sniper_*）
-  sniping-query.service.ts        查询（2 个 @public-api + 10 个内部）
-  sniping-match-view.service.ts   按场视图的数据组装
-  sniping.controller.ts           REST（@Controller('sniping')）
-  sniping.module.ts               模块
-  suspect-state.store.ts          档位状态缓存
-  core/                           判定算法（detector / telemetry-stream）
-frontend/src/plugins/sniping/     客户端 UI（view + components + routes）
-```
-
-### 10.3 目录约定
-
-```
-后端   src/analysis/plugins/<name>/
-前端   frontend/src/plugins/<name>/
-```
-
-**现有两个插件都已经是这个结构**（2026-11 从 `src/sniping/` 和 `src/match/` 搬过来的）。
-
-**搬迁时踩的**：`import` 的深度变化（`../prisma` → `../../../prisma`）不能靠
-字符串替换猜 —— `analysis/plugins/<name>/` 比原来的位置深两层，
-而 `core/` 又比 `<name>/` 深一层。用「解析目标 → 判断存在性 → 重算相对路径」
-的脚本改，改完跑 `tsc` 兜底。
-
-**判断一个文件属于插件还是基础层**：
-
-```
-只有这个插件用           → 插件
-多个插件 / 基础页面都用  → 基础层
-读公共表、只读不写       → 基础层
-写自己的私有表          → 插件
-```
+**判断标准**：只有「加插件会疼」或「数据会错」的才现在做，
+其余的等**真需求出现时再做会更准**。
 

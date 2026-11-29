@@ -284,8 +284,9 @@ rebuild 前后对比           evidence 计数
 | 生命周期钩子 | ✅ 5 个（batchMode / flush / release / memory / reset），框架批量调用 |
 | 静态检查脚本 | ❌ 未做（靠 review） |
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
-| `kill_events` 的归属定性 | ⚠️ 灰色，待定 |
-| 运行时数据隔离 | ❌ 有意不做 |
+| `kill_events` 的归属定性 | ✅ 公共表（读不限，写只经 kills 一个入口） |
+| 插件目录统一 | ✅ `analysis/plugins/<name>/`（2026-11 搬完） |
+| 运行时数据隔离 | ❌ 有意不做（2 插件 1 作者，改造量 > 收益） |
 
 ---
 

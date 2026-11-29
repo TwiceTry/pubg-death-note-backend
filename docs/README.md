@@ -58,7 +58,7 @@ docs/
 
 | 维度 | 客户端 | 管理端 |
 |---|---|---|
-| 入口 | `/n/:nickname`、`/sniping/:nickname` | `/admin/*` |
+| 入口 | `/n/:nickname`、`/n/:nickname/sniping` | `/admin/*` |
 | 鉴权 | 无 | `x-admin-token` |
 | 用户 | 自己或别人的公开数据 | 管理员 |
 | 接口数 | 18 | 32 |
