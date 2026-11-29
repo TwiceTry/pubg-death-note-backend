@@ -172,10 +172,7 @@ export class SnipingAnalyzer implements MatchAnalyzer {
    * `userId → targetId` 的转换在这里做：那是本插件自己的表结构，
    * 不该让调用方知道。
    */
-  async summarize(ctx: {
-    userId: string;
-    matchIds: string[];
-  }): Promise<
+  async summarize(ctx: { userId: string; matchIds: string[] }): Promise<
     Map<
       string,
       {

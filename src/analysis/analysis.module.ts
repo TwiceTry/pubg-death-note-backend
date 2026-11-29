@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
-import { ModuleRef } from '@nestjs/core';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from '../sniping/sniping.module';
 import { KillEventWriterModule } from '../match/kill-event-writer.module';
