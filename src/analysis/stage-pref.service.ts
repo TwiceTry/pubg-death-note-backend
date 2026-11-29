@@ -45,26 +45,6 @@ export type StageMeta = ReturnType<AnalysisRunnerService['list']>[number];
  * **它不参与管线执行**：`selectAnalyzers` 按名字找不到它，自然忽略。
  * 这就是为什么加到 `resolveFor()` 的返回值里也无害。
  */
-const CORE_CAPABILITIES: StageMeta[] = [
-  {
-    name: 'death_note',
-    label: '死亡笔记',
-    description: '每个玩家一份：把对局按天汇总成可读的笔记（系统基础产出）',
-    order: 0,
-    enabled: true,
-    summary: 'none',
-    schedulable: false,
-    autoRun: true,
-    scope: 'user',
-    tables: ['death_note_generations'],
-    canPurge: false,
-    hasSummarize: false,
-    core: true,
-  },
-];
-
-/** 虚拟核心能力的名字 */
-const CORE_CAPABILITY_NAMES = CORE_CAPABILITIES.map((c) => c.name);
 
 @Injectable()
 export class StagePrefService {
@@ -75,35 +55,33 @@ export class StagePrefService {
 
   /** 全部注册的 stage（自描述，含 label / summary / skipIn） */
   /**
-   * 所有「不可关闭」的名字。
+   * 所有「不可关闭」的插件名。
    *
-   * 两个来源：
+   * 来源只有一个：真实插件里声明了 `core: true` 的（`kills`）。
    *
-   * - `CORE_CAPABILITIES` —— 不是分析器的虚拟条目（死亡笔记）
-   * - 真实插件里声明了 `core: true` 的（`kills`）
+   * 以前还有一个 `CORE_CAPABILITIES` 虚拟条目（`death_note`）——
+   * 它不执行任何 analyze，不可关，唯一作用是「在配置界面露个脸」。
+   * 但那让插件列表里混了个不是插件的东西，删了。
    *
-   * 每次现算而不是缓存：插件注册表在启动后不变，但这里调用频率很低
-   * （只在开关读写时），没必要为它引入缓存失效逻辑。
+   * 「死亡笔记」是页面本身（`/n/:nickname`），不需要在配置里出现。
    */
   private coreNames(): Set<string> {
-    return new Set([
-      ...CORE_CAPABILITY_NAMES,
-      ...this.runner
+    return new Set(
+      this.runner
         .list()
         .filter((s) => s.core)
         .map((s) => s.name),
-    ]);
+    );
   }
 
   all(): StageMeta[] {
     // 核心能力排在最前面 —— 界面上「死亡笔记」是第一个，且不可关
-    return [...CORE_CAPABILITIES, ...this.runner.list()];
+    return this.runner.list();
   }
 
   /** 当前系统真正可用的 stage（插件可能声明 `enabled: false`） */
   private available(): string[] {
     return [
-      ...CORE_CAPABILITIES.map((c) => c.name),
       ...this.runner
         .list()
         .filter((s) => s.enabled)

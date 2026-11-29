@@ -44,7 +44,8 @@ declare module '../../analyzer.interface' {
 export class KillEventAnalyzer implements MatchAnalyzer {
   readonly name = 'kills';
   readonly label = '击杀事件';
-  readonly description = '解析击杀/死亡事件，所有分析都以它为基础';
+  readonly description =
+    '解析击杀/死亡事件 —— 死亡笔记的明细来源，也是所有分析的基础';
   readonly summary = 'count' as const;
   // 可以单独重跑（比如「只重算击杀事件」）—— 幂等，同一场跑两次结果一样
   readonly schedulable = true;
