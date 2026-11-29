@@ -11,6 +11,8 @@
   },
   "scripts": {
     "build": "nest build",
+    "build:web": "npm --prefix frontend run build",
+    "build:all": "npm run build && npm run build:web",
     "stats": "node tools/stats.mjs",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
