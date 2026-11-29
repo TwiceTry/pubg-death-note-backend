@@ -1,36 +1,26 @@
 <template>
   <div class="panel active" id="panel-victim">
-    <!-- 这一页是死亡笔记的子页：看「我和谁交过手」属于笔记内容 -->
-    <router-link
-      v-if="store.pageNickname"
-      class="back-to-note"
-      :to="`/n/${encodeURIComponent(store.pageNickname)}`"
-      >← 返回 {{ store.pageNickname }} 的笔记</router-link
+    <!-- 和「排行榜」同一个头部结构：标题 + 副标题 + 右上角返回。
+         原来这里是一个带图标的说明块 —— 标题已经说了这是「交手记录」，
+         图标和那段话只是把标题再说一遍。 -->
+    <AppPageHead
+      title="交手记录"
+      :sub="
+        store.pageNickname
+          ? `查看 ${store.pageNickname} 和另一位玩家之间的击杀往来`
+          : '先查询死亡笔记，再挑一位玩家'
+      "
     >
-
-    <div class="victim-guide">
-      <div class="guide-icon">
-        <svg
-          viewBox="0 0 24 24"
-          width="18"
-          height="18"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
+      <template #aside>
+        <router-link
+          v-if="store.pageNickname"
+          class="view-link"
+          :to="`/n/${encodeURIComponent(store.pageNickname)}`"
         >
-          <circle cx="12" cy="12" r="8.5" />
-          <circle cx="12" cy="12" r="4" />
-          <circle cx="12" cy="12" r="1" fill="currentColor" />
-        </svg>
-      </div>
-      <div class="guide-text">
-        {{
-          store.pageNickname
-            ? `查看 ${store.pageNickname} 和另一位玩家之间的击杀往来`
-            : '先查询死亡笔记，再挑一位玩家，看你们之间的击杀往来'
-        }}
-      </div>
-    </div>
+          ← 返回 {{ store.pageNickname }} 的笔记
+        </router-link>
+      </template>
+    </AppPageHead>
 
     <div class="form-group">
       <label>另一位玩家</label>
@@ -155,6 +145,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useDeathNoteStore } from '@/stores/death-note';
 import AppButton from '@/components/ui/AppButton.vue';
+import AppPageHead from '@/components/ui/AppPageHead.vue';
 import { useToast } from '@/composables/useToast';
 import { fetchVictimHistory, fetchKilledBy } from '@/api/death-note';
 import { fetchOpponents, type OpponentRow } from '@/api/death-note';
@@ -370,26 +361,6 @@ async function queryVictim() {
   background: rgba(255, 71, 87, 0.1);
 }
 
-.victim-guide {
-  text-align: center;
-  padding: 15px;
-  margin-bottom: 15px;
-  background: rgba(255, 165, 0, 0.08);
-  border: 1px dashed var(--c-brand-border);
-  border-radius: 4px;
-}
-
-.guide-icon {
-  font-size: var(--fs-display);
-  margin-bottom: 8px;
-}
-
-.guide-text {
-  color: var(--c-brand);
-  font-size: var(--fs-body);
-  line-height: 1.5;
-}
-
 .form-group {
   margin-bottom: 15px;
 }
@@ -433,15 +404,15 @@ body[data-area='client'] input[type='date']:focus {
   flex: 1;
 }
 
-.back-to-note {
-  display: inline-block;
-  margin-bottom: 10px;
+/* 和排行榜的入口/返回同一套视觉 */
+.view-link {
   font-size: 12.5px;
   color: var(--c-link);
   text-decoration: none;
-  opacity: 0.85;
+  opacity: 0.9;
+  white-space: nowrap;
 }
-.back-to-note:hover {
+.view-link:hover {
   color: var(--c-link-hover);
   opacity: 1;
   text-decoration: underline;
