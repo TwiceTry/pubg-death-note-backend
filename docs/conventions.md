@@ -186,7 +186,7 @@ const res = await apiFetch('/death-note/...')   // 自动带 X-Timezone
 
 ### 7.4 客户端（小程序 / H5）必须走中间层
 
-客户端页面已经全部搬到 `client-uni/`（uni-app），**所有**请求都必须经过
+`client-uni/`（uni-app）里的**所有**请求都必须经过
 `client-core` 的 `ApiClient`，**禁止**直接 `fetch` / `uni.request` / `tt.request`：
 
 ```ts
@@ -201,11 +201,11 @@ await fetch('.../api/v1/...')               // ❌ 绕过中间层 = 没有时�
 
 两端各自一套设计系统，**不共用组件、不共用令牌**：
 
-| | 客户端（`client-uni/`） | 管理端（`frontend/`） |
+| | 客户端 | 管理端 |
 |---|---|---|
-| 视觉 | 深色 + 橙色（`src/uni.scss` 的 `$brand` 等 SCSS 变量） | Sentry 浅色面（`styles/admin-tokens.css`） |
-| 组件 | `src/components/Mp*.vue`（`<view>` + `rpx`） | `components/admin/ui/Ad*.vue` |
-| 作用域 | 页面级 scoped | `.admin` + `body[data-area='admin']` |
+| 视觉 | 深色 + 橙色（web：`assets/client.css` 的 `--c-*`；uni：`src/styles/tokens.scss`） | Sentry 浅色面（`styles/admin-tokens.css`） |
+| 组件 | web：`components/ui/App*.vue`；uni：`src/components/Mp*.vue` | `components/admin/ui/Ad*.vue` |
+| 作用域 | `body[data-area='client']`；uni 用 `page` | `.admin` + `body[data-area='admin']` |
 
 管理端的规则（细节见 `admin/frontend.md §0`）：
 

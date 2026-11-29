@@ -522,7 +522,7 @@ private readonly logger: DualOutputLoggerService,
 | **死亡笔记·写** | `death-note/generation/generation.service` | 生成编排（遍历比赛 → 分析 → 写笔记） |
 | | `death-note/generation/progress.service` | 断点续传 |
 | | `death-note/generation/record.service` | 玩家清单（`isGenerated` 标记） |
-| **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（H5 客户端 `/m/`；老链接 `/n/:nickname` 302 过来） |
+| **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（web `/n/:nickname`；uni-app H5 `/m/` 并行） |
 
 **API Key 的两个来源**
 

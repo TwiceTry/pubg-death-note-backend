@@ -1,21 +1,31 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { PLUGIN_ROUTES } from '@/plugins/registry';
 
-/**
- * 管理后台路由。
- *
- * 客户端（`/n/:nickname`、`/victim`、`/sniping/*`）已经搬到 `client-uni/`
- * （uni-app：H5 + 抖音/微信小程序），本工程只保留管理端 —— 两份客户端
- * 实现会让接口契约的每次改动都要改两遍，那才是真正的重复。
- *
- * `/n/:nickname` 这类老链接由后端重定向到 H5 客户端（见 `src/main.ts`）。
- */
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
-      // 根路径直接进后台：这个构建产物里没有别的页面了
       path: '/',
-      redirect: '/admin',
+      redirect: '/n/',
+    },
+    {
+      path: '/n/:nickname?',
+      name: 'client',
+      component: () => import('@/views/client/ClientLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'deathnote',
+          component: () => import('@/views/client/DeathNoteView.vue'),
+        },
+        {
+          path: 'victim',
+          name: 'victim',
+          component: () => import('@/views/client/VictimQueryView.vue'),
+        },
+        // 插件的子路由由 registry 展开 —— 加插件的 UI 只改 plugins/ 目录
+        ...PLUGIN_ROUTES,
+      ],
     },
     {
       path: '/admin',
@@ -39,6 +49,15 @@ const router = createRouter({
           component: () => import('@/views/admin/PlayerDetailView.vue'),
         },
         // ── 数据（二级菜单：昵称 / 比赛 / 狙击）──
+        //
+        // 三页都是「看库里存了什么」，但各自属于不同的数据来源：
+        //
+        //   昵称   nickname_history（roster 插件的产出）
+        //   比赛   Match / KillEvent（入库 + 对账）
+        //   狙击   sniper_*（sniping 插件的产出）
+        //
+        // 之所以不并列成顶层菜单，是因为它们性质相同（只读浏览），
+        // 混在「定时 / 插件 / API / 日志」这些运维动作里会显得零碎。
         {
           path: 'data',
           name: 'admin-data',
@@ -67,6 +86,7 @@ const router = createRouter({
           component: () => import('@/views/admin/ScheduledTaskView.vue'),
         },
         {
+          // 分析插件的注册与开关（全局）。玩家级的在「玩家」页逐行设置。
           path: 'plugins',
           name: 'admin-plugins',
           component: () => import('@/views/admin/PluginsView.vue'),
@@ -86,12 +106,15 @@ const router = createRouter({
           name: 'admin-logs',
           component: () => import('@/views/admin/LogViewerView.vue'),
         },
+        // 「队列」已并入「任务」页，旧链接重定向
         { path: 'jobs', redirect: '/admin/tasks' },
+        // 旧链接保持可用
         { path: 'sync', redirect: '/admin/data/matches' },
         { path: 'deathnote', redirect: '/admin/players' },
       ],
     },
-    // 兜底：未匹配的路径走 404 页（否则 <router-view> 渲染空 → 整页白屏）
+    // 兜底：任何未匹配的路径都走 404 页。
+    // 之前没有这条，路径不对时 <router-view> 渲染空 → 整页白屏（连头部都没有）。
     {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
@@ -101,13 +124,18 @@ const router = createRouter({
 });
 
 /**
- * body 上的区域标记。
+ * 给 body 打上「当前属于哪个端」的标记。
  *
- * 这个构建里只有管理端，但 `admin-base.css` 里有 `body[data-area='admin']`
- * 的规则 —— 标签必须打，否则那批样式失效（404 页也走同一套）。
+ * client.css 里的 body 是客户端专用的（padding:15px + 深色渐变背景 +
+ * Roboto Condensed），但 body 是全局的 —— 管理端也吃到了，
+ * 结果每个管理端页面都被多撑出 30px（上下各 15px padding），
+ * 内容很少的页面也出现滚动条，页面边缘还露出一圈深色。
+ *
+ * 用 area-client / area-admin 把两套 body 样式分开。
  */
-router.afterEach(() => {
-  document.body.dataset.area = 'admin';
+router.afterEach((to) => {
+  const isAdmin = to.path.startsWith('/admin');
+  document.body.dataset.area = isAdmin ? 'admin' : 'client';
 });
 
 export default router;

@@ -77,7 +77,9 @@ npm run build:mp-toutiao       # → dist/build/mp-toutiao（抖音开发者工�
 npm run build:mp-weixin        # → dist/build/mp-weixin
 ```
 
-客户端是唯一实现（web 老实现已并入 uni-app），管理端是独立的 `frontend/`。
+**客户端目前双轨**：线上仍是 `frontend/` 的 web 实现（`/n/:nickname`）；
+uni-app 版（`/m/`）数据已通，但页面排布还没 1:1 对齐，移植清单见
+`docs/client/port-checklist.md`。对齐后再切换并删除老实现。
 
 - 业务代码在 `client-core/`（平台无关），壳在 `client-uni/`
 - 请求统一走中间层，可在「直连后端 / 云函数 `api-proxy`」之间自动切换

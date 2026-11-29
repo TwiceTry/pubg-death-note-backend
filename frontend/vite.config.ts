@@ -15,10 +15,6 @@ export default defineConfig({
   },
   build: {
     outDir: resolve(rootDir, '../public'),
-    // ⚠️ 会**清空** public/ —— 而客户端 H5 产物在 public/m/ 里（client-uni 打的）。
-    // 所以构建顺序必须是「管理端 → 客户端 H5」：
-    //   npm run build:all（根目录）= 后端 → 本工程 → client-uni build:h5:server
-    // 单独跑本工程之后，记得补一次 `npm run build:client:h5`。
     emptyOutDir: true,
   },
   server: {

@@ -137,35 +137,24 @@ async function bootstrap() {
   httpAdapter.get('/admin', sendIndex);
   httpAdapter.get('/admin/*splat', sendIndex);
 
-  // ── 客户端（uni-app H5，挂在 /m/）──
+  // ── 客户端 ──
   //
-  // 客户端页面已从 `frontend/` 搬到 `client-uni/`：一套代码编译成
-  // H5 + 抖音/微信小程序（`docs/client/miniapp.md`）。H5 产物放在
-  // `public/m/`（`npm run build:client:h5`），这样和 /api/v1 同域、免跨域。
+  // **临时双轨**：老 web 客户端（`frontend/`，`/n/:nickname`）和新 H5
+  // （`client-uni/`，`/m/`）同时在跑。原因是 uni-app 版还没做到与老页面
+  // 1:1（布局/日历/榜单结构都不一样），先别把老的删掉当唯一实现。
   //
-  // 老的分享链接是 `/n/:nickname`，已经发出去了不能失效 —— 收到就 302
-  // 到 H5 的深链 `#/?n=<昵称>`，页面加载后自动查这个人。
-  // `/victim`、`/sniping/*` 这类老入口同理，统一回客户端首页。
-  const CLIENT_HOME = '/m/';
-  const toClientDeepLink = (req: any, res: any) => {
-    const nickname = req?.params?.nickname;
-    const target = nickname
-      ? `${CLIENT_HOME}#/?n=${encodeURIComponent(nickname)}`
-      : CLIENT_HOME;
-    res.redirect(302, target);
-  };
-  httpAdapter.get('/', (_req: any, res: any) => res.redirect(302, CLIENT_HOME));
-  httpAdapter.get('/n', toClientDeepLink);
-  httpAdapter.get('/n/:nickname', toClientDeepLink);
-  httpAdapter.get('/n/:nickname/*splat', toClientDeepLink);
-  httpAdapter.get('/victim', (_req: any, res: any) => res.redirect(302, CLIENT_HOME));
-  httpAdapter.get('/sniping/:nickname', toClientDeepLink);
-  httpAdapter.get('/sniping/:nickname/*splat', toClientDeepLink);
-  // H5 是 hash 路由，所有页面都从这一张 index.html 进。
+  // 验收标准：逐页 A/B 截图一致（同视口宽度）后再拆掉老的那份，
+  // 并把这里改成 `/n/:nickname` → 302 `/m/#/?n=昵称`。
+  httpAdapter.get('/', sendIndex);
+  httpAdapter.get('/n', sendIndex);
+  httpAdapter.get('/n/:nickname', sendIndex);
+  httpAdapter.get('/n/:nickname/*splat', sendIndex);
+  httpAdapter.get('/victim', sendIndex);
+
+  // 新 H5（hash 路由，所有页面都从这一张 index.html 进）
   //
   // 注意：Express 默认非严格路由，`'/m'` 这一条同时匹配 `/m` 和 `/m/` ——
-  // 所以这里**不能**写条 301 把 `/m` 重定向到 `/m/`，会变成自我重定向死循环
-  // （踩过一次：/m/ 301 → /m/，浏览器直接报 ERR_TOO_MANY_REDIRECTS）。
+  // 所以这里**不能**写条 301 把 `/m` 重定向到 `/m/`，会变成自我重定向死循环。
   const clientIndex = join(publicPath, 'm', 'index.html');
   httpAdapter.get('/m', (_req: any, res: any) => res.sendFile(clientIndex));
   httpAdapter.get('/m/*splat', (_req: any, res: any) => res.sendFile(clientIndex));

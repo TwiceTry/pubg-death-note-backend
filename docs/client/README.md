@@ -3,11 +3,10 @@
 > 公开访问，无鉴权。入口是 `/m/`（H5，深链 `?n=昵称`）；老的 `/n/:nickname`
 > 由后端 302 到同一处，历史分享链接不失效。
 
-> **只有一份实现**：`client-core/`（业务：接口 / store / 格式化）+
-> `client-uni/`（uni-app 壳：H5 + 抖音小程序 + 微信小程序）。
-> 分层、请求中间层（直连 / 云函数）、新增平台的清单见 **`miniapp.md`**，
-> 页面设计见 **`frontend.md`**。
-> 管理端是另一个构建（`frontend/`），与本端无关。
+> **当前双轨**：线上跑的是 `frontend/` 里的 web 实现（本文的 `frontend.md` 描述它）；
+> uni-app 版（`client-core/` + `client-uni/`，H5 + 抖音/微信小程序）数据已通、
+> 排布还没对齐，进度见 **`port-checklist.md`**。
+> 分层、请求中间层（直连 / 云函数）见 **`miniapp.md`**。
 
 ---
 

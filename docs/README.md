@@ -4,8 +4,10 @@
 > 和 **管理端**（`/admin/*`，需 token）。两端的页面、接口、业务逻辑、数据
 > 职责差别很大，所以文档按端分开。
 >
-> 客户端是 uni-app 一套代码（H5 + 抖音/微信小程序），业务层在 `client-core/`；
-> 管理端是独立的 Vue SPA（`frontend/`）。
+> **客户端目前是双轨过渡**：正在线上的是 `frontend/` 里的 web 实现（`/n/:nickname`）；
+> uni-app 版（`client-core/` + `client-uni/`，`/m/`）数据已通，但**页面排布还没 1:1 对齐**，
+> 对齐清单见 `client/port-checklist.md`，全部打勾后才替换并删除老实现。
+> 管理端是独立的 Vue SPA（同一个 `frontend/` 构建，`/admin/*`）。
 
 ---
 
@@ -18,6 +20,7 @@
 | 时区怎么处理（最容易出错的地方） | `conventions.md §3` + `architecture.md §1.4` |
 | 接口的鉴权 / 响应格式 / 分页规则 | `conventions.md` |
 | 客户端某个页面怎么做 | `client/frontend.md` |
+| **uni-app 端的 1:1 移植进度 / 还差什么** | `client/port-checklist.md` |
 | **客户端怎么同时跑小程序和 Web、请求怎么在"直连/云函数"之间切换** | `client/miniapp.md` |
 | 客户端某个接口返回什么 | `client/api.md` |
 | 死亡笔记 / 狙击分析是怎么算出来的 | `client/backend.md` |
@@ -45,6 +48,7 @@ docs/
 │   ├── README.md            总览：5 个页面 / 18 个接口 / 业务链路
 │   ├── frontend.md          页面设计（uni-app：H5 / 小程序共用一套）
 │   ├── miniapp.md           多端（抖音/微信小程序 + H5）与请求中间层
+│   ├── port-checklist.md    uni-app 端 1:1 移植清单（验收标准）
 │   ├── api.md               接口
 │   ├── backend.md           生成链路：入库 → 解析 → 狙击 → 死亡笔记
 │   └── data.md              对局域 / 狙击域的表

@@ -284,16 +284,47 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 
 ---
 
-## 9. 只有一个客户端实现
+## 9. 现状：双轨过渡（老 web 仍在线上）
 
-以前客户端有两份：`frontend/` 里的 Vue SPA（web）和这里的 uni-app。
-**已经合并成一份** —— uni-app 能编译 H5，再留一份 web 实现就是纯重复：
-每次接口或页面口径改动都要改两遍，而且两边一定会漂。
+**别急着删老实现。** uni-app 版目前只是「数据对齐」，**页面排布没对齐**：
 
-| | 现在 |
+| | 老 web（`frontend/`，`/n/:nickname`） | uni-app（`client-uni/`，`/m/`） |
+|---|---|---|
+| 顶部 | 大标题 `PUBG DEATH NOTE`（Black Ops One 发光）+ 副标题 + 分享 | 没有大标题，直接是输入卡 |
+| 导航 | 页内两个斜切 tab（死亡笔记 / 狙击分析） | 系统 tabBar 三个（多出「交手记录」） |
+| 子页入口 | 「交手记录」「排行榜」整行横幅 | 无（做成了 tab） |
+| 日期区 | 范围文案 + 快捷 chips + **同一张卡里的**周/月历 | 文案 + chips + 折叠日历，分成两块 |
+| KPI | 6 列网格（桌面 6 列 / 手机 4+2），带网格线 | 3×2 卡片 |
+| 对局行 | 左蓝条 + 地图 + 模式 chip + 时间 + 击杀/死亡竖排 + 展开箭头 | 卡片式，布局不同 |
+| 单位/字体 | px + Roboto Condensed（数学上 1:1 还原的前提） | rpx + 系统字体 |
+
+### 9.1 为什么会偏
+
+1. **没搬模板，只搬了数据层**：先读了 store/api，然后「按手机习惯重新设计」了页面
+   —— 于是信息架构（tab 数量、子页入口、日期区的组织方式）全变了。
+2. **单位换了**：老 CSS 是 px（桌面 900px 容器、手机 15px padding），我写成了 rpx，
+   视觉比例整体放大约 2 倍。
+3. **验收方式错**：只用「数据渲染出来了、没报错」判断完成，没做同视口 A/B 截图。
+
+### 9.2 改法：逐字移植，A/B 截图验收
+
+移植规则（机械性工作，不要自由发挥）：
+
+| 老代码 | uni-app |
 |---|---|
-| 客户端（H5 + 小程序） | `client-core/` + `client-uni/` |
-| 管理端 `/admin` | `frontend/`（只留管理端，不再有客户端路由） |
-| 老链接 `/n/:nickname` | 后端 302 到 `/m/#/?n=` |
+| `<div>` / `<span>` | `<view>` / `<text>` |
+| `var(--c-brand)` / `var(--fs-body-sm)` | `$c-brand` / `$fs-body-sm`（`src/styles/tokens.scss`，编译期替换） |
+| `px` | **保持 `px`**（老设计就是 px 排版；改 rpx 等于重新设计） |
+| `body[data-area='client']` | `page` |
+| `router-link` / `router.push` | `uni.navigateTo` / `uni.redirectTo` |
+| `:hover` | 去掉（小程序没有 hover） |
+| 自定义字体 | H5 用 `<link>`；小程序 `uni.loadFontFace`，失败回退同名栈 |
 
-客户端页面（删掉的那批）在 git 历史里：`git log --diff-filter=D -- frontend/src/views/client`。
+验收标准（缺一不可）：
+
+1. 同一视口（375×812 与 1280×900）两张截图叠一起，**区块顺序、间距、字号、颜色一致**
+2. 交互一致：日历周/月切换与区间选择、明细展开、子页返回位置
+3. 老页面的隐藏信息（KPI 口径、空态文案、骨架屏）也要在，不许「简化」
+
+清单见 `docs/client/port-checklist.md`。全部打勾后，才把 `/n/:nickname` 改成
+302 到 `/m/#/?n=`，并删除 `frontend/src/views/client`。
