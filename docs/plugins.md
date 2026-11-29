@@ -13,7 +13,7 @@
 ## 0. 最小可运行插件
 
 ```ts
-// src/analysis/analyzers/grenade.analyzer.ts
+// src/analysis/plugins/grenade/grenade.analyzer.ts
 import { Injectable } from '@nestjs/common';
 import type { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
 
@@ -32,7 +32,7 @@ export class GrenadeAnalyzer implements MatchAnalyzer {
 注册（唯一必需的一步）：
 
 ```ts
-// src/analysis/analyzers/grenade.analyzer.ts
+// src/analysis/plugins/grenade/grenade.analyzer.ts
 @Analyzer()          // ← 标一下，自动进注册表
 @Injectable()
 export class GrenadeAnalyzer implements MatchAnalyzer { ... }
@@ -599,7 +599,7 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 ```
 接口定义        src/analysis/analyzer.interface.ts
 插件注册表      src/analysis/analyzer.registry.ts → @Analyzer()
-两个实现        src/analysis/analyzers/*.analyzer.ts
+两个实现        src/analysis/plugins/*/*.analyzer.ts
 注册            src/analysis/analysis.module.ts
 执行（match）    src/analysis/analysis-runner.service.ts → runAll()
 执行（user）     src/analysis/analysis-runner.service.ts → runForUser()
@@ -610,54 +610,51 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 前端插件注册表   frontend/src/plugins/registry.ts → CLIENT_PLUGINS
 ```
 
-### 10.2 每个插件的代码在哪
+### 10.2 每个插件的代码都在 `analysis/plugins/<name>/`
 
 **kills**
 
 ```
-src/analysis/analyzers/kill-event.analyzer.ts   插件本体（@Analyzer，注册进 MATCH_ANALYZERS）
-src/match/kill-event-writer.service.ts          写入层：解析遥测 → kill_events
-src/match/kill-event-query.service.ts           对外查询口（4 个 @public-api 方法）
-src/match/kill-event.module.ts                  上面两个所在的模块
+src/analysis/plugins/kills/
+  kill-event.analyzer.ts          插件本体（@Analyzer，注册进 MATCH_ANALYZERS）
+  kill-event-writer.service.ts    写入层：解析遥测 → kill_events
+  kill-event-query.service.ts     对外查询口（4 个 @public-api 方法）
+  kill-event.module.ts            这个插件的模块
 ```
 
-⚠️ **`src/match/kill-event.service.ts` 不属于插件** —— 它读的是公共表 `kill_events`
-（死亡笔记那边 39 处也在用），属于基础层。判断标准：**它只读不写，且服务多个调用方**。
+⚠️ **`src/match/kill-event.service.ts` 不属于插件** —— 它读的是公共表
+`kill_events`（死亡笔记那边 39 处也在用），属于基础层。
+判断标准：**只读不写 + 服务多个调用方 → 基础层**。
 
 **sniping**
 
 ```
-src/analysis/analyzers/sniping.analyzer.ts      插件本体
-src/sniping/sniping.service.ts                  门面（转发给下面几个）
-src/sniping/sniping-ingest.service.ts           写库（遥测 → sniper_*）
-src/sniping/sniping-query.service.ts            查询（2 个 @public-api + 10 个内部）
-src/sniping/sniping-match-view.service.ts       按场视图的数据组装
-src/sniping/sniping.controller.ts               REST 接口
-src/sniping/sniping.module.ts                   模块
-src/sniping/core/                               判定算法（detector / telemetry-stream）
-frontend/src/plugins/sniping/                   客户端 UI（view + components + routes）
+src/analysis/plugins/sniping/
+  sniping.analyzer.ts             插件本体
+  sniping.service.ts              门面（转发给下面几个）
+  sniping-ingest.service.ts       写库（遥测 → sniper_*）
+  sniping-query.service.ts        查询（2 个 @public-api + 10 个内部）
+  sniping-match-view.service.ts   按场视图的数据组装
+  sniping.controller.ts           REST（@Controller('sniping')）
+  sniping.module.ts               模块
+  suspect-state.store.ts          档位状态缓存
+  core/                           判定算法（detector / telemetry-stream）
+frontend/src/plugins/sniping/     客户端 UI（view + components + routes）
 ```
 
 ### 10.3 目录约定
-
-**新插件**放在：
 
 ```
 后端   src/analysis/plugins/<name>/
 前端   frontend/src/plugins/<name>/
 ```
 
-**现有两个不搬。** 理由：
+**现有两个插件都已经是这个结构**（2026-11 从 `src/sniping/` 和 `src/match/` 搬过来的）。
 
-```
-sniping   15 个文件 + core/（算法目录有自己的组织逻辑，塞进 plugins/ 只是多一层嵌套）
-kills     写入层在 match/ —— 它和 MatchIngestService 是同一层的兄弟，
-          调用关系比「插件归属」更近
-```
-
-搬目录的收益是「看着整齐」，成本是改 20 处 import、可能引入循环依赖。
-**依赖关系已经理顺了**（谁依赖谁看 import 就知道，数据归属看 `tables` 就知道），
-目录不整齐不是当前的痛点。
+**搬迁时踩的**：`import` 的深度变化（`../prisma` → `../../../prisma`）不能靠
+字符串替换猜 —— `analysis/plugins/<name>/` 比原来的位置深两层，
+而 `core/` 又比 `<name>/` 深一层。用「解析目标 → 判断存在性 → 重算相对路径」
+的脚本改，改完跑 `tsc` 兜底。
 
 **判断一个文件属于插件还是基础层**：
 

@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { PrismaModule } from '../prisma/prisma.module';
-import { SnipingModule } from '../sniping/sniping.module';
-import { KillEventModule } from '../match/kill-event.module';
+import { SnipingModule } from './plugins/sniping/sniping.module';
+import { KillEventModule } from './plugins/kills/kill-event.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
 import { StagePrefService } from './stage-pref.service';
 import { PluginsController } from './plugins.controller';
-import { KillEventAnalyzer } from './analyzers/kill-event.analyzer';
-import { SnipingAnalyzer } from './analyzers/sniping.analyzer';
+import { KillEventAnalyzer } from './plugins/kills/kill-event.analyzer';
+import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
 
 /**
  * 赛后分析模块。

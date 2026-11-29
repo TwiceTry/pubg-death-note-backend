@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { UserMatchInfo } from '../death-note/generation/types';
 import type { AnalysisSummary } from '../analysis/analyzer.interface';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { SnipingQueryService } from '../sniping/sniping-query.service';
+import { SnipingQueryService } from '../analysis/plugins/sniping/sniping-query.service';
 
 @Injectable()
 export class UserMatchService {

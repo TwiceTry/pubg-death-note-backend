@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { SnipingModule } from '../sniping/sniping.module';
+import { SnipingModule } from '../analysis/plugins/sniping/sniping.module';
 import { AnalysisModule } from '../analysis/analysis.module';
 import { TaskModule } from '../task/task.module';
 import { ApiClientModule } from '../api-client/api-client.module';
-import { KillEventModule } from './kill-event.module';
+import { KillEventModule } from '../analysis/plugins/kills/kill-event.module';
 import { UserModule } from '../user/user.module';
 import { DeathNoteRecordModule } from '../death-note/generation/record.module';
 import { MatchService } from './match.service';

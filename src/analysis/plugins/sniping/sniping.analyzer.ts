@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { Analyzer } from '../analyzer.registry';
-import { PrismaService } from '../../prisma/prisma.service';
-import { SnipingService } from '../../sniping/sniping.service';
-import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
-import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
+import { Analyzer } from '../../analyzer.registry';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { SnipingService } from '../sniping/sniping.service';
+import { DualOutputLoggerService } from '../../../common/dual-output-logger.service';
+import { MatchAnalysisContext, MatchAnalyzer } from '../../analyzer.interface';
 
 /**
  * 狙击行为分析（原 `MatchService.ingestSnipingForMatch`）。

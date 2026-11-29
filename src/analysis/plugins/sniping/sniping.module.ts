@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { PrismaModule } from '../prisma/prisma.module';
-import { KillEventModule } from '../match/kill-event.module';
+import { PrismaModule } from '../../../prisma/prisma.module';
+import { KillEventModule } from '../kills/kill-event.module';
 import { SnipingService } from './sniping.service';
 import { SnipingMatchViewService } from './sniping-match-view.service';
 import { SnipingQueryService } from './sniping-query.service';

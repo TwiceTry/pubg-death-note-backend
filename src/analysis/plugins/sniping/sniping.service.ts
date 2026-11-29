@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { TimeUtil } from '../common/time.util';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { TimeUtil } from '../../../common/time.util';
 import { SnipingMatchViewService } from './sniping-match-view.service';
 import { SnipingQueryService } from './sniping-query.service';
 import { SnipingIngestService } from './sniping-ingest.service';

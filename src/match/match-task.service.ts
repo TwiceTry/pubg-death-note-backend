@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { UserMatchService } from './user-match.service';
-import { SnipingService } from '../sniping/sniping.service';
+import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { TaskRunner } from '../task/task-runner.service';

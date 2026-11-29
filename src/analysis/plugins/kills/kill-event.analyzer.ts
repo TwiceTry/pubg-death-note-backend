@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { Analyzer } from '../analyzer.registry';
-import { KillEventQueryService } from '../../match/kill-event-query.service';
-import { KillEventWriterService } from '../../match/kill-event-writer.service';
-import { PrismaService } from '../../prisma/prisma.service';
-import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
+import { Analyzer } from '../../analyzer.registry';
+import { KillEventQueryService } from './kill-event-query.service';
+import { KillEventWriterService } from './kill-event-writer.service';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { MatchAnalysisContext, MatchAnalyzer } from '../../analyzer.interface';
 
 /**
  * 遥测 → `kill_events` 表。
@@ -32,7 +32,7 @@ import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
  * `declare module` 是 TS 的声明合并 —— 任何插件写 `ctx.deps.kills` 都会有类型，
  * 不需要手动 `as`，拼错名字 TS 直接报。
  */
-declare module '../analyzer.interface' {
+declare module '../../analyzer.interface' {
   interface AnalyzerOutputs {
     /** 这场解析出多少条击杀事件（去重后） */
     kills: { killCount: number };

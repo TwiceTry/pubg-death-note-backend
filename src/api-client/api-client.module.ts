@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { SnipingModule } from '../sniping/sniping.module';
+import { SnipingModule } from '../analysis/plugins/sniping/sniping.module';
 import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';

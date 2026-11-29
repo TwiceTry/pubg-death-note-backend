@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import type { TelemetryEvent, TelemetryKillEventV2 } from '../telemetry/types';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { DualOutputLoggerService } from '../../../common/dual-output-logger.service';
+import type { TelemetryEvent, TelemetryKillEventV2 } from '../../../telemetry/types';
 
 /**
  * 遥测 → `kill_events` 表。

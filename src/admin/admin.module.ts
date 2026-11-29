@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { SnipingModule } from '../sniping/sniping.module';
+import { SnipingModule } from '../analysis/plugins/sniping/sniping.module';
 import { AnalysisModule } from '../analysis/analysis.module';
 import { TaskModule } from '../task/task.module';
 import { LogViewerController } from './log-viewer.controller';

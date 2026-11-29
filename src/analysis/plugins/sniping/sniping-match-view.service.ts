@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { KillEventQueryService } from '../match/kill-event-query.service';
-import { TimeUtil } from '../common/time.util';
-import { estimateSize } from '../common/cache.utils';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { KillEventQueryService } from '../kills/kill-event-query.service';
+import { TimeUtil } from '../../../common/time.util';
+import { estimateSize } from '../../../common/cache.utils';
 
 /**
  * 狙击域的**按场视图**查询。

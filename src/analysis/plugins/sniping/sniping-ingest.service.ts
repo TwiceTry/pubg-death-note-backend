@@ -8,8 +8,8 @@ import {
   writeFileSync,
 } from 'fs';
 import { dirname, join } from 'path';
-import { PrismaService } from '../prisma/prisma.service';
-import { refreshCurrentNicknameOps } from '../user/nickname-history.util';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { refreshCurrentNicknameOps } from '../../../user/nickname-history.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot } from './core/online';
 import {

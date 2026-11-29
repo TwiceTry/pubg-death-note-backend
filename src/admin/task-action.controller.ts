@@ -16,7 +16,7 @@ import { MatchService } from '../match/match.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
-import { SnipingService } from '../sniping/sniping.service';
+import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import type {
   PipelineParams,

@@ -154,13 +154,13 @@ async matchIdsWithEvidence(targetId: number): Promise<string[]>
 **现有清单**
 
 ```ts
-// src/match/kill-event-query.service.ts —— 击杀事件的对外口径
+// src/analysis/plugins/kills/kill-event-query.service.ts —— 击杀事件的对外口径
 myKillDeathByMatch(userId, matchIds)        按场统计「我杀几次/死几次」
 killersOfVictimInMatch(matchId, victimId)   某场「谁杀了我（武器/距离/爆头）」
 topKillersOf(victimId)                      「谁杀我最多」
 killsByKillerAgainst(killerId, victimIds)   我杀了这些人各几次
 
-// src/sniping/sniping-query.service.ts —— 狙击分析的对外口径
+// src/analysis/plugins/sniping/sniping-query.service.ts —— 狙击分析的对外口径
 matchIdsWithEvidence(targetId)              有证据的 matchId 列表
 evidenceStatsByMatch(targetId, matchIds)    每场证据摘要
 ```

@@ -18,7 +18,7 @@ import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import { cache } from '../common/cache.utils';
-import { SnipingService } from '../sniping/sniping.service';
+import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 
 /**
  * PUBG API 监控。

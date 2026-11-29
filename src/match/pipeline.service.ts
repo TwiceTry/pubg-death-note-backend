@@ -10,7 +10,7 @@ import { TaskRunner } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { MatchIngestService } from './match-ingest.service';
-import { SnipingService } from '../sniping/sniping.service';
+import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { StagePrefService } from '../analysis/stage-pref.service';
 
 /**
