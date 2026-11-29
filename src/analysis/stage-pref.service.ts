@@ -58,6 +58,7 @@ const CORE_CAPABILITIES: StageMeta[] = [
     scope: 'user',
     tables: ['death_note_generations'],
     canPurge: false,
+    hasSummarize: false,
     core: true,
   },
 ];

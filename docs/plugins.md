@@ -362,23 +362,22 @@ sniping   requires: ['kills']，用 killCount 做「0 击杀短路」
 
 全部数据驱动，因为 `GET /tasks/pipeline/config` 返回的是自描述。
 
-### 但有一处不零改动：每场的**数字**
+### 每场的数字也是零改动
 
-玩家详情「分析」列显示「击杀 6 / 证据 46」，那个数字来自
-`UserMatchService.buildAnalysis()`：
+玩家详情「分析」列的一格（「证据 46 · 重点 3」）由插件自己算：
 
 ```ts
-if (s.name === 'kills')   return { ran, count: killCount, alert: 0 }
-if (s.name === 'sniping') return { ran, count: ev.n, alert: ev.alarm, detail: [...] }
-return { stage: s.name, ran: false, count: 0, alert: 0 }   // ← 新插件走这里
+async summarize(ctx: { userId: string; matchIds: string[] }) {
+  const by = await this.query.statsByMatch(ctx.userId, ctx.matchIds)
+  return new Map([...by].map(([mid, s]) => [mid, { count: s.n, alert: s.alarm }]))
+}
 ```
 
-**列照占，但显示「—」。**
+**一次给整页的 matchIds（默认 30 场），不是每场调一次** —— N 个插件 × 30 场
+如果拆成 N×30 次查询，列表页就废了。
 
-这是有意保留的：sniping 的「46」和 kills 的「6」完全不是一个东西，
-抽象成通用接口只会更绕。加插件时在这个函数里加一个分支，**前端不用动**。
+不实现 `summarize()` 的插件：**列照占，显示「—」**（列数跟着注册表走，不会错位）。
 
----
 
 ## 5. 硬边界（做不到的，别硬做）
 

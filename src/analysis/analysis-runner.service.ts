@@ -4,6 +4,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { getAnalyzerClasses } from './analyzer.registry';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  AnalysisSummary,
   AnalyzerDeps,
   AnalyzerRunResult,
   MatchAnalysisContext,
@@ -134,6 +135,8 @@ export class AnalysisRunnerService implements OnModuleInit {
     tables: string[];
     /** 有没有实现 purge()（没实现的话前端不给「清空」按钮） */
     canPurge: boolean;
+    /** 有没有实现 summarize()（没实现的话玩家详情那列显示「—」） */
+    hasSummarize: boolean;
     /** 核心能力，不可关闭 */
     core: boolean;
     costPerMatch?: number;
@@ -156,6 +159,7 @@ export class AnalysisRunnerService implements OnModuleInit {
       scope: a.scope ?? 'match',
       tables: a.tables ?? [],
       canPurge: typeof a.purge === 'function',
+      hasSummarize: typeof a.summarize === 'function',
       core: a.core === true,
       costPerMatch: a.costPerMatch,
     }));
@@ -305,6 +309,28 @@ export class AnalysisRunnerService implements OnModuleInit {
       this.logger.log(`[分析管线] ${ctx.matchId.slice(0, 8)} 完成：${brief}`);
     }
     return { results, outputs: outputs };
+  }
+
+  /**
+   * 调某个插件的 `summarize()`。
+   *
+   * 返回 null 表示「这个插件没实现」，调用方据此跳过（列显示「—」）。
+   * 失败也返回 null —— 一个插件的数字算不出来，不该让整页崩。
+   */
+  async summarize(
+    stage: string,
+    ctx: { userId: string; matchIds: string[] },
+  ): Promise<Map<string, AnalysisSummary> | null> {
+    const a = this.analyzers.find((x) => x.name === stage);
+    if (!a?.summarize) return null;
+    try {
+      return await a.summarize(ctx);
+    } catch (e) {
+      this.logger.warn(
+        `[分析管线] ${stage} 的 summarize() 失败：${(e as Error)?.message}`,
+      );
+      return null;
+    }
   }
 
   /**

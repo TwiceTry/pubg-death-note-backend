@@ -28,7 +28,7 @@
 
 | 提供物 | 怎么声明 | 落在哪里 | 状态 |
 |---|---|---|---|
-| 玩家详情「每场分析」列 | `summary: 'count' | 'flag' | 'none'` | `buildAnalysis` | ⚠️ 渲染是硬编码的，新插件显示「—」 |
+| 玩家详情「每场分析」列 | `summary` + `summarize()` | `buildAnalysis` | ✅ 数字由插件算，一次整页 |
 | 客户端完整页面 | `clientTab: { key, label, order }` + 前端 `plugins/xxx/` | `ClientLayout` + `registry.ts` | ✅ |
 | 管理端插件页条目 | 自动（读 `all()`） | `PluginsView` | ✅ |
 | 定时任务下拉 | `schedulable: true` | `ScheduledTaskView` | ✅ |
@@ -246,7 +246,7 @@ rebuild 前后对比           evidence 计数
 | 插件私有表隔离 | ✅ 玩家详情 / 死亡笔记已改成调 query service |
 | 查询能力暴露 | ✅ 两个 service，6 个方法，都标了 `@public-api` |
 | 静态检查脚本 | ❌ 未做（靠 review） |
-| 玩家详情列的通用渲染 | ⚠️ 硬编码（`buildAnalysis` 里 `if (name === 'kills')`） |
+| 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
 | `kill_events` 的归属定性 | ⚠️ 灰色，待定 |
 | 运行时数据隔离 | ❌ 有意不做 |
 
@@ -262,6 +262,7 @@ rebuild 前后对比           evidence 计数
 □ requires 和「实际读的 deps」一致吗？
 □ 有没有直接读别人的私有表（`xxx_*`）？→ 改成调它的 query service
 □ 我的对外方法标 `@public-api` 了吗？注释里写了「谁调」吗？
+□ `summary !== 'none'` 的话，实现 `summarize()` 了吗？
 □ 我的数据被谁用？→ 该开查询方法吗？
 □ summary 显式声明了吗？（尤其纯统计类要写 none）
 □ 有 clientTab 的话，前端 registry 加了没？

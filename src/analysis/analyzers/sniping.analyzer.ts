@@ -164,6 +164,56 @@ export class SnipingAnalyzer implements MatchAnalyzer {
    * 关注玩家由框架算好（`ctx.focusUserIds` = 参与本场 + 已生成死亡笔记），
    * 这里不查表 —— 那是全站统一的定义，散在插件里会各写一份、各错一次。
    */
+  /**
+   * 玩家详情「分析」列：这一场有几条证据、其中几条是重点档。
+   *
+   * 复用 `evidenceStatsByMatch` —— 玩家详情的筛选器也用同一个方法。
+   *
+   * `userId → targetId` 的转换在这里做：那是本插件自己的表结构，
+   * 不该让调用方知道。
+   */
+  async summarize(ctx: {
+    userId: string;
+    matchIds: string[];
+  }): Promise<
+    Map<
+      string,
+      {
+        count: number;
+        alert: number;
+        detail: Array<{ label: string; n: number }>;
+      }
+    >
+  > {
+    const target = await this.prisma.sniperTarget.findUnique({
+      where: { userId: ctx.userId },
+      select: { id: true },
+    });
+    if (!target) return new Map();
+
+    const ev = await this.sniping.evidenceStatsByMatch(target.id, ctx.matchIds);
+    const out = new Map<
+      string,
+      {
+        count: number;
+        alert: number;
+        detail: Array<{ label: string; n: number }>;
+      }
+    >();
+    for (const [matchId, a] of ev) {
+      out.set(matchId, {
+        count: a.n,
+        alert: a.alarm,
+        detail: [
+          { label: '跟随', n: a.follow },
+          { label: '同落点', n: a.drop },
+          { label: '击杀', n: a.kill },
+        ],
+      });
+    }
+    return out;
+  }
+
   async analyze(ctx: MatchAnalysisContext): Promise<void> {
     // 只对常规战术竞技做狙击分析。
     // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有

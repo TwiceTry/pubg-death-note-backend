@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Analyzer } from '../analyzer.registry';
+import { KillEventQueryService } from '../../match/kill-event-query.service';
 import { KillEventWriterService } from '../../match/kill-event-writer.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MatchAnalysisContext, MatchAnalyzer } from '../analyzer.interface';
@@ -87,6 +88,8 @@ export class KillEventAnalyzer implements MatchAnalyzer {
   constructor(
     private readonly writer: KillEventWriterService,
     private readonly prisma: PrismaService,
+    /** 自己的对外查询口 —— summarize() 复用它，不另写 SQL */
+    private readonly killQuery: KillEventQueryService,
   ) {}
 
   /**
@@ -98,6 +101,26 @@ export class KillEventAnalyzer implements MatchAnalyzer {
   async purge(): Promise<number> {
     const r = await this.prisma.client.killEvent.deleteMany({});
     return r.count;
+  }
+
+  /**
+   * 玩家详情「分析」列：这一场产生了多少条击杀事件（击杀 + 死亡）。
+   *
+   * 复用 `myKillDeathByMatch` —— 那个方法比赛列表也在用，两边口径必须一致。
+   */
+  async summarize(ctx: {
+    userId: string;
+    matchIds: string[];
+  }): Promise<Map<string, { count: number }>> {
+    const byMatch = await this.killQuery.myKillDeathByMatch(
+      ctx.userId,
+      ctx.matchIds,
+    );
+    const out = new Map<string, { count: number }>();
+    for (const [matchId, { kills, deaths }] of byMatch) {
+      out.set(matchId, { count: kills + deaths });
+    }
+    return out;
   }
 
   async analyze(ctx: MatchAnalysisContext): Promise<{ killCount: number }> {

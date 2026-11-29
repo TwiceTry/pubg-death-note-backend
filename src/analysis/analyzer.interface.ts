@@ -167,6 +167,20 @@ export interface AnalyzerOutputs {
  */
 export type AnalyzerDeps = Readonly<Partial<AnalyzerOutputs>>;
 
+/**
+ * 玩家详情「分析」列里一格的数字。
+ *
+ * 一个插件一场比赛一格，形如「证据 46 · 重点 3」。
+ */
+export interface AnalysisSummary {
+  /** 主数字（比如「证据 46」的 46） */
+  count: number;
+  /** 高亮数字（比如「重点 3」的 3），前端据此标红。默认 0 */
+  alert?: number;
+  /** 悬浮明细，比如 [{label:'跟随', n:1}, {label:'同跳点', n:39}] */
+  detail?: Array<{ label: string; n: number }>;
+}
+
 export interface MatchAnalyzer {
   /** 唯一标识，用于日志与开关 */
   readonly name: string;
@@ -314,6 +328,40 @@ export interface MatchAnalyzer {
    * @returns 删了多少行（前端拿它显示「已清理 N 条」）
    */
   purge?(): Promise<number>;
+
+  /**
+   * 玩家详情「分析」列的数字 —— 每场一格。
+   *
+   * ## 为什么是批量
+   *
+   * 一次给整页的 matchIds（默认 30 场），不是每场调一次。
+   * N 个插件 × 30 场如果是 N×30 次查询，列表页就废了。
+   *
+   * ## 返回什么
+   *
+   * ```
+   * Map<matchId, { count, alert?, detail? }>
+   * ```
+   *
+   * **只放「有结果」的场次** —— 没跑的场次不出现在 map 里，前端显示「—」。
+   * 这个语义和 `ran` 一致：`ran = map 里有这一项`。
+   *
+   * ## 不实现会怎样
+   *
+   * 列照占（跟着注册表走），显示「—」。这个钩子是「显示得更好」，
+   * 不是「不加就崩」。
+   *
+   * ## 实现建议
+   *
+   * 调自己暴露的查询口（`XxxQueryService`），别在这里写新 SQL ——
+   * 那些查询展示层也用，重复写会分叉。
+   */
+  summarize?(ctx: {
+    /** 视角主人 */
+    userId: string;
+    /** 当前页的场次（已按时间倒序） */
+    matchIds: string[];
+  }): Promise<Map<string, AnalysisSummary>>;
 
   /**
    * 单场大概耗时（秒）。`pipeline/preview` 用它估「跑完要多久」。

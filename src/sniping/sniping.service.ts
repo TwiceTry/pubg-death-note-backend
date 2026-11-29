@@ -280,6 +280,11 @@ export class SnipingService {
     return this.query.findSuspectsByName(targetId, name);
   }
 
+  /** 每场证据摘要 —— 转发到 query，供插件自己的 summarize() 用 */
+  async evidenceStatsByMatch(targetId: number, matchIds: string[]) {
+    return this.query.evidenceStatsByMatch(targetId, matchIds);
+  }
+
   async listInRange(
     targetId: number,
     from?: string,

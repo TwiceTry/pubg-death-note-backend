@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TimeUtil } from '../common/time.util';
 import { Prisma } from '@prisma/client';
 import { UserMatchInfo } from '../death-note/generation/types';
+import type { AnalysisSummary } from '../analysis/analyzer.interface';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { SnipingQueryService } from '../sniping/sniping-query.service';
 
@@ -27,48 +28,30 @@ export class UserMatchService {
   /**
    * 每场各 stage 的产出摘要。
    *
-   * ## 为什么不是写死的 `modules` 对象
+   * ## 数字从哪来
    *
-   * 原来是：
+   * **插件自己算** —— `summarize()` 钩子，一次给整页的 matchIds。
+   * 这个方法只负责「把插件给的数字排成数组」，不含任何业务判断。
    *
-   * ```ts
-   * modules: { meta, kills, sniping, snipingFollow, snipingDrop, snipingKill, snipingAlarm }
-   * ```
-   *
-   * 加一个插件就要改三处（这个对象、前端类型、前端模板里的 `<th>`/`<td>`）。
-   * 现在改成数组，长度跟着注册表走：
+   * 以前是硬编码：
    *
    * ```ts
-   * analysis: [{ stage: 'kills', ran: true, count: 6, alert: 0 }, ...]
+   * if (s.name === 'kills')   return { count: killCount, ... }
+   * if (s.name === 'sniping') return { count: ev?.n ?? 0, ... }
+   * return { ran: false, count: 0 }        // ← 新插件走这里，显示「—」
    * ```
    *
-   * ## 为什么这里返回**全部** stage，不按玩家开关过滤
+   * 现在加插件不用改这里 —— 实现 `summarize()` 就有数字，没有就显示「—」。
+   *
+   * ## 为什么返回**全部** stage，不按玩家开关过滤
    *
    * `analysis` 是「这场比赛发生过什么」的记录。玩家关掉 sniping 之后，
    * 库里那几十条证据还在（关插件不删数据），所以这里也照实返回 ——
-   * 前端按 `stages`（该玩家启用的）决定渲染哪几列，多的那些不显示而已。
-   *
-   * 这样将来想加「显示已关闭插件的存量数据」时不用改后端。
-   *
-   * ## 新插件怎么办
-   *
-   * 没写汇总逻辑的 stage 返回 `ran: false`，前端显示「—」。
-   * **列还在**（列数跟着 `stages` 走），所以不会错位；只是没数字。
-   * 插件想要数字，就在这里加一个分支 —— 但那是「显示得更好」，
-   * 不是「不加就崩」。
-   *
-   * @param killCount 本场击杀事件数（kills + deaths）
-   * @param ev        本场的狙击证据聚合（可能没有）
+   * 前端按 `stages`（该玩家启用的）决定渲染哪几列。
    */
   private buildAnalysis(
-    killCount: number,
-    ev?: {
-      n: number;
-      follow: number;
-      drop: number;
-      kill: number;
-      alarm: number;
-    },
+    matchId: string,
+    summaries: Map<string, Map<string, AnalysisSummary>>,
   ): Array<{
     stage: string;
     ran: boolean;
@@ -80,34 +63,47 @@ export class UserMatchService {
       .list()
       .filter((s) => s.summary !== 'none')
       .map((s) => {
-        if (s.name === 'kills') {
-          return {
-            stage: s.name,
-            ran: killCount > 0,
-            count: killCount,
-            alert: 0,
-          };
-        }
-        if (s.name === 'sniping') {
-          return {
-            stage: s.name,
-            ran: !!ev,
-            count: ev?.n ?? 0,
-            // 「高危」条数：档位为 alarm 的证据。前端拿它决定是否标红。
-            alert: ev?.alarm ?? 0,
-            // 明细给 tooltip 用。**不给也不会出错**，只是悬浮提示退化成「N 条」。
-            detail: ev
-              ? [
-                  { label: '跟随', n: ev.follow },
-                  { label: '同落点', n: ev.drop },
-                  { label: '击杀', n: ev.kill },
-                ]
-              : undefined,
-          };
-        }
-        // 未提供汇总逻辑的插件：列照占，不显示数字
-        return { stage: s.name, ran: false, count: 0, alert: 0 };
+        const sum = summaries.get(s.name)?.get(matchId);
+        // 没有这一项 = 这场没跑（或插件没实现 summarize）→ 前端显示「—」
+        if (!sum) return { stage: s.name, ran: false, count: 0, alert: 0 };
+        return {
+          stage: s.name,
+          ran: true,
+          count: sum.count,
+          alert: sum.alert ?? 0,
+          detail: sum.detail,
+        };
       });
+  }
+
+  /**
+   * 并行收集所有插件的 `summarize()`。
+   *
+   * **每个插件调一次**（传整页 matchIds），不是每场一次 ——
+   * N 个插件 × 30 场如果拆成 N×30 次查询，列表页就废了。
+   *
+   * 某个插件失败 → 它的列显示「—」，不影响其他插件
+   * （`runner.summarize()` 内部已经 catch 了）。
+   */
+  private async collectSummaries(
+    userId: string,
+    matchIds: string[],
+  ): Promise<Map<string, Map<string, AnalysisSummary>>> {
+    const out = new Map<string, Map<string, AnalysisSummary>>();
+    const stages = this.analysisRunner
+      .list()
+      .filter((s) => s.summary !== 'none' && s.hasSummarize);
+
+    await Promise.all(
+      stages.map(async (s) => {
+        const got = await this.analysisRunner.summarize(s.name, {
+          userId,
+          matchIds,
+        });
+        out.set(s.name, got ?? new Map());
+      }),
+    );
+    return out;
   }
 
   // ============================================================
@@ -510,27 +506,11 @@ export class UserMatchService {
       }
     }
 
-    // 每场的狙击证据聚合（4 个条件计数 + JOIN suspects 取 level）。
-    // 条件聚合 + JOIN 都无法用 Prisma 表达，改成拉行后在 JS 里累计。
-    // 数据量：当前页最多 limit(30) 场 × 每场几十行。
-    // 每场的狙击证据摘要 —— 转调狙击分析的查询口（不读它的表）
-    const evBy =
-      targetId && ids.length
-        ? await this.snipingQuery.evidenceStatsByMatch(targetId, ids)
-        : new Map<
-            string,
-            {
-              n: number;
-              follow: number;
-              drop: number;
-              kill: number;
-              alarm: number;
-            }
-          >();
+    // 整页的数字一次收齐（每个插件调一次 summarize，不是每场一次）
+    const summaries = await this.collectSummaries(userId, ids);
 
     const rows = pageRows.map((r) => {
       const k = killBy.get(r.matchId) || { k: 0, d: 0 };
-      const e = evBy.get(r.matchId);
       return {
         matchId: r.matchId,
         playedAt: r.match.playedAt,
@@ -544,7 +524,7 @@ export class UserMatchService {
         myDeaths: k.d,
         // `meta` 不是插件产物（是「比赛元数据入库了没」），单独留一个布尔
         meta: !!r.match.playedAt,
-        analysis: this.buildAnalysis(k.k + k.d, e),
+        analysis: this.buildAnalysis(r.matchId, summaries),
       };
     });
     // 各筛选项的场次数（只在 filter=all 时算，避免翻页重复计算）
