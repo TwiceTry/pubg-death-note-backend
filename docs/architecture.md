@@ -25,7 +25,11 @@ Prisma 7           ORM（SQLite + better-sqlite3 adapter，单文件 prisma/dev.
 TypeScript 5.9     strict 模式
 ```
 
-**规模**：`src/` 共 **27,829 行 TS / 103 个文件**，其中 `analysis/plugins/sniping/core` 的算法占 3,265 行（8 个文件）。
+**规模**：约 2.8 万行 TS / 100 个文件。最大的三块是 `analysis`（管线 + 两个插件，
+其中 sniping 的 core 算法占三分之一）、`match`（比赛入库 / 重解析）、
+`death-note`（读 + 生成）。
+
+> 精确数字跑 `npm run stats`。**别手抄到文档里** —— 抄一次就会过时。
 
 ```
 src/
@@ -51,8 +55,8 @@ src/
 │   ├── stage-pref.service.ts       开关（全局 + 玩家级，core 不可关）
 │   ├── plugins.controller.ts       用户端 tab 列表
 │   └── plugins/                    ← **每个插件的代码都在这里**
-│       ├── kills/                  4 文件：analyzer + writer + query + module
-│       └── sniping/                16 文件：analyzer + 4 服务 + controller + core 算法
+│       ├── kills/                  analyzer + 写入 + 查询口 + module
+│       └── sniping/                analyzer + 若干服务 + controller + core 算法
 │
 ├── task/                任务状态机（队列 / 调度 / 装饰器）
 ├── scheduled-task/      定时任务（cron）
@@ -62,21 +66,24 @@ src/
 
 **各模块规模**（实测行数）
 
-| 模块 | 文件 | 行数 | 说明 |
-|---|---:|---:|---|
-| `analysis` | 26 | 9,455 | 管线调度 + 两个插件 |
-| `analysis/plugins/sniping` | 16 | 7,342 | 4 个服务 + controller + core 算法 3,265 |
-| `analysis/plugins/kills` | 4 | 574 | analyzer + 写入 + 查询口 + module |
-| `match` | 11 | 4,263 | 比赛入库 / 重解析 / 击杀 / 对局 |
-| `death-note` | 10 | 3,002 | query（读）+ generation（写） |
-| `task` | 8 | 2,129 | 任务状态机 + 取消轮询 |
-| `api-client` | 8 | 2,045 | 外部 API 客户端 |
-| `admin` | 6 | 2,018 | 管理端 controller |
-| `scheduled-task` | 3 | 1,745 | cron 驱动 |
-| `common` | 12 | 980 | 跨域基础设施 |
-| `telemetry` | 5 | 867 | 遥测读取 + worker 解压解析 |
-| `user` | 3 | 401 | 玩家 + 昵称历史 |
-| `prisma` | 2 | 302 | ORM 封装 |
+| 模块 | 放什么 |
+|---|---|
+| `analysis` | 管线调度 + 插件（`plugins/kills`、`plugins/sniping`） |
+| `match` | 比赛入库 / 重解析 / 击杀事件 / 对局 |
+| `death-note` | 客户端查询（读）+ 生成编排（写） |
+| `api-client` | PUBG 官方 API 客户端（限流 / key 池 / 统计） |
+| `task` | 任务状态机 + 取消轮询 |
+| `admin` | 管理端 HTTP 入口 |
+| `scheduled-task` | cron 驱动 |
+| `telemetry` | 遥测读取 + worker 解压解析 |
+| `common` | 跨域基础设施（缓存 / 日志 / 时间 / 校验 / 鉴权） |
+| `user` | 玩家域 + 昵称历史 |
+| `prisma` | ORM 封装 |
+| `config` / `bootstrap` | 环境变量校验 / 启动钩子 |
+| `game-data-i18n` | 游戏字典（地图 / 武器 / 模式） |
+
+**具体多少行、多少文件**：`npm run stats`。
+
 
 > 下文出现的 `sniping/xxx.ts` 均指 `src/analysis/plugins/sniping/xxx.ts`。
 | `bootstrap` | 1 | 209 | 启动钩子 |
