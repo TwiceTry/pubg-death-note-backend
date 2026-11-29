@@ -62,7 +62,6 @@
           :total-matches="store.totalMatches"
           :total-wins="store.totalWins"
           :total-a-i-kills="store.totalAIKills"
-          :date-range="currentDateRange"
         />
         <div style="margin-top: 15px">
           <DayCard v-for="(day, idx) in store.days" :key="idx" :day="day" />
@@ -81,7 +80,6 @@ import { computed, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useDeathNoteStore } from '@/stores/death-note';
 import { useCalendarStore } from '@/stores/calendar';
-import { useFormat } from '@/composables/useFormat';
 import StatsPanel from '@/components/StatsPanel.vue';
 import DayCard from '@/components/DayCard.vue';
 import DeathNoteCalendar from './DeathNoteCalendar.vue';
@@ -92,7 +90,6 @@ const props = defineProps<{ nickname?: string }>();
 
 const store = useDeathNoteStore();
 const calendarStore = useCalendarStore();
-const { fmtDayCn } = useFormat();
 const route = useRoute();
 // 死亡笔记页**不再注入狙击数据** —— 狙击分析是可关闭的独立插件，
 // 基础页面不依赖它。KillItem / MatchCard 的 inject 拿不到值，
@@ -109,20 +106,6 @@ const barRange = computed<{ from: string | null; to: string | null }>(() => {
   if (start && end) return { from: start, to: end };
   const d = calendarStore.selectedDate;
   return { from: d, to: d };
-});
-
-const currentDateRange = computed(() => {
-  const { start, end } = calendarStore.selectedRange;
-  if (start && end) {
-    const days =
-      Math.round(
-        (new Date(end + 'T00:00:00').getTime() -
-          new Date(start + 'T00:00:00').getTime()) /
-          86400000,
-      ) + 1;
-    return `${fmtDayCn(start)} ~ ${fmtDayCn(end)} · ${days} 天`;
-  }
-  return calendarStore.selectedDate ? fmtDayCn(calendarStore.selectedDate) : '';
 });
 
 async function onSelectDate(dateStr: string) {
