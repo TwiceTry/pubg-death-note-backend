@@ -1,0 +1,11 @@
+{
+  "name": "api-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "小程序云函数：把 /api/v1 客户端接口转发到后端（解决小程序域名白名单限制）",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {}
+}

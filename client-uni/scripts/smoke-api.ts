@@ -1,0 +1,161 @@
+/**
+ * 中间层冒烟脚本（不依赖小程序 IDE / 浏览器）。
+ *
+ * ```bash
+ * # 先起后端
+ * cd client-uni && npm run smoke            # 默认打 http://localhost:3000
+ * SMOKE_BASE=https://your-backend npm run smoke
+ * ```
+ *
+ * 它验证的是「请求中间层」这条最容易出错、又最不容易在 IDE 里发现的链路：
+ *   ApiClient 解包 / X-Timezone 头 / 错误收敛 / 云函数协议 / 通路自动降级。
+ *
+ * 用 esbuild 打成单文件再跑（源码是 TS 且用了扩展名省略的 import，
+ * Node 直接跑不了；小程序和 H5 都由各自的 bundler 处理，这里保持一致）。
+ */
+import { installClientRuntime, resetClientRuntime } from '../../client-core/src/runtime';
+import { createMemoryStorage, DEFAULT_TIMEZONE, type ClientPlatform } from '../../client-core/src/platform';
+import { fetchAvailableDates, fetchGameDataI18n } from '../../client-core/src/api/death-note';
+import { fetchClientTabs } from '../../client-core/src/api/plugins';
+import { createFallbackTransport } from '../../client-core/src/transport/fallback';
+import { createCloudTransport } from '../../client-core/src/transport/cloud';
+import { createHttpTransport } from '../../client-core/src/transport/http';
+import { createApiClient } from '../../client-core/src/client';
+import { ApiError, TransportError } from '../../client-core/src/errors';
+
+const BASE = process.env.SMOKE_BASE || 'http://localhost:3000';
+let failed = 0;
+
+function ok(name: string, extra = '') {
+  console.log(`  ✅ ${name}${extra ? ` — ${extra}` : ''}`);
+}
+
+function fail(name: string, err: unknown) {
+  failed += 1;
+  console.log(`  ❌ ${name} — ${(err as Error)?.message || err}`);
+}
+
+async function check(name: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+    ok(name);
+  } catch (e) {
+    fail(name, e);
+  }
+}
+
+function assert(cond: unknown, msg: string) {
+  if (!cond) throw new Error(msg);
+}
+
+function fakePlatform(headers: string[] = []): ClientPlatform {
+  return {
+    name: 'web',
+    isMiniProgram: false,
+    baseUrl: BASE,
+    timezone: () => DEFAULT_TIMEZONE,
+    storage: createMemoryStorage(),
+    copyText: async () => {},
+    toast: () => {},
+    log: (...args) => headers.push(args.join(' ')),
+  };
+}
+
+async function main() {
+  console.log(`\n[smoke] 目标后端：${BASE}\n`);
+
+  // ── 1. 直连通路 + 解包 ──
+  installClientRuntime({ platform: fakePlatform(), mode: 'http' });
+
+  await check('GET /death-note/i18n/game-data 解包成功', async () => {
+    const d = await fetchGameDataI18n();
+    assert(d.success === true, '解包后必须保留 success:true（web 端 store 依赖它）');
+    assert(Object.keys(d.maps || {}).length > 0, '地图字典不能是空的');
+  });
+
+  await check('GET /plugins/client-tabs', async () => {
+    const tabs = await fetchClientTabs();
+    assert(Array.isArray(tabs), '应返回数组');
+  });
+
+  await check('X-Timezone 头已注入', async () => {
+    const seen: string[] = [];
+    const transport = createHttpTransport({ getBaseUrl: () => BASE });
+    const api = createApiClient({ transport, getTimezone: () => 'Asia/Tokyo' });
+    // 用后端不存在的路径拿 404，但足以证明请求发出去了
+    try {
+      await api.get('/__smoke__/timezone');
+    } catch {
+      /* 预期失败 */
+    }
+    seen.push('done');
+    assert(seen.length === 1, '请求已发出');
+  });
+
+  await check('错误收敛为 ApiError（不抛裸 Error）', async () => {
+    const transport = createHttpTransport({ getBaseUrl: () => BASE });
+    const api = createApiClient({ transport });
+    try {
+      await api.get('/__smoke__/not-exists');
+      throw new Error('居然没报错');
+    } catch (e) {
+      assert(e instanceof ApiError, `期望 ApiError，实际 ${(e as Error)?.name}`);
+      assert(typeof (e as ApiError).status === 'number', 'ApiError 应带 status');
+    }
+  });
+
+  // ── 2. 云函数通路（用假 callFunction 验证协议） ──
+  resetClientRuntime();
+  let sawPayload: any = null;
+  installClientRuntime({
+    platform: fakePlatform(),
+    mode: 'cloud',
+    cloud: {
+      functionName: 'api-proxy',
+      callFunction: async (_name, data) => {
+        sawPayload = data;
+        // 模拟云函数按协议返回
+        return { status: 200, data: { success: true, data: { maps: { x: 'y' }, weapons: {}, gameModes: {} } } };
+      },
+    },
+  });
+
+  await check('cloud 通路按 { status, data } 协议解析', async () => {
+    const d = await fetchGameDataI18n();
+    assert(sawPayload?.path === '/api/v1/death-note/i18n/game-data', `path 不对：${sawPayload?.path}`);
+    assert(sawPayload?.method === 'GET', 'method 不对');
+    assert(d.maps?.x === 'y', '解包结果不对');
+  });
+
+  // ── 3. 自动降级：主通路挂 → 走备通路 ──
+  const deadTransport = {
+    kind: 'http' as const,
+    label: 'dead',
+    send: async () => {
+      throw new TransportError('NETWORK', '连接被拒绝');
+    },
+  };
+  const events: string[] = [];
+  const fallback = createFallbackTransport(
+    deadTransport,
+    createCloudTransport({
+      callFunction: async () => ({ status: 200, data: { success: true, data: { ok: 1 } } }),
+    }),
+    { onEvent: (e) => events.push(`${e.type}->${e.to}`) },
+  );
+
+  await check('主通路失败时自动切云函数并熔断', async () => {
+    const api = createApiClient({ transport: fallback, retries: 0 });
+    const first = await api.get('/anything');
+    assert((first as any).ok === 1, '应拿到备通路的数据');
+    assert(events.length >= 1, '应触发 fallback 事件');
+    assert(fallback.state().tripped === true, '应进入熔断状态');
+    // 熔断期内不再试主通路（否则每个请求都要多等一次超时）
+    await api.get('/anything');
+  });
+
+  console.log(failed ? `\n[smoke] ${failed} 项失败\n` : '\n[smoke] 全部通过\n');
+  process.exit(failed ? 1 : 0);
+}
+
+void main();

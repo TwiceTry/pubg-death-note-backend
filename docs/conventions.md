@@ -177,7 +177,20 @@ const res = await apiFetch('/death-note/...')   // 自动带 X-Timezone
 
 三者不能混成一个「暂无数据」——用户分不清「没数据」和「加载失败」。
 
-### 7.4 组件与视觉基线
+### 7.4 新客户端（小程序 / H5）必须走中间层
+
+`client-uni/`（uni-app）里的**所有**请求都必须经过
+`client-core` 的 `ApiClient`，**禁止**直接 `fetch` / `uni.request` / `tt.request`：
+
+```ts
+import { fetchMatches } from '@core'        // ✅
+await fetch('.../api/v1/...')               // ❌ 绕过中间层 = 没有时区头、没有降级、没有错误收敛
+```
+
+理由：小程序有时连不上后端（域名白名单 / 备案 / 端口），需要换云函数通路；
+把 `fetch` 写死在页面里，就再也切不动了。详见 `client/miniapp.md`。
+
+### 7.5 组件与视觉基线
 
 两端各自一套设计系统，**不共用组件、不共用令牌**：
 

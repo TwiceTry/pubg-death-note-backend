@@ -20,5 +20,8 @@
     "strictBindCallApply": false,
     "noFallthroughCasesInSwitch": false
   },
-  "exclude": ["frontend", "node_modules", "dist", "research"]
+  // client-core / client-uni 是客户端的 TS 工程（各有自己的 tsconfig），
+  // 不排除的话 `nest build` 会把它们一起编译，dist 布局从 dist/main.js 变成
+  // dist/src/main.js，Docker CMD 与启动命令全失效。
+  "exclude": ["frontend", "client-core", "client-uni", "node_modules", "dist", "research"]
 }

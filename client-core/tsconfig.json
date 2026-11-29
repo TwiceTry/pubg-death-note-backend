@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "types": [],
+    "baseUrl": ".",
+    // client-core 自己没有 node_modules（vue / pinia 由壳提供），
+    // 这两条让编辑器/独立 tsc 也能解析到类型（依赖装在 client-uni 里）。
+    "paths": {
+      "vue": ["../client-uni/node_modules/vue"],
+      "pinia": ["../client-uni/node_modules/pinia"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

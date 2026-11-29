@@ -4,6 +4,11 @@
 > 管理端页面见 `admin/frontend.md`。
 > 接口见 `api.md`，后端链路见 `backend.md`。
 
+> ⚠️ 本文写的是 **`frontend/` 里的 web 实现**。
+> 同名的页面在 `client-uni/`（uni-app：H5 / 抖音 / 微信小程序）里也有一份，
+> 数据口径、store 与接口完全一致，只是容器与入口不同 ——
+> 见 `miniapp.md`。改页面口径时**两边都要看**。
+
 ---
 
 # 前端页面设计文档

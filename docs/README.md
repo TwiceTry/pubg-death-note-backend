@@ -15,6 +15,7 @@
 | 时区怎么处理（最容易出错的地方） | `conventions.md §3` + `architecture.md §1.4` |
 | 接口的鉴权 / 响应格式 / 分页规则 | `conventions.md` |
 | 客户端某个页面怎么做 | `client/frontend.md` |
+| **客户端怎么同时跑小程序和 Web、请求怎么在"直连/云函数"之间切换** | `client/miniapp.md` |
 | 客户端某个接口返回什么 | `client/api.md` |
 | 死亡笔记 / 狙击分析是怎么算出来的 | `client/backend.md` |
 | 客户端用到的表长什么样 | `client/data.md` |
@@ -39,7 +40,8 @@ docs/
 │
 ├── client/              ── 客户端 ──
 │   ├── README.md            总览：5 个页面 / 18 个接口 / 业务链路
-│   ├── frontend.md          页面设计
+│   ├── frontend.md          页面设计（web 端）
+│   ├── miniapp.md           多端（抖音/微信小程序 + H5）与请求中间层
 │   ├── api.md               接口
 │   ├── backend.md           生成链路：入库 → 解析 → 狙击 → 死亡笔记
 │   └── data.md              对局域 / 狙击域的表

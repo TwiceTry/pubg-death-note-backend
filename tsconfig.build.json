@@ -5,6 +5,8 @@
     "test",
     "dist",
     "frontend",
+    "client-core",
+    "client-uni",
     "**/*spec.ts",
     "research",
     // Prisma 7 的 CLI 配置（不是 Nest 源码）。放进来会让 rootDir 推断成项目根，
