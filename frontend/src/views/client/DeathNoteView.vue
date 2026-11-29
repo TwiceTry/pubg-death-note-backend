@@ -48,6 +48,17 @@
           :total-a-i-kills="store.totalAIKills"
           :date-range="currentDateRange"
         />
+        <!-- 交手记录属于这本笔记：看「我和谁交过手」是笔记的一部分，
+             不做成并列 tab（那会让人以为是两件独立的事） -->
+        <div class="note-tools">
+          <router-link
+            class="note-tool"
+            :to="`/n/${encodeURIComponent(store.pageNickname)}/victim`"
+          >
+            看和谁交过手 →
+          </router-link>
+        </div>
+
         <div style="margin-top: 15px">
           <DayCard v-for="(day, idx) in store.days" :key="idx" :day="day" />
         </div>
@@ -230,5 +241,22 @@ watch(
   background: var(--c-bg-2);
   border: 1px solid var(--c-line-1);
   border-radius: var(--r-md);
+}
+
+.note-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+.note-tool {
+  font-size: 12.5px;
+  color: var(--c-link);
+  text-decoration: none;
+  opacity: 0.85;
+}
+.note-tool:hover {
+  color: var(--c-link-hover);
+  opacity: 1;
+  text-decoration: underline;
 }
 </style>

@@ -642,7 +642,7 @@ GET /sniping/nickname/:nickname/transitions
 GET /sniping/nickname/:nickname/find
 ```
 
-同场过的人里按昵称模糊搜索（用于「对手查询」页的输入建议）。
+交过手的人里按昵称模糊搜索（用于「交手记录」页的输入建议）。
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|

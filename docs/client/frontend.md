@@ -23,9 +23,9 @@
 ```
 客户端 /n/:nickname         面向玩家，深色主题，品牌橙
   ├─ 死亡笔记        （默认页）
+  │   └─ 交手记录      （子页：我和谁交过手）
   ├─ 狙击分析
-  ├─ 嫌疑人详情
-  └─ 对手查询
+  └─ 嫌疑人详情
 
 管理端 /admin               面向运维，浅色主题，中性蓝灰
   ├─ 概览
@@ -48,7 +48,7 @@
 | `/n/:nickname/sniping` | `SnipingView` | 狙击分析（按对手） |
 | `/n/:nickname/sniping/matches` | `SnipingView` | 同上，`view=match`（按场） |
 | `/n/:nickname/sniping/:suspect` | `SnipingSuspectView` | 单个嫌疑人详情 |
-| `/n/:nickname/victim` | `VictimQueryView` | 对手查询 |
+| `/n/:nickname/victim` | `VictimQueryView` | 交手记录（死亡笔记子页，不占 tab） |
 | `/admin` | `OverviewView` | 概览 |
 | `/admin/players` | `DeathNoteManageView` | 玩家列表 |
 | `/admin/players/:nickname` | `PlayerDetailView` | 玩家对局详情 |
@@ -312,7 +312,7 @@ VITE_API_PROXY=http://localhost:3000 npm run dev
 ```
 ┌──────────────────────────────────────────────┐
 │           PUBG DEATH NOTE   （h1，Black Ops One）│
-│  [死亡笔记][狙击分析][对手查询]      分享专属链接 │  ← 文件夹标签造型
+│  [死亡笔记][狙击分析]              分享专属链接 │  ← 文件夹标签造型
 ├──────────────────────────────────────────────┤
 │  <router-view>                                │
 └──────────────────────────────────────────────┘
@@ -511,21 +511,25 @@ fetchSnipingEvidence    逐场证据（共处时长、距离、伤害、是否�
 2. **`medianDist` 的文案是「全场中位距离」，不是「共处距离」**。
    它统计的是全场采样的距离中位数，写成「共处距离」会误导。
 
-### 1.5 VictimQueryView — 对手查询
+### 1.5 VictimQueryView — 交手记录
 
 **用途**：我和某个人互相杀过几次。
+
+**位置**：不是一个并列 tab，而是死亡笔记的子页 —— 死亡笔记页底部有
+「看和谁交过手 →」入口。理由：**「我和谁交过手」是这本笔记的内容**，
+并列成 tab 会让人以为是两件独立的事。
 
 **数据**
 
 ```
 fetchVictimHistory   我杀他 / 他杀我 的完整记录
-fetchSnipingFind     昵称模糊搜索（输入建议）
+fetchOpponents       输入建议（只列有击杀关系的人，不依赖插件）
 ```
 
 **布局**
 
 ```
-┌─ 对手查询 ───────────────────────────────────┐
+┌─ 交手记录 ───────────────────────────────────┐
 │  [输入昵称____________]  [查询]               │
 ├─ 对比条 ─────────────────────────────────────┤
 │   我杀他 3        1.2 : 1        他杀我 2     │
@@ -674,7 +678,7 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 | 死亡笔记 | `client/DeathNoteView.vue` | 246 | matches / available-dates / flagged-ids |
 | 狙击分析 | `client/SnipingView.vue` | 921 | status / board / matches / daily-ratio |
 | 嫌疑人详情 | `client/SnipingSuspectView.vue` | 693 | suspect / evidence |
-| 对手查询 | `client/VictimQueryView.vue` | 292 | victim / killed-by / find |
+| 交手记录 | `client/VictimQueryView.vue` | 292 | victim / killed-by / opponents |
 | 管理端外壳 | `admin/AdminLayout.vue` | 330 | — |
 | 概览 | `admin/OverviewView.vue` | 371 | overview / tasks |
 | 玩家管理 | `admin/DeathNoteManageView.vue` | 456 | death-note/list |

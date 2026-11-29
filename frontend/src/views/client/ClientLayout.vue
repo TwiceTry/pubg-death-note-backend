@@ -22,7 +22,8 @@
     <ToastContainer />
 
     <!--
-      内置两个 tab（死亡笔记 / 对手查询）+ 插件声明的 tab（插到中间）。
+      内置一个 tab（死亡笔记）+ 插件声明的 tab。
+      「交手记录」不是 tab —— 它是死亡笔记的子页，入口在笔记页内。
       插件 tab 的元信息来自 GET /api/v1/plugins/client-tabs。
     -->
     <div class="tabs">
@@ -67,6 +68,8 @@ const toast = useToast();
 const currentTab = computed(() => {
   const name = route.name as string | undefined;
   if (!name) return 'deathnote';
+  // 「交手记录」是死亡笔记的子页：路由不同，但高亮仍应是死亡笔记
+  if (name === 'victim') return 'deathnote';
   const plugin = CLIENT_PLUGINS.find((p) => p.routeNames.includes(name));
   return plugin?.key ?? name;
 });
@@ -80,18 +83,13 @@ interface TabItem {
   label: string;
 }
 
-/** 内置 tab —— 它们不是插件，固定在两端 */
+/** 内置 tab —— 它不是插件，固定在左端 */
 const TAB_DEATHNOTE: TabItem = { key: 'deathnote', label: '死亡笔记' };
-const TAB_VICTIM: TabItem = { key: 'victim', label: '对手查询' };
 
 /** 从接口拿到的插件 tab（已按 order 排好） */
 const pluginTabs = ref<TabItem[]>([]);
 
-const tabs = computed<TabItem[]>(() => [
-  TAB_DEATHNOTE,
-  ...pluginTabs.value,
-  TAB_VICTIM,
-]);
+const tabs = computed<TabItem[]>(() => [TAB_DEATHNOTE, ...pluginTabs.value]);
 
 function switchTab(key: string) {
   const routeName = PLUGIN_BY_KEY.get(key)?.entryName ?? key;

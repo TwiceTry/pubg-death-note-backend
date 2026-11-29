@@ -46,17 +46,15 @@
     </div>
     <div v-else-if="!rows.length" class="hint">
       这段时间没有和你有过接触的对局。
-      <br />
-      没碰到过你的局不会出现在这里。
     </div>
     <div v-else-if="!filtered.length" class="hint">
       <template v-if="!activeLevels.size">
-        没有勾选任何档位，所以什么都看不到。
-        <span class="link" @click="toggleAllLevels">全选档位</span>
+        没有勾选任何等级，所以什么都看不到。
+        <span class="link" @click="toggleAllLevels">全选等级</span>
       </template>
       <template v-else>
-        这 {{ rows.length }} 场里，没有出现勾选档位的人。
-        <span class="link" @click="toggleAllLevels">全选档位</span>
+        这 {{ rows.length }} 场里，没有出现勾选等级的人。
+        <span class="link" @click="toggleAllLevels">全选等级</span>
       </template>
     </div>
 
@@ -76,17 +74,28 @@
             v-for="m in g.items"
             :key="m.matchId"
             class="match"
-            :class="{ open: expanded === m.matchId, hot: (m.alarmCount || 0) > 0 }"
+            :class="{
+              open: expanded === m.matchId,
+              hot: (m.alarmCount || 0) > 0,
+            }"
             :data-mid="m.matchId"
           >
             <div class="match-row" @click="toggle(m.matchId)">
               <div class="mr-main">
                 <div class="mr-top">
                   <span class="time">{{ fmtTime(m.playedAt) }}</span>
-                  <span class="map">{{ i18n.translateMap(m.mapName || '') || '未知地图' }}</span>
-                  <span class="mode" :title="parseMode(m.gameMode, m.matchType).detail">{{ parseMode(m.gameMode, m.matchType).label }}</span>
+                  <span class="map">{{
+                    i18n.translateMap(m.mapName || '') || '未知地图'
+                  }}</span>
+                  <span
+                    class="mode"
+                    :title="parseMode(m.gameMode, m.matchType).detail"
+                    >{{ parseMode(m.gameMode, m.matchType).label }}</span
+                  >
                   <span v-if="m.won" class="place win">🏆 第 1</span>
-                  <span v-else-if="m.ranking" class="place">#{{ m.ranking }}</span>
+                  <span v-else-if="m.ranking" class="place"
+                    >#{{ m.ranking }}</span
+                  >
                 </div>
                 <div class="mr-bottom">
                   <span class="kd">
@@ -94,19 +103,31 @@
                     <span class="dot">·</span>
                     死亡 <b class="d">{{ m.myDeaths }}</b>
                   </span>
-                  <span v-if="m.damage > 0" class="dmg">受击 {{ m.damage }}</span>
+                  <span v-if="m.damage > 0" class="dmg"
+                    >受击 {{ m.damage }}</span
+                  >
                 </div>
               </div>
 
               <div class="mr-right">
                 <div class="badges">
-                  <span v-if="m.alarmCount" class="badge alarm">重点 {{ m.alarmCount }}</span>
-                  <span v-if="m.top1Count" class="badge follow">跟随 {{ m.top1Count }}</span>
-                  <span v-if="m.dropCount" class="badge drop">同跳点 {{ m.dropCount }}</span>
-                  <span v-if="m.killCount" class="badge kill">被击杀 {{ m.killCount }}</span>
+                  <span v-if="m.alarmCount" class="badge alarm"
+                    >重点 {{ m.alarmCount }}</span
+                  >
+                  <span v-if="m.top1Count" class="badge follow"
+                    >跟随 {{ m.top1Count }}</span
+                  >
+                  <span v-if="m.dropCount" class="badge drop"
+                    >同跳点 {{ m.dropCount }}</span
+                  >
+                  <span v-if="m.killCount" class="badge kill"
+                    >被击杀 {{ m.killCount }}</span
+                  >
                   <span v-if="!m.signals" class="badge none">无异常</span>
                 </div>
-                <div class="arrow">{{ expanded === m.matchId ? '▾' : '›' }}</div>
+                <div class="arrow">
+                  {{ expanded === m.matchId ? '▾' : '›' }}
+                </div>
               </div>
             </div>
 
@@ -120,21 +141,35 @@
               </div>
 
               <template v-else-if="detail">
-                <div v-if="!candidates.length" class="dempty">这一场没有任何人靠近过你。</div>
+                <div v-if="!candidates.length" class="dempty">
+                  这一场没有任何人靠近过你。
+                </div>
 
                 <template v-else>
                   <div class="filter-tip">
-                    <span v-if="hiddenCount > 0">已隐藏 {{ hiddenCount }} 人（当前筛选外）</span>
+                    <span v-if="hiddenCount > 0"
+                      >已隐藏 {{ hiddenCount }} 人（当前筛选外）</span
+                    >
                     <span class="spacer"></span>
-                    <span class="toggle" :class="{ on: onlyImportant }" @click="onlyImportant = !onlyImportant">
+                    <span
+                      class="toggle"
+                      :class="{ on: onlyImportant }"
+                      @click="onlyImportant = !onlyImportant"
+                    >
                       只看击杀/跟随
                     </span>
-                    <span v-if="hiddenCount > 0" class="link" @click="toggleAllLevels">
-                      {{ allLevelsOn ? '取消全选' : '全选档位' }}
+                    <span
+                      v-if="hiddenCount > 0"
+                      class="link"
+                      @click="toggleAllLevels"
+                    >
+                      {{ allLevelsOn ? '取消全选' : '全选等级' }}
                     </span>
                   </div>
 
-                  <div v-if="!displayRows.length" class="dempty">这一场没有值得注意的人。</div>
+                  <div v-if="!displayRows.length" class="dempty">
+                    这一场没有值得注意的人。
+                  </div>
 
                   <div
                     v-for="s in displayRows"
@@ -165,22 +200,53 @@
                     </div>
 
                     <div class="p-facts">
-                      <span v-if="s.targetSec > 0">100 米内共处 {{ durText(s.targetSec) }}</span>
-                      <span v-if="s.targetSec > 0 && s.medianDist != null" class="dot">·</span>
-                      <span v-if="s.targetSec > 0 && s.medianDist != null" :title="'这一场里你俩所有采样时刻距离的中位数（不限于共处时段）'">全场中位距离 {{ s.medianDist }}m</span>
+                      <span v-if="s.targetSec > 0"
+                        >100 米内共处 {{ durText(s.targetSec) }}</span
+                      >
+                      <span
+                        v-if="s.targetSec > 0 && s.medianDist != null"
+                        class="dot"
+                        >·</span
+                      >
+                      <span
+                        v-if="s.targetSec > 0 && s.medianDist != null"
+                        :title="'这一场里你俩所有采样时刻距离的中位数（不限于共处时段）'"
+                        >全场中位距离 {{ s.medianDist }}m</span
+                      >
                       <!-- 局内行为（NOTES §39）：分开又重逢 / 落地时间差，只做展示 -->
                       <template v-if="(s.encounters ?? 0) >= 2">
                         <span class="dot">·</span>
-                        <span :title="'这一场里你俩分开后又重逢了几次：≤120 米、持续 ≥20 秒、间隔 >90 秒算一次'">遭遇 {{ s.encounters }} 次</span>
+                        <span
+                          :title="'这一场里你俩分开后又重逢了几次：≤120 米、持续 ≥20 秒、间隔 >90 秒算一次'"
+                          >遭遇 {{ s.encounters }} 次</span
+                        >
                       </template>
-                      <template v-if="s.landDelayS != null && s.landDistM != null && s.landDistM <= 500 && (s.landDelayS < 0 ? -s.landDelayS : s.landDelayS) <= 300">
+                      <template
+                        v-if="
+                          s.landDelayS != null &&
+                          s.landDistM != null &&
+                          s.landDistM <= 500 &&
+                          (s.landDelayS < 0 ? -s.landDelayS : s.landDelayS) <=
+                            300
+                        "
+                      >
                         <span class="dot">·</span>
-                        <span :title="'他比你晚落地多少秒、落点相距多远（负数 = 他先落）'">
-                          落地{{ s.landDelayS >= 0 ? '晚 ' + s.landDelayS + ' 秒' : '早 ' + (-s.landDelayS) + ' 秒' }} / {{ s.landDistM }}m
+                        <span
+                          :title="'他比你晚落地多少秒、落点相距多远（负数 = 他先落）'"
+                        >
+                          落地{{
+                            s.landDelayS >= 0
+                              ? '晚 ' + s.landDelayS + ' 秒'
+                              : '早 ' + -s.landDelayS + ' 秒'
+                          }}
+                          / {{ s.landDistM }}m
                         </span>
                       </template>
                       <span v-if="s.killInfo" class="killinfo">
-                        {{ i18n.translateWeapon(s.killInfo.weapon) }} {{ s.killInfo.distM }}m{{ s.killInfo.headshot ? ' 爆头' : '' }}
+                        {{ i18n.translateWeapon(s.killInfo.weapon) }}
+                        {{ s.killInfo.distM }}m{{
+                          s.killInfo.headshot ? ' 爆头' : ''
+                        }}
                       </span>
                     </div>
 
@@ -195,7 +261,12 @@
 
       <!-- 滚到底自动加载下一批；按钮留作兜底（比如浏览器不支持 observer） -->
       <div class="more-wrap" v-if="rows.length" ref="sentinel">
-        <button v-if="hasMore" class="more-btn" :disabled="loadingMore" @click="loadMore">
+        <button
+          v-if="hasMore"
+          class="more-btn"
+          :disabled="loadingMore"
+          @click="loadMore"
+        >
           {{ loadingMore ? '加载中…' : '加载更早的对局' }}
         </button>
         <span v-else class="more-end">已经到最早的一场了</span>
@@ -205,50 +276,50 @@
     <div class="legend">
       这里只列出「和你有过接触」的对局；没碰到过你的局不会出现。
       <br />
-      档位是这个人历史累计的结果，不是这一场的表现——这一场他做了什么看徽章。
+      等级是这个人历史累计的结果，不是这一场的表现——这一场他做了什么看徽章。
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
 import {
   fetchSnipingMatches,
   fetchSnipingMatchDetail,
   type SnipingMatchSummary,
   type SnipingMatchSuspect,
-} from '@/api/sniping'
-import LevelTag from './LevelTag.vue'
-import SignalBadges from './SignalBadges.vue'
-import { durText } from '../utils'
-import { useI18nStore } from '@/stores/i18n'
-import { useFormat } from '@/composables/useFormat'
+} from '@/api/sniping';
+import LevelTag from './LevelTag.vue';
+import SignalBadges from './SignalBadges.vue';
+import { durText } from '../utils';
+import { useI18nStore } from '@/stores/i18n';
+import { useFormat } from '@/composables/useFormat';
 
 const props = defineProps<{
-  nickname: string
+  nickname: string;
   /** 时间段（与榜单共用同一个日期控件） */
-  from?: string
-  to?: string
+  from?: string;
+  to?: string;
   /** 从死亡笔记点「狙击分析」进来时指定要展开的场次 */
-  focusMatchId?: string
-}>()
+  focusMatchId?: string;
+}>();
 
-const router = useRouter()
-const i18n = useI18nStore()
-const { parseMode } = useFormat()
+const router = useRouter();
+const i18n = useI18nStore();
+const { parseMode } = useFormat();
 
-const rows = ref<SnipingMatchSummary[]>([])
-const loading = ref(false)
-const expanded = ref('')
+const rows = ref<SnipingMatchSummary[]>([]);
+const loading = ref(false);
+const expanded = ref('');
 /** 是否所有档位都勾上了 */
-const allLevelsOn = computed(() => levelFilters.value.every((f) => f.on))
+const allLevelsOn = computed(() => levelFilters.value.every((f) => f.on));
 
 function toggleAllLevels() {
-  const v = !allLevelsOn.value
-  levelFilters.value.forEach((f) => (f.on = v))
+  const v = !allLevelsOn.value;
+  levelFilters.value.forEach((f) => (f.on = v));
 }
-const onlyImportant = ref(false)
+const onlyImportant = ref(false);
 /**
  * 展开某场比赛时，按档位勾选过滤人。
  *
@@ -260,43 +331,57 @@ const levelFilters = ref([
   { key: 'watch', label: '中度可疑', on: true },
   { key: 'prelim', label: '轻度可疑', on: false },
   { key: 'normal', label: '普通', on: false },
-])
+]);
 
 /** 只看「出现重点对象」的场次 */
-const focusAlarm = ref(false)
+const focusAlarm = ref(false);
 
-const detailLoading = ref('')
-const detail = ref<{ playedAt?: string; total?: number; suspects?: SnipingMatchSuspect[] } | null>(null)
+const detailLoading = ref('');
+const detail = ref<{
+  playedAt?: string;
+  total?: number;
+  suspects?: SnipingMatchSuspect[];
+} | null>(null);
 
-const alarmMatchCount = computed(() => rows.value.filter((r) => (r.alarmCount || 0) > 0).length)
-const signalTotal = computed(() => rows.value.reduce((a, r) => a + (r.signals || 0), 0))
+const alarmMatchCount = computed(
+  () => rows.value.filter((r) => (r.alarmCount || 0) > 0).length,
+);
+const signalTotal = computed(() =>
+  rows.value.reduce((a, r) => a + (r.signals || 0), 0),
+);
 
 /** 从死亡笔记点进来的场次：首次可见，用户一改筛选就解除 */
-const emit = defineEmits<{ (e: 'focus-date', day: string): void }>()
+const emit = defineEmits<{ (e: 'focus-date', day: string): void }>();
 
-const pinnedId = ref(props.focusMatchId || '')
+const pinnedId = ref(props.focusMatchId || '');
 /** 已经为哪个场次缩过日期范围（防止 props 变化后再次触发，形成循环） */
-const narrowedFor = ref('')
+const narrowedFor = ref('');
 /** 已经滚动定位过的场次（避免每次 load 都重新滚动） */
-const scrolledFor = ref('')
-watch(levelFilters, () => { pinnedId.value = '' }, { deep: true })
+const scrolledFor = ref('');
+watch(
+  levelFilters,
+  () => {
+    pinnedId.value = '';
+  },
+  { deep: true },
+);
 
 const activeLevels = computed(
   () => new Set(levelFilters.value.filter((f) => f.on).map((f) => f.key)),
-)
+);
 
 /**
  * 场次级过滤：这一场必须至少有一个「已勾选档位」的人，否则整场不显示。
  * 之前只过滤展开后的人，会出现"点进去发现全被隐藏"的空场次。
  */
 const filtered = computed(() => {
-  const on = activeLevels.value
-  const fid = pinnedId.value
-  let list = rows.value
-  if (focusAlarm.value) list = list.filter((r) => (r.alarmCount || 0) > 0)
+  const on = activeLevels.value;
+  const fid = pinnedId.value;
+  let list = rows.value;
+  if (focusAlarm.value) list = list.filter((r) => (r.alarmCount || 0) > 0);
   if (!on.size) {
     // 一个都没勾：只保留"从死亡笔记点进来的那一场"，否则全空
-    return fid ? list.filter((r) => r.matchId === fid) : []
+    return fid ? list.filter((r) => r.matchId === fid) : [];
   }
   return list.filter(
     (r) =>
@@ -306,34 +391,40 @@ const filtered = computed(() => {
       (on.has('watch') && (r.watchCount || 0) > 0) ||
       (on.has('prelim') && (r.prelimCount || 0) > 0) ||
       (on.has('normal') && (r.normalCount || 0) > 0),
-  )
-})
+  );
+});
 
 /** 按天分组：平铺 50 场很难定位，分组后能按日期找 */
 const grouped = computed(() => {
   const map = new Map<
     string,
     {
-      day: string
-      label: string
-      items: SnipingMatchSummary[]
-      kills: number
-      deaths: number
+      day: string;
+      label: string;
+      items: SnipingMatchSummary[];
+      kills: number;
+      deaths: number;
     }
-  >()
+  >();
   for (const r of filtered.value) {
-    const day = (r.playedAt || '').slice(0, 10)
+    const day = (r.playedAt || '').slice(0, 10);
     if (!map.has(day)) {
-      map.set(day, { day, label: dayLabel(r.playedAt), items: [], kills: 0, deaths: 0 })
+      map.set(day, {
+        day,
+        label: dayLabel(r.playedAt),
+        items: [],
+        kills: 0,
+        deaths: 0,
+      });
     }
-    const g = map.get(day)!
-    g.items.push(r)
+    const g = map.get(day)!;
+    g.items.push(r);
     // 和死亡笔记的日卡一样显示「N 场 · N 杀 · N 死」
-    g.kills += r.myKills || 0
-    g.deaths += r.myDeaths || 0
+    g.kills += r.myKills || 0;
+    g.deaths += r.myDeaths || 0;
   }
-  return [...map.values()]
-})
+  return [...map.values()];
+});
 
 /**
  * 所有"有接触记录"的人（后端 evidence 行）。
@@ -343,165 +434,195 @@ const grouped = computed(() => {
  * 展开却是"这一场没有值得注意的人"（截图里的那个 bug）。
  * 现在全量返回，由档位勾选去筛。
  */
-const candidates = computed<SnipingMatchSuspect[]>(() => detail.value?.suspects || [])
+const candidates = computed<SnipingMatchSuspect[]>(
+  () => detail.value?.suspects || [],
+);
 
 const displayRows = computed<SnipingMatchSuspect[]>(() => {
-  const on = activeLevels.value
+  const on = activeLevels.value;
   // 档位筛选对**所有**场次生效，包括从死亡笔记点进来的那一场。
   //
   // 原来给 pinned 场次开了例外（"用户专门点进来就该看全场"），
   // 结果从死亡笔记跳过来后默认筛选完全不生效，一屏全是普通档的人，
   // 真正该看的高度可疑反而被淹没。
   // 想看全部可以点「全选档位」——提示条里就有入口。
-  let list = candidates.value.filter((s) => on.has(s.level || 'normal'))
-  if (onlyImportant.value) list = list.filter((s) => s.kill || s.top1)
+  let list = candidates.value.filter((s) => on.has(s.level || 'normal'));
+  if (onlyImportant.value) list = list.filter((s) => s.kill || s.top1);
   // 同一档内：击杀 > 跟随 > 跳点 > 伤害
   return list.sort((a, b) => {
     const score = (x: SnipingMatchSuspect) =>
-      (x.kill ? 1000 : 0) + (x.top1 ? 100 : 0) + (x.dropOverlap ? 10 : 0) + (x.damage || 0) / 100
-    return score(b) - score(a)
-  })
-})
+      (x.kill ? 1000 : 0) +
+      (x.top1 ? 100 : 0) +
+      (x.dropOverlap ? 10 : 0) +
+      (x.damage || 0) / 100;
+    return score(b) - score(a);
+  });
+});
 
 // 当前筛选之外的人（档位未勾选 / 只看击杀跟随 / 全部显示开关）
-const hiddenCount = computed(() => candidates.value.length - displayRows.value.length)
+const hiddenCount = computed(
+  () => candidates.value.length - displayRows.value.length,
+);
 
 function fmtTime(iso: string | null) {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 function dayLabel(iso: string | null) {
-  if (!iso) return '未知日期'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '未知日期'
-  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`
+  if (!iso) return '未知日期';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '未知日期';
+  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][
+    d.getDay()
+  ];
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`;
 }
 
-const sentinel = ref<HTMLElement | null>(null)
-let observer: IntersectionObserver | null = null
+const sentinel = ref<HTMLElement | null>(null);
+let observer: IntersectionObserver | null = null;
 
 /**
  * 滚到底部哨兵进入视口就自动拉下一批。
  * rootMargin 提前 300px 触发，让加载看起来是"无缝"的，而不是等白屏。
  */
 function setupObserver() {
-  if (typeof IntersectionObserver === 'undefined' || !sentinel.value) return
-  observer?.disconnect()
+  if (typeof IntersectionObserver === 'undefined' || !sentinel.value) return;
+  observer?.disconnect();
   observer = new IntersectionObserver(
     (entries) => {
-      if (entries[0].isIntersecting && hasMore.value && !loadingMore.value && !loading.value) {
-        loadMore()
+      if (
+        entries[0].isIntersecting &&
+        hasMore.value &&
+        !loadingMore.value &&
+        !loading.value
+      ) {
+        loadMore();
       }
     },
     { rootMargin: '300px' },
-  )
-  observer.observe(sentinel.value)
+  );
+  observer.observe(sentinel.value);
 }
 
-onMounted(() => nextTick(setupObserver))
-onUnmounted(() => observer?.disconnect())
+onMounted(() => nextTick(setupObserver));
+onUnmounted(() => observer?.disconnect());
 
 // 切换时间范围后 DOM 重建，哨兵要重新绑
 watch(
   () => [props.from, props.to],
   () => nextTick(setupObserver),
-)
+);
 
 /** 范围内总场次：优先用后端给的 total，缺失时退回已加载条数 */
-const rangeTotal = computed(() => (total.value > 0 ? total.value : rows.value.length))
+const rangeTotal = computed(() =>
+  total.value > 0 ? total.value : rows.value.length,
+);
 
 /** 每页场次数 */
-const PAGE = 100
-const offset = ref(0)
+const PAGE = 100;
+const offset = ref(0);
 /** 范围内总场次（后端返回，与已加载条数无关） */
-const total = ref(0)
-const hasMore = ref(true)
-const loadingMore = ref(false)
+const total = ref(0);
+const hasMore = ref(true);
+const loadingMore = ref(false);
 
 /** 追加更早的对局。分页边界可能重复，按 matchId 去重 */
 async function loadMore() {
-  if (loadingMore.value || !hasMore.value) return
-  loadingMore.value = true
+  if (loadingMore.value || !hasMore.value) return;
+  loadingMore.value = true;
   try {
-    const res = await fetchSnipingMatches(props.nickname, PAGE, props.from, props.to, offset.value)
-    const more = res.items || []
-    const seen = new Set(rows.value.map((r) => r.matchId))
-    const fresh = more.filter((r) => !seen.has(r.matchId))
-    if (fresh.length) rows.value.push(...fresh)
-    offset.value += PAGE
-    hasMore.value = more.length >= PAGE
+    const res = await fetchSnipingMatches(
+      props.nickname,
+      PAGE,
+      props.from,
+      props.to,
+      offset.value,
+    );
+    const more = res.items || [];
+    const seen = new Set(rows.value.map((r) => r.matchId));
+    const fresh = more.filter((r) => !seen.has(r.matchId));
+    if (fresh.length) rows.value.push(...fresh);
+    offset.value += PAGE;
+    hasMore.value = more.length >= PAGE;
   } catch {
-    hasMore.value = false
+    hasMore.value = false;
   } finally {
-    loadingMore.value = false
+    loadingMore.value = false;
   }
 }
 
 async function toggle(matchId: string) {
   if (expanded.value === matchId) {
-    expanded.value = ''
-    detail.value = null
-    return
+    expanded.value = '';
+    detail.value = null;
+    return;
   }
-  expanded.value = matchId
-  detail.value = null
-  detailLoading.value = matchId
+  expanded.value = matchId;
+  detail.value = null;
+  detailLoading.value = matchId;
   try {
-    const d = await fetchSnipingMatchDetail(props.nickname, matchId)
-    if (expanded.value === matchId) detail.value = d.found ? d : null
+    const d = await fetchSnipingMatchDetail(props.nickname, matchId);
+    if (expanded.value === matchId) detail.value = d.found ? d : null;
   } catch {
-    detail.value = null
+    detail.value = null;
   } finally {
-    if (detailLoading.value === matchId) detailLoading.value = ''
+    if (detailLoading.value === matchId) detailLoading.value = '';
   }
 }
 
 /** 点某个人 → 他的完整记录 */
 function goSuspect(s: SnipingMatchSuspect) {
-  if (!s.suspectUserId) return
+  if (!s.suspectUserId) return;
   router.push({
     name: 'sniping-suspect',
     params: { nickname: props.nickname, suspect: s.suspectUserId },
-  })
+  });
 }
 
 async function load() {
-  if (!props.nickname) return
-  loading.value = true
+  if (!props.nickname) return;
+  loading.value = true;
   try {
-    const res = await fetchSnipingMatches(props.nickname, PAGE, props.from, props.to, 0)
-    rows.value = res.items || []
-    total.value = res.total ?? rows.value.length
-    offset.value = rows.value.length
-    hasMore.value = rows.value.length >= PAGE
+    const res = await fetchSnipingMatches(
+      props.nickname,
+      PAGE,
+      props.from,
+      props.to,
+      0,
+    );
+    rows.value = res.items || [];
+    total.value = res.total ?? rows.value.length;
+    offset.value = rows.value.length;
+    hasMore.value = rows.value.length >= PAGE;
 
     // 指定的场次可能不在当前日期范围内。
     // 不再把它 unshift 到顶部（那会打破时间顺序，也让人误以为它是最近的），
     // 而是请求父组件把日期范围缩到它所在的那一天。
-    const fid = props.focusMatchId
+    const fid = props.focusMatchId;
     if (fid) {
-      const inList = rows.value.some((r) => r.matchId === fid)
+      const inList = rows.value.some((r) => r.matchId === fid);
       if (!inList && narrowedFor.value !== fid) {
-        const d = await fetchSnipingMatchDetail(props.nickname, fid).catch(() => null)
-        const day = (d?.playedAt || '').slice(0, 10)
-        const rangeIsDay = !!day && day === props.from && day === props.to
+        const d = await fetchSnipingMatchDetail(props.nickname, fid).catch(
+          () => null,
+        );
+        const day = (d?.playedAt || '').slice(0, 10);
+        const rangeIsDay = !!day && day === props.from && day === props.to;
 
         if (day && !rangeIsDay) {
           // 目标场次在很久之前 / 不在当前窗口内 → 把窗口缩到那一天
-          narrowedFor.value = fid
-          emit('focus-date', day)
-          return
+          narrowedFor.value = fid;
+          emit('focus-date', day);
+          return;
         }
 
         // 只在「范围已精确到那一天」时才补：否则用户手动切到别的日期，
         // 会把一个范围外的老场次混进列表。
         // 这种补入仅用于 limit 截断的情况，按时间排到正确位置，不置顶。
         if (rangeIsDay && d?.found) {
-          const list = d.suspects || []
+          const list = d.suspects || [];
           rows.value.push({
             matchId: fid,
             playedAt: d.playedAt || '',
@@ -512,30 +633,36 @@ async function load() {
             myKills: 0,
             myDeaths: 0,
             total: d.total || 0,
-            signals: list.filter((x) => x.top1 || x.dropOverlap || x.kill).length,
+            signals: list.filter((x) => x.top1 || x.dropOverlap || x.kill)
+              .length,
             top1Count: list.filter((x) => x.top1).length,
             dropCount: list.filter((x) => x.dropOverlap).length,
             killCount: list.filter((x) => x.kill).length,
             damage: list.reduce((a, x) => a + (x.damage || 0), 0),
             alarmCount: 0,
             watchCount: 0,
-          })
+          });
           rows.value.sort(
-            (a, b) => new Date(b.playedAt || 0).getTime() - new Date(a.playedAt || 0).getTime(),
-          )
-          focusAlarm.value = false
+            (a, b) =>
+              new Date(b.playedAt || 0).getTime() -
+              new Date(a.playedAt || 0).getTime(),
+          );
+          focusAlarm.value = false;
         }
       }
     }
   } catch {
-    rows.value = []
+    rows.value = [];
   } finally {
-    loading.value = false
+    loading.value = false;
   }
 
   // 加载完后定位：展开 + 把视口滚到那一行（不改变列表顺序）
-  if (props.focusMatchId && rows.value.some((r) => r.matchId === props.focusMatchId)) {
-    await focusOnMatch(props.focusMatchId)
+  if (
+    props.focusMatchId &&
+    rows.value.some((r) => r.matchId === props.focusMatchId)
+  ) {
+    await focusOnMatch(props.focusMatchId);
   }
 }
 
@@ -547,21 +674,21 @@ async function load() {
  * 只做滚动定位。
  */
 async function focusOnMatch(matchId: string) {
-  if (!matchId || scrolledFor.value === matchId) return
-  await nextTick()
+  if (!matchId || scrolledFor.value === matchId) return;
+  await nextTick();
 
-  const el = document.querySelector<HTMLElement>(`[data-mid="${matchId}"]`)
-  if (!el) return
+  const el = document.querySelector<HTMLElement>(`[data-mid="${matchId}"]`);
+  if (!el) return;
 
-  scrolledFor.value = matchId
+  scrolledFor.value = matchId;
   if (expanded.value !== matchId) {
-    await toggle(matchId)
-    await nextTick()
+    await toggle(matchId);
+    await nextTick();
   }
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
-watch(() => [props.nickname, props.from, props.to], load, { immediate: true })
+watch(() => [props.nickname, props.from, props.to], load, { immediate: true });
 </script>
 
 <style scoped>

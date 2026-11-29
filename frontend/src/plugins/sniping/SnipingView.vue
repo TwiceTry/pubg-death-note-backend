@@ -35,9 +35,9 @@
         <template #sub>
           <template v-if="viewMode === 'person'">
             <template v-if="status.range?.from">
-              {{ currentLabel }} 出现过的对象
+              {{ currentLabel }} 出现过的对手
               <span class="sep">·</span>
-              档位为<b>累计值</b>，可按<b>本段证据度</b>或<b>整体可疑度</b>排序
+              等级按<b>累计</b>计算，可切换<b>本段</b>或<b>整体</b>排序
             </template>
             <template v-else>
               分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
@@ -136,10 +136,10 @@
         </div>
         <div v-else-if="!rows.length" class="hint">
           <template v-if="currentRange.from">
-            {{ currentLabel }} 这一档没有人。<br />
+            {{ currentLabel }} 这个等级没有人。<br />
             <span class="hint-link" @click="pickAll">查看全部历史</span>
           </template>
-          <template v-else>这一档暂时没有人。</template>
+          <template v-else>这个等级暂时没有人。</template>
         </div>
 
         <!-- 卡片列表：每人一行"结论 + 证据" -->
@@ -223,15 +223,15 @@
         </div>
 
         <div class="legend">
-          <b>可疑度</b>是模型根据"同场频率 / 100 米内共处时长 / 跳点重合 /
-          击杀"综合算出的 0-100 分， 不是判定结论，只用来排序。
+          <b>可疑度</b>是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 /
+          击杀」综合算出的 0–100 分，不是判定结论，只用来排序。
           <span class="legend-more" @click="showMore = !showMore">{{
             showMore ? '收起' : '这是怎么算的'
           }}</span>
           <div v-if="showMore" class="legend-detail">
             ·
             <b>100 米内最关注你</b
-            >：那一场他和你共处的时间，超过和场上任何其他人<br />
+            >：那一场他和你共处的时间，比场上其他任何人都长<br />
             · <b>贴身并打中你</b>：既是最关注你的人，又同时在 100 米内对你造成
             50 点以上伤害<br />
             ·
@@ -398,19 +398,20 @@ const firstLoading = ref(true);
  */
 const emptyTitle = computed(() => {
   const st = status.value as any;
-  if (st?.matchCount > 0) return '分析还没跑过';
+  if (st?.matchCount > 0) return '分析还在准备中';
   if (st?.hasDeathNote) return '还没有比赛数据';
-  return '还没有生成死亡笔记';
+  return '还没有这本笔记';
 });
 const emptySub = computed(() => {
   const st = status.value as any;
   if (st?.matchCount > 0) {
-    return `该玩家已有 ${st.matchCount} 场对局，但狙击分析尚未执行。在管理端点「增量更新」或「重新拉取比赛数据」即可生成。`;
+    // 面向普通用户：只说「现在什么状态」，不给管理端操作指引
+    return `这位玩家有 ${st.matchCount} 场对局，狙击分析还没跑。准备好之后这里会自动出现。`;
   }
   if (st?.hasDeathNote) {
-    return '死亡笔记已创建，但还没有拉取到对局。先去完成一次生成。';
+    return '笔记建好了，但还没有对局记录。等比赛数据同步完再来看看。';
   }
-  return '先在死亡笔记首页生成该玩家的数据，分析会在下载比赛时自动进行。';
+  return '先在死亡笔记首页查这位玩家，比赛数据同步后分析会自动开始。';
 });
 const showMore = ref(false);
 

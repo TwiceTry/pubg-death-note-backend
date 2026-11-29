@@ -346,7 +346,7 @@ flowchart TD
     AN --> SN[("SniperTarget<br/>SniperSuspect<br/>SniperMatchEvidence")]
 
     KE --> PAGE
-    SN --> PAGE["客户端页面<br/>死亡笔记 / 狙击分析 / 对手查询"]
+    SN --> PAGE["客户端页面<br/>死亡笔记（含交手记录） / 狙击分析"]
 ```
 
 **读法**：

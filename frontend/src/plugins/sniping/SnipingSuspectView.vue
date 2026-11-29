@@ -48,7 +48,7 @@
         <template #sub>
           <span
             :title="
-              '同一局出现 ' +
+              '同场 ' +
               (suspect.matches || 0) +
               ' 场，其中 ' +
               (suspect.specMatches || 0) +
@@ -92,7 +92,7 @@
           :value="suspect.top1Count"
           unit="场"
           :freq="freqText(suspect.top1Count, nearMatches)"
-          :note="`这 ${nearMatches} 场里，他和你共处的时间超过和场上任何其他人`"
+          :note="`这 ${nearMatches} 场里，他和你共处的时间比场上其他任何人都长`"
           :muted="!suspect.top1Count"
         />
         <AppSignalCard
@@ -131,9 +131,7 @@
           >
           <span class="kb-note warn" v-if="(suspect.outOfZoneKills ?? 0) > 0"
             >其中
-            {{
-              suspect.outOfZoneKills
-            }}
+            {{ suspect.outOfZoneKills }}
             次他站在圈外、你在圈内（甘愿掉血也要杀）</span
           >
           <span
@@ -285,7 +283,7 @@
         <div class="lg-list">
           <span
             ><b class="lg-follow">跟随</b> 这一场他和你 100
-            米内共处的时间，超过和场上任何其他人</span
+            米内共处的时间，比场上其他任何人都长</span
           >
           <span
             ><b class="lg-drop">同落点</b> 跳伞落点与你重合（同一片区域）</span

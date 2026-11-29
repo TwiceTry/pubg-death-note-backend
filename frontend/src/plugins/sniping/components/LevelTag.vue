@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import { levelColor, levelLabel } from '../utils'
+import { levelColor, levelLabel } from '../utils';
 
 /**
  * 档位标签。抽出来是因为三处（单人详情头部、逐场明细、比赛徽标）各写了一遍，
@@ -20,11 +20,11 @@ import { levelColor, levelLabel } from '../utils'
  */
 withDefaults(
   defineProps<{
-    level?: string
-    size?: 'sm' | 'md'
+    level?: string;
+    size?: 'sm' | 'md';
   }>(),
   { level: '', size: 'md' },
-)
+);
 </script>
 
 <style scoped>

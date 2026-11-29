@@ -1,5 +1,13 @@
 <template>
   <div class="panel active" id="panel-victim">
+    <!-- 这一页是死亡笔记的子页：看「我和谁交过手」属于笔记内容 -->
+    <router-link
+      v-if="store.pageNickname"
+      class="back-to-note"
+      :to="`/n/${encodeURIComponent(store.pageNickname)}`"
+      >← 返回 {{ store.pageNickname }} 的笔记</router-link
+    >
+
     <div class="victim-guide">
       <div class="guide-icon">
         <svg
@@ -18,14 +26,14 @@
       <div class="guide-text">
         {{
           store.pageNickname
-            ? `输入另一位玩家昵称，查看与 ${store.pageNickname} 的相互击杀记录`
-            : '先查询死亡笔记，然后输入另一位玩家昵称，查看两名玩家之间的相互击杀记录'
+            ? `查看 ${store.pageNickname} 和另一位玩家之间的击杀往来`
+            : '先查询死亡笔记，再挑一位玩家，看你们之间的击杀往来'
         }}
       </div>
     </div>
 
     <div class="form-group">
-      <label>另一位玩家昵称</label>
+      <label>另一位玩家</label>
       <div class="input-wrap" ref="inputWrap">
         <input
           type="text"
@@ -42,7 +50,7 @@
         <div v-if="showSuggest" class="suggest">
           <div v-if="suggesting" class="sg-hint">搜索中…</div>
           <div v-else-if="!suggestions.length" class="sg-hint">
-            没有找到同场过的人
+            没有找到和你交过手的人
           </div>
           <template v-else>
             <div
@@ -61,7 +69,7 @@
     </div>
     <div class="victim-buttons">
       <AppButton variant="primary" :loading="loading" @click="queryVictim"
-        >查询互动记录</AppButton
+        >查询</AppButton
       >
     </div>
 
@@ -136,8 +144,7 @@
           class="empty-state"
           v-if="victimResult.myKills === 0 && victimResult.theirKills === 0"
         >
-          {{ store.pageNickname }} 和
-          {{ victimResult.targetName }} 没有相互击杀记录
+          {{ store.pageNickname }} 和 {{ victimResult.targetName }} 没有交过手
         </div>
       </div>
     </div>
@@ -424,5 +431,19 @@ body[data-area='client'] input[type='date']:focus {
 
 .victim-buttons .btn {
   flex: 1;
+}
+
+.back-to-note {
+  display: inline-block;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--c-link);
+  text-decoration: none;
+  opacity: 0.85;
+}
+.back-to-note:hover {
+  color: var(--c-link-hover);
+  opacity: 1;
+  text-decoration: underline;
 }
 </style>
