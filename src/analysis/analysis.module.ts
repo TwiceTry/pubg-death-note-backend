@@ -7,6 +7,8 @@ import { AnalysisRunnerService } from './analysis-runner.service';
 import { StagePrefService } from './stage-pref.service';
 import { PluginsController } from './plugins.controller';
 import { KillEventAnalyzer } from './plugins/kills/kill-event.analyzer';
+import { RosterAnalyzer } from './plugins/roster/roster.analyzer';
+import { RosterWriterService } from './plugins/roster/roster-writer.service';
 import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
 
 /**
@@ -31,6 +33,8 @@ import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
   providers: [
     KillEventAnalyzer,
     SnipingAnalyzer,
+    RosterAnalyzer,
+    RosterWriterService,
     AnalysisRunnerService,
     StagePrefService,
   ],

@@ -611,6 +611,8 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 | 生命周期钩子 | ✅ 5 个：`setBatchMode` / `flushState` / `releaseResources` / `memoryStats` / `resetState` |
 | 查询口规范 | ✅ 四约定 + `@public-api` 标注（`KillEventQueryService` / `SnipingQueryService`） |
 | 插件目录 | ✅ 统一到 `analysis/plugins/<name>/` |
+| 昵称采集 | ✅ 从 sniping 抽成独立插件 `roster`（`core`，从 `LogMatchStart` 采全场） |
+| core 插件自动启用 | ✅ `globalEnabled()` 不再让新 core 插件被旧白名单过滤掉 |
 | `recentDays` | ✅ 已接通（schema / 后端 / 前端表单）；端到端验证需要真实的 user 级插件 |
 
 ### 9.2 没做的（附理由，不是「忘了」）
@@ -627,3 +629,83 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 **判断标准**：只有「加插件会疼」或「数据会错」的才现在做，
 其余的等**真需求出现时再做会更准**。
 
+## 10. 代码地图
+
+### 10.1 框架（和具体插件无关）
+
+```
+接口定义        src/analysis/analyzer.interface.ts
+插件注册表      src/analysis/analyzer.registry.ts → @Analyzer()
+注册            src/analysis/analysis.module.ts
+执行            src/analysis/analysis-runner.service.ts → runAll / runForUser
+                （order 排序、requires 补依赖、deps 传递、生命周期批量调用）
+自描述接口      src/analysis/stage-pref.service.ts → all() / list() / resolveFor()
+管理端接口      src/admin/task-action.controller.ts → GET /pipeline/config
+用户端 tab      src/analysis/plugins.controller.ts → GET /plugins/client-tabs
+前端插件页      frontend/src/views/admin/PluginsView.vue
+前端插件注册表  frontend/src/plugins/registry.ts → CLIENT_PLUGINS
+```
+
+### 10.2 每个插件的代码都在 `analysis/plugins/<name>/`
+
+**roster**（玩家名册，`core`）
+
+```
+src/analysis/plugins/roster/
+  roster.analyzer.ts          插件本体：从 LogMatchStart 抽全场玩家
+  roster-writer.service.ts    nickname_history 的写入（单调时间戳 + 裁决 isCurrent）
+```
+
+数据源是遥测的 `LogMatchStart.characters`——**唯一带完整花名册的事件**。
+其他事件（位置/击杀）只覆盖「出现过的」，漏挂机和早退的。
+
+**kills**（击杀事件，`core`）
+
+```
+src/analysis/plugins/kills/
+  kill-event.analyzer.ts          插件本体（@Analyzer，注册进 MATCH_ANALYZERS）
+  kill-event-writer.service.ts    写入层：解析遥测 → KillEvent
+  kill-event-query.service.ts     对外查询口（4 个 @public-api 方法）
+  kill-event.module.ts            这个插件的模块（写入 + 查询一起导出）
+```
+
+⚠️ **`src/match/kill-event.service.ts` 不属于插件** —— 它读的是公共表
+`KillEvent`（死亡笔记那边几十处也在用），属于基础层。
+判断标准：**只读不写 + 服务多个调用方 → 基础层**。
+
+**sniping**（狙击分析）
+
+```
+src/analysis/plugins/sniping/
+  sniping.analyzer.ts             插件本体
+  sniping.service.ts              门面（转发给下面几个）
+  sniping-ingest.service.ts       写库（遥测 → sniper_*）
+  sniping-query.service.ts        查询（2 个 @public-api + 内部方法）
+  sniping-match-view.service.ts   按场视图的数据组装
+  sniping.controller.ts           REST（@Controller('sniping')）
+  sniping.module.ts               模块
+  suspect-state.store.ts          档位状态缓存
+  core/                           判定算法（detector / telemetry-stream）
+frontend/src/plugins/sniping/     客户端 UI（view + components + routes）
+```
+
+### 10.3 目录约定
+
+```
+后端   src/analysis/plugins/<name>/
+前端   frontend/src/plugins/<name>/
+```
+
+**判断一个文件属于插件还是基础层**：
+
+```
+只有这个插件用           → 插件
+多个插件 / 基础页面都用  → 基础层
+读公共表、只读不写       → 基础层
+写自己的私有表          → 插件
+```
+
+搬迁时踩过的：`import` 的深度变化（`../prisma` → `../../../prisma`）不能靠
+字符串替换猜 —— `analysis/plugins/<name>/` 比原来的位置深两层，
+而 `core/` 又深一层。用「解析目标 → 判断存在性 → 重算相对路径」的脚本改，
+改完跑 `tsc` 兜底。

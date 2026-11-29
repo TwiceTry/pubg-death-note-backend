@@ -9,7 +9,6 @@ import {
 } from 'fs';
 import { dirname, join } from 'path';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { refreshCurrentNicknameOps } from '../../../user/nickname-history.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot } from './core/online';
 import {
@@ -720,73 +719,9 @@ export class SnipingIngestService {
         select: { id: true },
       });
     });
-    // 昵称历史：首次接触 or 改名时落一条。
-    // 这里不做"每次同场都更新 lastSeenAt"——那会产生几十万次写，
-    // 而 lastSeenAt 完全可以用 evidence 表的最大时间反推。
-    const nicknameOps: any[] = [];
-    for (const s of touched) {
-      const before = prevNickname.get(s.userId);
-      if (before === s.nickname) continue;
-      // 用比赛时间而不是"解析时间"：后者会让所有昵称的 lastSeenAt
-      // 都变成同一次解析的时刻，重名时无法判断谁先改的名。
-      // 同时用 MAX/MIN 保证单调——重放老比赛不会把时间戳改回去。
-      //
-      // 注意这里**不再**自己置 isCurrent=1：
-      // 新行先按 0 写入，紧接着由 refreshCurrentNicknameOps 按「lastSeenAt 最大」
-      // 统一裁决谁是当前昵称。原来的写法有两个问题（见 nickname-history.util.ts）：
-      //   · 清零条件是「本 target 是否见过他」，多 target 场景下会漏清 → 两行都 1
-      //   · rawExecute 返回普通 Promise，脱离事务，与清零没有先后保证
-      // 原来是 `INSERT ... ON CONFLICT DO UPDATE SET firstSeenAt = MIN(...),
-      // lastSeenAt = MAX(...)`。Prisma 的 upsert 表达不了「取较小/较大值」，
-      // 改成先查再决定写什么。
-      //
-      // 竞态说明：查询在事务外，但 connection_limit=1、ingest 串行，
-      // 且同一批 touched 里每个 userId 只出现一次（同一场不会有重复的
-      // (pubgId, nickname)），所以不会出现「两次查不到都去 create」。
-      const prevNick = await tx.nicknameHistory.findUnique({
-        where: {
-          pubgId_nickname: { pubgId: s.userId, nickname: s.nickname },
-        },
-        select: { id: true, firstSeenAt: true, lastSeenAt: true },
-      });
-      if (!prevNick) {
-        nicknameOps.push(
-          tx.nicknameHistory.create({
-            data: {
-              pubgId: s.userId,
-              nickname: s.nickname,
-              isCurrent: false,
-              firstSeenAt: seen,
-              lastSeenAt: seen,
-            },
-          }),
-        );
-      } else {
-        // 单调：重放老比赛不能把时间戳改回去
-        const first =
-          prevNick.firstSeenAt.getTime() < seen.getTime()
-            ? prevNick.firstSeenAt
-            : seen;
-        const last =
-          prevNick.lastSeenAt.getTime() > seen.getTime()
-            ? prevNick.lastSeenAt
-            : seen;
-        // 两个值都没变就不用写（重放整场时大部分是这种情况）
-        if (
-          first.getTime() !== prevNick.firstSeenAt.getTime() ||
-          last.getTime() !== prevNick.lastSeenAt.getTime()
-        ) {
-          nicknameOps.push(
-            tx.nicknameHistory.update({
-              where: { id: prevNick.id },
-              data: { firstSeenAt: first, lastSeenAt: last },
-            }),
-          );
-        }
-      }
-      // 按时间重算该 id 的当前昵称（两条 SQL，进同一个事务）
-      nicknameOps.push(...(await refreshCurrentNicknameOps(tx, s.userId)));
-    }
+    // 昵称采集已抽成独立插件 `roster`（order 0，跑在 sniping 之前）。
+    // 原来这里用 `touched`（只覆盖「接触过的人」）写 nickname_history ——
+    // 现在由 roster 从 LogMatchStart 采全场，覆盖更全且不依赖本插件。
 
     // 档位变更（只为真正变化的少数人生成写入操作）
     const transOps: Array<
@@ -847,14 +782,7 @@ export class SnipingIngestService {
       clockAt: det.state.clockAt,
     });
 
-    const batch = [
-      ...ops,
-      ...transOps,
-      ...nicknameOps,
-      ...stateOps,
-      ...stateWriteOps,
-      statsOp,
-    ];
+    const batch = [...ops, ...transOps, ...stateOps, ...stateWriteOps, statsOp];
 
     return { touched, seen, batch, transitions };
   }

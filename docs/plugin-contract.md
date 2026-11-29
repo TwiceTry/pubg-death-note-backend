@@ -104,7 +104,7 @@ const r = await this.analysisRunner.resetAllStates({ all: true })
 ```
 ① 公共表        任何代码可读，不用声明
                  Match / user_matches / users / death_note_generations
-                 kill_events
+                 KillEvent / nickname_history
 
 ② 插件私有表    只有插件自己读写
                  sniper_*（sniping）
@@ -112,6 +112,24 @@ const r = await this.analysisRunner.resetAllStates({ all: true })
 ③ 框架管理读    pipeline / 定时任务 / 管理端读插件表来驱动和观测
                  ← 特例，见 3.4
 ```
+
+### 3.1.1 为什么 `nickname_history` 是公共表
+
+它的写入方只有 `roster` 一个（和 `KillEvent` 只由 `kills` 写同理），
+但读取方遍布全系统：
+
+```
+死亡笔记        显示「xxx 改名为 yyy」
+狙击分析        嫌疑人列表里的当前昵称
+管理端          玩家检索 / 重名排查 / 名册页
+```
+
+它记录的是**「这个账号叫什么」这个基础事实**，不是某个分析的结论 ——
+和 `KillEvent` 同一定性：**读不限，写只经一个入口**。
+
+（历史：这段写入原来寄生在 `sniping-ingest` 里，只覆盖「接触过的人」，
+关掉 sniping 昵称就停更。2026-11 抽成 `roster` 插件，改从
+`LogMatchStart` 采全场。）
 
 ### 3.2 硬规则：不读别人的私有表
 
@@ -286,6 +304,8 @@ rebuild 前后对比           evidence 计数
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
 | `kill_events` 的归属定性 | ✅ 公共表（读不限，写只经 kills 一个入口） |
 | 插件目录统一 | ✅ `analysis/plugins/<name>/`（2026-11 搬完） |
+| 公用的「基础采集」插件 | ✅ `roster`（昵称）/ `kills`（击杀），都标 `core` 不可关 |
+| 新 core 插件默认生效 | ✅ `globalEnabled()` 补 `core` 名单，不被旧白名单过滤 |
 | 运行时数据隔离 | ❌ 有意不做（2 插件 1 作者，改造量 > 收益） |
 
 ---

@@ -103,7 +103,21 @@ export class StagePrefService {
     if (!row) return available;
 
     const saved = safeJsonStringArray(row.enabledStages);
-    return available.filter((n) => saved.includes(n));
+
+    // `core` 插件永远启用 —— **不查白名单**。
+    //
+    // `setGlobalEnabled` 存的时候会过滤掉 core（不写进列表），所以这里必须补回来，
+    // 否则：
+    //
+    // ```
+    // 加一个新 core 插件（如 roster）→ 库里存的是旧白名单 → 它不在里面
+    //                               → globalEnabled() 过滤掉它
+    //                               → 插件静默不跑（日志里连一行都没有）
+    // ```
+    //
+    // 这个 bug 在 `roster` 上真实发生过：注册成功、stages 里能看到、就是不执行。
+    const core = this.coreNames();
+    return available.filter((n) => core.has(n) || saved.includes(n));
   }
 
   async setGlobalEnabled(stages: string[]): Promise<string[]> {
