@@ -32,22 +32,19 @@
     <template v-else>
       <!-- 头部：结论先行 -->
       <AppPageHead :title="viewMode === 'person' ? '谁在盯着你' : '按场查看'">
-        <template #sub>
-          <template v-if="viewMode === 'person'">
-            <template v-if="status.range?.from">
-              {{ currentLabel }} 出现过的对手
-              <span class="sep">·</span>
-              等级按<b>累计</b>计算，可切换<b>本段</b>或<b>整体</b>排序
-            </template>
-            <template v-else>
-              分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
-              <span class="sep">·</span>
-              数据更新于 {{ shortDate(status.lastIngestAt) }}
-            </template>
+        <!-- 只有排行榜有副标题。「按场查看」不带 —— 下面就是日历 + 逐局卡片，
+             那句「每一局里，谁在 100 米内跟着你、谁击杀你」等于把标题和内容
+             各重复一遍。条件插槽是为了让 AppPageHead 不渲染空行。 -->
+        <template v-if="viewMode === 'person'" #sub>
+          <template v-if="status.range?.from">
+            {{ currentLabel }} 出现过的对手
+            <span class="sep">·</span>
+            等级按<b>累计</b>计算，可切换<b>本段</b>或<b>整体</b>排序
           </template>
           <template v-else>
-            {{ status.range?.from ? currentLabel + ' ' : '' }}每一局里，谁在 100
-            米内跟着你、谁击杀你
+            分析了 {{ totalMatches.toLocaleString() }} 场对局（全部历史）
+            <span class="sep">·</span>
+            数据更新于 {{ shortDate(status.lastIngestAt) }}
           </template>
         </template>
 
