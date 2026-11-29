@@ -25,115 +25,126 @@
         </span>
       </div>
 
-      <ul class="plugins">
-        <li v-for="st in stages" :key="st.name" class="plugin">
-          <div class="plugin__main">
-            <label class="plugin__title">
-              <input
-                type="checkbox"
-                :checked="st.core || enabledStages.includes(st.name)"
-                :disabled="saving || !st.enabled || st.core"
-                :title="st.core ? '核心能力，不可关闭' : undefined"
-                @change="
-                  toggle(st.name, ($event.target as HTMLInputElement).checked)
-                "
-              />
-              <span
-                class="plugin__name"
-                :class="{ off: !st.core && !enabledStages.includes(st.name) }"
-              >
-                {{ st.label }}
-              </span>
-              <!--
+      <section v-for="g in grouped" :key="g.title" class="plugins-group">
+        <h3 class="plugins-group__title">
+          {{ g.title }}
+          <span v-if="g.hint" class="plugins-group__hint">{{ g.hint }}</span>
+        </h3>
+
+        <ul class="plugins">
+          <li v-for="st in g.items" :key="st.name" class="plugin">
+            <div class="plugin__main">
+              <label class="plugin__title">
+                <input
+                  type="checkbox"
+                  :checked="st.core || enabledStages.includes(st.name)"
+                  :disabled="saving || !st.enabled || st.core"
+                  :title="st.core ? '核心能力，不可关闭' : undefined"
+                  @change="
+                    toggle(st.name, ($event.target as HTMLInputElement).checked)
+                  "
+                />
+                <span
+                  class="plugin__name"
+                  :class="{ off: !st.core && !enabledStages.includes(st.name) }"
+                >
+                  {{ st.label }}
+                </span>
+                <!--
                 只有 autoRun 的插件才受全局开关管；autoRun: false 的不进
                 默认管线，全局开关对它没意义，不该被标成「已停用」。
               -->
-              <AdTag
-                v-if="
-                  !st.core &&
-                  st.autoRun !== false &&
-                  !enabledStages.includes(st.name)
-                "
-                tone="muted"
-              >
-                已停用
-              </AdTag>
-              <AdTag v-if="!st.enabled" tone="warn">插件自身停用</AdTag>
-            </label>
+                <AdTag
+                  v-if="
+                    !st.core &&
+                    st.autoRun !== false &&
+                    !enabledStages.includes(st.name)
+                  "
+                  tone="muted"
+                >
+                  已停用
+                </AdTag>
+                <AdTag v-if="!st.enabled" tone="warn">插件自身停用</AdTag>
+              </label>
 
-            <p v-if="st.description" class="plugin__desc">
-              {{ st.description }}
-            </p>
+              <p v-if="st.description" class="plugin__desc">
+                {{ st.description }}
+              </p>
 
-            <div class="plugin__meta">
-              <code class="plugin__slug">{{ st.name }}</code>
-              <span>order {{ st.order }}</span>
-              <span>{{ summaryText(st.summary) }}</span>
-              <span v-if="st.requires?.length" class="plugin__dep">
-                依赖 {{ st.requires.map(labelOf).join(' / ') }}
-              </span>
-              <span v-if="st.skipIn?.length" class="plugin__dep">
-                {{ st.skipIn.map(skipLabel).join(' / ') }} 模式跳过
-              </span>
-              <!-- 能力声明：这个插件对外提供什么 -->
-              <span v-if="st.clientTab" class="plugin__cap">
-                客户端 tab：{{ st.clientTab.label }}
-              </span>
-              <!-- 核心能力：不可关闭，也不需要「可定时」（它不是按场的分析） -->
-              <span v-if="st.core" class="plugin__cap plugin__cap--core">
-                核心
-              </span>
-              <span v-else-if="st.schedulable" class="plugin__cap">可定时</span>
-              <!-- 运行粒度：按人是跨场次统计，和「每场一列」不是一回事 -->
-              <span v-if="st.scope === 'user'" class="plugin__cap">按人</span>
-              <!-- match_user：每场 × 每个关注玩家（不是全场一次，也不是跨场次） -->
-              <span v-if="st.scope === 'match_user'" class="plugin__cap">
-                每场 × 每人
-              </span>
-              <!-- autoRun: false 的插件不随每场比赛跑，只有显式触发才跑 -->
-              <span
-                v-if="st.autoRun === false"
-                class="plugin__cap plugin__cap--warn"
-              >
-                不进默认管线
-              </span>
+              <div class="plugin__meta">
+                <code class="plugin__slug">{{ st.name }}</code>
+                <span>order {{ st.order }}</span>
+                <span>{{ summaryText(st.summary) }}</span>
+                <span v-if="st.requires?.length" class="plugin__dep">
+                  依赖 {{ st.requires.map(labelOf).join(' / ') }}
+                </span>
+                <span v-if="st.skipIn?.length" class="plugin__dep">
+                  {{ st.skipIn.map(skipLabel).join(' / ') }} 模式跳过
+                </span>
+                <!-- 能力声明：这个插件对外提供什么 -->
+                <span v-if="st.clientTab" class="plugin__cap">
+                  客户端 tab：{{ st.clientTab.label }}
+                </span>
+                <!-- 核心能力：不可关闭，也不需要「可定时」（它不是按场的分析） -->
+                <span v-if="st.core" class="plugin__cap plugin__cap--core">
+                  核心
+                </span>
+                <span v-else-if="st.schedulable" class="plugin__cap"
+                  >可定时</span
+                >
+                <!-- 运行粒度：按人是跨场次统计，和「每场一列」不是一回事 -->
+                <span v-if="st.scope === 'user'" class="plugin__cap">按人</span>
+                <!-- match_user：每场 × 每个关注玩家（不是全场一次，也不是跨场次） -->
+                <span v-if="st.scope === 'match_user'" class="plugin__cap">
+                  每场 × 每人
+                </span>
+                <!-- autoRun: false 的插件不随每场比赛跑，只有显式触发才跑 -->
+                <span
+                  v-if="st.autoRun === false"
+                  class="plugin__cap plugin__cap--warn"
+                >
+                  不进默认管线
+                </span>
+              </div>
+
+              <p v-if="st.skipReason" class="plugin__hint">
+                {{ st.skipReason }}
+              </p>
+
+              <!-- 数据归属：排查时知道去哪张表查，也是「清空」的边界 -->
+              <p v-if="st.tables?.length" class="plugin__tables">
+                <span class="plugin__tables-label">产出表</span>
+                <code v-for="t in st.tables" :key="t" class="plugin__table">{{
+                  t
+                }}</code>
+              </p>
             </div>
 
-            <p v-if="st.skipReason" class="plugin__hint">{{ st.skipReason }}</p>
-
-            <!-- 数据归属：排查时知道去哪张表查，也是「清空」的边界 -->
-            <p v-if="st.tables?.length" class="plugin__tables">
-              <span class="plugin__tables-label">产出表</span>
-              <code v-for="t in st.tables" :key="t" class="plugin__table">{{
-                t
-              }}</code>
-            </p>
-          </div>
-
-          <div class="plugin__stat">
-            <div
-              class="plugin__stat-main"
-              :class="{ zero: !(disabledBy[st.name] ?? 0) }"
-            >
-              <b>{{ disabledBy[st.name] ?? 0 }}</b>
-              <span>个玩家关掉</span>
-            </div>
-            <!--
+            <div class="plugin__stat">
+              <div
+                class="plugin__stat-main"
+                :class="{ zero: !(disabledBy[st.name] ?? 0) }"
+              >
+                <b>{{ disabledBy[st.name] ?? 0 }}</b>
+                <span>个玩家关掉</span>
+              </div>
+              <!--
               清空数据：只在插件实现了 purge() 时出现。
               二次确认里列出会被删的表 —— 「不可逆」要说清楚删的是什么。
             -->
-            <AdButton
-              v-if="st.canPurge"
-              size="sm"
-              variant="danger"
-              :disabled="purging === st.name"
-              @click="purge(st)"
-            >
-              清空数据
-            </AdButton>
-          </div>
-        </li>
-      </ul>
+              <AdButton
+                v-if="st.canPurge"
+                size="sm"
+                variant="danger"
+                :disabled="purging === st.name"
+                @click="purge(st)"
+              >
+                清空数据
+              </AdButton>
+            </div>
+          </li>
+        </ul>
+      </section>
 
       <AdEmpty v-if="!stages.length" text="还没有注册任何分析插件" />
 
@@ -148,7 +159,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -170,6 +181,37 @@ const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
 const stages = ref<PipelineStage[]>([]);
+
+/**
+ * 分两组渲染。
+ *
+ * `core: true` 的不是「可选的插件」，而是系统的**基础能力**——
+ * 死亡笔记（每场的分析结果汇总成笔记）和击杀事件（遥测 → kill_events）。
+ * 它们关不掉，混在插件列表里会让人误以为「这东西可以不装」。
+ *
+ * 分成两组之后，语义就明确了：
+ *
+ * ```
+ * 基础能力 · 不可关闭    系统依赖它们，关掉会少功能
+ * 可选插件              装不装都行
+ * ```
+ */
+const grouped = computed(() => {
+  const core = stages.value.filter((s) => s.core);
+  const optional = stages.value.filter((s) => !s.core);
+  return [
+    {
+      title: '基础能力',
+      hint: '不可关闭，系统依赖它们',
+      items: core,
+    },
+    {
+      title: '可选插件',
+      hint: '装不装都行',
+      items: optional,
+    },
+  ].filter((g) => g.items.length);
+});
 const enabledStages = ref<string[]>([]);
 const disabledBy = ref<Record<string, number>>({});
 
@@ -213,6 +255,8 @@ async function purge(st: PipelineStage) {
     ].join('\n'),
     confirmText: '清空',
     danger: true,
+    // 要求手打插件名 —— 这个操作会真的删掉整张表
+    requireInput: st.label,
   });
   if (!ok) return;
 
@@ -292,6 +336,27 @@ onMounted(() => {
 .summary__count b {
   color: var(--ink);
   font-weight: var(--w-medium);
+}
+
+.plugins-group {
+  margin-bottom: 26px;
+}
+.plugins-group:last-child {
+  margin-bottom: 0;
+}
+.plugins-group__title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.plugins-group__hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-3);
 }
 
 .plugins {

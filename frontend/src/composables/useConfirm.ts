@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive } from 'vue';
 
 /**
  * Promise 化的确认框：`if (!(await confirmDialog({...}))) return`。
@@ -15,18 +15,27 @@ import { reactive } from 'vue'
  */
 
 export interface ConfirmOptions {
-  title: string
+  title: string;
   /** 允许 \n 换行，用于列影响范围 */
-  message?: string
-  confirmText?: string
-  cancelText?: string
+  message?: string;
+  confirmText?: string;
+  cancelText?: string;
   /** 危险动作：确认按钮变红 */
-  danger?: boolean
+  danger?: boolean;
+  /**
+   * 要求用户**手打这个字符串**才能确认。
+   *
+   * 用于「不可逆 + 影响面大」的操作（清空整个插件的数据）——
+   * 光点一下「确认」太容易误触，敲一遍名字能让人停一秒。
+   */
+  requireInput?: string;
 }
 
 interface ConfirmState extends ConfirmOptions {
-  open: boolean
-  resolve: ((ok: boolean) => void) | null
+  open: boolean;
+  /** 用户当前输入（和 `requireInput` 比对） */
+  input: string;
+  resolve: ((ok: boolean) => void) | null;
 }
 
 export const confirmState = reactive<ConfirmState>({
@@ -36,27 +45,32 @@ export const confirmState = reactive<ConfirmState>({
   confirmText: '确定',
   cancelText: '取消',
   danger: false,
+  requireInput: undefined,
+  input: '',
   resolve: null,
-})
+});
 
 export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
   // 上一个还没关就当作取消，避免 resolve 悬挂
-  confirmState.resolve?.(false)
-  confirmState.open = true
-  confirmState.title = opts.title
-  confirmState.message = opts.message ?? ''
-  confirmState.confirmText = opts.confirmText ?? '确定'
-  confirmState.cancelText = opts.cancelText ?? '取消'
-  confirmState.danger = opts.danger ?? false
+  confirmState.resolve?.(false);
+  confirmState.open = true;
+  confirmState.title = opts.title;
+  confirmState.message = opts.message ?? '';
+  confirmState.confirmText = opts.confirmText ?? '确定';
+  confirmState.cancelText = opts.cancelText ?? '取消';
+  confirmState.danger = opts.danger ?? false;
+  confirmState.requireInput = opts.requireInput;
+  // 每次重置，避免上一次输入残留
+  confirmState.input = '';
 
   return new Promise<boolean>((resolve) => {
-    confirmState.resolve = resolve
-  })
+    confirmState.resolve = resolve;
+  });
 }
 
 export function settleConfirm(ok: boolean) {
-  confirmState.open = false
-  const r = confirmState.resolve
-  confirmState.resolve = null
-  r?.(ok)
+  confirmState.open = false;
+  const r = confirmState.resolve;
+  confirmState.resolve = null;
+  r?.(ok);
 }

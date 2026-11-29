@@ -1,30 +1,48 @@
 <template>
   <transition name="fade">
-      <div v-if="s.open" class="backdrop" @mousedown.self="settleConfirm(false)">
-        <div
-          ref="panelEl"
-          class="panel"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="s.title"
-          tabindex="-1"
-          @keydown.esc.stop.prevent="settleConfirm(false)"
-          @keydown.enter.stop.prevent="settleConfirm(true)"
-        >
-          <h2 class="panel__title">{{ s.title }}</h2>
-          <p v-if="s.message" class="panel__msg">{{ s.message }}</p>
-          <div class="panel__actions">
-            <AdButton size="sm" @click="settleConfirm(false)">{{ s.cancelText }}</AdButton>
-            <AdButton
-              size="sm"
-              :variant="s.danger ? 'danger' : 'primary'"
-              @click="settleConfirm(true)"
-            >
-              {{ s.confirmText }}
-            </AdButton>
-          </div>
+    <div v-if="s.open" class="backdrop" @mousedown.self="settleConfirm(false)">
+      <div
+        ref="panelEl"
+        class="panel"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="s.title"
+        tabindex="-1"
+        @keydown.esc.stop.prevent="settleConfirm(false)"
+        @keydown.enter.stop.prevent="canConfirm && settleConfirm(true)"
+      >
+        <h2 class="panel__title">{{ s.title }}</h2>
+        <p v-if="s.message" class="panel__msg">{{ s.message }}</p>
+
+        <!-- 破坏性操作要求手打确认词 —— 光点「确认」太容易误触 -->
+        <label v-if="s.requireInput" class="panel__input">
+          <span class="panel__input-hint">
+            请输入 <code>{{ s.requireInput }}</code> 以确认
+          </span>
+          <input
+            v-model="s.input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="s.requireInput"
+          />
+        </label>
+
+        <div class="panel__actions">
+          <AdButton size="sm" @click="settleConfirm(false)">{{
+            s.cancelText
+          }}</AdButton>
+          <AdButton
+            size="sm"
+            :variant="s.danger ? 'danger' : 'primary'"
+            :disabled="!canConfirm"
+            @click="settleConfirm(true)"
+          >
+            {{ s.confirmText }}
+          </AdButton>
         </div>
       </div>
+    </div>
   </transition>
 </template>
 
@@ -40,20 +58,25 @@
  *     在浅色界面里过于抢眼，会诱导误点
  *   · 不做「记住选择」，这类破坏性操作每次都该确认一次
  */
-import { nextTick, ref, watch } from 'vue'
-import AdButton from './AdButton.vue'
-import { confirmState as s, settleConfirm } from '@/composables/useConfirm'
+import { computed, nextTick, ref, watch } from 'vue';
+import AdButton from './AdButton.vue';
+import { confirmState as s, settleConfirm } from '@/composables/useConfirm';
 
-const panelEl = ref<HTMLElement | null>(null)
+const panelEl = ref<HTMLElement | null>(null);
+
+/** 有 requireInput 时必须输入一致；否则恒可确认 */
+const canConfirm = computed(
+  () => !s.requireInput || s.input.trim() === s.requireInput,
+);
 
 watch(
   () => s.open,
   async (v) => {
-    if (!v) return
-    await nextTick()
-    panelEl.value?.focus()
+    if (!v) return;
+    await nextTick();
+    panelEl.value?.focus();
   },
-)
+);
 </script>
 
 <style scoped>
@@ -93,6 +116,36 @@ watch(
   color: var(--ink-2);
   line-height: 1.6;
   white-space: pre-line;
+}
+
+.panel__input {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 4px;
+}
+.panel__input-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.panel__input-hint code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink-1);
+  font-family: var(--font-mono, monospace);
+}
+.panel__input input {
+  padding: 7px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--ink-1);
+  font-size: 13px;
+  outline: none;
+}
+.panel__input input:focus {
+  border-color: var(--c-brand);
 }
 
 .panel__actions {
