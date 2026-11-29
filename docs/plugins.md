@@ -664,7 +664,7 @@ src/analysis/plugins/roster/
 ```
 src/analysis/plugins/kills/
   kill-event.analyzer.ts          插件本体（@Analyzer，注册进 MATCH_ANALYZERS）
-  kill-event-writer.service.ts    写入层：解析遥测 → KillEvent
+  kill-event-writer.service.ts    写入层：解析遥测 → KillEvent（只存与目标相关的）
   kill-event-query.service.ts     对外查询口（4 个 @public-api 方法）
   kill-event.module.ts            这个插件的模块（写入 + 查询一起导出）
 ```

@@ -452,8 +452,11 @@ export class MatchIngestService {
   async parseAndSaveKillEvents(
     matchId: string,
     telemetryEvents: TelemetryEvent[],
-    opts: { keepTelemetry?: boolean } = {},
-  ): Promise<number> {
+    opts: {
+      keepTelemetry?: boolean;
+      targetIds?: ReadonlySet<string>;
+    } = {},
+  ): Promise<{ total: number; stored: number }> {
     return this.killEventWriter.parseAndSaveKillEvents(
       matchId,
       telemetryEvents,

@@ -341,7 +341,7 @@ flowchart TD
     FIN --> K["parseAndSaveKillEvents"]
     FIN --> A["analyzeMatch"]
 
-    K --> KE[("KillEvent<br/>40 万行")]
+    K --> KE[("KillEvent<br/>只存与目标相关")]
     A --> AR["AnalysisRunner"] --> AN["sniping.analyzer"]
     AN --> SN[("SniperTarget<br/>SniperSuspect<br/>SniperMatchEvidence")]
 

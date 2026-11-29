@@ -53,8 +53,22 @@ export class KillEventWriterService {
   async parseAndSaveKillEvents(
     matchId: string,
     telemetryEvents: TelemetryEvent[],
-    opts: { keepTelemetry?: boolean } = {},
-  ): Promise<number> {
+    opts: {
+      keepTelemetry?: boolean;
+      /**
+       * 只落库「与这些玩家相关」的击杀（killer 或 victim 在其中）。
+       *
+       * ```
+       * undefined   全存（向后兼容，历史行为）
+       * 空 Set      一条不存 —— 这场没有我们追踪的玩家
+       * ```
+       *
+       * 为什么不是全存：一场 100 人的对局平均 98 条击杀，而我们只关心自己的
+       * 那 1~3 个人，命中率不到 2%。42 万行里 98% 是永远不会被读的。
+       */
+      targetIds?: ReadonlySet<string>;
+    } = {},
+  ): Promise<{ total: number; stored: number }> {
     const killEvents = telemetryEvents.filter(
       (event) => event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
     ) as TelemetryKillEventV2[];
@@ -66,7 +80,7 @@ export class KillEventWriterService {
 
     if (killEvents.length === 0) {
       this.logger.log(`No kill events found in telemetry for match ${matchId}`);
-      return 0;
+      return { total: 0, stored: 0 };
     }
 
     const parsedEvents = killEvents
@@ -77,7 +91,7 @@ export class KillEventWriterService {
 
     if (parsedEvents.length === 0) {
       this.logger.log(`No valid kill events found for match ${matchId}`);
-      return 0;
+      return { total: 0, stored: 0 };
     }
 
     // 按 (victimId, timestamp) 去重。
@@ -102,13 +116,26 @@ export class KillEventWriterService {
       );
     }
 
+    // 只留「与目标相关」的：killer 或 victim 是我们的玩家
+    const storedEvents = opts.targetIds
+      ? uniqueEvents.filter(
+          (p) =>
+            opts.targetIds!.has(p.victimId) ||
+            (p.killerId != null && opts.targetIds!.has(p.killerId)),
+        )
+      : uniqueEvents;
+
     await this.prisma.$transaction(async (tx) => {
+      // 先清后写：重跑一场必须得到一样的结果（幂等由这里保证，
+      // 而不是靠「以前写过就不写」）
       await tx.killEvent.deleteMany({
         where: { matchId },
       });
 
+      if (storedEvents.length === 0) return;
+
       await tx.killEvent.createMany({
-        data: uniqueEvents.map((parsed) => ({
+        data: storedEvents.map((parsed) => ({
           matchId,
           killerId: parsed.killerId,
           killerName: parsed.killerName,
@@ -123,12 +150,16 @@ export class KillEventWriterService {
     });
 
     this.logger.log(
-      `Successfully saved ${uniqueEvents.length} kill events for match ${matchId}`,
+      `Successfully saved ${storedEvents.length}/${uniqueEvents.length} kill events for match ${matchId}` +
+        (storedEvents.length < uniqueEvents.length ? '（只存与目标相关）' : ''),
     );
 
-    // 返回条数给下游：`kills` 插件把它作为 analyze() 的返回值，
-    // 后面的插件可以从 ctx.deps.kills.killCount 拿到。
-    return uniqueEvents.length;
+    // `total` 是**全场**击杀数（去重后），`stored` 是实际落库条数。
+    //
+    // 两者必须分开：`sniping` 用 `killCount` 判断「这场有没有击杀」做早退，
+    // 那个语义是「整场」，不是「和我有关的」。过滤后如果返回 stored，
+    // 「我没杀人也没被杀」的场次就会被误判成「这场没有击杀」而跳过分析。
+    return { total: uniqueEvents.length, stored: storedEvents.length };
   }
 
   private parseKillEvent(event: TelemetryKillEventV2): {

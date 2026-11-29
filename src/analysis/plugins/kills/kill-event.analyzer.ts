@@ -34,8 +34,14 @@ import { MatchAnalysisContext, MatchAnalyzer } from '../../analyzer.interface';
  */
 declare module '../../analyzer.interface' {
   interface AnalyzerOutputs {
-    /** 这场解析出多少条击杀事件（去重后） */
-    kills: { killCount: number };
+    /**
+     * 这场解析出多少条击杀事件（去重后）。
+     *
+     * `killCount` 是**全场**击杀数（不是「和我有关的」）—— `sniping` 用它
+     * 判断「这场到底有没有人死」做早退，语义必须是整场。
+     * `storedKillCount` 才是真正落库的条数。
+     */
+    kills: { killCount: number; storedKillCount: number };
   }
 }
 
@@ -124,13 +130,39 @@ export class KillEventAnalyzer implements MatchAnalyzer {
     return out;
   }
 
-  async analyze(ctx: MatchAnalysisContext): Promise<{ killCount: number }> {
-    const killCount = await this.writer.parseAndSaveKillEvents(
+  async analyze(
+    ctx: MatchAnalysisContext,
+  ): Promise<{ killCount: number; storedKillCount: number }> {
+    const targets = await this.resolveTargetIds(ctx.matchId);
+
+    const r = await this.writer.parseAndSaveKillEvents(
       ctx.matchId,
       ctx.telemetryEvents,
-      { keepTelemetry: true },
+      { keepTelemetry: true, targetIds: targets },
     );
+
+    // 日志由 writer 打（它知道 total/stored 和去重数），这里不重复
+
     // 返回值进 ctx.deps.kills —— 后面的插件不用重复解析击杀
-    return { killCount };
+    return { killCount: r.total, storedKillCount: r.stored };
+  }
+
+  /**
+   * 本场「我们追踪的玩家」。
+   *
+   * 判据是 `user_matches` 有行 —— **不是** `focusUserIds`
+   * （那个口径是「参与本场 + 已生成笔记」，带 `isGenerated=1` 条件）。
+   *
+   * 为什么不能用 focusUserIds：新玩家第一次入库时 `isGenerated` 还是 0，
+   * 用它算出空集 → 这场一条都不存 → 等笔记生成完再跑，场次已经「已同步」
+   * 被跳过 → 他的击杀永远补不回来。
+   * 而 `user_matches` 在分析之前就写好了（见 `finalizeMatchProcessing`）。
+   */
+  private async resolveTargetIds(matchId: string): Promise<Set<string>> {
+    const rows = await this.prisma.client.userMatch.findMany({
+      where: { matchId },
+      select: { userId: true },
+    });
+    return new Set(rows.map((r) => r.userId));
   }
 }

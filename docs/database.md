@@ -23,7 +23,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 
 | 表 | 行数 | 索引 | 说明 |
 |---|---:|---:|---|
-| `KillEvent` | 401,486 | 3 | 最大表，每条击杀一行 |
+| `KillEvent` | 7,417 | 3 | **只存与目标相关**的击杀（2026-11 起过滤，原 43 万行全量） |
 | `sniper_match_evidence` | 165,466 | 4 | 逐场证据，第二大 |
 | `sniper_suspects` | 83,575 | 3 | 每个「目标×嫌疑人」一行（物化结果） |
 | `sniper_suspect_state` | 149,592 | 3 | 算法运行状态，每人一行（JSON） |

@@ -113,6 +113,33 @@ const r = await this.analysisRunner.resetAllStates({ all: true })
                  ← 特例，见 3.4
 ```
 
+### 3.1.0 `KillEvent` 只存「与目标相关」的击杀
+
+2026-11 起，`kills` 落库前会过滤：
+
+```ts
+targetIds = user_matches WHERE match_id = ?     // 本场我们追踪的玩家
+存 killerId ∈ targetIds || victimId ∈ targetIds
+```
+
+42.9 万行 → 7,417 行（1.7%）。一场 100 人的对局平均 98 条击杀，我们只关心
+自己的那 1~3 个人。
+
+**这改变了 `KillEvent` 的语义**：它不再是「遥测的完整持久化形式」，而是
+「**与目标相关的击杀记录**」。读它的代码必须知道这一点：
+
+```
+✅ 按玩家查（我杀了谁 / 谁杀了我 / 我的对手）
+❌ 「全场击杀时间线」「全服击杀排行」 —— 数据不全
+```
+
+**`deps.kills.killCount` 仍然是全场击杀数**（不是落库条数）—— `sniping` 用它
+判断「这场有没有人死」做早退，语义必须是整场。真正落库的条数在 `storedKillCount`。
+
+**新玩家补数据**：靠 `user_matches` 判目标（不靠 `isGenerated`）。新玩家入库时
+`user_matches` 已写入，但笔记还没生成 —— 用 `focusUserIds`（带 `isGenerated=1`）
+会算出空集，导致这场一条不存，而场次之后会被「已同步」跳过，永远补不回来。
+
 ### 3.1.1 为什么 `nickname_history` 是公共表
 
 它的写入方只有 `roster` 一个（和 `KillEvent` 只由 `kills` 写同理），
