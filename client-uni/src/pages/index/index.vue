@@ -1,6 +1,6 @@
 <template>
   <view class="page-wrap">
-    <!-- 昵称：小程序的「入口」就是这个输入框（没有可分享的 URL） -->
+    <!-- 昵称入口：小程序的「入口」就是这个输入框（没有可分享的 URL） -->
     <view class="card">
       <view class="row gap-2">
         <input
@@ -9,50 +9,46 @@
           placeholder="输入 PUBG 昵称"
           placeholder-class="ph"
           confirm-type="search"
-          :adjust-position="true"
           @confirm="onSearch"
         />
         <view class="btn btn-primary" @click="onSearch">查询</view>
       </view>
       <view v-if="store.nickname" class="row-between nick-line">
         <text class="muted">{{ store.nickname }} 的死亡笔记</text>
-        <text class="brand link" @click="copyShare">复制分享链接</text>
+        <text class="brand link" @click="copyShare">分享链接</text>
       </view>
     </view>
 
-    <!-- KPI -->
+    <!-- KPI：与查询范围同口径（不是固定的全量累计） -->
     <view v-if="store.days.length" class="card">
-      <view class="row">
-        <MpStat label="场次" :value="store.totalMatches" />
-        <MpStat label="击杀" :value="store.totalKills" tone="kills" />
-        <MpStat label="死亡" :value="store.totalDeaths" tone="deaths" />
-        <MpStat label="K/D" :value="store.kdRatio" tone="brand" />
-      </view>
-      <view class="divider"></view>
-      <view class="row-between">
-        <text class="muted">吃鸡 {{ store.totalWins }} · AI 击杀 {{ store.totalAIKills }}</text>
-        <text class="dim">{{ store.rangeLabel }}</text>
+      <view class="kpi-grid">
+        <view class="kpi-cell"><MpStat label="击杀" :value="store.totalKills" tone="kills" /></view>
+        <view class="kpi-cell"><MpStat label="死亡" :value="store.totalDeaths" tone="deaths" /></view>
+        <view class="kpi-cell"><MpStat label="K/D" :value="store.kdRatio" tone="brand" /></view>
+        <view class="kpi-cell"><MpStat label="场次" :value="store.totalMatches" /></view>
+        <view class="kpi-cell"><MpStat label="吃鸡" :value="store.totalWins" /></view>
+        <view class="kpi-cell"><MpStat label="AI 击杀" :value="store.totalAIKills" /></view>
       </view>
     </view>
 
-    <!-- 日期条 -->
-    <scroll-view v-if="store.availableDates.length" class="dates" scroll-x :show-scrollbar="false">
-      <view class="dates-inner">
-        <view class="row gap-1 quick">
-          <text class="chip quick-chip" @click="pickRange(7)">近 7 天</text>
-          <text class="chip quick-chip" @click="pickRange(30)">近 30 天</text>
-        </view>
-        <view
-          v-for="d in dateChips"
-          :key="d.value || 'all'"
-          class="date-chip"
-          :class="{ active: store.selectedDate === d.value && !store.rangeFrom }"
-          @click="pickDate(d.value)"
-        >
-          {{ d.label }}
-        </view>
-      </view>
-    </scroll-view>
+    <!-- 日期：快捷区间 + 月历 -->
+    <MpDateBar
+      v-if="store.nickname"
+      :from="barRange.from"
+      :to="barRange.to"
+      @pick="onPickQuickRange"
+    >
+      <MpCalendar
+        scope="deathnote"
+        :available-dates="store.availableDates"
+        :win-dates="store.winDates"
+        :daily-totals="store.dailyTotals"
+        :daily-ratios="store.dailyRatios"
+        heat-by="count"
+        @select-date="onSelectDate"
+        @select-range="onSelectRange"
+      />
+    </MpDateBar>
 
     <!-- 结果 -->
     <view v-if="store.error" class="card error">
@@ -82,15 +78,24 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
-import { getRuntime, useDeathNoteStore, useI18nStore, useSessionStore } from '@core';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import {
+  getRuntime,
+  useCalendarStore,
+  useDeathNoteStore,
+  useI18nStore,
+  useSessionStore,
+} from '@core';
 import MpStat from '@/components/MpStat.vue';
 import MpDayCard from '@/components/MpDayCard.vue';
 import MpEmpty from '@/components/MpEmpty.vue';
+import MpDateBar from '@/components/MpDateBar.vue';
+import MpCalendar from '@/components/MpCalendar.vue';
 
 const store = useDeathNoteStore();
 const session = useSessionStore();
 const i18n = useI18nStore();
+const cal = useCalendarStore();
 
 const nickInput = ref('');
 
@@ -104,9 +109,17 @@ const runtimeLabel = (() => {
   }
 })();
 
-const dateChips = computed(() =>
-  store.availableDates.slice(0, 60).map((d) => ({ label: d.slice(5), value: d as string | null })),
-);
+/**
+ * 日期条要显示的区间。
+ *
+ * 单日选择（点日历某一天）也要算 —— 否则条上会写「全部历史」，
+ * 而下面明明只显示那一天的场次。
+ */
+const barRange = computed(() => {
+  const { start, end } = cal.selectedRange;
+  if (start && end) return { from: start, to: end };
+  return { from: cal.selectedDate, to: cal.selectedDate };
+});
 
 /** 打开某个昵称：先拿日期列表（定位最新一天），再只查那一天 */
 async function open(nick: string) {
@@ -117,10 +130,15 @@ async function open(nick: string) {
   }
   session.setNickname(name);
   store.reset();
+  cal.clearSelection();
   await Promise.all([i18n.load(), store.ensureAvailableDates(name)]);
   const latest = store.availableDates[0];
-  if (latest) await store.queryByDate(name, latest);
-  else await store.queryAll(name);
+  if (latest) {
+    cal.setDate(latest);
+    await store.queryByDate(name, latest);
+  } else {
+    await store.queryAll(name);
+  }
 }
 
 function onSearch() {
@@ -131,23 +149,26 @@ function reload() {
   if (store.nickname) void open(store.nickname);
 }
 
-async function pickDate(date: string | null) {
+async function onSelectDate(date: string) {
   if (!store.nickname) return;
-  if (!date) {
-    await store.queryAll(store.nickname);
-    return;
-  }
   await store.queryByDate(store.nickname, date);
 }
 
-/** 快捷区间：近 N 天（按本地日期减 N-1 天） */
-async function pickRange(days: number) {
+async function onSelectRange(start: string, end: string) {
   if (!store.nickname) return;
-  const to = new Date();
-  const from = new Date(to.getTime() - (days - 1) * 86400_000);
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  await store.queryByDateRange(store.nickname, fmt(from), fmt(to));
+  await store.queryByDateRange(store.nickname, start, end);
+}
+
+/** 快捷区间：「全部」= 全量列表，其余按区间查 */
+async function onPickQuickRange(range: { start: string; end: string } | null) {
+  if (!store.nickname) return;
+  if (!range) {
+    cal.clearSelection();
+    await store.queryAll(store.nickname);
+    return;
+  }
+  cal.setRange(range.start, range.end);
+  await store.queryByDateRange(store.nickname, range.start, range.end);
 }
 
 function copyShare() {
@@ -159,17 +180,29 @@ function copyShare() {
 }
 
 /**
+ * H5 深链：`/m/#/?n=andySOSOS` 直接打开某个人的笔记。
+ * 小程序里这个参数不存在，走本地存储恢复。
+ */
+onLoad((query) => {
+  const deep = query?.n || query?.nickname;
+  if (deep) {
+    const name = decodeURIComponent(String(deep));
+    nickInput.value = name;
+    void open(name);
+  }
+});
+
+/**
  * 首次进入 / 从别的 tab 回来：恢复上次查询的昵称。
  *
- * 小程序每次进页面都是新的组件实例，但 store 是全局的 —— 所以只在
- * 「store 里还没有这个人的数据」时才重新请求，切 tab 回来不会重复打后端。
+ * 小程序每次进页面都是新实例，但 store 是全局的 —— 只在「store 里还没有
+ * 这个人的数据」时才重新请求，切 tab 回来不会重复打后端。
  */
 onShow(() => {
+  if (store.nickname) return;
   const saved = session.restore();
   nickInput.value = saved;
-  if (saved && (store.nickname !== saved || !store.days.length)) {
-    void open(saved);
-  }
+  if (saved) void open(saved);
   void i18n.load();
 });
 </script>
@@ -187,40 +220,16 @@ onShow(() => {
   font-size: $fs-caption;
 }
 
-.dates {
-  white-space: nowrap;
-  margin-bottom: $sp-2;
-}
-
-.dates-inner {
+.kpi-grid {
   display: flex;
-  align-items: center;
-  gap: $sp-1;
+  flex-wrap: wrap;
 }
 
-.quick {
-  margin-right: $sp-1;
-}
-
-.quick-chip {
-  white-space: nowrap;
-}
-
-.date-chip {
+.kpi-cell {
+  width: 33.33%;
   flex: none;
-  padding: 8rpx 16rpx;
-  font-size: $fs-caption;
-  color: $text-2;
-  background: $bg-2;
-  border: 1rpx solid $line-2;
-  border-radius: 999rpx;
-
-  &.active {
-    color: #000;
-    font-weight: 700;
-    background: linear-gradient(135deg, $brand 0%, $brand-strong 100%);
-    border-color: $brand;
-  }
+  padding: $sp-1 0;
+  border-bottom: 1rpx solid $line-1;
 }
 
 .error {
@@ -235,7 +244,7 @@ onShow(() => {
 .footer {
   margin-top: $sp-4;
   text-align: center;
-  font-size: $sp-1 * 2.5;
+  font-size: 20rpx;
   opacity: 0.55;
 }
 </style>

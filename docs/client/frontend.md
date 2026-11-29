@@ -1,734 +1,164 @@
 # 客户端前端设计
 
-> 5 个页面，公开访问（`/n/:nickname`、`/sniping/:nickname`、`/victim`）。
-> 管理端页面见 `admin/frontend.md`。
-> 接口见 `api.md`，后端链路见 `backend.md`。
-
-> ⚠️ 本文写的是 **`frontend/` 里的 web 实现**。
-> 同名的页面在 `client-uni/`（uni-app：H5 / 抖音 / 微信小程序）里也有一份，
-> 数据口径、store 与接口完全一致，只是容器与入口不同 ——
-> 见 `miniapp.md`。改页面口径时**两边都要看**。
-
----
-
-# 前端页面设计文档
-
-> Vue 3 + TypeScript + Vite。两端共用一套构建产物，按路由分成
-> **客户端**（`/n/:nickname`）和**管理端**（`/admin`）。
->
-> 本文档写的是「每个页面**为什么**这么设计」，不是操作手册。
-> 组件 API 见组件文件顶部的注释，接口细节见 `api.md`。
+> 客户端只有一份实现：`client-core/`（业务）+ `client-uni/`（uni-app 壳）。
+> 一套代码编译成 **H5（电脑/手机浏览器）+ 抖音小程序（+ 微信小程序）**。
+> 分层、请求中间层、云函数、部署见 `miniapp.md`；接口见 `api.md`；
+> 数据从哪来见 `backend.md`。管理端页面见 `admin/frontend.md`。
 
 ---
 
 ## 0. 总览
 
-### 0.1 两端划分
+### 0.1 页面清单
+
+| 页面 | 文件 | 路由 | 作用 |
+|---|---|---|---|
+| 死亡笔记 | `client-uni/src/pages/index/index.vue` | tabBar 1 / `/m/` | 昵称入口 + KPI + 日期筛选 + 按天分组的对局 |
+| 交手记录 | `client-uni/src/pages/victim/victim.vue` | tabBar 2 | 和某个对手的双向击杀对比（含曾用名联想） |
+| 狙击分析 | `client-uni/src/pages/sniping/sniping.vue` | tabBar 3 | 可疑度榜单 / 按场两种视图 |
+| 嫌疑人详情 | `client-uni/src/pages/sniping/suspect.vue` | `navigateTo` | 一个人的证据链与逐场记录 |
+
+展示组件：`client-uni/src/components/`（`MpCalendar` / `MpDateBar` / `MpDayCard` /
+`MpMatchCard` / `MpStat` / `MpSignalCard` / `MpEmpty`）。
+
+### 0.2 依赖方向
 
 ```
-客户端 /n/:nickname         面向玩家，深色主题，品牌橙
-  ├─ 死亡笔记        （默认页）
-  │   └─ 交手记录      （子页：我和谁交过手）
-  ├─ 狙击分析
-  └─ 嫌疑人详情
-
-管理端 /admin               面向运维，浅色主题，中性蓝灰
-  ├─ 概览
-  ├─ 玩家管理 / 玩家详情
-  ├─ 数据同步
-  ├─ 名册
-  ├─ 定时任务
-  ├─ 任务列表
-  ├─ API 监控
-  └─ 日志查看
+pages/components  →  @core（store / api / utils）  →  transport（http|uni|cloud）
+       ↑                                              
+   只认 @core 暴露的接口；出现 uni./tt./wx. 以外的东西就该抽到 client-core
 ```
 
-### 0.2 路由表
+`client-core` 里**不允许**出现 `uni.` / `tt.` / `wx.` / `window` —— 一旦出现，
+加新平台就要改业务代码，分层就白做了。
 
-| 路径 | 页面 | 说明 |
+### 0.3 状态
+
+| store | 干什么 | 为什么在这个层级 |
 |---|---|---|
-| `/` | — | 重定向到默认玩家 |
-| `/n/:nickname?` | `ClientLayout` | 客户端外壳（前缀标签页 + 分享） |
-| `/n/:nickname` | `DeathNoteView` | 死亡笔记（默认子路由） |
-| `/n/:nickname/sniping` | `SnipingView` | 狙击分析（默认页，逐局） |
-| `/n/:nickname/sniping/ranking` | `SnipingView` | 狙击分析 · 排行榜（子页，不占 tab） |
-| `/n/:nickname/sniping/matches` | — | 历史链接，redirect 到 `sniping` |
-| `/n/:nickname/sniping/:suspect` | `SnipingSuspectView` | 单个嫌疑人详情 |
-| `/n/:nickname/victim` | `VictimQueryView` | 交手记录（死亡笔记子页，不占 tab） |
-| `/admin` | `OverviewView` | 概览 |
-| `/admin/players` | `DeathNoteManageView` | 玩家列表 |
-| `/admin/players/:nickname` | `PlayerDetailView` | 玩家对局详情 |
-| `/admin/data` | `DataSyncView` | 数据同步 |
-| `/admin/roster` | `RosterView` | 名册（全量账号） |
-| `/admin/scheduled` | `ScheduledTaskView` | 定时任务 |
-| `/admin/tasks` | `TaskListView` | 异步任务 |
-| `/admin/api` | `ApiMonitorView` | API 监控 |
-| `/admin/logs` | `LogViewerView` | 日志查看 |
-
-三个兼容重定向：`/admin/jobs → /admin/tasks`、`/admin/sync → /admin/data`、
-`/admin/deathnote → /admin/players`。
-
-### 0.3 代码分层
-
-```
-views/        页面（15 个，见 §5 清单）
-  └─ 只负责排版与交互，不直接调 fetch
-
-components/   UI 组件
-  ├─ ui/         App* 客户端 + 共享
-  ├─ admin/ui/   Ad* 管理端（覆盖不全，见 0.4）
-  ├─ sniping/    狙击分析专用
-  └─ *.vue       业务组件（MatchCard / DayCard / KillItem…）
-
-stores/       跨页面状态（Pinia）
-  ├─ death-note.ts   当前玩家、日期范围、对局、日历
-  ├─ admin.ts        任务列表、玩家列表、分页
-  ├─ calendar.ts     日历周月视图 + 区间选择
-  └─ i18n.ts         游戏字典（地图/武器/模式的中文名）
-
-composables/  可复用逻辑（见 0.3.2）
-utils/        纯函数（见 0.3.3）
-api/          接口调用 + 响应解包（见 0.3.1）
-```
-
-**数据流向**
-
-```
-view  →  store  →  api  →  fetch
-  ↑         ↓
-  └── 响应式 ──┘
-```
-
-视图读 store，store 调 api，api 负责解包。**视图不直接调 api**——
-除了少数一次性动作（触发同步、删任务、展开明细），这些走完就丢，不值得进 store。
-
-#### 0.3.1 api 层
-
-| 文件 | 行数 | 覆盖 |
-|---|---:|---|
-| `api/admin.ts` | 594 | 管理端全部接口 |
-| `api/sniping.ts` | 294 | 狙击分析 11 个 |
-| `api/death-note.ts` | 102 | 死亡笔记 6 个 |
-| `api/types.ts` | 155 | 共享类型 |
-
-**统一解包**：后端所有响应都是 `{ success, data }`（`main.ts` 的 Express
-中间件包装），三个文件各有一个 `unwrap` / `pick`，逻辑一致：
-
-```ts
-const inner = body.data ?? body
-return { ...inner, success: true }    // 保留 success，见 §3.1
-```
-
-**为什么保留 `success`**：store 里还有 `if (data.success)` 这类判断，
-解包后丢掉它会让条件永远为 false，表现是「页面空白且控制台无报错」。
-
-#### 0.3.2 composables
-
-| 文件 | 行数 | 用途 |
-|---|---:|---|
-| `useFormat.ts` | 171 | 日期 / 距离 / 模式 / 地图的格式化。`formatDistance` 把厘米转米，`parseMode` 把 `squad-fpp` 解析成「四排 FPP」 |
-| `useTaskPolling.ts` | 76 | 任务进度轮询 + `formatTaskResult` 把各类型的 result JSON 转成一句话 |
-| `useToast.ts` | 33 | 全局轻提示（`ToastContainer` 渲染） |
-| `snipingMatch.ts` | 21 | `provide/inject` 单场狙击徽章数据，避免逐层透传 |
-| `sniperIds.ts` | 6 | 同上，传「狙击手 id 集合」给 `KillItem` |
-
-**`provide/inject` 而不是 props 的原因**：`DayCard → MatchCard → KillItem`
-是三层嵌套，中间两层并不使用这些数据，逐层透传会让它们的 props 表膨胀。
-
-注意 `sniperIds` 用的是 `ComputedRef<Set>` —— deathnote 查询会整体替换这个
-Set，必须保持响应式，直接传 `Set` 会拿到旧值。
-
-#### 0.3.3 utils
-
-`utils/sniping.ts`（165 行）是**狙击分析的翻译层**：
-
-```ts
-levelLabel('alarm')            → '高度可疑'
-llrHint(llr)                   → '强证据' / '中等证据' / '弱证据'
-signalText({ top1, joint })    → '全场最关注 18 次' / '伤害≥50 时也关注 9 次'
-```
-
-**为什么单独抽一层**：内部术语（LLR / top1 / joint / drop）是模型的语言，
-不是用户的语言。转换集中在这里，页面只负责排版——同一个判据在榜单、
-详情页、证据卡片三处展示，措辞必须一致。
-
-### 0.4 全局组件层
-
-```
-components/ui/            客户端与管理端共用
-  AppButton      primary / secondary / ghost / outline / chip / icon
-                 × sm / md  × active / loading / block
-  AppSegmented   分段器（options 可带 count 和 tone）
-  AppStat        统计项（sm / md / lg × 7 种 tone）
-  AppTag         标签（7 tone × strong / icon）
-  AppPanel       区块容器
-  AppPageHead    页面标题（title / sub / aside 插槽）
-  AppSignalCard  证据卡片
-
-components/admin/ui/      管理端专用（Ad* 前缀，独立于客户端的 App* 体系）
-  AdPage         页面容器（统一 padding）
-  AdPageHead     页面标题（actions 插槽）
-  AdCard         卡片（header / body / actions 插槽）
-  AdTable        表格（列定义 + 空态）
-  AdButton       按钮  default / primary / danger / ghost  ×  md / sm
-  AdTag          标签
-
-  ⚠️ **这套组件目前只覆盖了 API 监控和日志两个页面**（各 1~2 处引用）。
-     其余 7 个管理端页面仍在用 admin.css 里的全局 class（.card / .btn /
-     .seg / .status-filter）。迁移是半完成状态——新增页面建议用 Ad*，
-     老页面临时改样式直接动全局 class 即可，不必先做迁移。
-
-components/               业务组件
-  MatchCard            单场比赛卡片（展开看击杀明细，明细懒加载）
-  DayCard              按天分组容器（品牌橙底，与灰色 AppPanel 区分层级）
-  KillItem             单条击杀
-  AppDateBar           日期条（面板 + 快捷区间 + 当前范围 + 右端插槽 + 日历插槽）
-  AppEntryBanner       子页入口横幅（整行可点：标题 + 一句说明 + 箭头）
-  DeathNoteCalendar    日历（周/月视图 + 区间选择）
-  StatsPanel           KPI 行（AppStat × 7）
-  ProgressBar          进度条（同步/解析任务用）
-  ToastContainer       全局轻提示
-  sniping/MatchAnalysis  按场视图（无限滚动 + 按档筛选）
-  sniping/LevelTag       档位标签
-  sniping/SignalBadges   信号徽章（同场/跟随/落点）
-```
-
-### 0.5 样式体系
-
-**四个文件，按职责分**
-
-| 文件 | 大小 | 何时加载 | 职责 |
-|---|---:|---|---|
-| `styles/reset.css` | 3.4 KB | `main.ts` 全局 | 盒模型、标题行高、表单继承 |
-| `assets/client.css` | 23.2 KB | `main.ts` 全局 | 客户端 token + 业务样式 |
-| `styles/admin-tokens.css` | 2.5 KB | `AdminLayout.vue` | 管理端设计 token（**只放变量**） |
-| `assets/admin.css` | 13.6 KB | `AdminLayout.vue` | 管理端旧全局样式（.card / .btn / .seg…） |
-
-**`admin.css` 按需加载**：它 import 在 `AdminLayout.vue` 里，
-只有进 `/admin` 才会被下载。客户端页面不会拉这 13.6KB。
-
-**`admin-tokens.css` 只放变量**，文件头写明了分层职责：
-
-```
-tokens.css     只有变量
-base.css       reset + 排版基线
-ui/*.vue       组件自己的 scoped 样式
-views/**       页面只写本页特有布局，不再定义通用外观
-```
-
-背景是原来的 `admin.css` 一张表里混着布局（.sidebar）、通用组件（.card/.btn）
-和具体业务（.task-status/.death-note-table），168 个选择器谁都能往里加，
-改一个值不知道会影响哪个页面。
-
-**客户端 token 三层**
-
-```css
-/* 1. 颜色 */
---c-brand / --c-brand-strong / --c-brand-bg / --c-brand-border / --c-brand-hover
---c-text-1 / --c-text-2 / --c-text-3
---c-bg-page / --c-bg-1 / --c-bg-2 / --c-bg-3
---c-line-1 / --c-line-2 / --c-line-3
---c-alarm / --c-watch / --c-prelim / --c-ok / --c-link / --c-negative（各带 -bg）
---c-surface-1 / 2 / 3        深色底上的半透明层次
-
-/* 2. 字号阶梯（语义命名，不是数值） */
---fs-caption / --fs-body-sm / --fs-body / --fs-title-sm / --fs-title / --fs-title-lg
-
-/* 3. 圆角 */
---r-sm / --r-md / --r-lg
-```
-
-**两端 body 分离**：`body[data-area='client' | 'admin']`，由
-`router.afterEach` 打标记。客户端有 15px padding 和深色渐变背景，
-管理端是 `padding:0` + 浅灰底——两者不能互相污染。
-
-### 0.6 入口与配置
-
-**`main.ts`** 只有 5 件事：
-
-```ts
-createApp(App)
-  .use(createPinia())
-  .use(router)
-import './styles/reset.css'    // 全局基线
-import './assets/client.css'   // 客户端样式（全局加载）
-app.mount('#app')
-```
-
-`App.vue` 就是一个 `<router-view />`。**没有全局守卫、没有插件注册**——
-管理端的 token 检查在 `api/admin.ts` 的 `apiFetch` 里（带 header），
-不在路由层。
-
-**API 基址是硬编码同源**
-
-```ts
-function getApiBase() {
-  return window.location.origin + '/api/v1'
-}
-```
-
-**没有环境变量**（整个 `src/` 里没有 `import.meta.env`）。前端和后端
-在同一个进程里（NestJS 托管 `public/`），所以同源即可。开发时靠
-Vite 的 dev server 代理，或直接用后端起的 3000 端口。
-
-**`index.html`** 里只有两件事值得记：
-
-```html
-<!-- 字体：必须用 <link> 不能用 CSS @import -->
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet"
-  href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto+Condensed:wght@400;700&display=swap" />
-```
-
-`@import` 会阻塞 CSS 解析（必须先下完 CSS 才知道要拉字体），
-`<link>` 可以并行下主样式。而且放在 HTML 里不会被任何「按 `:root`
-切割 CSS 文件」的脚本误伤——这个坑真踩过，全站字体回退过一次。
-
-**`vite.config.ts`** 的非默认配置：
-
-```ts
-resolve.alias['@']      = src                  // 全项目用 @/ 前缀
-build.outDir            = ../public            // 直接产出到后端的静态目录
-server.port             = 5173
-server.proxy['/api']    = process.env.VITE_API_PROXY || 'https://forum-...'
-```
-
-`outDir` 指向 `../public` 意味着 **`npm run build` 之后后端直接就能提供
-新页面**，不需要手动拷贝。
-
-**dev 代理目标可用环境变量切换**：
-
-```bash
-# 默认：代理到线上后端（只改样式、想看真实数据时用）
-npm run dev
-
-# 联调本地后端（改了后端代码，或要测本地接口耗时）
-VITE_API_PROXY=http://localhost:3000 npm run dev
-```
-
-默认值保持线上是为了不打断原有习惯；要连本地时用环境变量，**不要直接
-改文件里的 target**——那是共享配置，改了会影响其他人的调试方式。
-`secure: false` 是为 https 自签证书准备的，连本地 http 时无影响。
+| `session` | 当前看谁（昵称落本地存储）、分享链接 | 小程序没有 URL，只能存 |
+| `death-note` | 对局数据 + KPI + 可选日期 + 每日对局数/占比 | 两个页面共用 |
+| `i18n` | 地图/武器/模式/对局类型字典（后端下发） | 全站共用，改字典只改后端 |
+| `calendar` | 日历视图月份、选中日期/区间 | **两页各一份实例**（`useCalendarStore` / `useSnipingCalendarStore`） |
 
 ---
 
 ## 1. 页面设计
 
-### 1.1 ClientLayout — 站点外壳
+### 1.1 死亡笔记（`pages/index/index.vue`）
 
-```
-┌──────────────────────────────────────────────┐
-│           PUBG DEATH NOTE   （h1，Black Ops One）│
-│  [死亡笔记][狙击分析]              分享专属链接 │  ← 文件夹标签造型
-├──────────────────────────────────────────────┤
-│  <router-view>                                │
-└──────────────────────────────────────────────┘
-```
+从上到下：
 
-**设计要点**
+1. **昵称卡**：输入框 + 查询 + 分享链接（小程序里没有可分享 URL，分享的是 H5 深链）
+2. **KPI**：击杀 / 死亡 / K/D / 场次 / 吃鸡 / AI 击杀（3×2）
+3. **日期条**（`MpDateBar`）：`全部 / 近 7 天 / 近 30 天 / 近 90 天` + 「日历」展开
+4. **月历**（`MpCalendar`）：周视图 ⇄ 整月、点两次选区间、背景深浅 = 当天打了几局、绿点 = 吃鸡日
+5. **按天分组的结果**：`MpDayCard`（日期 + 场次/杀/死）→ `MpMatchCard`（地图 / 模式 / 时刻 / 名次 / 击杀:死亡）
 
-| 项 | 说明 |
-|---|---|
-| 三个标签页 | 用 `clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%)` 做斜切，**这是品牌特征**，不换胶囊分段器 |
-| 分享按钮 | `AppButton ghost sm`，复制当前 URL |
-| 标题字体 | Black Ops One，`index.html` 的 `<link>` 引入（不是 CSS `@import`——后者阻塞渲染，且容易被脚本误伤） |
+关键交互：
 
-**踩过的坑**：字体 `@import` 曾因为在 `client.css` 第一行，被一次「按 `:root` 位置切割文件」的脚本整段截掉，全站回退成系统字体。现在放 HTML 里，`preconnect` + `<link>`。
+- **首屏只看「最新有数据的那一天」**，不是最近 30 天 —— 页面一次只展示一天的列表，
+  拉 30 天等于 96% 的数据白传（小程序流量更贵）。
+- **展开对局才拉明细**：区间查询只返回每场摘要，点开哪场才请求
+  `/death-note/nickname/:n/match/:id/kill-details`。
+- **KPI 跟着查询范围走**，不固定用全量累计。「3398 场」配「10 场列表」比数字跳动更让人困惑。
 
-### 1.2 DeathNoteView — 死亡笔记
+### 1.2 交手记录（`pages/victim/victim.vue`）
 
-**用途**：按天看自己的对局，每天一场场展开看击杀/被击杀。
+- 输入框带联想：`GET /opponents?q=`（和你交过手的人，**含曾用名** —— 昵称经常改）
+- 两个接口并发：`/victim/:name`（我杀他）与 `/killed-by/:name`（他杀我），
+  后端各走各的索引，合成一个接口反而更慢
+- 上半部是 VS 汇总（`9 : 13`），下半部两段逐条明细（武器 · 距离 · 爆头 · 时间）
 
-**数据**
+### 1.3 狙击分析（`pages/sniping/sniping.vue`）
 
-```
-fetchAvailableDates     已有对局的日期（日历打点 + 可点范围）
-fetchMatches            当天/区间/分页的对局
-fetchFlaggedIds         哪些场次有可疑对象（打标用，比 board 轻 100 倍）
-```
+两个视图用分段控件切换，日期区间由**狙击页自己的**日历实例管理：
 
-全走 `stores/death-note.ts`，视图只读 store。
+**「谁在盯着你」（榜单）**
 
-**布局**
+- 档位页签：全部 / 高度可疑 / 中度可疑 / 轻度可疑（数字来自 `status.counts`）
+- 排序：整体可疑度 / 本段证据度（有区间时才出现）/ 最近出现
+- 卡片：昵称 + 档位 + **可疑度 0–100**（`suspectScore(llr)`）+ 主因一句话 +
+  `累计` / `本段` 两行事实
+- 主因与分数**跟着排序口径走**：按本段排序时说这一段的事（`mainReasonRange`），
+  不能一边按 7 天排序、一边拿三个月前的战绩当标题
 
-```
-┌─ 日期条（AppDateBar）───────────────────────┐
-│  日期  全部 近7天 近30天 近90天   11-29 当天  │
-├─ 日历（DeathNoteCalendar）──────────────────┤
-│  ‹  ‹  [2026年11月]  ›  ›      区间模式按钮  │
-│        日 一 二 三 四 五 六                  │
-│       [15][16][17][18][19][20][21]           │  ← 格子深浅 = 当天局数
-├─ KPI 行（StatsPanel）────────────────────────┤
-│  总局数   吃鸡   击杀   死亡   K/D   最高击杀  │  ← AppStat × 7
-├─ DayCard × N ──────────────────────────────┤
-│  2026/11/19  4 场  18 杀  3 死              │
-│   ┌ MatchCard ────────────────────────┐    │
-│   │ 泰戈 四排TPP 09:01    [狙击分析] 0 1 │    │
-│   └───────────────────────────────────┘    │
-└─────────────────────────────────────────────┘
-```
+**「按场看」**
 
-**关键设计**
+- 概览：有接触场次 / 出现重点对象的场次 / 信号次数
+- 等级勾选（高度/中度/轻度）过滤；按天分组；每场显示时间、地图、模式、名次、KD、受击
+- 展开某场 → 逐人列出信号徽章 + 暴露时长 + 中位距离 + 伤害
 
-1. **按天分组，不合并**。合并成一张卡时 header 写「11-10 ~ 11-15」，
-   区间一长就看不出哪天打了什么——而「按天」正是这个页面的意义。
+### 1.4 嫌疑人详情（`pages/sniping/suspect.vue`）
 
-2. **日历格子深浅 = 当天局数**（`load-1..4` 四档）。
-   四档都高于「无对局」的基准值，否则会出现「打了 1 局比没打还暗」。
+顺序是刻意的：**结论 → 证据 → 明细**。
 
-3. **击杀明细按需加载**。区间查询只返回每场摘要（击杀数/死亡数），
-   展开卡片时才调 `GET .../match/:matchId/kill-details`。
-   90 天有几千场、上万条明细，全塞进列表响应会让 body 到几 MB，
-   而用户只会展开其中一两张。
-
-4. **KPI 口径可切换**。默认按查询范围统计；`lifetime=1` 时 KPI 按全部历史算。
-   两种口径混用会导致「列表只有 3 场，KPI 却说 3000 场」。
-
-### 1.3 SnipingView — 狙击分析
-
-> **日期区是共享组件**：`AppDateBar`（面板 + 快捷区间 + 当前范围 + 右端插槽 +
-> 日历插槽）。死亡笔记页和狙击分析页用的是同一个，只是各传各的 `from` / `to`
-> （两个 store 实例：`calendar` / `calendar-sniping`），
-> `pick` 事件由页面决定写哪个 store、要不要顺带重查。
-
-**用途**：谁在盯着我。
-
-**两个视图不是并列的**：逐局是默认页，`排行榜` 是它的子页 ——
-入口是**日历上方**的一条**横幅**（`AppEntryBanner`，「排行榜 / 谁最常盯着你 —— 按可疑度排序」），
-子页点标题右上角的「← 返回按场查看」回来。
-
-> 横幅不是装饰：这两处原来是 12.5px 的小字链接，字号和周围说明文字一样，
-> 扫读时直接被略过；位置还随页面变（一处右对齐、一处夹在 chips 后面）。
-> 整行可点之后，它才像「下一步去哪」的路标，而不是正文的一部分。
->
-> **返回不用横幅** —— 返回是次要动作，留在标题右上角就够。
-
-**逐局页没有标题**：tab 已经写着「狙击分析」，下面就是日期条 + 逐局卡片，
-一个「按场查看」的标题只是在复述视图名。排行榜页有标题（「谁在盯着你」），
-因为它需要一行副标题说明排序的两个维度。
-
-> 和死亡笔记的「交手记录」同一个处理方式：两个视角是主次关系，
-> 用「入口」表达，不用「切换器」表达（切换暗示两者同等重要）。
->
-> 技术上它们是**同一个组件的两种视图**，视图由路由推导
-> （`sniping` / `sniping-ranking`），不是本地状态 —— 这样刷新、
-> 分享链接、浏览器后退都落对地方。
-
-**数据**
-
-```
-fetchSnipingStatus      各档人数、分析覆盖场次、数据时间
-fetchSnipingBoard       榜单（alarm/watch/prelim/all + 排序）
-fetchSnipingMatches     逐场摘要（按场视图）
-fetchSnipingDailyRatio  每日可疑比例（日历热力）
-```
-
-**布局**
-
-```
-┌─ 谁在盯着你 ──────────────────── ← 返回按场查看 ┐
-│  11-12 ~ 11-19 出现过的对手 · 等级按累计计算，可切本段/整体 │
-├─ [高度可疑 6][中度可疑 8][轻度可疑 10][全部 24] ─┤  ← AppSegmented 带 count
-├─ 排序：[本段证据度|整体可疑度|最近出现]  [全部][近7天]… ┤
-├─ 榜单 ────────────────────────────────────────┤
-│  I-m_twist        高度可疑   155.5   [展开]     │
-│  同场 42 次 · 全场最关注 18 次 · 落点重合 7 次    │
-└───────────────────────────────────────────────┘
-```
-
-**关键设计**
-
-1. **按场视图里「累计同场 N 次」必须用 `matches`**，不是 `specMatches`。
-
-   ```
-   matches      总同场次数                    2
-   specMatches  其中构成接触的（100m 内共处）   1
-   ```
-
-   这两个数在详情页是并排显示的（「同场 2 场（1 场贴近过）」），
-   但按场卡片只显示一个数，用错就会出现「卡片说 1 次、详情页说 2 场」。
-   榜单卡片（`cumulativeFacts`）早就统一用 `matches` 了，
-   `MatchAnalysis.vue` 是另一处，曾经漏改。
-
-2. **`all` 不含 `normal`**。normal 是「没被判定为可疑」的人，正常玩家每场都在里面
-   （全量数据下 14 万+）。放进「全部」会把真正要看的几百人淹掉。
-   曾经为了「数据量小时四个 tab 全 0」把它改成含 normal，结果全部变成 13 万人——
-   **空态问题该用文案解决，不是塞数据**。
-
-3. **两个视图共享同一套日期筛选**。`view=person|match` 写进 URL query，
-   切换不丢状态。
-
-4. **档位计数与服务端一致**。`tabCount('all') = alarm + watch + prelim`，
-   和 `board?level=all` 的后端过滤条件严格对应，否则列表长度和标签数字对不上。
-
-5. **排序有两个口径，选范围时默认「本段证据度」**。
-
-   | 口径 | 依据 | 什么时候出现 |
-   |---|---|---|
-   | 本段证据度 `rangeLlr` | 这段日期内的证据重算的 LLR | 选了范围时（默认） |
-   | 整体可疑度 `llr` | 累计值，不受范围影响 | 始终可选 |
-
-   差别很实在：某个人历史可疑度 123.5 排第一，但最近 7 天几乎没有接触，
-   `rangeLlr` 只有 1.3 —— 选 7 天时按 `llr` 排，他仍然霸占首位，
-   而这 7 天真正在盯人的是另一个人（`rangeLlr` 10.2）。
-
-   **整张卡片都跟着口径切换**，不只是分数：
-
-   | 元素 | 按本段排序 | 按整体排序 |
-   |---|---|---|
-   | 分数 | `rangeLlr` 映射 + 「本段」小标 | `llr` 映射 |
-   | 分数颜色 | 本段分数的色阶 | 累计分数的色阶 |
-   | 主因文案 | 「这段里击杀你 6 次」 | 「在 10 场里远距离狙杀你」 |
-   | 重点事实行 | **本段** 10 场 · 同落点 5 · 跟随 4 | **累计** 同场 116 场 · 同落点 67 |
-   | 另一事实行 | 累计（**保持完整可读**） | 本段（**保持完整可读**） |
-
-   主因如果还是三个月前的战绩，就出现「标题讲历史、副行讲这七天」的错位。
-
-   **主次只用「加」区分，不用「减」**：
-
-   ```
-   重点行   ← 左侧橙色竖条 + 字重 500 +（本段行固有的蓝色）
-   另一行   ← 12px / 不透明 / 字重 400，与重点行同等可读
-   ```
-
-   一开始做成了「另一行 11.5px + 62% 透明」，结果是两行都要读的信息里
-   有一行被压暗 —— 用户的原话是「两个都会看，不该弱化来凸显重点」。
-   强调应该靠给重点加标记，而不是把旁边的信息调灰。
-
-   **分数按档位上色**（`scoreTone`，阈值与 `scoreBand` 严格对应）：
-
-   | 分数 | 文字 | 颜色 |
-   |---|---|---|
-   | ≥ 78 | 极高 | `--c-alarm` 红 |
-   | ≥ 53 | 较高 | `--c-watch` 黄 |
-   | ≥ 30 | 中等 | `--c-prelim` 蓝 |
-   | < 30 | 较低 | `--c-text-3` 灰 |
-
-   用的是档位那套色，所以「分数是红的」和「标签是高度可疑」说的是同一件事，
-   不会出现分数红、标签蓝这种矛盾。卡片左侧的档位色条也从 3px 加粗到 4px
-   —— 3px 在深色卡片上几乎只能看到一条影子。
-
-5. **可疑度是累计值，不按窗口重算**。短窗口会把 Beta 先验拉满，
-   7 天窗口下连真狙击者都会掉成 normal。所以档位永远用累计值，
-   时间范围只做「这段时间露过面」的筛选。
-
-### 1.4 SnipingSuspectView — 嫌疑人详情
-
-**用途**：点进一个人，看他凭什么被标成可疑。
-
-**数据**
-
-```
-fetchSnipingSuspect     单个嫌疑人的统计与档位
-fetchSnipingEvidence    逐场证据（共处时长、距离、伤害、是否击杀、遭遇次数、落地时间差）
-```
-
-**布局**
-
-```
-┌─ ← 返回    SB_KuKaFei   高度可疑 ────────────┐
-│  可疑度 48.1 · 同场 12 次 · 最近 11-18        │
-├─ 三个判据分解 ──────────────────────────────┤
-│  全场最关注  18 次      联合(伤害≥50)  9 次   │
-│  落点重合     7 次                            │
-├─ 局内行为（有才显示）─────────────────────────┤
-│  分开又重逢 3 次以上：4 场 · 跟跳 2 次         │
-├─ 逐场证据 ──────────────────────────────────┤
-│  11-18  共处 42s  中位距离 68m · 本场遭遇 3 次 │
-└──────────────────────────────────────────────┘
-```
-
-**关键设计**
-
-1. **展示判据分解**（`llrTop1` / `llrJoint` / `llrDrop`），
-   而不是只给一个总分。用户要能判断「这个判定合不合理」。
-
-2. **`medianDist` 的文案是「全场中位距离」，不是「共处距离」**。
-   它统计的是全场采样的距离中位数，写成「共处距离」会误导。
-
-### 1.5 VictimQueryView — 交手记录
-
-**用途**：我和某个人互相杀过几次。
-
-**位置**：不是一个并列 tab，而是死亡笔记的子页 —— 日历上方有一条横幅
-（`AppEntryBanner`：「交手记录 / 看你和谁交过手、互相杀过几次」）。
-理由：**「我和谁交过手」是这本笔记的内容**，
-并列成 tab 会让人以为是两件独立的事。
-
-**数据**
-
-```
-fetchVictimHistory   我杀他 / 他杀我 的完整记录
-fetchOpponents       输入建议（只列有击杀关系的人，不依赖插件）
-```
-
-**布局**
-
-```
-┌─ 交手记录 ───────────────── ← 返回 xxx 的笔记 ┐
-│ 查看 xxx 和另一位玩家之间的击杀往来             │
-│ 另一位玩家                                    │
-│ [输入昵称____________]  [查询]                 │
-├─ ANDYSOSOS VS VGHBJ ────────────────────────┤
-│   我杀他 3        1.2 : 1        他杀我 2     │
-│   泰戈 · 2026-11-18 · SLR · 127m · 爆头       │
-└──────────────────────────────────────────────┘
-```
-
-**和「排行榜」同一套头部**：标题 + 副标题 + 右上角返回链接。
-
-> 原来这里是一个带图标的说明块（虚线卡片 + 一段话）。标题已经说了这是
-> 「交手记录」，图标和那段话只是把标题再说一遍 —— 删掉。
-
-**关键设计**
-
-- 输入建议来自 `/opponents`（查 `kill_events`，只列**有击杀关系**的人），
-  不依赖任何插件 —— 插件关掉也能用。
-- 两个方向分开展示，不合并成一条时间线——用户通常只关心其中一个方向。
+1. 头部：昵称 + 档位 + 可疑度（+ 曾用名、同场场次、首次/最近）
+2. 主因一句话（`mainReason`）
+3. 三个迹象卡（`MpSignalCard`）：100 米内最关注你 / 贴身并打中你 / 与你同落点，
+   各带「平均每 N 场 1 次」的频率说法；值为 0 的整卡压暗
+4. 击杀往来：远距离击杀、圈外击杀、你死后自杀/登出 —— 这些是「意图」而不是「巧合」
+5. 局内行为：单局反复遭遇、跟跳（不参与档位，只作补充证据）
+6. 逐场记录：点任意一条 → 回到「按场看」并展开那一局（走 `uni.$emit('sniping:focus-match')`）
 
 ---
 
 ## 2. 跨页面约定
 
-### 2.1 响应解包
+### 2.1 三种空态
 
-后端所有接口都返回 `{ success, data }`（`main.ts` 的 Express 中间件统一包装）。
-前端在 **api 层**统一解包，视图层拿到的就是业务数据：
-
-```ts
-// api/sniping.ts
-async function unwrap<T>(res: Response): Promise<T> {
-  const body = await res.json()
-  if (typeof body.success === 'boolean') {
-    if (!body.success) throw new Error(body.error?.message || '请求失败')
-    const inner = body.data ?? body
-    // 保留 success 字段：store 里还有 `if (data.success)` 这类判断
-    return { ...inner, success: true } as T
-  }
-  return body as T
-}
-```
-
-**必须保留 `success`**。解包后丢掉它，`if (data.success)` 会永远为 false——
-表现是「页面一片空白且控制台没有任何报错」，极难排查。
-
-### 2.2 列表与分页
-
-```
-{ items: [...], page, pageSize, total, totalPages }
-```
-
-四个刻意保留语义名的例外：`days`（按天分组）、`channels`（固定枚举）、
-`badges`（map）、`ids`（集合）。
-
-### 2.3 状态管理
-
-```
-stores/death-note.ts    客户端：当前玩家、日期范围、对局、日历状态
-stores/admin.ts         管理端：任务列表、玩家列表、分页
-stores/i18n.ts          游戏字典（地图/武器/模式的中文名）
-stores/calendar.ts      日历的周月视图与区间选择状态
-```
-
-**视图只读 store，不直接调 api**——除了少数一次性动作（触发同步、删任务）。
-
-### 2.4 三种空态
-
-```
-加载中     骨架屏（page-sk / sk-list / sk-day）
-无数据     文案 + 引导（「去管理端生成」/「切换时间范围」）
-出错       错误信息 + 重试
-```
-
-**空态文案要按原因分支**。比如狙击分析的空态：
-
-```ts
-if (matchCount > 0)     return '分析还没跑过'        // 有对局但没分析
-if (hasDeathNote)       return '还没有比赛数据'      // 建了笔记但没拉对局
-return '还没有生成死亡笔记'                          // 完全没开始
-```
-
-笼统一句「稍后再来看看」在第一种情况下是错的——它永远等不到。
-
-### 2.5 全站视觉约定
-
-| 项 | 客户端 | 管理端 |
+| 空态 | 判断 | 展示 |
 |---|---|---|
-| 主题 | 深色 `#0a0a0a` + 品牌橙 `#ffa500` | 浅色 `#f7f8fa` + 中性灰蓝 |
-| 卡片 | 半透明表面 + 1px 淡边 | 白底 + `#e5e7eb` 边 + 10px 圆角 |
-| 标题字体 | Black Ops One（军事风） | 系统字体 |
-| 正文字体 | Roboto Condensed | 系统字体 |
-| 主按钮 | 品牌橙 | 蓝 `#2563eb` |
+| 加载中 | `loading && 没有数据` | 「加载中…」（不要闪「暂无数据」） |
+| 真空 | 请求成功且 0 条 | 「暂无数据」+ 一句为什么 |
+| 错误 | 请求失败 | 错误信息 + 重试 |
 
----
+三者混成一个「暂无数据」时，用户分不清「没数据」和「加载失败」。
 
-## 3. 设计决策与教训
+### 2.2 分页与懒加载
 
-### 3.1 刻意保留的「不统一」
+- 列表类接口默认 `limit`：榜单 200、按场 100、证据 200
+- 击杀明细**永远懒加载**（展开时才请求）
 
-| 项 | 为什么不统一 |
+### 2.3 日期状态
+
+两页各一份 `calendar` store 实例。曾经共用一份，结果「在狙击分析选了近 7 天，
+回死亡笔记也被改了」—— 两页的时间语义不同（按天翻记录 vs 按区间看趋势）。
+
+### 2.4 视觉
+
+| | 规则 |
 |---|---|
-| 客户端三个主标签的 `clip-path` 斜切 | 品牌特征，换胶囊就没了 |
-| 日历区间按钮的四态（idle/picking/awaiting/done） | 业务状态，`active` 只能表达两态 |
-| `DayCard` 用品牌橙分组，而 `AppPanel` 用灰系 | 日卡是「分组容器」，要和里面的比赛卡区分层级 |
-| `days` / `channels` / `badges` / `ids` 字段名 | 语义不同，改成 `items` 会丢信息 |
+| 主题 | 深色底 + 橙色（`client-uni/src/uni.scss` 的 `$brand` 等变量） |
+| 单位 | `rpx`（750 设计稿）。web 端的 `px` 不要直接搬 |
+| 档位色 | 可疑=红 / 中度=黄 / 轻度=蓝 / 正常=灰，**色条 + 标签 + 分数同一个颜色** |
+| 层级 | 日=橙色粗条 / 场=蓝色细条 / 嫌疑人=档位色条（三级靠左边条区分） |
 
-### 3.2 四次「按位置切割文件」的教训
+颜色只写在 `uni.scss` 变量里；组件里用 `$alarm` / `$watch` / `$prelim`，
+不要在模板里写 `#ff5c5c`。
 
-改 CSS / 模板时用 `s.index(':root {')` 或 `rindex('  /**')` 定位再拼接，
-切点之外的内容会被静默丢掉：
+### 2.5 文案
 
-| # | 场景 | 丢掉了什么 |
-|---|---|---|
-| 1 | 颜色收敛到 token | `--c-bg-page: var(--c-bg-page)` 自引用，整站背景变白 |
-| 2 | 日志页模板 | 切到嵌套的 `<template v-else>`，模板结构错乱 |
-| 3 | 颜色收敛 | 文件第一行的字体 `@import` 被截掉，全站字体回退 |
-| 4 | 删 `analyzeRange` | 误删了它前面的 `rangeCache` 声明和后面的 `rangeLevelCounts` |
+内部术语要翻译成玩家语言（`client-core/src/utils/sniping.ts`）：
 
-**共同点**：用索引位置切割，但没确认切掉的边界之外还有什么。
-**改法**：先 `read_file` 看清切点前后，或者用「只替换目标片段」而不是「重建整个文件」。
+| 内部 | 展示 |
+|---|---|
+| `llr` = 155.5 nats | 可疑度 **100 / 极高** |
+| `top1Count` | 100 米内最关注你 · 32 场 |
+| `jointCount` | 贴身并打中你 · 20 场 |
+| `dropHits` | 与你同落点 · 96 场 |
 
-### 3.3 别凭记忆下结论
-
-几次误判都是「没验证就断言」：
-
-- 说「`.btn` / `.dp-chip` 还有 5-6 处待替换」——实际早就是 0 处
-- 说「名册表格行高不一致」——实际 8 行全是 41px（截图缩放造成的错觉）
-- 说「cron 的 `*` 显示成方块」——实际文本正常（同样是缩放）
-- 验证 `in-range` 颜色时读到蓝色，以为样式没生效——实际是 `transition` 还没走完
-
-**改法**：断言前先 `grep` 或用 `getComputedStyle` 实测；对视觉判断，
-用 `deviceScaleFactor` 放大截图或直接读计算样式，别靠缩放图下结论。
-
-### 3.4 测试脚本自身的坑
-
-```bash
-node -e "..." "$(cat .admin-token)"
-# argv = ['/path/node', '<token>']   ← 没有脚本名，arg 在 argv[1] 不是 argv[2]
-```
-
-这个错误让好几次「页面空白」的排查方向跑偏。另外 Puppeteer 注入
-localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token。
+文案改了要改 utils，不要在页面里各写一套。
 
 ---
 
-## 4. 页面清单速查
+## 3. 沿用的设计决策
 
-| 页面 | 文件 | 行数 | 主要接口 |
-|---|---|---:|---|
-| 站点外壳 | `client/ClientLayout.vue` | 172 | — |
-| 死亡笔记 | `client/DeathNoteView.vue` | 246 | matches / available-dates / flagged-ids |
-| 狙击分析 | `client/SnipingView.vue` | 921 | status / board / matches / daily-ratio |
-| 嫌疑人详情 | `client/SnipingSuspectView.vue` | 693 | suspect / evidence |
-| 交手记录 | `client/VictimQueryView.vue` | 292 | victim / killed-by / opponents |
-| 管理端外壳 | `admin/AdminLayout.vue` | 330 | — |
-| 概览 | `admin/OverviewView.vue` | 371 | overview / tasks |
-| 玩家管理 | `admin/DeathNoteManageView.vue` | 456 | death-note/list |
-| 玩家详情 | `admin/PlayerDetailView.vue` | 790 | player/matches / reparse |
-| 数据同步 | `admin/DataSyncView.vue` | 635 | local-matches / sync / rebuild |
-| 名册 | `admin/RosterView.vue` | 346 | nicknames / nickname-history |
-| 定时任务 | `admin/ScheduledTaskView.vue` | 666 | scheduled/* |
-| 任务列表 | `admin/TaskListView.vue` | 555 | tasks/list |
-| API 监控 | `admin/ApiMonitorView.vue` | 406 | api/keys / stats / requests |
-| 日志查看 | `admin/LogViewerView.vue` | 329 | logs/channels / read |
+1. **KPI 跟查询范围**，不用全量累计（数字要和下面的列表同口径）。
+2. **首屏只查最新一天**，不做「一次拉 30 天」。
+3. **明细懒加载**：区间查询只回摘要。
+4. **日历背景深浅表示强度**：死亡笔记用「当天几局」，狙击页用「当天被狙击占比」
+   （同一套配色，含义不同，`heatBy` 参数控制）。
+5. **档位/分数/色条三者一致**：`scoreBand` 的阈值与 `scoreTone` 严格对应，
+   否则会出现「分数是红、标签是蓝」。
+6. **没有昵称输入的老 web 设计不复用**：小程序必须能从零开始输入（没有 URL 可拼）。

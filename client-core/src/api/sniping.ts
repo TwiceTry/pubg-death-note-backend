@@ -1,4 +1,5 @@
 import { getApi } from '../runtime';
+import { levelLabel, levelTone } from '../utils/sniping';
 
 /**
  * 狙击分析插件接口。
@@ -54,6 +55,8 @@ export interface SnipingSuspect {
   rangeDeaths?: number;
   rangeDamage?: number;
   rangeLast?: string | null;
+  /** 只用「本段」证据算的 LLR —— 榜单按「本段证据度」排序时用这个 */
+  rangeLlr?: number;
 }
 
 export interface SnipingMatchSummary {
@@ -225,14 +228,12 @@ export function calibBand(llr: number): string {
   return '<1%';
 }
 
-/** 档位 → 展示文案与色 token（web 端写作 `level-alarm` 等类名） */
-export const LEVEL_META: Record<string, { label: string; tone: string }> = {
-  alarm: { label: '重点监控', tone: 'alarm' },
-  watch: { label: '关注', tone: 'watch' },
-  prelim: { label: '落点预警', tone: 'prelim' },
-  normal: { label: '正常', tone: 'normal' },
-};
-
+/**
+ * 档位 → 展示文案与色带名。
+ *
+ * 文案统一由 `utils/sniping.ts` 的 levelLabel 提供（高度/中度/轻度可疑），
+ * 页面只把 `tone` 映射成色带 —— 不要在这里另起一套说法。
+ */
 export function levelMeta(level: string) {
-  return LEVEL_META[level] || { label: level || '未知', tone: 'normal' };
+  return { label: levelLabel(level), tone: levelTone(level) };
 }

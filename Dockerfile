@@ -16,6 +16,24 @@ COPY frontend/ ./
 RUN npm run build
 
 # ============================================================
+# 1b) 客户端构建（uni-app → H5）
+#
+# 客户端是 uni-app 一套代码（H5 + 小程序），H5 产物落到 public/m。
+# 它需要 client-core（平台无关层）—— 通过 vite alias 引用，不进 node_modules。
+# 产物路径由 package.json 的 `build:h5:server` 指定（UNI_OUTPUT_DIR=../public/m）。
+# ============================================================
+FROM node:24-slim AS client
+
+WORKDIR /app/client-uni
+
+COPY client-uni/package.json client-uni/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY client-core /app/client-core
+COPY client-uni ./
+RUN npm run build:h5:server
+
+# ============================================================
 # 2) 后端构建
 #
 # 这里必须装 devDependencies —— 编译要用 tsc / nest cli / prisma。
@@ -73,6 +91,8 @@ COPY --from=builder  /app/prisma           ./prisma
 # （schema 里已经没有 url 了），缺了它 CMD 里的 migrate deploy 会直接失败。
 COPY --from=builder  /app/prisma.config.ts ./prisma.config.ts
 COPY --from=frontend /app/public           ./public
+# 客户端 H5 挂在 /m/（管理端是 / 的那份 index.html）
+COPY --from=client   /app/public/m         ./public/m
 
 ENV TZ=Asia/Shanghai
 ENV NODE_ENV=production

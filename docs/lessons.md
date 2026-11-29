@@ -641,3 +641,24 @@ resolve: {
 **延伸**：只在"请求没到达服务"时切换（超时 / 断网 / 5xx）。
 业务错误（404 / 409 / 400）说明服务端已经答复了，换通路拿到的是同一句话，
 重试只是把延迟翻倍 —— 这条边界不划清，降级就会变成"所有错误都慢一倍"。
+
+### 8.3 同一站点挂两个 SPA 时，别让静态中间件的「目录索引」替你选
+
+把「管理端挂在 `/`、客户端挂在 `/m/`」之后，首页 `/` 打开的是**管理端** ——
+因为 `useStaticAssets(publicPath)` 默认会为目录请求自动回 `index.html`，
+它比路由处理器更早介入，`GET /` 的 302 永远走不到。
+
+**正确做法**：静态中间件关掉目录索引（`{ index: false }`），
+每个 SPA 的入口由**显式路由**决定：
+
+```ts
+app.useStaticAssets(publicPath, { index: false });   // 只服务 /assets/*
+httpAdapter.get('/',      (q, r) => r.redirect(302, '/m/'));   // 首页 = 客户端
+httpAdapter.get('/admin/*', (q, r) => r.sendFile(publicPath + '/index.html'));      // 管理端
+httpAdapter.get('/m/*',     (q, r) => r.sendFile(publicPath + '/m/index.html'));    // 客户端
+```
+
+**顺带一个坑**：Express 默认**非严格路由**，`'/m'` 同时匹配 `/m` 和 `/m/`。
+我一开始写了一条 `GET /m → 301 /m/`，结果 `/m/` 也被它接住，浏览器直接
+`ERR_TOO_MANY_REDIRECTS`。要么开 `strict routing`，要么干脆别写这条重定向
+（直接对 `/m` 返回 index.html，静态资源路径是绝对的，不带尾斜杠也能跑）。

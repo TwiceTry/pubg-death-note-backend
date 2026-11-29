@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { fetchGameDataI18n } from '@/api/death-note'
+import { fetchGameDataI18n } from '@/api/game-data'
 
 export const useI18nStore = defineStore('i18n', () => {
   const maps = ref<Record<string, string>>({})

@@ -50,18 +50,16 @@ cp .env.example .env
 # 3. 初始化数据库
 npx prisma migrate deploy
 
-# 4. 安装前端依赖并构建
-cd frontend
-npm install
-npm run build
-cd ..
+# 4. 构建管理端（→ public/）与客户端 H5（→ public/m/）
+npm run build:web
+npm run build:client:h5
 
 # 5. 启动服务
 npm run start:dev
 ```
 
 启动后访问：
-- 客户端（web）: `http://localhost:3000/n/玩家昵称`
+- 客户端: `http://localhost:3000/m/`（老链接 `/n/玩家昵称` 会自动跳到 `/m/#/?n=玩家昵称`）
 - 管理后台: `http://localhost:3000/admin/`
 
 ### 客户端多端（H5 / 抖音小程序 / 微信小程序）
@@ -74,10 +72,12 @@ npm install
 cp .env.example .env.local     # 填 VITE_API_BASE（小程序必填）/ VITE_TRANSPORT
 
 npm run dev:h5                 # 浏览器 http://localhost:5180/m/
-npm run build:h5               # → dist/build/h5
+npm run build:h5:server        # → ../public/m（后端直接托管，同域免跨域）
 npm run build:mp-toutiao       # → dist/build/mp-toutiao（抖音开发者工具导入）
 npm run build:mp-weixin        # → dist/build/mp-weixin
 ```
+
+客户端是唯一实现（web 老实现已并入 uni-app），管理端是独立的 `frontend/`。
 
 - 业务代码在 `client-core/`（平台无关），壳在 `client-uni/`
 - 请求统一走中间层，可在「直连后端 / 云函数 `api-proxy`」之间自动切换
@@ -121,10 +121,10 @@ docker compose logs -f
 │   └── task/                       # 任务状态管理
 │       ├── task.service.ts         # 任务 CRUD 与执行
 │       └── task.decorator.ts       # @ExecutableTask 装饰器
-├── frontend/                       # 前端项目（Vue 3 + TypeScript + Vite），详见 frontend/README.md
+├── frontend/                       # 管理端（Vue 3 + TypeScript + Vite），详见 frontend/README.md
 ├── client-core/                    # 客户端平台无关层（请求中间层 / 接口 / store），详见 docs/client/miniapp.md
-├── client-uni/                     # 客户端多端壳（uni-app：H5 / 抖音 / 微信小程序）
-├── public/                         # 前端构建产物（frontend/build 输出）
+├── client-uni/                     # 客户端（uni-app：H5 / 抖音 / 微信小程序）
+├── public/                         # 构建产物：/ = 管理端，/m/ = 客户端 H5
 ├── prisma/
 │   ├── schema.prisma               # 数据库模型
 │   └── migrations/                 # 数据库迁移

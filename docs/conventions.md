@@ -44,7 +44,12 @@ x-admin-token: <ADMIN_API_TOKEN>
 X-Timezone: Asia/Shanghai
 ```
 
-由 `frontend/src/api/http.ts` 的 `apiFetch()` 统一注入，不需要各调用点处理。
+由两端各自的请求封装统一注入，调用点不处理：
+
+| 端 | 注入点 |
+|---|---|
+| 客户端（H5 / 小程序） | `client-core/src/client.ts` 的 `ApiClient`（`getTimezone()` 来自平台实现） |
+| 管理端 | `frontend/src/api/http.ts` 的 `apiFetch()` |
 
 **后端回写实际生效的时区**：
 
@@ -146,13 +151,15 @@ X-Timezone-Used: Asia/Shanghai | server-default
 
 ## 7. 前端调用约定
 
-### 7.1 统一走 `apiFetch`
+### 7.1 统一走请求封装（管理端 `apiFetch`）
 
 ```ts
 import { apiFetch } from '@/api/http'
 
 const res = await apiFetch('/death-note/...')   // 自动带 X-Timezone
 ```
+
+> 客户端不用 `apiFetch`：那边走 `client-core` 的 `ApiClient`（见 §7.4）。
 
 `api.ts` 里的函数负责拼 `API_BASE` 和鉴权头，**内部必须调 `baseFetch`**
 （即 `http.ts` 导出的那个），不能再调自己 —— 会无限递归。
@@ -177,9 +184,9 @@ const res = await apiFetch('/death-note/...')   // 自动带 X-Timezone
 
 三者不能混成一个「暂无数据」——用户分不清「没数据」和「加载失败」。
 
-### 7.4 新客户端（小程序 / H5）必须走中间层
+### 7.4 客户端（小程序 / H5）必须走中间层
 
-`client-uni/`（uni-app）里的**所有**请求都必须经过
+客户端页面已经全部搬到 `client-uni/`（uni-app），**所有**请求都必须经过
 `client-core` 的 `ApiClient`，**禁止**直接 `fetch` / `uni.request` / `tt.request`：
 
 ```ts
@@ -194,11 +201,11 @@ await fetch('.../api/v1/...')               // ❌ 绕过中间层 = 没有时�
 
 两端各自一套设计系统，**不共用组件、不共用令牌**：
 
-| | 客户端 | 管理端 |
+| | 客户端（`client-uni/`） | 管理端（`frontend/`） |
 |---|---|---|
-| 视觉 | 深色 + 橙色（`assets/client.css` 的 `--c-*`） | Sentry 浅色面（`styles/admin-tokens.css`） |
-| 组件 | `components/ui/App*.vue` | `components/admin/ui/Ad*.vue` |
-| 作用域 | `body[data-area='client']` | `.admin` |
+| 视觉 | 深色 + 橙色（`src/uni.scss` 的 `$brand` 等 SCSS 变量） | Sentry 浅色面（`styles/admin-tokens.css`） |
+| 组件 | `src/components/Mp*.vue`（`<view>` + `rpx`） | `components/admin/ui/Ad*.vue` |
+| 作用域 | 页面级 scoped | `.admin` + `body[data-area='admin']` |
 
 管理端的规则（细节见 `admin/frontend.md §0`）：
 

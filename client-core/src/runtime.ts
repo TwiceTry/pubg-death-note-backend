@@ -139,7 +139,8 @@ export function installClientRuntime(opts: ClientRuntimeOptions): ClientRuntime 
       log: opts.log,
     }),
     shareUrl(nickname: string) {
-      return `${opts.platform.baseUrl.replace(/\/+$/, '')}/n/${encodeURIComponent(nickname)}`;
+      // H5 客户端是 hash 路由，深链形如 /m/#/?n=<昵称>
+      return `${opts.platform.baseUrl.replace(/\/+$/, '')}/m/#/?n=${encodeURIComponent(nickname)}`;
     },
   };
 

@@ -38,7 +38,9 @@ export * from './api/plugins';
 
 export * from './stores/i18n';
 export * from './stores/death-note';
+export * from './stores/calendar';
 export * from './stores/session';
 
 export * from './utils/format';
 export * from './utils/mode';
+export * from './utils/sniping';

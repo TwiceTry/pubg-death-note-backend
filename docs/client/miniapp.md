@@ -15,7 +15,7 @@
 | 用什么框架 | uni-app（Vue 3 + Vite），一堆壳 |
 | 业务代码放哪 | 仓库根 `client-core/`（**平台无关**） |
 | 壳放哪 | `client-uni/`（只放平台实现 + 页面 + manifest） |
-| 老的 web 客户端怎么办 | 保留在 `frontend/`，管理端继续用；客户端 web 逐步由新构建接管 |
+| 老的 web 客户端怎么办 | **已删除**：客户端只有这一份实现（git 历史里能翻回去） |
 | 小程序连不上后端怎么办 | 请求中间层自动切云函数 `api-proxy` |
 | 加微信小程序要写多少 | 一个 `manifest.json` 配置 + 一次 `build:mp-weixin`；业务代码零改动 |
 
@@ -180,18 +180,18 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 
 | | web 客户端 | 小程序客户端 |
 |---|---|---|
-| 当前玩家 | 路由参数 `/n/:nickname` | 本地存储 `pdn.nickname`（没有可分享 URL） |
-| 分享 | 复制链接 | 复制链接（web 链接），微信侧可后续换成卡片转发 |
+| 当前玩家 | 深链 `?n=昵称`，其次本地存储 `pdn.nickname` | 本地存储 `pdn.nickname`（没有可分享 URL） |
+| 分享 | 复制链接 | 复制链接（H5 深链 `/m/#/?n=昵称`），微信侧可后续换成卡片转发 |
 | 导航 | `vue-router` | `pages.json` + `uni.navigateTo` / tabBar |
 | 日期选择 | 月历网格（可跨月） | 横向日期条 + 「近 7/30 天」快捷 |
 | 击杀明细 | 展开时懒加载 | 同（小程序的明细接口调用量更敏感） |
 
-| 小程序页面 | 对应 web 视图 |
+| 页面 | 干什么 |
 |---|---|
-| `pages/index/index` | `DeathNoteView`（死亡笔记） |
-| `pages/victim/victim` | `VictimQueryView`（交手记录） |
-| `pages/sniping/sniping` | `SnipingView`（榜单 / 按场两种视图） |
-| `pages/sniping/suspect` | `SnipingSuspectView`（嫌疑人证据） |
+| `pages/index/index` | 死亡笔记：KPI + 快捷区间 + 月历 + 按天分组的对局（明细懒加载） |
+| `pages/victim/victim` | 交手记录：双向击杀对比 + 昵称/曾用名联想 |
+| `pages/sniping/sniping` | 狙击分析：可疑度榜单（档位筛选 / 累计或本段排序）+ 按场逐局展开 |
+| `pages/sniping/suspect` | 嫌疑人详情：三个迹象 + 击杀往来 + 逐场证据（可跳回该场分析） |
 
 ---
 
@@ -212,8 +212,17 @@ npm run build:mp-weixin             # dist/build/mp-weixin
 仓库根还有快捷脚本：`npm run build:client:h5` / `:douyin` / `:weixin`。
 
 - **H5**：`manifest.json → h5.router.base = /m/`（hash 路由）。
-  部署到反代上把 `/m/` 指向 `dist/build/h5` 即可；要和老客户端同域共存时
-  老客户端继续吃 `/n/*`，新 H5 吃 `/m/*`。
+  打 `npm run build:h5:server`（`UNI_OUTPUT_DIR=../public/m`）直接进后端的
+  静态目录，和 `/api/v1` 同域 —— 浏览器端不需要任何跨域配置：
+
+  | 路径 | 谁处理 |
+  |---|---|
+  | `/m/` | `public/m/index.html`（H5 客户端） |
+  | `/admin/*` | `public/index.html`（管理端 SPA） |
+  | `/n/:nickname` | **302** → `/m/#/?n=昵称`（老分享链接不失效） |
+  | `/` | 302 → `/m/` |
+
+  深链 `?n=` 由首页 `onLoad` 消费：读到就直接查这个人，读不到就用本地存储。
 - **抖音**：开发者工具导入 `dist/build/mp-toutiao`，`manifest.json` 里填 `mp-toutiao.appid`。
   开发期可在工具里勾掉「域名校验」，线上必须配 request 合法域名或走云函数。
 - **微信**：填 `mp-weixin.appid`，`VITE_CLOUD_ENV` 填云开发环境 id。
@@ -275,15 +284,16 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 
 ---
 
-## 9. 与老 web 客户端的关系
+## 9. 只有一个客户端实现
 
-| | `frontend/`（老） | `client-uni/`（新） |
-|---|---|---|
-| 管理端 `/admin` | ✅ 唯一实现 | ❌ 不做（云函数也不透出 admin 接口） |
-| 客户端 `/n/*` | ✅ 仍在线上 | ✅ 新实现，编译成 H5 |
-| 技术栈 | Vue 3 + Vite SPA | uni-app（Vue 3） |
-| 接口层 | `src/api/*` + `apiFetch` | `client-core/src/api/*` + 中间层 |
+以前客户端有两份：`frontend/` 里的 Vue SPA（web）和这里的 uni-app。
+**已经合并成一份** —— uni-app 能编译 H5，再留一份 web 实现就是纯重复：
+每次接口或页面口径改动都要改两遍，而且两边一定会漂。
 
-切换路径（后续）：把反代上 `/n/*` 指向 `dist/build/h5`，观察一段时间后
-删除 `frontend/src/views/client/*` 与 `plugins/*` 的视图层（`frontend` 只留管理端）。
-**在此之前，两端接口契约必须同步改**：`docs/client/api.md` 是唯一准绳。
+| | 现在 |
+|---|---|
+| 客户端（H5 + 小程序） | `client-core/` + `client-uni/` |
+| 管理端 `/admin` | `frontend/`（只留管理端，不再有客户端路由） |
+| 老链接 `/n/:nickname` | 后端 302 到 `/m/#/?n=` |
+
+客户端页面（删掉的那批）在 git 历史里：`git log --diff-filter=D -- frontend/src/views/client`。

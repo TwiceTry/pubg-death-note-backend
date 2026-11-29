@@ -4,6 +4,8 @@ node_modules
 dist
 public
 frontend/dist
+client-uni/dist
+client-core/dist
 
 # 运行期数据：绝不能进构建上下文
 # game-data 单目录就有 7.5G，漏掉它会让 COPY . . 把整个构建层撑爆

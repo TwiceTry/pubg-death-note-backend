@@ -81,7 +81,10 @@ async function bootstrap() {
 
   const publicPath = join(__dirname, '..', 'public');
 
-  app.useStaticAssets(publicPath);
+  // `index: false`：不要用目录索引自动回 index.html。
+  // 现在有两个 SPA（管理端 `/`、客户端 `/m/`），由下面的路由处理器决定
+  // 哪个路径返回哪一份 index.html —— 否则 `/` 会静默落到管理端。
+  app.useStaticAssets(publicPath, { index: false });
   app.setGlobalPrefix('api/v1');
 
   // 解析前端的 X-Timezone，放进 AsyncLocalStorage。
@@ -128,15 +131,44 @@ async function bootstrap() {
   });
 
   const httpAdapter = app.getHttpAdapter();
-  // SPA 回退：客户端的子路由（如 /n/:nickname/victim、/n/:nickname/sniping）也必须能直接打开，
-  // 否则刷新或分享深链会 404。这里统一用通配匹配。
+  // SPA 回退：管理端的子路由必须能直接打开，否则刷新会 404
   const sendIndex = (_req: any, res: any) =>
     res.sendFile(join(publicPath, 'index.html'));
-  httpAdapter.get('/n/:nickname', sendIndex);
-  httpAdapter.get('/n/:nickname/*splat', sendIndex);
-  // 管理后台同样要能直接打开/刷新，之前漏了这两条，导致 /admin/* 全部 404
   httpAdapter.get('/admin', sendIndex);
   httpAdapter.get('/admin/*splat', sendIndex);
+
+  // ── 客户端（uni-app H5，挂在 /m/）──
+  //
+  // 客户端页面已从 `frontend/` 搬到 `client-uni/`：一套代码编译成
+  // H5 + 抖音/微信小程序（`docs/client/miniapp.md`）。H5 产物放在
+  // `public/m/`（`npm run build:client:h5`），这样和 /api/v1 同域、免跨域。
+  //
+  // 老的分享链接是 `/n/:nickname`，已经发出去了不能失效 —— 收到就 302
+  // 到 H5 的深链 `#/?n=<昵称>`，页面加载后自动查这个人。
+  // `/victim`、`/sniping/*` 这类老入口同理，统一回客户端首页。
+  const CLIENT_HOME = '/m/';
+  const toClientDeepLink = (req: any, res: any) => {
+    const nickname = req?.params?.nickname;
+    const target = nickname
+      ? `${CLIENT_HOME}#/?n=${encodeURIComponent(nickname)}`
+      : CLIENT_HOME;
+    res.redirect(302, target);
+  };
+  httpAdapter.get('/', (_req: any, res: any) => res.redirect(302, CLIENT_HOME));
+  httpAdapter.get('/n', toClientDeepLink);
+  httpAdapter.get('/n/:nickname', toClientDeepLink);
+  httpAdapter.get('/n/:nickname/*splat', toClientDeepLink);
+  httpAdapter.get('/victim', (_req: any, res: any) => res.redirect(302, CLIENT_HOME));
+  httpAdapter.get('/sniping/:nickname', toClientDeepLink);
+  httpAdapter.get('/sniping/:nickname/*splat', toClientDeepLink);
+  // H5 是 hash 路由，所有页面都从这一张 index.html 进。
+  //
+  // 注意：Express 默认非严格路由，`'/m'` 这一条同时匹配 `/m` 和 `/m/` ——
+  // 所以这里**不能**写条 301 把 `/m` 重定向到 `/m/`，会变成自我重定向死循环
+  // （踩过一次：/m/ 301 → /m/，浏览器直接报 ERR_TOO_MANY_REDIRECTS）。
+  const clientIndex = join(publicPath, 'm', 'index.html');
+  httpAdapter.get('/m', (_req: any, res: any) => res.sendFile(clientIndex));
+  httpAdapter.get('/m/*splat', (_req: any, res: any) => res.sendFile(clientIndex));
 
   logger.log(
     `Starting server on port ${process.env.PORT ?? 3000}`,
