@@ -2,13 +2,12 @@
 import { onLaunch, onError } from '@dcloudio/uni-app';
 
 /**
- * 应用根组件。
+ * 应用根组件（uni-app 里它不渲染任何内容，`<style>` 才是全局样式表的落点）。
  *
- * uni-app 里 `App.vue` **不渲染**任何内容（没有模板），
- * 它的 `<style>` 才是全局样式表的落点；页面内容全在 `pages/*`。
+ * 下面的规则是 `frontend/src/assets/client.css` 全局部分的**逐条翻译**：
+ * `body[data-area='client']` → `page`，单位保持 px。
  */
 onLaunch(() => {
-  // 启动日志：出问题时先确认「现在跑在哪个端、走哪条通路」
   // eslint-disable-next-line no-console
   console.log('[app] launch');
 });
@@ -20,160 +19,152 @@ onError((err) => {
 </script>
 
 <style lang="scss">
-/* ============ 全局基线 ============ */
+/* ==================== 全局基线（对应 client.css 的 body[data-area='client']） ==================== */
 page {
-  background: $bg-page;
-  color: $text-1;
-  font-size: $fs-body;
-  line-height: 1.5;
-  /* 与 web 端一致的深色底 + 顶部橙色光晕（小程序不支持 radial-gradient 时自然退化为纯色） */
-  background-image: linear-gradient(180deg, $bg-page 0%, #1a1a1a 100%);
-}
-
-/* 通用容器：页面左右留白 + 底部留给 tabBar */
-.page-wrap {
-  padding: $sp-3 $sp-3 $sp-5;
+  font-family: $font-body;
+  background: $c-bg-page;
+  background-image:
+    radial-gradient(ellipse at top, rgba(255, 165, 0, 0.08) 0%, transparent 60%),
+    linear-gradient(180deg, $c-bg-page 0%, #1a1a1a 100%);
+  /* 小程序里没有 background-attachment 概念，H5 由下一条保持固定 */
+  background-attachment: fixed, fixed;
+  background-size: 100% 100%, 100% 100%;
+  background-repeat: no-repeat, no-repeat;
   min-height: 100vh;
-  box-sizing: border-box;
+  color: $c-text-1;
+  /* 移动端 10px / 桌面 15px（老 CSS 的 @media 断点在下面补） */
+  padding: 10px;
 }
 
-/* 卡片 */
-.card {
-  @include card;
-  padding: $sp-3;
-  margin-bottom: $sp-3;
+/* 桌面宽度按老实现的 15px 内边距 + 900px 容器 */
+@media (min-width: 601px) {
+  page {
+    padding: 15px;
+  }
 }
 
-.card-title {
+.container {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+/* ==================== 站点标题 ==================== */
+/* 老实现是 h1：2.2em（桌面 30.8px）/ ≤600px 1.6em / ≤400px 1.4em。
+   小程序没有 h1，用 .site-title 承载；默认给移动端尺寸，桌面在媒体查询里放大。 */
+.site-title {
+  display: block;
+  text-align: center;
+  font-family: $font-brand;
+  color: $c-brand;
+  font-size: 22.4px;
+  margin-bottom: 20px;
+  text-shadow:
+    0 0 10px rgba(255, 165, 0, 0.5),
+    2px 2px 4px rgba(0, 0, 0, 0.8);
+  letter-spacing: 3px;
+}
+
+@media (max-width: 400px) {
+  .site-title {
+    font-size: 19.6px;
+  }
+}
+
+@media (min-width: 601px) {
+  .site-title {
+    font-size: 30.8px;
+    margin-bottom: 25px;
+  }
+}
+
+.subtitle {
+  text-align: center;
+  color: $c-text-2;
+  font-size: $fs-body;
+  margin-bottom: 20px;
+}
+
+.subtitle .nick {
+  color: $c-brand;
+  font-weight: 700;
+}
+
+/* ==================== 结果区域 ==================== */
+.result {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(0, 0, 0, 0.4);
+  border-radius: 4px;
+}
+
+.result-title {
   font-size: $fs-title;
   font-weight: 700;
-  color: $text-1;
-  margin-bottom: $sp-2;
+  margin-bottom: 12px;
+  color: $c-brand;
+  text-transform: uppercase;
+  letter-spacing: 1px;
 }
 
-/* 文本 */
-.muted {
-  color: $text-2;
-  font-size: $fs-caption;
-}
-
-.dim {
-  color: $text-3;
-  font-size: $fs-caption;
-}
-
-.brand {
-  color: $brand;
-}
-
-.kills {
-  color: $ok;
-}
-
-.deaths {
-  color: $negative;
-}
-
-/* 行布局 */
-.row {
-  display: flex;
-  align-items: center;
-}
-
-.row-between {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.gap-1 {
-  gap: $sp-1;
-}
-
-.gap-2 {
-  gap: $sp-2;
-}
-
-.wrap {
-  flex-wrap: wrap;
-}
-
-/* 小标签（档位 / 模式） */
-.chip {
-  display: inline-block;
-  padding: 2rpx 10rpx;
-  font-size: $fs-label;
-  border-radius: 6rpx;
-  border: 1rpx solid $line-3;
-  color: $text-2;
-}
-
-.chip-brand {
-  border-color: $brand-border;
-  color: $brand;
-  background: $brand-bg;
-}
-
-.chip-alarm {
-  border-color: rgba(255, 92, 92, 0.5);
-  color: $alarm;
-  background: $alarm-bg;
-}
-
-.chip-watch {
-  border-color: rgba(245, 185, 66, 0.5);
-  color: $watch;
-  background: $watch-bg;
-}
-
-.chip-prelim {
-  border-color: rgba(74, 168, 216, 0.5);
-  color: $prelim;
-  background: $prelim-bg;
-}
-
-/* 按钮 */
-.btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 68rpx;
-  padding: 0 $sp-3;
-  border-radius: $r-sm;
-  border: 1rpx solid $brand-border;
-  background: $brand-bg;
-  color: $brand;
+.empty-state {
+  text-align: center;
+  padding: 25px;
+  color: #666;
   font-size: $fs-body;
 }
 
-.btn-primary {
-  background: linear-gradient(135deg, $brand 0%, $brand-strong 100%);
-  color: #000;
-  font-weight: 700;
-  border: none;
-}
-
-.btn-ghost {
-  background: transparent;
-  border-color: $line-3;
-  color: $text-2;
-}
-
-/* 输入框 */
-.input {
-  flex: 1;
-  height: 68rpx;
-  padding: 0 $sp-2;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1rpx solid $line-3;
+/* ==================== 骨架屏 / 顶部进度条 ==================== */
+.sk {
+  background: linear-gradient(90deg, #191919 25%, #242424 37%, #191919 63%);
+  background-size: 400% 100%;
+  animation: sk-shimmer 1.4s ease infinite;
   border-radius: $r-sm;
-  color: $text-1;
-  font-size: $fs-body;
 }
 
-.divider {
-  height: 1rpx;
-  background: $line-1;
-  margin: $sp-2 0;
+.sk-line {
+  height: 12px;
+  margin-bottom: 8px;
+}
+
+.sk-line.w40 {
+  width: 40%;
+}
+.sk-line.w60 {
+  width: 60%;
+}
+.sk-line.w80 {
+  width: 80%;
+}
+
+@keyframes sk-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+
+.top-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 999;
+  background: linear-gradient(90deg, transparent, $c-link, transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: tp-slide 0.9s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes tp-slide {
+  0% {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
 }
 </style>

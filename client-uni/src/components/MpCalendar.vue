@@ -1,65 +1,68 @@
 <template>
-  <view class="cal" :class="`scope-${scope}`">
-    <!-- 头部：翻页 + 区间开关 + 标题（点标题切换 周/月） -->
-    <view class="cal-head">
-      <view class="nav" @click="cal.navigatePrevCycle()">{{ cal.expanded ? '«' : '‹‹' }}</view>
-      <view class="nav" @click="cal.navigatePrev()">‹</view>
-      <view class="range-btn" :class="rangeState" @click="cal.toggleRangeMode()">
-        {{ rangeState === 'done' ? '✕' : rangeState === 'idle' ? '区间' : rangeState === 'picking' ? '起点' : '终点' }}
-      </view>
-      <view class="cal-title" @click="cal.toggleExpand()">
-        {{ title }}
-        <text class="expand-hint">{{ cal.expanded ? '收起' : '整月' }}</text>
-      </view>
-      <view class="nav" @click="cal.navigateNext()">›</view>
-      <view class="nav" @click="cal.navigateNextCycle()">{{ cal.expanded ? '»' : '››' }}</view>
-    </view>
+  <view class="calendar-section" :class="`scope-${scope}`">
+    <view class="calendar-header">
+      <view class="cal-nav" @click="cal.navigatePrevCycle()">«</view>
+      <view class="cal-nav" @click="cal.navigatePrev()">‹</view>
 
-    <!-- 星期 -->
-    <view class="cal-week">
-      <view v-for="w in WEEKDAYS" :key="w" class="cal-wd">{{ w }}</view>
+      <view
+        class="calendar-range-btn"
+        :class="{
+          idle: !cal.isRangeMode && !rangeDone,
+          picking: cal.isRangeMode && !cal.selectedRange.start,
+          awaiting: cal.isRangeMode && !!cal.selectedRange.start && !rangeDone,
+          done: rangeDone,
+        }"
+        @click="cal.toggleRangeMode()"
+      >
+        <text v-if="rangeDone">✕</text>
+        <text v-else-if="cal.isRangeMode">◉</text>
+        <!-- 日历图标用 CSS 画：小程序里不能内联 svg，data-uri svg 也不稳 -->
+        <view v-else class="cal-icon">
+          <view class="cal-icon-bar"></view>
+        </view>
+      </view>
+
+      <text class="calendar-title" @click="cal.toggleExpand()">
+        {{ calendarTitle }}
+        <text class="calendar-expand-hint">{{ cal.expanded ? '点击收起' : '点击展开整月' }}</text>
+      </text>
+
+      <view class="cal-nav" @click="cal.navigateNext()">›</view>
+      <view class="cal-nav" @click="cal.navigateNextCycle()">»</view>
     </view>
 
     <!-- 周视图 -->
-    <view v-if="!cal.expanded" class="cal-grid">
+    <view v-if="!cal.expanded" class="calendar-grid">
+      <view v-for="d in weekdays" :key="'w' + d" class="calendar-weekday">{{ d }}</view>
       <view
-        v-for="d in weekDays"
-        :key="d.date"
-        class="cal-day"
-        :class="cellClass(d.date, d.isToday)"
-        @click="onDayClick(d.date)"
+        v-for="day in weekDays"
+        :key="day.dateStr"
+        class="calendar-day"
+        :class="dayClass(day.dateStr, day.isToday)"
+        @click="onDayClick(day.dateStr)"
       >
-        <text>{{ d.num }}</text>
-        <text v-if="hasData(d.date)" class="dot-data"></text>
-        <text v-if="winDates.includes(d.date)" class="dot-win"></text>
+        {{ day.dayNum }}
       </view>
     </view>
 
     <!-- 月视图 -->
-    <view v-else class="cal-grid">
-      <view v-for="i in offset" :key="'p' + i" class="cal-day other">{{ prevTail - offset + i }}</view>
-      <view
-        v-for="d in monthDays"
-        :key="d.date"
-        class="cal-day"
-        :class="cellClass(d.date, d.isToday)"
-        @click="onDayClick(d.date)"
-      >
-        <text>{{ d.num }}</text>
-        <text v-if="hasData(d.date)" class="dot-data"></text>
-        <text v-if="winDates.includes(d.date)" class="dot-win"></text>
+    <view v-else class="calendar-grid">
+      <view v-for="d in weekdays" :key="'wm' + d" class="calendar-weekday">{{ d }}</view>
+      <view v-for="i in firstDayOffset" :key="'prev-' + i" class="calendar-day other-month">
+        {{ prevMonthDays - firstDayOffset + i }}
       </view>
-      <view v-for="i in trailing" :key="'n' + i" class="cal-day other">{{ i }}</view>
-    </view>
-
-    <!-- 区间提示 -->
-    <view v-if="cal.isRangeMode" class="cal-tip">
-      {{
-        cal.selectedRange.start
-          ? '再选一天作为结束'
-          : '选择起始日期（点两次 = 一个区间）'
-      }}
-      <text class="tip-cancel" @click="cal.clearSelection()">取消</text>
+      <view
+        v-for="day in monthDays"
+        :key="day.dateStr"
+        class="calendar-day"
+        :class="dayClass(day.dateStr, day.isToday)"
+        @click="onDayClick(day.dateStr)"
+      >
+        {{ day.dayNum }}
+      </view>
+      <view v-for="i in trailingDays" :key="'next-' + i" class="calendar-day other-month">
+        {{ i }}
+      </view>
     </view>
   </view>
 </template>
@@ -69,97 +72,84 @@ import { computed } from 'vue';
 import { useCalendarStore, useSnipingCalendarStore } from '@core';
 
 /**
- * 月历 / 周历。
+ * 月历 / 周历 —— `frontend/src/views/client/DeathNoteCalendar.vue` 的移植。
  *
- * 和 web 端是同一个交互（周视图 ↔ 月视图、点两次选区间、背景深浅表强度），
- * 只是把 `<div>` 换成 `<view>`、px 换成 rpx。
+ * 与老实现保持一致的：7 格网格（max-width 560px）、42px 格高、
+ * 1px 白描边、局数/占比的 4 档背景色（蓝=打了几局，红=被盯得多狠）、
+ * 区间模式的四态按钮、点击标题在周/月之间切换。
  *
- * 两个页面各传一个 `scope`，拿到**互相独立**的日历状态 ——
- * 在狙击页选了 7 天，回死亡笔记不该跟着变。
+ * 与老实现不同的只有图标：老实现用内联 `<svg>`（小程序不支持），
+ * 这里箭头用 `«‹›»` 字符、日历图标用 CSS 画，尺寸与位置对齐。
  */
 const props = withDefaults(
   defineProps<{
     availableDates: string[];
     winDates: string[];
-    /** 日期 → 当天对局数（背景深浅用） */
-    dailyTotals?: Record<string, number>;
-    /** 日期 → 当天预警占比 0~1（彩点用） */
     dailyRatios?: Record<string, number>;
+    dailyTotals?: Record<string, number>;
     scope?: 'deathnote' | 'sniping';
-    /** 背景深浅按「局数」还是按「被狙击占比」 */
     heatBy?: 'count' | 'ratio';
   }>(),
-  { scope: 'deathnote', heatBy: 'count', dailyTotals: () => ({}), dailyRatios: () => ({}) },
+  { scope: 'deathnote', heatBy: 'count', dailyRatios: () => ({}), dailyTotals: () => ({}) },
 );
 
 const emit = defineEmits<{
-  (e: 'select-date', date: string): void;
+  (e: 'select-date', dateStr: string): void;
   (e: 'select-range', start: string, end: string): void;
 }>();
 
 const cal = props.scope === 'sniping' ? useSnipingCalendarStore() : useCalendarStore();
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
 
-function ymd(d: Date): string {
+function toDateStr(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-const title = computed(
+const rangeDone = computed(() => !!(cal.selectedRange.start && cal.selectedRange.end));
+
+const calendarTitle = computed(
   () => `${cal.currentDate.getFullYear()}年${cal.currentDate.getMonth() + 1}月`,
 );
 
-const todayStr = ymd(new Date());
-
 const weekDays = computed(() => {
-  const base = cal.currentDate;
-  const start = new Date(base);
-  start.setDate(base.getDate() - base.getDay());
+  const d = cal.currentDate;
+  const weekStart = new Date(d);
+  weekStart.setDate(d.getDate() - d.getDay());
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
   return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return { date: ymd(d), num: d.getDate(), isToday: ymd(d) === todayStr };
+    const day = new Date(weekStart);
+    day.setDate(weekStart.getDate() + i);
+    return { dateStr: toDateStr(day), dayNum: day.getDate(), isToday: day.getTime() === today.getTime() };
   });
 });
 
-const offset = computed(() => new Date(cal.currentDate.getFullYear(), cal.currentDate.getMonth(), 1).getDay());
-const prevTail = computed(() => new Date(cal.currentDate.getFullYear(), cal.currentDate.getMonth(), 0).getDate());
+const firstDayOffset = computed(
+  () => new Date(cal.currentDate.getFullYear(), cal.currentDate.getMonth(), 1).getDay(),
+);
+const prevMonthDays = computed(
+  () => new Date(cal.currentDate.getFullYear(), cal.currentDate.getMonth(), 0).getDate(),
+);
 const monthDays = computed(() => {
   const y = cal.currentDate.getFullYear();
   const m = cal.currentDate.getMonth();
   const total = new Date(y, m + 1, 0).getDate();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
   return Array.from({ length: total }, (_, i) => {
-    const d = new Date(y, m, i + 1);
-    return { date: ymd(d), num: i + 1, isToday: ymd(d) === todayStr };
+    const day = new Date(y, m, i + 1);
+    return { dateStr: toDateStr(day), dayNum: i + 1, isToday: day.getTime() === today.getTime() };
   });
 });
-const trailing = computed(() => {
-  const cells = offset.value + monthDays.value.length;
-  return (7 - (cells % 7)) % 7;
-});
+const trailingDays = computed(
+  () => (7 - ((firstDayOffset.value + monthDays.value.length) % 7)) % 7,
+);
 
-const rangeState = computed(() => {
-  if (cal.selectedRange.start && cal.selectedRange.end) return 'done';
-  if (cal.isRangeMode) return cal.selectedRange.start ? 'awaiting' : 'picking';
-  return 'idle';
-});
-
-function hasData(date: string) {
-  return props.availableDates.includes(date);
-}
-
-/** 背景档位：0 不上色，1~4 递增（阈值来自实测分布） */
-function bgLevel(date: string): number {
-  if (props.heatBy === 'ratio') {
-    const r = props.dailyRatios[date] ?? 0;
-    if (r <= 0) return 0;
-    if (r >= 0.6) return 4;
-    if (r >= 0.4) return 3;
-    if (r >= 0.2) return 2;
-    return 1;
-  }
-  const n = props.dailyTotals[date] ?? 0;
+/** 当天局数分档（阈值按实测分布：多数日子 13~18 场） */
+function loadLevel(dateStr: string): number {
+  const n = props.dailyTotals?.[dateStr] ?? 0;
   if (n <= 0) return 0;
   if (n >= 20) return 4;
   if (n >= 10) return 3;
@@ -167,215 +157,297 @@ function bgLevel(date: string): number {
   return 1;
 }
 
-function cellClass(date: string, isToday: boolean) {
-  const lv = bgLevel(date);
+/** 当天被狙击占比分档（0% 31 天、0-20% 36 天、20-40% 45 天 …） */
+function heat(dateStr: string): number {
+  const r = props.dailyRatios?.[dateStr] ?? 0;
+  if (r <= 0) return 0;
+  if (r >= 0.6) return 4;
+  if (r >= 0.4) return 3;
+  if (r >= 0.2) return 2;
+  return 1;
+}
+
+function bgLevel(dateStr: string): number {
+  return props.heatBy === 'ratio' ? heat(dateStr) : loadLevel(dateStr);
+}
+
+function dayClass(dateStr: string, isToday: boolean) {
+  const lv = bgLevel(dateStr);
+  const h = heat(dateStr);
   return {
     today: isToday,
-    selected: date === cal.selectedDate,
-    'in-range': cal.isDateInRange(date),
-    'range-start': cal.selectedRange.start === date,
-    'range-end': cal.selectedRange.end === date,
+    selected: dateStr === cal.selectedDate,
+    'in-range': cal.isDateInRange(dateStr),
+    'range-start': cal.selectedRange.start === dateStr,
+    'range-end': cal.selectedRange.end === dateStr,
+    'has-kills': props.availableDates.includes(dateStr),
     ['load-' + lv]: lv > 0,
+    'heat-1': props.heatBy === 'count' && h === 1,
+    'heat-2': props.heatBy === 'count' && h === 2,
+    'heat-3': props.heatBy === 'count' && h === 3,
+    'heat-4': props.heatBy === 'count' && h === 4,
   };
 }
 
-function onDayClick(date: string) {
-  // 区间模式：第一次点记起点，第二次点出区间
-  if (cal.isRangeMode && !cal.hasSelectedRange) {
-    if (!cal.selectedRange.start) {
-      cal.selectedRange = { start: date, end: null };
-      return;
-    }
-    const start = cal.selectedRange.start;
-    const [a, b] = start <= date ? [start, date] : [date, start];
-    cal.setRange(a, b);
-    emit('select-range', a, b);
+function onDayClick(dateStr: string) {
+  if (!cal.isRangeMode) {
+    emit('select-date', dateStr);
     return;
   }
-  cal.setDate(date);
-  emit('select-date', date);
+  // 第一次点击只记录起点，**不要** emit select-date ——
+  // 否则父组件的 setDate 会把 selectedRange 清空，区间永远组不成。
+  const { start, end } = cal.selectedRange;
+  if (!start || (start && end)) {
+    cal.selectedRange = { start: dateStr, end: null };
+    cal.selectedDate = dateStr;
+  } else {
+    const s = dateStr < start ? dateStr : start;
+    const e = dateStr < start ? start : dateStr;
+    cal.selectedRange = { start: s, end: e };
+    cal.hasSelectedRange = true;
+    emit('select-range', s, e);
+  }
 }
 </script>
 
 <style lang="scss" scoped>
-.cal {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1rpx solid $line-2;
-  border-radius: $r-md;
-  padding: $sp-2;
+.calendar-section {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid $c-brand-hover;
+  border-radius: 4px;
+  box-sizing: border-box;
 }
 
-.cal-head {
+/* 放进日期条面板里时压平一层（老实现用 :deep 改插槽内容，这里由父级传入的
+   class 直接生效，因为小程序没有 :deep 的等价物） */
+.calendar-header {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: $sp-1;
+  margin-bottom: 15px;
+  gap: 6px;
 }
 
-.nav {
-  width: 46rpx;
-  height: 46rpx;
-  line-height: 46rpx;
+.cal-nav {
+  width: 30px;
+  height: 30px;
+  line-height: 28px;
   text-align: center;
-  color: $text-2;
-  font-size: $fs-caption;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 6rpx;
+  color: $c-text-2;
+  border-radius: $r-sm;
+  font-size: 13px;
+  flex: none;
 }
 
-.range-btn {
-  min-width: 46rpx;
-  height: 46rpx;
-  line-height: 46rpx;
-  padding: 0 8rpx;
-  text-align: center;
-  font-size: $fs-label;
-  border-radius: 6rpx;
-  border: 1rpx solid $line-3;
-  color: $text-2;
-
-  &.picking,
-  &.awaiting {
-    color: $brand;
-    border-color: $brand-border;
-    background: $brand-bg;
-  }
-  &.done {
-    color: $negative;
-    border-color: rgba(255, 71, 87, 0.4);
-  }
-}
-
-.cal-title {
-  flex: 1;
-  text-align: center;
-  font-size: $fs-body;
-  color: $text-1;
-  font-weight: 700;
-}
-
-.expand-hint {
-  margin-left: 8rpx;
-  font-size: $fs-label;
-  color: $text-3;
-  font-weight: 400;
-}
-
-.cal-week {
-  display: flex;
-  margin-top: $sp-2;
-}
-
-.cal-wd {
-  flex: 1;
-  text-align: center;
-  font-size: $fs-label;
-  color: $text-3;
-}
-
-.cal-grid {
-  display: flex;
-  flex-wrap: wrap;
-  margin-top: 4rpx;
-}
-
-.cal-day {
-  position: relative;
-  width: 14.2857%;
-  height: 64rpx;
+.calendar-range-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  font-size: $fs-title;
+  border: 1px solid $c-line-2;
+  color: $c-text-3;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: $fs-caption;
-  color: $text-2;
-  border-radius: 8rpx;
-
-  &.other {
-    color: transparent;
-  }
-
-  &.today {
-    color: $brand;
-    font-weight: 700;
-  }
-
-  &.selected {
-    color: #000;
-    font-weight: 700;
-    background: linear-gradient(135deg, $brand 0%, $brand-strong 100%);
-  }
-
-  &.in-range {
-    background: $brand-bg;
-    color: $brand;
-  }
-
-  &.range-start,
-  &.range-end {
-    color: #000;
-    font-weight: 700;
-    background: $brand;
-  }
-
-  /* 背景深浅 = 当天打了几局（或当天被狙击的程度） */
-  &.load-1 {
-    background: rgba(106, 176, 255, 0.12);
-  }
-  &.load-2 {
-    background: rgba(106, 176, 255, 0.22);
-  }
-  &.load-3 {
-    background: rgba(106, 176, 255, 0.34);
-  }
-  &.load-4 {
-    background: rgba(106, 176, 255, 0.46);
-  }
+  flex: none;
 }
 
-/* 狙击页换红调：同一个维度，警示语义 */
-.scope-sniping {
-  .cal-day.load-1 {
-    background: rgba(255, 92, 92, 0.12);
-  }
-  .cal-day.load-2 {
-    background: rgba(255, 92, 92, 0.22);
-  }
-  .cal-day.load-3 {
-    background: rgba(255, 92, 92, 0.34);
-  }
-  .cal-day.load-4 {
-    background: rgba(255, 92, 92, 0.46);
-  }
+.calendar-range-btn.idle {
+  border-color: $c-line-2;
+  color: $c-text-2;
 }
 
-.dot-data {
+.calendar-range-btn.picking {
+  border-color: $c-watch;
+  color: $c-watch;
+  background: $c-watch-bg;
+}
+
+.calendar-range-btn.awaiting {
+  border-color: $c-link;
+  color: $c-link;
+  background: $c-link-bg;
+}
+
+.calendar-range-btn.done {
+  border-color: $c-ok;
+  color: $c-ok;
+  background: $c-ok-bg;
+}
+
+/* CSS 画的日历图标（14×14） */
+.cal-icon {
+  width: 14px;
+  height: 12px;
+  border: 1.9px solid currentColor;
+  border-radius: 2px;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.cal-icon-bar {
   position: absolute;
-  left: 8rpx;
-  top: 8rpx;
-  width: 6rpx;
-  height: 6rpx;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.5);
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1.9px;
+  background: currentColor;
 }
 
-.dot-win {
-  position: absolute;
-  right: 8rpx;
-  bottom: 8rpx;
-  width: 6rpx;
-  height: 6rpx;
-  border-radius: 50%;
-  background: $ok;
+.calendar-title {
+  flex: 1;
+  text-align: center;
+  font-size: $fs-title;
+  font-weight: 700;
+  color: $c-brand;
 }
 
-.cal-tip {
-  margin-top: $sp-1;
+.calendar-expand-hint {
   font-size: $fs-label;
-  color: $brand;
-  display: flex;
-  justify-content: space-between;
+  color: $c-text-2;
+  margin-left: 8px;
+  font-weight: 400;
 }
 
-.tip-cancel {
-  color: $text-3;
+.calendar-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.calendar-weekday {
+  width: calc((100% - 24px) / 7);
+  text-align: center;
+  padding: 6px 4px;
+  box-sizing: border-box;
+  font-size: $fs-caption;
+  color: $c-text-2;
+  text-transform: uppercase;
+}
+
+.calendar-day {
+  width: calc((100% - 24px) / 7);
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  font-size: $fs-body;
+  box-sizing: border-box;
+  position: relative;
+}
+
+/* 背景深浅 = 当天局数（蓝色系，1~4 档，单调递增） */
+.calendar-day.load-1:not(.selected) {
+  background: hsl(215, 68%, 17%);
+}
+.calendar-day.load-2:not(.selected) {
+  background: hsl(215, 76%, 27%);
+}
+.calendar-day.load-3:not(.selected) {
+  background: hsl(215, 84%, 39%);
+}
+.calendar-day.load-4:not(.selected) {
+  background: hsl(215, 92%, 53%);
+}
+
+/* 狙击页：同一档位换红调（被盯得狠） */
+.scope-sniping .calendar-day.load-1:not(.selected) {
+  background: hsl(2, 58%, 19%);
+}
+.scope-sniping .calendar-day.load-2:not(.selected) {
+  background: hsl(2, 66%, 30%);
+}
+.scope-sniping .calendar-day.load-3:not(.selected) {
+  background: hsl(2, 74%, 42%);
+}
+.scope-sniping .calendar-day.load-4:not(.selected) {
+  background: hsl(2, 82%, 56%);
+}
+
+.calendar-day.load-1:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-2:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
+.calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
+  border-color: hsla(218, 70%, 55%, 0.55);
+}
+
+.scope-sniping .calendar-day.load-1:not(.in-range):not(.range-start):not(.range-end),
+.scope-sniping .calendar-day.load-2:not(.in-range):not(.range-start):not(.range-end),
+.scope-sniping .calendar-day.load-3:not(.in-range):not(.range-start):not(.range-end),
+.scope-sniping .calendar-day.load-4:not(.in-range):not(.range-start):not(.range-end) {
+  border-color: hsla(2, 75%, 62%, 0.55);
+}
+
+.calendar-day.load-3,
+.calendar-day.load-4 {
+  color: #eef2f8;
+}
+
+.calendar-day.load-4 {
+  font-weight: 600;
+}
+
+.calendar-day.selected {
+  background: $c-brand;
+  color: #000;
+  font-weight: 700;
+}
+
+.calendar-day.in-range {
+  border-color: rgba(255, 255, 255, 0.72);
+}
+
+.calendar-day.range-start,
+.calendar-day.range-end {
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+
+/* 小点 = 这天有高度可疑对象（按占比分三档） */
+.calendar-day.heat-2::after,
+.calendar-day.heat-3::after,
+.calendar-day.heat-4::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  left: 50%;
+  margin-left: -2px;
+}
+
+.calendar-day.heat-2::after {
+  background: $c-watch;
+  transform: scale(1.15);
+}
+.calendar-day.heat-3::after {
+  background: $c-brand-strong;
+  transform: scale(1.35);
+}
+.calendar-day.heat-4::after {
+  background: $c-alarm;
+  transform: scale(1.6);
+}
+
+.calendar-day.selected::after {
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
+}
+
+.calendar-day.other-month {
+  opacity: 0.3;
+}
+
+.calendar-day.today {
+  border-color: $c-brand;
 }
 </style>

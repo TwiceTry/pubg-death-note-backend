@@ -1,67 +1,46 @@
 /**
- * 设计变量 —— uni-app 会把本文件自动注入**每一个** `<style lang="scss">`，
- * 所以这里只放变量 / mixin，不要写选择器和规则（否则每个组件都会重复输出一遍）。
+ * uni-app 会把本文件自动注入**每一个** `<style lang="scss">`，
+ * 所以这里只放 `@import` 与变量 / mixin，不要写选择器和规则
+ * （否则每个组件都会重复输出一遍样式）。
  *
- * 取值与 web 端 `frontend/src/assets/client.css` 的 CSS 变量保持一致：
- * 两端看起来必须是同一个产品，改色就两边一起改。
+ * 令牌来自 `styles/tokens.scss`，与 `frontend/src/assets/client.css` 的
+ * `:root` 一一对应 —— 移植老页面时 `var(--c-brand)` 直接换成 `$c-brand`。
  */
+@import '@/styles/tokens.scss';
 
-/* 品牌 */
-$brand: #ffa500;
-$brand-strong: #ff8c00;
-$brand-bg: rgba(255, 165, 0, 0.14);
-$brand-border: rgba(255, 165, 0, 0.3);
+/* 旧版（rpx 时代）留下的别名：还没按 1:1 重写的页面仍在用。
+   重写完成后应当只剩 $c-* / $fs-* 这一套。 */
+$brand: $c-brand;
+$brand-strong: $c-brand-strong;
+$brand-bg: $c-brand-bg;
+$brand-border: $c-brand-border;
+$alarm: $c-alarm;
+$alarm-bg: $c-alarm-bg;
+$watch-bg: $c-watch-bg;
+$prelim-bg: $c-prelim-bg;
+$negative-bg: $c-negative-bg;
+$ok-bg: $c-ok-bg;
+$link-bg: $c-link-bg;
+$watch: $c-watch;
+$prelim: $c-prelim;
+$ok: $c-ok;
+$negative: $c-negative;
+$link: $c-link;
+$text-1: $c-text-1;
+$text-2: $c-text-2;
+$text-3: $c-text-3;
+$bg-page: $c-bg-page;
+$bg-1: $c-bg-1;
+$bg-2: $c-bg-2;
+$bg-3: $c-bg-3;
+$line-1: $c-line-1;
+$line-2: $c-line-2;
+$line-3: $c-line-3;
 
-/* 档位 / 状态 */
-$alarm: #ff5c5c;
-$alarm-bg: rgba(255, 92, 92, 0.14);
-$watch: #f5b942;
-$watch-bg: rgba(245, 185, 66, 0.14);
-$prelim: #4aa8d8;
-$prelim-bg: rgba(74, 168, 216, 0.13);
-$ok: #2ed573;
-$ok-bg: rgba(46, 213, 115, 0.14);
-$negative: #ff4757;
-$negative-bg: rgba(255, 71, 87, 0.14);
-$link: #6ab0ff;
-
-/* 文本 */
-$text-1: #e6e6e6;
-$text-2: #9a9a9a;
-$text-3: #6f6f6f;
-
-/* 背景 / 描边 */
-$bg-page: #0a0a0a;
-$bg-1: #101010;
-$bg-2: #161616;
-$bg-3: #1e1e1e;
-$line-1: #1f1f1f;
-$line-2: #2a2a2a;
-$line-3: #3a3a3a;
-
-/* 间距 / 圆角 */
-$sp-1: 8rpx;
-$sp-2: 16rpx;
-$sp-3: 24rpx;
-$sp-4: 32rpx;
-$sp-5: 48rpx;
-$r-sm: 8rpx;
-$r-md: 16rpx;
-$r-lg: 24rpx;
-
-/* 字号（rpx：以 750 设计稿为准） */
-$fs-label: 20rpx;
-$fs-caption: 24rpx;
-$fs-body: 28rpx;
-$fs-body-lg: 30rpx;
-$fs-title: 32rpx;
-$fs-title-lg: 36rpx;
-$fs-stat: 44rpx;
-
-/* 常用卡片：深色半透明 + 左侧色条 */
-@mixin card($border-color: $line-2) {
+/* 常用卡片 mixin（老页面里 .card 的等价物） */
+@mixin card($border-color: $c-line-2) {
   background: rgba(0, 0, 0, 0.32);
-  border: 1rpx solid $border-color;
+  border: 1px solid $border-color;
   border-radius: $r-md;
 }
 

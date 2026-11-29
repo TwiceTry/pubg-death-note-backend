@@ -1,7 +1,7 @@
 <template>
-  <view class="page-wrap">
+  <MpShell :nickname="nickname" current="sniping" @share="copyShare" @switch="goHome">
     <!-- 概览 -->
-    <view class="card">
+    <view class="card kpi-head">
       <view class="row-between">
         <text class="card-title no-mb">狙击分析</text>
         <text v-if="totalMatches" class="dim">{{ totalMatches }} 场已分析</text>
@@ -230,7 +230,7 @@
     </template>
 
     <view class="dim footer">{{ runtimeLabel }}</view>
-  </view>
+  </MpShell>
 </template>
 
 <script setup lang="ts">
@@ -266,6 +266,7 @@ import {
   type SnipingSuspect,
 } from '@core';
 import MpEmpty from '@/components/MpEmpty.vue';
+import MpShell from '@/components/MpShell.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
 
@@ -551,6 +552,19 @@ async function toggleMatch(matchId: string) {
   }
 }
 
+function copyShare() {
+  if (!session.shareUrl) return;
+  uni.setClipboardData({
+    data: session.shareUrl,
+    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
+  });
+}
+
+/** 「换人」= 回死亡笔记页让用户输入 */
+function goHome() {
+  uni.redirectTo({ url: '/pages/index/index' });
+}
+
 function openSuspect(suspectId: string, name: string) {
   uni.navigateTo({
     url: `/pages/sniping/suspect?suspect=${encodeURIComponent(suspectId)}&name=${encodeURIComponent(name)}`,
@@ -590,6 +604,21 @@ onShow(async () => {
 <style lang="scss" scoped>
 .no-mb {
   margin-bottom: 0;
+}
+
+/* 外壳已经给了页面内边距，这里不再叠一层 */
+.page-wrap {
+  padding: 0;
+}
+
+.kpi-head {
+  margin-top: 14px;
+}
+
+.card {
+  @include card;
+  padding: 12px;
+  margin-bottom: 12px;
 }
 
 .hint {

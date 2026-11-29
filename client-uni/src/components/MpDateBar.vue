@@ -1,36 +1,34 @@
 <template>
-  <view class="bar">
-    <view class="row gap-1 wrap">
-      <text
-        v-for="q in QUICK"
+  <view class="date-bar">
+    <view class="bar-row">
+      <text class="bar-cur">{{ label }}</text>
+      <MpButton
+        v-for="q in quicks"
         :key="q.key"
-        class="chip quick"
-        :class="{ active: activeQuick === q.key }"
+        variant="chip"
+        :active="q.active"
         @click="pick(q.key)"
-        >{{ q.label }}</text
       >
-      <text class="chip quick toggle" :class="{ active: showCal }" @click="showCal = !showCal">
-        {{ showCal ? '收起日历' : '日历' }}
-      </text>
+        {{ q.label }}
+      </MpButton>
     </view>
-    <view class="range-text">{{ rangeText }}</view>
-    <view v-if="showCal" class="cal-wrap">
+    <view class="bar-body">
       <slot></slot>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
+import MpButton from './MpButton.vue';
 
 /**
- * 日期筛选条：快捷区间 + 可折叠的月历。
+ * 日期筛选条 —— `frontend/src/components/ui/AppDateBar.vue` 的 1:1 移植。
  *
- * 小程序里没有 hover、屏幕也窄，所以把 web 端「快捷区间 + 常驻日历」
- * 改成「快捷区间 + 点开日历」，日历本身复用 `MpCalendar`。
+ * 只收 `from` / `to` 两个值、发出 `pick` 事件：两个页面用的是两份独立的
+ * 日历 store 实例，写哪个由页面决定。
  */
 const props = defineProps<{
-  /** 当前区间起止（用于文案与高亮）；为空表示全部历史 */
   from?: string | null;
   to?: string | null;
 }>();
@@ -39,83 +37,78 @@ const emit = defineEmits<{
   (e: 'pick', range: { start: string; end: string } | null): void;
 }>();
 
-const showCal = ref(false);
-
-const QUICK = [
-  { key: 'all', label: '全部' },
-  { key: '7d', label: '近 7 天' },
-  { key: '30d', label: '近 30 天' },
-  { key: '90d', label: '近 90 天' },
-] as const;
-
-const activeQuick = computed(() => {
-  if (!props.from || !props.to) return 'all';
-  if (props.from === props.to) return '';
-  const days = diffDays(props.from, props.to);
-  if (days === 7) return '7d';
-  if (days === 30) return '30d';
-  if (days === 90) return '90d';
-  return '';
-});
-
-const rangeText = computed(() => {
-  if (!props.from && !props.to) return '全部历史';
-  if (props.from && props.to) return props.from === props.to ? props.from : `${props.from} ~ ${props.to}`;
-  return props.from || props.to || '全部历史';
-});
-
 function ymd(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate(),
+  ).padStart(2, '0')}`;
 }
 
-function diffDays(from: string, to: string): number {
-  const a = new Date(from + 'T00:00:00').getTime();
-  const b = new Date(to + 'T00:00:00').getTime();
+/** 当前区间的天数（含首尾） */
+const dayCount = computed(() => {
+  if (!props.from || !props.to) return 0;
+  const a = new Date(props.from + 'T00:00:00').getTime();
+  const b = new Date(props.to + 'T00:00:00').getTime();
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a) return 0;
   return Math.round((b - a) / 86400000) + 1;
-}
+});
 
-function pick(key: string) {
+const quicks = computed(() => [
+  { key: 'all' as const, label: '全部', active: !props.from },
+  { key: 7 as const, label: '近 7 天', active: dayCount.value === 7 },
+  { key: 30 as const, label: '近 30 天', active: dayCount.value === 30 },
+  { key: 90 as const, label: '近 90 天', active: dayCount.value === 90 },
+]);
+
+const label = computed(() => {
+  if (!props.from) return '全部历史';
+  const md = (d: string) => d.slice(5);
+  if (!props.to || props.from === props.to) return `${md(props.from)} 当天`;
+  return `${md(props.from)} ~ ${md(props.to)}`;
+});
+
+function pick(key: 'all' | 7 | 30 | 90): void {
   if (key === 'all') {
     emit('pick', null);
     return;
   }
-  const days = key === '7d' ? 7 : key === '30d' ? 30 : 90;
   const to = new Date();
-  const from = new Date(to.getTime() - (days - 1) * 86400000);
+  const from = new Date();
+  from.setDate(to.getDate() - (key - 1));
   emit('pick', { start: ymd(from), end: ymd(to) });
 }
 </script>
 
 <style lang="scss" scoped>
-.bar {
-  margin-bottom: $sp-2;
+.date-bar {
+  margin-top: 14px;
+  background: $c-bg-2;
+  border: 1px solid $c-line-1;
+  border-radius: $r-md;
+  padding: 10px 14px;
+  box-sizing: border-box;
 }
 
-.quick {
-  border-radius: 999rpx;
-  padding: 6rpx 18rpx;
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 固定宽度：否则每切一次日期，右边的 chip 平移一次，点「近 7 天」时
+   按钮会从手指下跑开 */
+.bar-cur {
+  flex: 0 0 96px;
+  width: 96px;
+  font-size: $fs-caption;
+  color: $c-link;
   white-space: nowrap;
-
-  &.active {
-    color: #000;
-    font-weight: 700;
-    background: linear-gradient(135deg, $brand 0%, $brand-strong 100%);
-    border-color: $brand;
-  }
-
-  &.toggle {
-    margin-left: auto;
-  }
+  font-variant-numeric: tabular-nums;
 }
 
-.range-text {
-  margin-top: 8rpx;
-  font-size: $fs-label;
-  color: $text-3;
-}
-
-.cal-wrap {
-  margin-top: $sp-2;
+.bar-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid $c-line-1;
 }
 </style>

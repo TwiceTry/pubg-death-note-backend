@@ -1,16 +1,20 @@
 <template>
-  <view class="day">
-    <view class="day-head" @click="collapsed = !collapsed">
+  <view class="day-card">
+    <view class="day-header" @click="collapsed = !collapsed">
       <text class="day-date">{{ fmtDayCn(day.date) }}</text>
-      <view class="row gap-1">
-        <text class="pill">{{ day.matches.length }} 场</text>
-        <text class="pill kills">{{ day.kills }} 杀</text>
-        <text class="pill deaths">{{ day.deaths }} 死</text>
+      <view class="day-stats">
+        <text class="day-stat">{{ day.matches.length }} 场</text>
+        <text class="day-stat kills">{{ day.kills }} 杀</text>
+        <text class="day-stat deaths">{{ day.deaths }} 死</text>
       </view>
     </view>
-
-    <view v-if="!collapsed" class="day-body">
-      <MpMatchCard v-for="m in day.matches" :key="m.matchId" :match="m" :nickname="nickname" />
+    <view v-show="!collapsed" class="day-matches">
+      <MpMatchCard
+        v-for="(match, idx) in day.matches"
+        :key="idx"
+        :match="match"
+        :nickname="nickname"
+      />
     </view>
   </view>
 </template>
@@ -21,10 +25,9 @@ import { fmtDayCn, type DayData } from '@core';
 import MpMatchCard from './MpMatchCard.vue';
 
 /**
- * 「一天」卡片：按日分组的容器。
+ * 日期卡片 —— `frontend/src/components/DayCard.vue` 的 1:1 移植。
  *
- * 三级层级用左条颜色区分（日=橙粗条 / 场=蓝细条），和 web 端一致 ——
- * 展开后整片同色会看不出谁包着谁。
+ * 三级层级用左条粗细 + 色相区分：日=橙 4px / 场=蓝 3px / 行=中性底。
  */
 defineProps<{ day: DayData; nickname: string }>();
 
@@ -32,46 +35,57 @@ const collapsed = ref(false);
 </script>
 
 <style lang="scss" scoped>
-.day {
+.day-card {
   background: rgba(255, 165, 0, 0.05);
-  border: 1rpx solid $brand-border;
-  border-left: 8rpx solid $brand;
-  border-radius: $r-sm;
-  margin-bottom: $sp-3;
+  border: 1px solid $c-brand-hover;
+  border-left: 4px solid $c-brand;
+  border-radius: 4px;
+  margin-bottom: 12px;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
-.day-head {
+.day-card:last-child {
+  margin-bottom: 0;
+}
+
+.day-header {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  padding: $sp-2 $sp-3;
-  background: rgba(0, 0, 0, 0.32);
-  border-bottom: 3rpx solid rgba(255, 165, 0, 0.4);
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 2px solid rgba(255, 165, 0, 0.4);
 }
 
 .day-date {
   font-size: $fs-body-lg;
   font-weight: 700;
-  color: $brand;
+  color: $c-brand;
 }
 
-.pill {
-  font-size: $fs-label;
-  color: $text-2;
-  background: rgba(0, 0, 0, 0.32);
-  border-radius: 4rpx;
-  padding: 2rpx 8rpx;
-
-  &.kills {
-    color: $ok;
-  }
-  &.deaths {
-    color: $negative;
-  }
+.day-stats {
+  display: flex;
+  gap: 10px;
 }
 
-.day-body {
-  padding: $sp-2;
+.day-stat {
+  font-size: $fs-caption;
+  color: $c-text-2;
+  padding: 3px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 2px;
+}
+
+.day-stat.kills {
+  color: $c-ok;
+}
+
+.day-stat.deaths {
+  color: $c-negative;
+}
+
+.day-matches {
+  padding: 10px;
 }
 </style>

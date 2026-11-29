@@ -1,6 +1,6 @@
 <template>
-  <view class="page-wrap">
-    <view class="card">
+  <MpShell :nickname="myNick" current="deathnote" @share="copyShare" @switch="goHome">
+    <view class="card vs-head-card">
       <view class="muted head-line">
         我：<text class="brand">{{ myNick || '（还没设置）' }}</text>
       </view>
@@ -98,7 +98,7 @@
       text="输入对手昵称，看你们互相杀过几次"
       hint="候选列表里是和你交过手的人（含曾用名）"
     />
-  </view>
+  </MpShell>
 </template>
 
 <script setup lang="ts">
@@ -117,6 +117,7 @@ import {
   type OpponentRow,
 } from '@core';
 import MpEmpty from '@/components/MpEmpty.vue';
+import MpShell from '@/components/MpShell.vue';
 
 const session = useSessionStore();
 const i18n = useI18nStore();
@@ -210,6 +211,18 @@ async function query() {
   }
 }
 
+function copyShare() {
+  if (!session.shareUrl) return;
+  uni.setClipboardData({
+    data: session.shareUrl,
+    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
+  });
+}
+
+function goHome() {
+  uni.redirectTo({ url: '/pages/index/index' });
+}
+
 onShow(() => {
   session.restore();
   void i18n.load();
@@ -219,6 +232,14 @@ onShow(() => {
 <style lang="scss" scoped>
 .ph {
   color: $text-3;
+}
+
+.page-wrap {
+  padding: 0;
+}
+
+.vs-head-card {
+  margin-top: 14px;
 }
 
 .head-line {

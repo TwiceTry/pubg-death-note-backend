@@ -1,5 +1,9 @@
 # 客户端 1:1 移植清单（web → uni-app）
 
+> **进度**：§0 全局 / §1 外壳 / §2 死亡笔记 / §3 KPI / §4 日卡·对局·击杀 / §5 日历 —— 已完成，
+> 375×812 与 1280×900 两个视口与老页面逐区块比对通过（`/m/#/?n=昵称` vs `/n/昵称`）。
+> 待办：§6 狙击分析（含排行榜子页，老实现里它是子页不是 tab）、§7 嫌疑人详情、§8 交手记录。
+
 > 目标：`client-uni/` 的页面与 `frontend/src/{views/client,plugins/sniping}` **像素级一致**，
 > 而不是「看起来也是个死亡笔记」。全部打勾后，才把 `/n/:nickname` 302 到 `/m/` 并删老实现。
 >
@@ -7,12 +11,12 @@
 
 ## 0. 全局（先做这三件，否则后面全是白费）
 
-- [ ] `client-uni/src/styles/tokens.scss`：把 `frontend/src/assets/client.css` 的 `:root`
+- [x] `client-uni/src/styles/tokens.scss`：把 `frontend/src/assets/client.css` 的 `:root`
       变量逐条搬成 SCSS 变量（颜色 / 字号阶梯 `--fs-*` / 间距 `--sp-*` / 圆角 `--r-*`）
-- [ ] 全局基线：`page` 上复刻 `body[data-area='client']` ——
+- [x] 全局基线：`page` 上复刻 `body[data-area='client']` ——
       padding 15px（≤600px 时 10px）、Roboto Condensed 字体栈、深色底 +
       顶部橙色 radial-gradient（`background-attachment: fixed` 在 H5 保留）
-- [ ] 字体：H5 恢复 Google Fonts 的 `Black Ops One` + `Roboto Condensed`；
+- [x] 字体：H5 恢复 Google Fonts 的 `Black Ops One` + `Roboto Condensed`；
       小程序 `uni.loadFontFace` 加载同一份 woff2，失败时用同名栈回退
 
 ## 1. 外壳 `ClientLayout`
@@ -26,45 +30,45 @@
 
 ## 2. 死亡笔记页 `DeathNoteView`
 
-- [ ] 顶部「交手记录」整行横幅（`AppEntryBanner`：品牌色底、描边、右侧 →、
+- [x] 顶部「交手记录」整行横幅（`AppEntryBanner`：品牌色底、描边、右侧 →、
       标题 body-sm 600 + 副标题 caption text-3），点击进 `/pages/victim/victim`
-- [ ] 日期卡：**一张卡内**依次是「`11-29 当天` + 全部/近7/近30/近90 chips」
+- [x] 日期卡：**一张卡内**依次是「`11-29 当天` + 全部/近7/近30/近90 chips」
       和「`« ‹ [日历] 2026年11月 点击展开整月 › »` + 星期行 + 日期格」
-- [ ] 结果容器 `.result`：`background: rgba(0,0,0,.4); padding: 15px; border-radius: 4px;
+- [x] 结果容器 `.result`：`background: rgba(0,0,0,.4); padding: 15px; border-radius: 4px;
       margin-top: 15px`（不再有左侧橙条）
-- [ ] 骨架屏：4 个 KPI 占位 + 2 个日卡占位（`.sk` shimmer 动画）
-- [ ] 空态/错误态：`.result-title`（16px 700 橙、大写、letter-spacing 1px）+ 文案
-- [ ] 无数据时的按钮/入口保留
+- [x] 骨架屏：4 个 KPI 占位 + 2 个日卡占位（`.sk` shimmer 动画）
+- [x] 空态/错误态：`.result-title`（16px 700 橙、大写、letter-spacing 1px）+ 文案
+- [x] 无数据时的按钮/入口保留
 
 ## 3. KPI `StatsPanel`
 
-- [ ] 6 格 **1 行 6 列**（`grid-template-columns: repeat(6,1fr)`，1px 间隙用 `--c-line-1` 当分隔线）
-- [ ] 手机（≤600px）允许换行成 4+2，但**格线宽度与字号不变**
-- [ ] 顺序：击杀(绿) / 死亡(红) / K/D / 场次 / 吃鸡(橙) / AI 击杀
-- [ ] 标签行在数值下方（label-xs 10px，text-3）
+- [x] 6 格 **1 行 6 列**（`grid-template-columns: repeat(6,1fr)`，1px 间隙用 `--c-line-1` 当分隔线）
+- [x] 手机（≤600px）允许换行成 4+2，但**格线宽度与字号不变**
+- [x] 顺序：击杀(绿) / 死亡(红) / K/D / 场次 / 吃鸡(橙) / AI 击杀
+- [x] 标签行在数值下方（label-xs 10px，text-3）
 
 ## 4. 日卡 `DayCard` / 对局 `MatchCard` / 击杀行 `KillItem`
 
-- [ ] DayCard：橙底 + `border-left: 4px solid brand`、日头 `body-lg 700 brand`、
+- [x] DayCard：橙底 + `border-left: 4px solid brand`、日头 `body-lg 700 brand`、
       右侧 `N 场 / N 杀(绿) / N 死(红)` 小 chip
-- [ ] MatchCard：`border-left: 3px solid` 蓝条；一行内
+- [x] MatchCard：`border-left: 3px solid` 蓝条；一行内
       `地图(body) + 模式 chip(label 11px 橙边) + 时间(caption)`，
       右侧 `击杀 / 死亡` 两个 **26px 大数字**（绿/红）+ 展开三角
-- [ ] 展开态：击杀 / 被击杀分两段，`KillItem` 每行
+- [x] 展开态：击杀 / 被击杀分两段，`KillItem` 每行
       `武器 chip + 距离 + 爆头标记`，死亡行整体红色语义
-- [ ] 明细懒加载（老实现同款：展开才请求 `kill-details`）
+- [x] 明细懒加载（老实现同款：展开才请求 `kill-details`）
 
 ## 5. 日历 `DeathNoteCalendar`（668 行，最重）
 
-- [ ] 头部：`«`（上月/上周）`‹`（前一天）`[日历图标/✕]`（区间模式）标题（点击切周/月）
+- [x] 头部：`«`（上月/上周）`‹`（前一天）`[日历图标/✕]`（区间模式）标题（点击切周/月）
       `›` `»`，标题 `16px 700`，右侧「点击展开整月」`caption text-3`
-- [ ] 周视图：固定 7 格；月视图：补齐首尾（`other` 灰色数字，不隐藏）
-- [ ] 日期格：44px 高、`body` 字号、今天橙字、选中橙底黑字、
+- [x] 周视图：固定 7 格；月视图：补齐首尾（`other` 灰色数字，不隐藏）
+- [x] 日期格：44px 高、`body` 字号、今天橙字、选中橙底黑字、
       区间内 `brand-bg`、区间端点实心橙
-- [ ] 背景深浅（`load-1..4`）：死亡笔记按「当天局数」，狙击页按「被狙击占比」并换红调
-- [ ] 吃鸡日右下角绿点
-- [ ] 区间模式：点两次出区间；已有区间时按钮变 `✕` 清除
-- [ ] 翻页时视图与选中同步（老代码有注释解释为什么）
+- [x] 背景深浅（`load-1..4`）：死亡笔记按「当天局数」，狙击页按「被狙击占比」并换红调
+- [x] 吃鸡日右下角绿点
+- [x] 区间模式：点两次出区间；已有区间时按钮变 `✕` 清除
+- [x] 翻页时视图与选中同步（老代码有注释解释为什么）
 
 ## 6. 狙击分析 `SnipingView`（1108 行 + `MatchAnalysis` 1193 行）
 

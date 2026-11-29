@@ -1,45 +1,45 @@
 <template>
-  <view class="match">
-    <!-- 摘要行：地图 / 模式 / 时刻 / 结果 -->
-    <view class="match-head" @click="toggle">
-      <view class="match-main">
-        <view class="row gap-1 wrap">
-          <text class="map">{{ i18n.translateMap(match.mapName) }}</text>
-          <text class="chip">{{ i18n.modeOf(match.gameMode, match.matchType).label }}</text>
-          <text v-if="typeTag" class="chip">{{ typeTag }}</text>
-          <text v-if="match.ranking === 1" class="chip chip-brand">{{ wonLabel }}</text>
-        </view>
-        <view class="muted">{{ shortTime(match.matchTime) }} · 第 {{ match.ranking }} 名</view>
+  <view class="match-card">
+    <view class="match-header" @click="toggle">
+      <view class="match-info">
+        <text class="match-map">{{ i18n.translateMap(match.mapName) }}</text>
+        <text class="match-mode">{{ modeInfo.label }}</text>
+        <text class="match-time">{{ shortTime(match.matchTime) }}</text>
+        <MpTag v-if="typeTag" tone="neutral">{{ typeTag }}</MpTag>
+        <MpTag v-if="match.ranking === 1" tone="solid">{{ isArcade ? '胜利' : '吃鸡' }}</MpTag>
       </view>
-      <view class="match-nums">
-        <view class="num kills">{{ match.kills }}</view>
-        <view class="num-sep">/</view>
-        <view class="num deaths">{{ match.deaths }}</view>
+      <view class="match-actions">
+        <view class="match-stats">
+          <view class="match-stat">
+            <text class="match-stat-value kills">{{ match.kills }}</text>
+            <text class="match-stat-label">击杀</text>
+          </view>
+          <view class="match-stat">
+            <text class="match-stat-value deaths">{{ match.deaths }}</text>
+            <text class="match-stat-label">死亡</text>
+          </view>
+        </view>
+        <view class="match-toggle" :class="{ expanded }"></view>
       </view>
     </view>
 
-    <!-- 展开：击杀 / 被击杀明细（按需加载） -->
-    <view v-if="expanded" class="match-body">
-      <view v-if="loadingDetail" class="dim">加载明细…</view>
-      <template v-else>
-        <view v-if="kills.length" class="section-title">击杀</view>
-        <view v-for="(k, i) in kills" :key="'k' + i" class="kill-row">
-          <text class="kill-who">{{ k.victimName }}</text>
-          <text class="kill-meta">
-            {{ i18n.translateWeapon(k.weaponId) }} · {{ formatDistance(k.distance) }}
-            {{ k.isHeadshot ? ' · 爆头' : '' }}
-          </text>
-        </view>
-        <view v-if="deaths.length" class="section-title">被击杀</view>
-        <view v-for="(d, i) in deaths" :key="'d' + i" class="kill-row death">
-          <text class="kill-who">{{ d.killerName }}</text>
-          <text class="kill-meta">
-            {{ i18n.translateWeapon(d.weaponId) }} · {{ formatDistance(d.distance) }}
-            {{ d.isHeadshot ? ' · 爆头' : '' }}
-          </text>
-        </view>
-        <view v-if="!kills.length && !deaths.length" class="dim">本场没有击杀记录</view>
-      </template>
+    <view class="match-details" :class="{ expanded }">
+      <view class="match-details-inner">
+        <view v-if="detailLoading" class="details-loading">加载明细…</view>
+        <template v-if="shownKills.length > 0">
+          <view class="kill-section-title">击杀</view>
+          <MpKillItem v-for="(kill, idx) in shownKills" :key="'kill-' + idx" :item="kill" />
+        </template>
+        <template v-if="shownDeaths.length > 0">
+          <view class="death-section-title">被击杀</view>
+          <MpKillItem
+            v-for="(death, idx) in shownDeaths"
+            :key="'death-' + idx"
+            :item="death"
+            :is-death="true"
+          />
+        </template>
+      </view>
     </view>
   </view>
 </template>
@@ -48,7 +48,6 @@
 import { computed, ref } from 'vue';
 import {
   fetchMatchKillDetails,
-  formatDistance,
   isArcadeMode,
   matchTypeTag,
   shortTime,
@@ -56,135 +55,195 @@ import {
   type KillDetail,
   type MatchDetail,
 } from '@core';
+import MpKillItem from './MpKillItem.vue';
+import MpTag from './MpTag.vue';
 
+/**
+ * 对局卡片 —— `frontend/src/components/MatchCard.vue` 的 1:1 移植。
+ *
+ * 明细按需加载：区间查询只回摘要，展开哪场才请求哪场
+ * （90 天区间全带明细会让响应体到几 MB）。
+ */
 const props = defineProps<{
   match: MatchDetail;
   nickname: string;
-  /** 单日查询时后端直接带明细，就不用再请求 */
-  prefetched?: { kills: KillDetail[]; deaths: KillDetail[] } | null;
 }>();
 
 const i18n = useI18nStore();
 
 const expanded = ref(false);
-const loadingDetail = ref(false);
-const detail = ref<{ kills: KillDetail[]; deaths: KillDetail[] } | null>(null);
+const detailLoading = ref(false);
+const localDetails = ref<{ kills: KillDetail[]; deaths: KillDetail[] } | null>(null);
 
-const kills = computed(() => detail.value?.kills ?? props.prefetched?.kills ?? props.match.killDetails ?? []);
-const deaths = computed(
-  () => detail.value?.deaths ?? props.prefetched?.deaths ?? props.match.deathDetails ?? [],
-);
+const shownKills = computed(() => localDetails.value?.kills ?? props.match.killDetails ?? []);
+const shownDeaths = computed(() => localDetails.value?.deaths ?? props.match.deathDetails ?? []);
 
+const modeInfo = computed(() => i18n.modeOf(props.match.gameMode, props.match.matchType));
+const isArcade = computed(() => isArcadeMode(props.match.gameMode));
+/** 只有非 official 才显示类型标签（official 占 97%，满屏标签反而干扰） */
 const typeTag = computed(() => matchTypeTag(props.match.matchType));
-const wonLabel = computed(() => (isArcadeMode(props.match.gameMode) ? '胜利' : '吃鸡'));
 
-/**
- * 明细懒加载：区间查询只回摘要，展开哪场才拉哪场。
- * 失败不阻断 —— 摘要本身已经够看。
- */
 async function toggle() {
   expanded.value = !expanded.value;
-  if (!expanded.value || detail.value) return;
-  if (props.prefetched || props.match.killDetails?.length || props.match.deathDetails?.length) return;
+  if (!expanded.value) return;
+  if (
+    localDetails.value ||
+    (props.match.killDetails?.length ?? 0) > 0 ||
+    (props.match.deathDetails?.length ?? 0) > 0
+  )
+    return;
   if (!props.nickname) return;
-  loadingDetail.value = true;
+  detailLoading.value = true;
   try {
-    detail.value = await fetchMatchKillDetails(props.nickname, props.match.matchId);
-  } catch (e) {
-    console.warn('[match] 明细加载失败', e);
+    localDetails.value = await fetchMatchKillDetails(props.nickname, props.match.matchId);
+  } catch {
+    /* 明细失败不影响摘要 */
   } finally {
-    loadingDetail.value = false;
+    detailLoading.value = false;
   }
 }
 </script>
 
 <style lang="scss" scoped>
-.match {
-  background: rgba(0, 0, 0, 0.34);
-  border-left: 6rpx solid rgba(106, 176, 255, 0.7);
-  border-radius: 0 $r-sm $r-sm 0;
-  margin-bottom: $sp-2;
+.match-card {
+  background: rgba(0, 0, 0, 0.3);
+  border-left: 3px solid rgba(106, 176, 255, 0.65);
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 10px;
   overflow: hidden;
 }
 
-.match-head {
+.match-card:last-child {
+  margin-bottom: 0;
+}
+
+.match-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+}
+
+.match-info {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.match-map {
+  font-weight: 700;
+  color: #fff;
+  font-size: $fs-body;
+}
+
+.match-mode {
+  background: $c-brand-border;
+  color: $c-brand;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: $fs-label;
+  font-weight: 700;
+}
+
+.match-time {
+  color: $c-text-2;
+  font-size: $fs-caption;
+}
+
+.match-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: $sp-2 $sp-3;
+  gap: 12px;
 }
 
-.match-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.map {
-  font-size: $fs-body;
-  font-weight: 700;
-  color: $text-1;
-}
-
-.match-nums {
+.match-stats {
   display: flex;
-  align-items: baseline;
-  gap: 4rpx;
-  padding-left: $sp-2;
+  gap: 12px;
 }
 
-.num {
+.match-stat {
+  text-align: center;
+}
+
+.match-stat-value {
+  display: block;
   font-size: $fs-title-lg;
   font-weight: 700;
+  line-height: 1.15;
 }
 
-.num.kills {
-  color: $ok;
+.match-stat-value.kills {
+  color: $c-ok;
 }
 
-.num.deaths {
-  color: $negative;
+.match-stat-value.deaths {
+  color: $c-negative;
 }
 
-.num-sep {
-  color: $text-3;
+.match-stat-label {
+  display: block;
+  font-size: $fs-label-xs;
+  color: $c-text-2;
+  text-transform: uppercase;
+}
+
+/* 展开箭头用 CSS 三角，不依赖字体 */
+.match-toggle {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 5px solid $c-text-2;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 0.2s;
+}
+
+.match-toggle.expanded {
+  transform: rotate(90deg);
+}
+
+.match-details {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease-out;
+}
+
+.match-details.expanded {
+  max-height: 2000px;
+  transition: max-height 0.5s ease-in;
+}
+
+.match-details-inner {
+  padding: 10px 12px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.details-loading {
+  padding: 12px 4px;
+  text-align: center;
   font-size: $fs-caption;
+  color: $c-text-3;
 }
 
-.match-body {
-  padding: 0 $sp-3 $sp-2;
-  border-top: 1rpx solid $line-1;
-}
-
-.section-title {
-  margin: $sp-2 0 $sp-1;
-  font-size: $fs-label;
-  color: $text-3;
-  letter-spacing: 2rpx;
-}
-
-.kill-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: $sp-2;
-  padding: 6rpx 0;
-  border-bottom: 1rpx solid $line-1;
-}
-
-.kill-row.death .kill-who {
-  color: $negative;
-}
-
-.kill-who {
-  font-size: $fs-body;
-  color: $text-1;
-  @include ellipsis;
-  max-width: 60%;
-}
-
-.kill-meta {
+.kill-section-title,
+.death-section-title {
   font-size: $fs-caption;
-  color: $text-2;
-  white-space: nowrap;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 10px 0 6px 0;
+  padding: 4px 8px;
+  border-radius: 2px;
+}
+
+.kill-section-title {
+  color: $c-ok;
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.death-section-title {
+  color: $c-negative;
+  background: rgba(255, 71, 87, 0.1);
 }
 </style>

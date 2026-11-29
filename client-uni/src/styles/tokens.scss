@@ -1,0 +1,94 @@
+/**
+ * 设计令牌 —— 与 `frontend/src/assets/client.css` 的 `:root` **逐条对应**。
+ *
+ * 为什么是 SCSS 变量而不是 CSS 变量：小程序对 `var(--x)` 的支持因平台/版本而异，
+ * 而且我们要在编译期就把值定下来（同一份设计，两端像素一致）。
+ *
+ * 命名保持 `$c-*` / `$fs-*` / `$sp-*` / `$r-*`，旧文件里 `var(--c-brand)`
+ * 可以直接一对一替换成 `$c-brand` —— 移植时不要顺手改名，否则对照会失真。
+ */
+
+/* 档位 / 状态 */
+$c-alarm: #ff5c5c;
+$c-alarm-weak: #ff9b9b;
+$c-alarm-bg: rgba(255, 92, 92, 0.14);
+$c-alarm-strong: #b03636;
+$c-watch: #f5b942;
+$c-watch-weak: #ffd479;
+$c-watch-bg: rgba(245, 185, 66, 0.14);
+$c-prelim: #4aa8d8;
+$c-prelim-weak: #7fc8ec;
+$c-prelim-bg: rgba(74, 168, 216, 0.13);
+
+/* 交互 */
+$c-link: #6ab0ff;
+$c-link-hover: #8cc4ff;
+$c-ok: #2ed573;
+$c-ok-bg: rgba(46, 213, 115, 0.14);
+$c-link-bg: rgba(106, 176, 255, 0.14);
+
+/* 品牌橙 */
+$c-brand: #ffa500;
+$c-brand-strong: #ff8c00;
+$c-brand-weak: #ffd479;
+$c-brand-bg: rgba(255, 165, 0, 0.14);
+$c-brand-border: rgba(255, 165, 0, 0.3);
+$c-brand-hover: rgba(255, 165, 0, 0.2);
+
+/* 负向（死亡 / 错误） */
+$c-negative: #ff4757;
+$c-negative-bg: rgba(255, 71, 87, 0.14);
+
+/* 半透明表面 */
+$c-surface-1: rgba(255, 255, 255, 0.03);
+$c-surface-2: rgba(255, 255, 255, 0.05);
+$c-surface-3: rgba(255, 255, 255, 0.08);
+
+/* 文本（3 级） */
+$c-text-1: #e6e6e6;
+$c-text-2: #9a9a9a;
+$c-text-3: #6f6f6f;
+
+/* 背景 / 描边 */
+$c-bg-page: #0a0a0a;
+$c-bg-1: #101010;
+$c-bg-2: #161616;
+$c-bg-3: #1e1e1e;
+$c-line-1: #1f1f1f;
+$c-line-2: #2a2a2a;
+$c-line-3: #3a3a3a;
+
+/* 字号阶梯（px，与 web 端完全一致 —— 不要换算成 rpx） */
+$fs-label-xs: 10px;
+$fs-label: 11px;
+$fs-caption: 12px;
+$fs-body-sm: 13px;
+$fs-body: 14px;
+$fs-body-lg: 15px;
+$fs-title: 16px;
+$fs-title-lg: 18px;
+$fs-headline: 20px;
+$fs-stat-sm: 22px;
+$fs-stat: 26px;
+$fs-stat-lg: 34px;
+$fs-display: 32px;
+
+/* 间距（4 的倍数） */
+$sp-1: 4px;
+$sp-2: 8px;
+$sp-3: 12px;
+$sp-4: 16px;
+$sp-5: 24px;
+
+/* 圆角 */
+$r-sm: 4px;
+$r-md: 8px;
+$r-lg: 12px;
+
+/* 字体栈（与 web 端一致；自定义字体加载失败时回退到这里） */
+$font-body:
+  'Roboto Condensed',
+  -apple-system,
+  BlinkMacSystemFont,
+  sans-serif;
+$font-brand: 'Black Ops One', cursive;

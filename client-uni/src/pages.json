@@ -27,31 +27,14 @@
     }
   ],
   "globalStyle": {
+    "h5": {
+      "titleNView": false
+    },
     "navigationBarTextStyle": "white",
     "navigationBarTitleText": "PUBG 死亡笔记",
     "navigationBarBackgroundColor": "#0a0a0a",
     "backgroundColor": "#0a0a0a",
     "backgroundColorTop": "#0a0a0a",
     "backgroundColorBottom": "#0a0a0a"
-  },
-  "tabBar": {
-    "color": "#9a9a9a",
-    "selectedColor": "#ffa500",
-    "backgroundColor": "#101010",
-    "borderStyle": "black",
-    "list": [
-      {
-        "pagePath": "pages/index/index",
-        "text": "死亡笔记"
-      },
-      {
-        "pagePath": "pages/victim/victim",
-        "text": "交手记录"
-      },
-      {
-        "pagePath": "pages/sniping/sniping",
-        "text": "狙击分析"
-      }
-    ]
   }
 }

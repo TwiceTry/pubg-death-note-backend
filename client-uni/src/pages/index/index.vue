@@ -1,96 +1,119 @@
 <template>
-  <view class="page-wrap">
-    <!-- 昵称入口：小程序的「入口」就是这个输入框（没有可分享的 URL） -->
-    <view class="card">
-      <view class="row gap-2">
+  <MpShell
+    :nickname="store.nickname"
+    current="deathnote"
+    @share="copyShare"
+    @switch="switching = true"
+  >
+    <!-- 横幅在卡片外面：老实现就是为了让两页第一块位置完全一致 -->
+    <MpEntryBanner
+      v-if="store.nickname"
+      title="交手记录"
+      sub="看你和谁交过手、互相杀过几次"
+      @click="goVictim"
+    />
+
+    <view class="note-page">
+      <!-- 没有昵称（或点了「换人」）时才出现输入卡 -->
+      <view v-if="!store.nickname || switching" class="form-card">
+        <text class="form-label">我的昵称</text>
         <input
           v-model="nickInput"
-          class="input"
+          class="form-input"
           placeholder="输入 PUBG 昵称"
           placeholder-class="ph"
           confirm-type="search"
           @confirm="onSearch"
         />
-        <view class="btn btn-primary" @click="onSearch">查询</view>
+        <view class="form-actions">
+          <MpButton variant="primary" @click="onSearch">查询</MpButton>
+          <MpButton v-if="store.nickname" variant="ghost" size="sm" @click="switching = false">
+            取消
+          </MpButton>
+        </view>
       </view>
-      <view v-if="store.nickname" class="row-between nick-line">
-        <text class="muted">{{ store.nickname }} 的死亡笔记</text>
-        <text class="brand link" @click="copyShare">分享链接</text>
+
+      <!-- 日期：快捷区间 + 日历（和狙击分析页同一个组件） -->
+      <MpDateBar
+        v-if="store.nickname && !switching"
+        :from="barRange.from"
+        :to="barRange.to"
+        @pick="onPickQuickRange"
+      >
+        <MpCalendar
+          scope="deathnote"
+          :available-dates="store.availableDates"
+          :win-dates="store.winDates"
+          :daily-ratios="store.dailyRatios"
+          :daily-totals="store.dailyTotals"
+          heat-by="count"
+          @select-date="onSelectDate"
+          @select-range="onSelectRange"
+        />
+      </MpDateBar>
+
+      <!-- 结果区域 -->
+      <view v-if="store.nickname && !switching" class="result">
+        <!-- 首次加载才用骨架；切日期保留旧列表 + 顶部进度条 -->
+        <view v-if="store.loading && !store.days.length" class="page-sk">
+          <view class="sk-stats">
+            <view v-for="i in 4" :key="i" class="sk-stat">
+              <view class="sk sk-line" style="width: 40px; height: 20px; margin: 0 auto 6px"></view>
+              <view class="sk sk-line" style="width: 52px; margin: 0 auto"></view>
+            </view>
+          </view>
+          <view v-for="i in 2" :key="'d' + i" class="sk-day">
+            <view class="sk sk-line w40" style="height: 14px"></view>
+            <view v-for="j in 2" :key="'m' + j" class="sk-match">
+              <view class="sk sk-line w60" style="margin-bottom: 0"></view>
+            </view>
+          </view>
+        </view>
+
+        <template v-else-if="store.error">
+          <view class="result-title">错误</view>
+          <text class="error-text">{{ store.error }}</text>
+        </template>
+
+        <template v-else-if="store.days.length > 0">
+          <MpStatsPanel
+            :total-kills="store.totalKills"
+            :total-deaths="store.totalDeaths"
+            :kd-ratio="store.kdRatio"
+            :total-matches="store.totalMatches"
+            :total-wins="store.totalWins"
+            :total-a-i-kills="store.totalAIKills"
+          />
+          <view style="margin-top: 15px">
+            <MpDayCard
+              v-for="(day, idx) in store.days"
+              :key="idx"
+              :day="day"
+              :nickname="store.nickname"
+            />
+          </view>
+        </template>
+
+        <template v-else-if="store.nickname && !store.loading">
+          <view class="result-title">死亡笔记</view>
+          <view class="empty-state">暂无比赛记录</view>
+        </template>
       </view>
     </view>
-
-    <!-- KPI：与查询范围同口径（不是固定的全量累计） -->
-    <view v-if="store.days.length" class="card">
-      <view class="kpi-grid">
-        <view class="kpi-cell"><MpStat label="击杀" :value="store.totalKills" tone="kills" /></view>
-        <view class="kpi-cell"><MpStat label="死亡" :value="store.totalDeaths" tone="deaths" /></view>
-        <view class="kpi-cell"><MpStat label="K/D" :value="store.kdRatio" tone="brand" /></view>
-        <view class="kpi-cell"><MpStat label="场次" :value="store.totalMatches" /></view>
-        <view class="kpi-cell"><MpStat label="吃鸡" :value="store.totalWins" /></view>
-        <view class="kpi-cell"><MpStat label="AI 击杀" :value="store.totalAIKills" /></view>
-      </view>
-    </view>
-
-    <!-- 日期：快捷区间 + 月历 -->
-    <MpDateBar
-      v-if="store.nickname"
-      :from="barRange.from"
-      :to="barRange.to"
-      @pick="onPickQuickRange"
-    >
-      <MpCalendar
-        scope="deathnote"
-        :available-dates="store.availableDates"
-        :win-dates="store.winDates"
-        :daily-totals="store.dailyTotals"
-        :daily-ratios="store.dailyRatios"
-        heat-by="count"
-        @select-date="onSelectDate"
-        @select-range="onSelectRange"
-      />
-    </MpDateBar>
-
-    <!-- 结果 -->
-    <view v-if="store.error" class="card error">
-      <text>{{ store.error }}</text>
-      <view class="btn btn-ghost retry" @click="reload">重试</view>
-    </view>
-
-    <MpEmpty v-else-if="store.loading && !store.days.length" loading text="加载中…" />
-    <MpEmpty
-      v-else-if="!store.days.length"
-      text="还没有数据"
-      :hint="store.nickname ? '这个昵称下没有对局记录' : '在上面输入昵称开始'"
-    />
-    <template v-else>
-      <MpDayCard
-        v-for="day in store.days"
-        :key="day.date"
-        :day="day"
-        :nickname="store.nickname"
-      />
-    </template>
-
-    <!-- 运行信息：真机上没有控制台，出问题时看一眼这里就知道走的是哪条通路 -->
-    <view class="dim footer">{{ runtimeLabel }}</view>
-  </view>
+  </MpShell>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
-import {
-  getRuntime,
-  useCalendarStore,
-  useDeathNoteStore,
-  useI18nStore,
-  useSessionStore,
-} from '@core';
-import MpStat from '@/components/MpStat.vue';
-import MpDayCard from '@/components/MpDayCard.vue';
-import MpEmpty from '@/components/MpEmpty.vue';
+import { useCalendarStore, useDeathNoteStore, useI18nStore, useSessionStore } from '@core';
+import MpShell from '@/components/MpShell.vue';
+import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
+import MpStatsPanel from '@/components/MpStatsPanel.vue';
+import MpDayCard from '@/components/MpDayCard.vue';
+import MpButton from '@/components/MpButton.vue';
 
 const store = useDeathNoteStore();
 const session = useSessionStore();
@@ -98,27 +121,14 @@ const i18n = useI18nStore();
 const cal = useCalendarStore();
 
 const nickInput = ref('');
+const switching = ref(false);
 
-/** 例：`mp-toutiao · http-then-cloud · http(fetch) ⇄ cloud(api-proxy)` */
-const runtimeLabel = (() => {
-  try {
-    const rt = getRuntime();
-    return `${rt.platform.name} · ${rt.modeLabel}`;
-  } catch {
-    return '';
-  }
-})();
-
-/**
- * 日期条要显示的区间。
- *
- * 单日选择（点日历某一天）也要算 —— 否则条上会写「全部历史」，
- * 而下面明明只显示那一天的场次。
- */
-const barRange = computed(() => {
+/** 日期条要显示的区间（点日历某一天也要算） */
+const barRange = computed<{ from: string | null; to: string | null }>(() => {
   const { start, end } = cal.selectedRange;
   if (start && end) return { from: start, to: end };
-  return { from: cal.selectedDate, to: cal.selectedDate };
+  const d = cal.selectedDate;
+  return { from: d, to: d };
 });
 
 /** 打开某个昵称：先拿日期列表（定位最新一天），再只查那一天 */
@@ -131,13 +141,12 @@ async function open(nick: string) {
   session.setNickname(name);
   store.reset();
   cal.clearSelection();
+  switching.value = false;
   await Promise.all([i18n.load(), store.ensureAvailableDates(name)]);
   const latest = store.availableDates[0];
   if (latest) {
     cal.setDate(latest);
     await store.queryByDate(name, latest);
-  } else {
-    await store.queryAll(name);
   }
 }
 
@@ -145,21 +154,19 @@ function onSearch() {
   void open(nickInput.value);
 }
 
-function reload() {
-  if (store.nickname) void open(store.nickname);
-}
-
-async function onSelectDate(date: string) {
+async function onSelectDate(dateStr: string) {
   if (!store.nickname) return;
-  await store.queryByDate(store.nickname, date);
+  cal.setDate(dateStr);
+  await store.queryByDate(store.nickname, dateStr);
 }
 
 async function onSelectRange(start: string, end: string) {
   if (!store.nickname) return;
+  cal.setRange(start, end);
   await store.queryByDateRange(store.nickname, start, end);
 }
 
-/** 快捷区间：「全部」= 全量列表，其余按区间查 */
+/** 快捷区间：「全部」回到全量列表，其余当区间查 */
 async function onPickQuickRange(range: { start: string; end: string } | null) {
   if (!store.nickname) return;
   if (!range) {
@@ -167,8 +174,11 @@ async function onPickQuickRange(range: { start: string; end: string } | null) {
     await store.queryAll(store.nickname);
     return;
   }
-  cal.setRange(range.start, range.end);
-  await store.queryByDateRange(store.nickname, range.start, range.end);
+  await onSelectRange(range.start, range.end);
+}
+
+function goVictim() {
+  uni.navigateTo({ url: '/pages/victim/victim' });
 }
 
 function copyShare() {
@@ -179,10 +189,7 @@ function copyShare() {
   });
 }
 
-/**
- * H5 深链：`/m/#/?n=andySOSOS` 直接打开某个人的笔记。
- * 小程序里这个参数不存在，走本地存储恢复。
- */
+/** H5 深链：`/m/#/?n=昵称` 直接打开某个人的笔记 */
 onLoad((query) => {
   const deep = query?.n || query?.nickname;
   if (deep) {
@@ -192,12 +199,6 @@ onLoad((query) => {
   }
 });
 
-/**
- * 首次进入 / 从别的 tab 回来：恢复上次查询的昵称。
- *
- * 小程序每次进页面都是新实例，但 store 是全局的 —— 只在「store 里还没有
- * 这个人的数据」时才重新请求，切 tab 回来不会重复打后端。
- */
 onShow(() => {
   if (store.nickname) return;
   const saved = session.restore();
@@ -209,42 +210,77 @@ onShow(() => {
 
 <style lang="scss" scoped>
 .ph {
-  color: $text-3;
+  color: $c-text-3;
 }
 
-.nick-line {
-  margin-top: $sp-2;
+.form-card {
+  margin-top: 14px;
+  background: $c-bg-2;
+  border: 1px solid $c-line-1;
+  border-radius: $r-md;
+  padding: 10px 14px;
+  box-sizing: border-box;
 }
 
-.link {
+.form-label {
+  display: block;
+  color: $c-brand;
   font-size: $fs-caption;
+  margin-bottom: 6px;
+  letter-spacing: 1px;
 }
 
-.kpi-grid {
+.form-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid $c-line-3;
+  border-radius: 4px;
+  color: $c-text-1;
+  font-size: $fs-body;
+  font-family: inherit;
+}
+
+.form-actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
 }
 
-.kpi-cell {
-  width: 33.33%;
-  flex: none;
-  padding: $sp-1 0;
-  border-bottom: 1rpx solid $line-1;
+.error-text {
+  color: $c-negative;
+  font-size: $fs-body;
 }
 
-.error {
-  border-color: rgba(255, 92, 92, 0.4);
-  color: $alarm;
+/* ---------- 骨架 ---------- */
+.page-sk {
+  padding: 6px 0;
 }
 
-.retry {
-  margin-top: $sp-2;
+.sk-stats {
+  display: flex;
+  gap: 24px;
+  padding: 12px 15px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: $r-md;
 }
 
-.footer {
-  margin-top: $sp-4;
+.sk-stat {
   text-align: center;
-  font-size: 20rpx;
-  opacity: 0.55;
+}
+
+.sk-day {
+  margin-top: 14px;
+}
+
+.sk-match {
+  margin-top: 6px;
+  padding: 11px 14px;
+  background: $c-bg-2;
+  border: 1px solid $c-line-1;
+  border-radius: $r-md;
 }
 </style>
