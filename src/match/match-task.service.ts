@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { UserMatchService } from './user-match.service';
-import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
+import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { TaskRunner } from '../task/task-runner.service';
@@ -45,7 +45,7 @@ export class MatchTaskService {
     private readonly prisma: PrismaService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly userMatchService: UserMatchService,
-    private readonly sniping: SnipingService,
+    private readonly analysisRunner: AnalysisRunnerService,
     private readonly taskService: TaskService,
     private readonly logger: DualOutputLoggerService,
     private readonly time: TimeUtil,
@@ -173,7 +173,7 @@ export class MatchTaskService {
           );
           processedSinceFlush++;
           if (processedSinceFlush % 100 === 0) {
-            await this.sniping.flushAllStates().catch(() => undefined);
+            await this.analysisRunner.flushAllStates();
           }
           newMatches += result.newMatches;
           updatedMatches += result.updatedMatches;
@@ -191,8 +191,8 @@ export class MatchTaskService {
     );
 
     // 收尾：退出批量模式并最后落一次状态
-    this.sniping.setBatchMode(false);
-    await this.sniping.flushAllStates().catch(() => undefined);
+    this.analysisRunner.setBatchModeAll(false);
+    await this.analysisRunner.flushAllStates();
 
     // 补齐了数据的待生成玩家 → 标记为已生成
     let promoted = 0;

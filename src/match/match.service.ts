@@ -8,7 +8,6 @@ import type { MatchDataResult } from './types';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
@@ -32,7 +31,6 @@ export class MatchService {
     private taskService: TaskService,
     private generationService: DeathNoteGenerationService,
     private userMatchService: UserMatchService,
-    private sniping: SnipingService,
     private logger: DualOutputLoggerService,
     private analysisRunner: AnalysisRunnerService,
     private time: TimeUtil,

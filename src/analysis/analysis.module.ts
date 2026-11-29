@@ -25,12 +25,7 @@ import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
  *   90  预留：汇总类（依赖前面模块的产出）
  */
 @Module({
-  imports: [
-    PrismaModule,
-    SnipingModule,
-    KillEventModule,
-    DiscoveryModule,
-  ],
+  imports: [PrismaModule, SnipingModule, KillEventModule, DiscoveryModule],
   // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）
   controllers: [PluginsController],
   providers: [

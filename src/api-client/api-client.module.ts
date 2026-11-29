@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { SnipingModule } from '../analysis/plugins/sniping/sniping.module';
+import { AnalysisModule } from '../analysis/analysis.module';
 import { PubgApiService } from './pubg-api.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
@@ -27,7 +27,8 @@ import { ApiMonitorController } from './api-monitor.controller';
  * `new` 出来（见 `pubg-api.service.ts`），不是 Nest provider。
  */
 @Module({
-  imports: [SnipingModule],
+  // 监控要看各插件的内存占用 —— 走 AnalysisRunner 的统一入口，不 import 具体插件
+  imports: [AnalysisModule],
   controllers: [ApiMonitorController],
   providers: [PubgApiService, ApiStatsService, ApiRequestDetailService],
   exports: [PubgApiService],

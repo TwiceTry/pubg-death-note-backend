@@ -10,7 +10,6 @@ import { TaskRunner } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { MatchIngestService } from './match-ingest.service';
-import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { StagePrefService } from '../analysis/stage-pref.service';
 
 /**
@@ -126,7 +125,6 @@ export class PipelineService {
     // 这个契约没有类型表达，tsc 查不出，只有运行时报
     private readonly taskService: TaskService,
     private readonly ingest: MatchIngestService,
-    private readonly sniping: SnipingService,
     // 「这个玩家启用了哪些插件」—— 没显式传 stages 时按它决定
     private readonly stagePref: StagePrefService,
   ) {}
@@ -511,8 +509,9 @@ export class PipelineService {
         //
         // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
         if (sinceFlush % 20 === 0) {
-          await this.sniping.flushAllStates().catch(() => undefined);
-          this.sniping.releaseDetector();
+          // 对**所有插件**调生命周期钩子（不再 import 具体插件）
+          await this.analysisRunner.flushAllStates();
+          this.analysisRunner.releaseAllResources();
           const mu = process.memoryUsage();
           const mb = (x: number) => Math.round(x / 1024 / 1024);
           this.logger.log(
@@ -650,10 +649,8 @@ export class PipelineService {
     params: PipelineParams,
     level: PipelineRebuild,
   ): Promise<{ evidence: number; suspects: number }> {
-    this.sniping.clearRangeCache();
-
     if (level === 'all') {
-      const r = await this.sniping.resetAllTargets();
+      const r = await this.analysisRunner.resetAllStates({ all: true });
       return { evidence: r.evidence, suspects: r.suspects };
     }
 
@@ -667,15 +664,10 @@ export class PipelineService {
     let evidence = 0;
     let suspects = 0;
     for (const t of targets) {
-      const before = await this.prisma.client.sniperMatchEvidence.count({
-        where: { suspect: { targetId: t.id } },
-      });
-      const su = await this.prisma.client.sniperSuspect.count({
-        where: { targetId: t.id },
-      });
-      await this.sniping.resetTargetState(t.id, { keepTransitions: true });
-      evidence += before;
-      suspects += su;
+      // 行数由插件自己数 —— 它的表，它清楚
+      const r = await this.analysisRunner.resetAllStates({ targetId: t.id });
+      evidence += r.evidence;
+      suspects += r.suspects;
     }
     return { evidence, suspects };
   }

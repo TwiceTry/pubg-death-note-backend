@@ -16,7 +16,6 @@ import { MatchService } from '../match/match.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
-import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { TaskService } from '../task/task.service';
 import type {
   PipelineParams,
@@ -50,7 +49,6 @@ export class TaskActionController {
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
     private readonly pipeline: PipelineService,
-    private readonly snipingService: SnipingService,
     private readonly scheduler: TaskScheduler,
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,

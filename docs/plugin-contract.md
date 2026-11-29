@@ -59,6 +59,42 @@
 | **`clientTab.key` 与前端 registry 对齐** | 后端声明 key，前端 `CLIENT_PLUGINS` 里注册同一个 key | 前端过滤掉，用户点不到 |
 | **数据按「玩家 / 按场」可查** | 展示层靠它拼页面 | 拼不出页面，只能自己写 raw SQL |
 
+### 2.3 生命周期钩子（全部可选）
+
+框架在特定时机对**所有插件**调用这些方法：
+
+| 钩子 | 何时调 | 不实现的后果 |
+|---|---|---|
+| `setBatchMode(on)` | 跑大批量前后各一次 | 不能降频，写库可能碎 |
+| `flushState()` | 跑批每 N 场 / 批量结束 / 退出前 | **进程被杀会丢一截内存状态** |
+| `releaseResources()` | 跑批每 N 场 / rebuild 前 | 内存不缩回，大数据量下 OOM |
+| `memoryStats()` | 管理端 `GET /pubg/api/memory` | 监控里看不到这个插件 |
+| `resetState({ all } / { targetId })` | rebuild | 数据保持原样（多半不是你想要的） |
+
+**为什么要有这一层**：这些操作的对象是「所有插件」，但以前只能对着具体插件写：
+
+```ts
+// 改造前 —— 框架 import 了具体插件
+await this.sniping.flushAllStates()
+this.sniping.releaseDetector()
+const r = await this.sniping.resetAllTargets()
+```
+
+加第三个插件，这些调用点都要再写一遍。现在：
+
+```ts
+// 改造后 —— 框架只知道「有插件」
+await this.analysisRunner.flushAllStates()
+this.analysisRunner.releaseAllResources()
+const r = await this.analysisRunner.resetAllStates({ all: true })
+```
+
+**错误隔离**：某个钩子抛错只记 `warn`，不影响其他插件，也不让主流程崩
+—— 生命周期钩子是「尽力而为」，不是「必须成功」。
+
+**`resetState` 的返回值**：`{ evidence?, suspects? }`（清掉的行数），框架汇总后
+告诉用户「重建了多少条」。插件按自己的表算，框架不该知道表结构。
+
 ---
 
 ## 三、数据访问规范
@@ -245,6 +281,7 @@ rebuild 前后对比           evidence 计数
 | 定时任务 `stage_run` + `recentDays` | ✅ |
 | 插件私有表隔离 | ✅ 玩家详情 / 死亡笔记已改成调 query service |
 | 查询能力暴露 | ✅ 两个 service，6 个方法，都标了 `@public-api` |
+| 生命周期钩子 | ✅ 5 个（batchMode / flush / release / memory / reset），框架批量调用 |
 | 静态检查脚本 | ❌ 未做（靠 review） |
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
 | `kill_events` 的归属定性 | ⚠️ 灰色，待定 |

@@ -311,6 +311,92 @@ export class AnalysisRunnerService implements OnModuleInit {
     return { results, outputs: outputs };
   }
 
+  // ── 生命周期钩子：对所有插件批量调用 ──
+  //
+  // 都做了错误隔离：一个插件挂了不影响其他，也不让主流程崩
+  // —— 生命周期钩子是「尽力而为」，不是「必须成功」。
+
+  /** 进 / 出批量模式 */
+  setBatchModeAll(on: boolean): void {
+    for (const a of this.analyzers) {
+      try {
+        a.setBatchMode?.(on);
+      } catch (e) {
+        this.logger.warn(
+          `[分析管线] ${a.name}.setBatchMode 失败：${(e as Error)?.message}`,
+        );
+      }
+    }
+  }
+
+  /** 冲刷所有插件的内存状态 */
+  async flushAllStates(): Promise<void> {
+    await Promise.all(
+      this.analyzers.map(async (a) => {
+        try {
+          await a.flushState?.();
+        } catch (e) {
+          this.logger.warn(
+            `[分析管线] ${a.name}.flushState 失败：${(e as Error)?.message}`,
+          );
+        }
+      }),
+    );
+  }
+
+  /** 释放所有插件的重资源 */
+  releaseAllResources(): void {
+    for (const a of this.analyzers) {
+      try {
+        a.releaseResources?.();
+      } catch (e) {
+        this.logger.warn(
+          `[分析管线] ${a.name}.releaseResources 失败：${(e as Error)?.message}`,
+        );
+      }
+    }
+  }
+
+  /** 各插件的内存占用（监控用） */
+  memoryStatsAll(): Record<string, { entries: number; mb: number }> {
+    const out: Record<string, { entries: number; mb: number }> = {};
+    for (const a of this.analyzers) {
+      if (!a.memoryStats) continue;
+      try {
+        out[a.name] = a.memoryStats();
+      } catch {
+        /* 统计失败就当没有 */
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 重置所有插件的状态（rebuild 用）。
+   *
+   * 返回**汇总**后的行数 —— 多个插件各自清了多少，加起来告诉用户。
+   */
+  async resetAllStates(opts: {
+    all?: boolean;
+    targetId?: number;
+  }): Promise<{ evidence: number; suspects: number }> {
+    let evidence = 0;
+    let suspects = 0;
+    for (const a of this.analyzers) {
+      if (!a.resetState) continue;
+      try {
+        const r = await a.resetState(opts);
+        evidence += r?.evidence ?? 0;
+        suspects += r?.suspects ?? 0;
+      } catch (e) {
+        this.logger.warn(
+          `[分析管线] ${a.name}.resetState 失败：${(e as Error)?.message}`,
+        );
+      }
+    }
+    return { evidence, suspects };
+  }
+
   /**
    * 调某个插件的 `summarize()`。
    *

@@ -3,7 +3,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { UserService } from '../user/user.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
-import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
@@ -44,7 +43,6 @@ export class MatchIngestService {
     private readonly pubgApi: PubgApiService,
     private readonly userService: UserService,
     private readonly generationService: DeathNoteGenerationService,
-    private readonly sniping: SnipingService,
     private readonly analysisRunner: AnalysisRunnerService,
     private readonly taskService: TaskService,
     private readonly logger: DualOutputLoggerService,
@@ -123,7 +121,7 @@ export class MatchIngestService {
    */
   releaseSnipingCaches(): void {
     try {
-      (this.sniping as any)?.releaseDetector?.();
+      this.analysisRunner.releaseAllResources();
     } catch {
       /* 缓存释放失败不影响任务结果 */
     }

@@ -211,6 +211,76 @@ export class SnipingAnalyzer implements MatchAnalyzer {
     return out;
   }
 
+  // ── 生命周期钩子 ──
+  //
+  // 框架在跑批 / rebuild / 监控时对**所有插件**调这些，逐个转发给
+  // `SnipingService`（那边是真正的实现）。
+
+  /** 批量模式：降低落库频率（每 N 场一次） */
+  setBatchMode(on: boolean): void {
+    this.sniping.setBatchMode(on);
+  }
+
+  /** 冲刷档位状态缓存到库 */
+  async flushState(): Promise<void> {
+    await this.sniping.flushAllStates();
+  }
+
+  /**
+   * 释放检测器 + 范围缓存。
+   *
+   * detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性 ——
+   * 但不释放的话，1100 场能把 RSS 顶到 2.3GB（实测）。
+   */
+  releaseResources(): void {
+    this.sniping.releaseDetector();
+    this.sniping.clearRangeCache();
+  }
+
+  /** 内存占用（管理端 /api-monitor 用） */
+  memoryStats(): { entries: number; mb: number } {
+    const s = this.sniping.memoryStats();
+    return { entries: s.rangeCacheEntries, mb: s.rangeCacheMB };
+  }
+
+  /**
+   * rebuild 时重置。
+   *
+   * ```
+   * { all: true }      清所有 target 的 evidence + suspects
+   * { targetId: 123 }  只清一个，保留 transitions（那是给人看的时间线）
+   * ```
+   */
+  async resetState(opts: {
+    all?: boolean;
+    targetId?: number;
+  }): Promise<{ evidence?: number; suspects?: number }> {
+    this.sniping.clearRangeCache();
+
+    if (opts.all) {
+      const r = await this.sniping.resetAllTargets();
+      return { evidence: r.evidence, suspects: r.suspects };
+    }
+
+    if (opts.targetId != null) {
+      // 行数要在清之前数 —— resetTargetState() 返回 void
+      const [evidence, suspects] = await Promise.all([
+        this.prisma.client.sniperMatchEvidence.count({
+          where: { suspect: { targetId: opts.targetId } },
+        }),
+        this.prisma.client.sniperSuspect.count({
+          where: { targetId: opts.targetId },
+        }),
+      ]);
+      await this.sniping.resetTargetState(opts.targetId, {
+        keepTransitions: true,
+      });
+      return { evidence, suspects };
+    }
+
+    return {};
+  }
+
   async analyze(ctx: MatchAnalysisContext): Promise<void> {
     // 只对常规战术竞技做狙击分析。
     // 街机（tdm / sdm / war / zulu 等）地图小、复活无限、落点和贴近都没有
