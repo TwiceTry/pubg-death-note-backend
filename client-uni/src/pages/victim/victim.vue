@@ -1,103 +1,108 @@
 <template>
   <MpShell :nickname="myNick" current="deathnote" @share="copyShare" @switch="goHome">
-    <view class="card vs-head-card">
-      <view class="muted head-line">
-        我：<text class="brand">{{ myNick || '（还没设置）' }}</text>
-      </view>
-      <view class="row gap-2">
+    <MpPageHead title="交手记录">
+      <template #sub>
+        {{ myNick ? `查看 ${myNick} 和另一位玩家之间的击杀往来` : '先查询死亡笔记，再挑一位玩家' }}
+      </template>
+      <template #aside>
+        <text v-if="myNick" class="view-link" @click="goHome">← 返回 {{ myNick }} 的笔记</text>
+      </template>
+    </MpPageHead>
+
+    <view class="form-group">
+      <text class="form-label">另一位玩家</text>
+      <view class="input-wrap">
         <input
           v-model="target"
-          class="input"
+          class="form-input"
+          type="text"
           placeholder="输入昵称，支持曾用名"
           placeholder-class="ph"
           confirm-type="search"
-          @confirm="query"
           @input="onInput"
           @focus="onInput"
+          @confirm="query"
         />
-        <view class="btn btn-primary" @click="query">对比</view>
-      </view>
-
-      <!-- 候选：只给和你交过手的人，点一下填进输入框 -->
-      <view v-if="showSuggest" class="suggest">
-        <view v-if="suggesting" class="sg-hint">搜索中…</view>
-        <view v-else-if="!suggestions.length" class="sg-hint">没有找到和你交过手的人</view>
-        <view
-          v-for="r in suggestions"
-          :key="r.userId"
-          class="sg-item"
-          @click="pickSuggestion(r.nickname)"
-        >
-          {{ r.nickname }}
+        <!-- 候选：只提供昵称，点一下填进输入框 -->
+        <view v-if="showSuggest" class="suggest">
+          <view v-if="suggesting" class="sg-hint">搜索中…</view>
+          <view v-else-if="!suggestions.length" class="sg-hint">没有找到和你交过手的人</view>
+          <view
+            v-for="r in suggestions"
+            :key="r.userId"
+            class="sg-item"
+            @click="pickSuggestion(r.nickname)"
+          >
+            <text class="sg-name">{{ r.nickname }}</text>
+          </view>
         </view>
-      </view>
-
-      <view v-if="!myNick" class="dim hint">
-        先回「死亡笔记」页查询自己的昵称，这里才知道「我」是谁
       </view>
     </view>
 
-    <MpEmpty v-if="loading" loading text="查询中…" />
+    <view class="victim-buttons">
+      <MpButton variant="primary" block :loading="loading" @click="query">查询</MpButton>
+    </view>
 
-    <template v-else-if="queried">
-      <!-- 互杀汇总 -->
-      <view class="card">
-        <view class="muted vs-title">{{ myNick }} vs {{ queried }}</view>
-        <view class="vs-row">
-          <view class="vs-side">
-            <text class="vs-num kills">{{ mine.length }}</text>
-            <text class="vs-label">击杀对方</text>
+    <!-- 加载 -->
+    <view v-if="loading" class="result show">
+      <view class="page-sk">
+        <view class="sk sk-line w40" style="height: 18px; margin-bottom: 12px"></view>
+        <view class="sk sk-line w80"></view>
+        <view class="sk sk-line w60"></view>
+      </view>
+    </view>
+
+    <view v-else-if="error" class="result show error">
+      <view class="result-title">错误</view>
+      <text>{{ error }}</text>
+    </view>
+
+    <!-- 互杀结果 -->
+    <view v-else-if="queried" class="result show success">
+      <view style="margin-top: 15px">
+        <view class="result-title">{{ myNick }} vs {{ queried }}</view>
+
+        <view class="vs-stats">
+          <view class="vs-stat">
+            <view class="vs-stat-value kills">{{ mine.length }}</view>
+            <view class="vs-stat-label">{{ myNick }} 击杀 {{ queried }}</view>
           </view>
-          <text class="vs-mid">VS</text>
-          <view class="vs-side right">
-            <text class="vs-num deaths">{{ theirs.length }}</text>
-            <text class="vs-label">被对方击杀</text>
+          <view class="vs-divider">VS</view>
+          <view class="vs-stat">
+            <view class="vs-stat-value deaths">{{ theirs.length }}</view>
+            <view class="vs-stat-label">{{ queried }} 击杀 {{ myNick }}</view>
           </view>
         </view>
-        <view class="vs-foot">
-          合计交手 {{ mine.length + theirs.length }} 次
-          <text v-if="!mine.length && !theirs.length"> · 你们没有交过手</text>
+
+        <view v-if="mine.length > 0" class="vs-section">
+          <view class="vs-section-title kills">
+            {{ myNick }} 击杀 {{ queried }} ({{ mine.length }}次)
+          </view>
+          <MpKillItem v-for="(kill, idx) in mine" :key="'my-' + idx" :item="kill" />
+        </view>
+
+        <view v-if="theirs.length > 0" class="vs-section">
+          <view class="vs-section-title deaths">
+            {{ queried }} 击杀 {{ myNick }} ({{ theirs.length }}次)
+          </view>
+          <MpKillItem
+            v-for="(kill, idx) in theirs"
+            :key="'their-' + idx"
+            :item="kill"
+            :is-death="true"
+          />
+        </view>
+
+        <view v-if="!mine.length && !theirs.length" class="empty-state">
+          {{ myNick }} 和 {{ queried }} 没有交过手
         </view>
       </view>
+    </view>
 
-      <view v-if="mine.length" class="card">
-        <view class="card-title">
-          我击杀 TA <text class="dim">（{{ mine.length }} 次）</text>
-        </view>
-        <view v-for="(k, i) in mine" :key="'m' + i" class="kill-row">
-          <view class="kr-left">
-            <text class="who">{{ k.victimName }}</text>
-            <text class="meta">
-              {{ i18n.translateWeapon(k.weaponId) }} · {{ formatDistance(k.distance) }}
-              <text v-if="k.isHeadshot"> · 爆头</text>
-            </text>
-          </view>
-          <text class="dim time">{{ shortDateTime(k.matchTime) }}</text>
-        </view>
-      </view>
-
-      <view v-if="theirs.length" class="card">
-        <view class="card-title">
-          我被 TA 击杀 <text class="dim">（{{ theirs.length }} 次）</text>
-        </view>
-        <view v-for="(k, i) in theirs" :key="'t' + i" class="kill-row">
-          <view class="kr-left">
-            <text class="who death">{{ k.killerName }}</text>
-            <text class="meta">
-              {{ i18n.translateWeapon(k.weaponId) }} · {{ formatDistance(k.distance) }}
-              <text v-if="k.isHeadshot"> · 爆头</text>
-            </text>
-          </view>
-          <text class="dim time">{{ shortDateTime(k.matchTime) }}</text>
-        </view>
-      </view>
-    </template>
-
-    <MpEmpty
-      v-else
-      text="输入对手昵称，看你们互相杀过几次"
-      hint="候选列表里是和你交过手的人（含曾用名）"
-    />
+    <view v-else class="result">
+      <view class="result-title">交手记录</view>
+      <view class="empty-state">输入对手昵称，看你们互相杀过几次</view>
+    </view>
   </MpShell>
 </template>
 
@@ -109,22 +114,28 @@ import {
   fetchKilledBy,
   fetchOpponents,
   fetchVictimHistory,
-  formatDistance,
-  shortDateTime,
   useI18nStore,
   useSessionStore,
   type KillDetail,
   type OpponentRow,
 } from '@core';
-import MpEmpty from '@/components/MpEmpty.vue';
 import MpShell from '@/components/MpShell.vue';
+import MpPageHead from '@/components/MpPageHead.vue';
+import MpButton from '@/components/MpButton.vue';
+import MpKillItem from '@/components/MpKillItem.vue';
 
+/**
+ * 交手记录 —— `frontend/src/views/client/VictimQueryView.vue` 的 1:1 移植。
+ *
+ * 是死亡笔记的子页（tab 高亮仍在「死亡笔记」），入口在笔记页顶部的横幅。
+ */
 const session = useSessionStore();
 const i18n = useI18nStore();
 
 const target = ref('');
 const queried = ref('');
 const loading = ref(false);
+const error = ref('');
 const mine = ref<KillDetail[]>([]);
 const theirs = ref<KillDetail[]>([]);
 
@@ -138,10 +149,8 @@ let debounce: ReturnType<typeof setTimeout> | null = null;
 let lastQueryKey = '';
 
 /**
- * 输入联想：停顿 300ms 再查，避免每敲一个字符打一次接口。
- *
- * 候选来自 `/opponents`（和你交过手的人，含曾用名）—— 昵称经常改，
- * 直接凭记忆输入常常查不到人。
+ * 输入停顿 300ms 再查，避免每敲一个字符打一次接口。
+ * 候选来自 `/opponents`（和你交过手的人，含曾用名）—— 昵称经常改。
  */
 function onInput() {
   const me = session.nickname;
@@ -176,16 +185,12 @@ function pickSuggestion(name: string) {
   lastQueryKey = '';
 }
 
-/**
- * 双向查询。
- *
- * `/victim/:name` 是「我杀他」，`/killed-by/:name` 是「他杀我」，
- * 后端各走各的索引（killer_id / victim_id），客户端并发两个请求最省事。
- */
 async function query() {
   const me = session.nickname;
   const other = target.value.trim();
   showSuggest.value = false;
+  error.value = '';
+
   if (!me) {
     uni.showToast({ title: '请先查询自己的昵称', icon: 'none' });
     return;
@@ -198,17 +203,23 @@ async function query() {
   loading.value = true;
   try {
     const [a, b] = await Promise.all([
-      fetchVictimHistory(me, other).catch(() => ({ killDetails: [] as KillDetail[] })),
-      fetchKilledBy(me, other).catch(() => ({ killDetails: [] as KillDetail[] })),
+      fetchVictimHistory(me, other),
+      fetchKilledBy(me, other),
     ]);
     mine.value = a.killDetails || [];
     theirs.value = b.killDetails || [];
     queried.value = other;
   } catch (e) {
-    uni.showToast({ title: errorText(e), icon: 'none' });
+    error.value = errorText(e);
+    queried.value = '';
   } finally {
     loading.value = false;
   }
+}
+
+/** 返回链接固定回死亡笔记（老实现是 router-link 到 `/n/:昵称`） */
+function goHome() {
+  uni.redirectTo({ url: '/pages/index/index' });
 }
 
 function copyShare() {
@@ -219,10 +230,6 @@ function copyShare() {
   });
 }
 
-function goHome() {
-  uni.redirectTo({ url: '/pages/index/index' });
-}
-
 onShow(() => {
   session.restore();
   void i18n.load();
@@ -231,139 +238,163 @@ onShow(() => {
 
 <style lang="scss" scoped>
 .ph {
-  color: $text-3;
+  color: $c-text-3;
 }
 
-.page-wrap {
-  padding: 0;
+/* 返回链接：和排行榜入口同一套视觉 */
+.view-link {
+  font-size: 12.5px;
+  color: $c-link;
+  white-space: nowrap;
 }
 
-.vs-head-card {
-  margin-top: 14px;
+/* ---------- 表单 ---------- */
+.form-group {
+  margin-bottom: 15px;
 }
 
-.head-line {
-  margin-bottom: $sp-2;
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: $c-brand;
+  font-size: $fs-caption;
+  text-transform: uppercase;
+  letter-spacing: 1px;
 }
 
-.hint {
-  margin-top: $sp-2;
+.form-input {
+  width: 100%;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid $c-brand-border;
+  border-radius: 2px;
+  color: #fff;
+  font-size: $fs-body;
+  font-family: $font-body;
+}
+
+.victim-buttons {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+/* ---------- VS 对比 ---------- */
+.vs-stats {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding: 15px;
+  margin: 10px 0;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid $c-brand-hover;
+  border-radius: 4px;
+}
+
+.vs-stat {
+  text-align: center;
+}
+
+.vs-stat-value {
+  font-size: $fs-display;
+  font-weight: 700;
+}
+
+.vs-stat-value.kills {
+  color: $c-ok;
+}
+
+.vs-stat-value.deaths {
+  color: $c-negative;
+}
+
+.vs-stat-label {
+  font-size: $fs-caption;
+  color: $c-text-2;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
+.vs-divider {
+  font-size: $fs-title-lg;
+  font-weight: 700;
+  color: $c-brand;
+  font-family: $font-brand;
+}
+
+.vs-section {
+  margin-top: 15px;
+}
+
+.vs-section-title {
+  font-size: $fs-body-sm;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 2px;
+}
+
+.vs-section-title.kills {
+  color: $c-ok;
+  background: rgba(46, 213, 115, 0.1);
+}
+
+.vs-section-title.deaths {
+  color: $c-negative;
+  background: rgba(255, 71, 87, 0.1);
+}
+
+/* ---------- 昵称补全下拉 ---------- */
+.input-wrap {
+  position: relative;
 }
 
 .suggest {
-  margin-top: $sp-1;
-  background: $bg-2;
-  border: 1rpx solid $line-2;
-  border-radius: $r-sm;
-  overflow: hidden;
-  max-height: 420rpx;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 264px;
+  overflow-y: auto;
+  background: #141414;
+  border: 1px solid $c-line-2;
+  border-radius: $r-md;
+  box-shadow: 0 10px 28px #0009;
+  padding: 4px;
 }
 
 .sg-hint {
-  padding: $sp-1 $sp-2;
-  font-size: $fs-label;
-  color: $text-3;
+  padding: 14px 10px;
+  text-align: center;
+  font-size: $fs-caption;
+  color: $c-text-3;
 }
 
 .sg-item {
-  padding: $sp-2;
-  font-size: $fs-body;
-  color: $text-1;
-  border-top: 1rpx solid $line-1;
-}
-
-.vs-title {
-  text-align: center;
-}
-
-.vs-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: $sp-2;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: $r-sm;
 }
 
-.vs-side {
-  text-align: left;
-  min-width: 180rpx;
-
-  &.right {
-    text-align: right;
-  }
-}
-
-.vs-num {
-  display: block;
-  font-size: 64rpx;
-  font-weight: 700;
-  line-height: 1.1;
-
-  &.kills {
-    color: $ok;
-  }
-  &.deaths {
-    color: $negative;
-  }
-}
-
-.vs-label {
-  font-size: $fs-label;
-  color: $text-3;
-}
-
-.vs-mid {
-  flex: 1;
-  text-align: center;
-  color: $text-3;
-  font-size: $fs-caption;
-}
-
-.vs-foot {
-  margin-top: $sp-2;
-  text-align: center;
-  font-size: $fs-label;
-  color: $text-3;
-}
-
-.kill-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: $sp-2;
-  padding: 8rpx 0;
-  border-bottom: 1rpx solid $line-1;
-
-  &:last-child {
-    border-bottom: none;
-  }
-}
-
-.kr-left {
+.sg-name {
   flex: 1;
   min-width: 0;
-  display: flex;
-  gap: $sp-2;
-  align-items: baseline;
-}
-
-.who {
   font-size: $fs-body;
-  color: $text-1;
-  max-width: 40%;
-  @include ellipsis;
-
-  &.death {
-    color: $negative;
-  }
-}
-
-.meta {
-  flex: 1;
-  font-size: $fs-caption;
-  color: $text-2;
-}
-
-.time {
+  color: $c-text-1;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- 骨架 ---------- */
+.page-sk {
+  padding: 6px 0;
 }
 </style>

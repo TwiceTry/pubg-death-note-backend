@@ -45,6 +45,20 @@ export function levelTone(level: string): 'alarm' | 'watch' | 'prelim' | 'normal
   return 'normal';
 }
 
+/** 档位 → 具体色值（页面上画色条 / 标签描边时用；色带名见 levelTone） */
+export function levelColor(level: string): string {
+  switch (level) {
+    case 'alarm':
+      return '#ff5c5c';
+    case 'watch':
+      return '#f5b942';
+    case 'prelim':
+      return '#4aa8d8';
+    default:
+      return '#9a9a9a';
+  }
+}
+
 /**
  * LLR（对数似然比）→ 0-100 可疑度。
  *

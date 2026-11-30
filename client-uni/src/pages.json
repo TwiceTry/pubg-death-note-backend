@@ -20,6 +20,12 @@
       }
     },
     {
+      "path": "pages/sniping/ranking",
+      "style": {
+        "navigationBarTitleText": "排行榜"
+      }
+    },
+    {
       "path": "pages/sniping/suspect",
       "style": {
         "navigationBarTitleText": "嫌疑人详情"
