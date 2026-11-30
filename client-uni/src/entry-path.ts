@@ -14,6 +14,7 @@ import { installPopstateBridge, internalFromPath } from './url-sync';
  *
  * ```
  * 启动（老链接）          内部路由（uni 认识的）      地址栏随后被各页 onShow 写回
+ * /n/                 →  /pages/landing/landing      → /n/
  * /n/andySOSOS        →  /pages/index/index          → /n/andySOSOS
  * /n/andySOSOS/victim →  /pages/victim/victim        → /n/andySOSOS/victim
  * /n/andySOSOS/sniping→  /pages/sniping/sniping      → /n/andySOSOS/sniping
@@ -28,18 +29,23 @@ export function applyEntryFromPath(): boolean {
 
   const { pathname, search } = window.location;
 
-  // 历史格式：分享链接曾经是 `/n/?n=昵称`（query 形式）
+  // 历史格式：分享链接曾经是 `/n/?n=昵称`（query 形式）——
+  // 这种要直接进笔记页，不能落到落地页上。
   const fromQuery = new URLSearchParams(search).get('n');
-  if (fromQuery) useSessionStore().setNickname(decodeURIComponent(fromQuery));
+  if (fromQuery) {
+    useSessionStore().setNickname(decodeURIComponent(fromQuery));
+  }
 
-  const internal = internalFromPath(pathname, search);
+  const internal = fromQuery
+    ? '/pages/index/index'
+    : internalFromPath(pathname, search);
   if (!internal) return false;
 
   // 注意：这里必须待在前缀 `/n` 下（`/n/pages/...` 或首页用 `/n/`）。
   // 写成裸的 `/pages/index/index` 的话，浏览器在这个极短窗口里刷新会 404
   // —— 服务端只认 `/n/*`。
   const [path, qs] = internal.split('?');
-  const inBase = path === '/pages/index/index' ? '/n/' : `/n${path}`;
+  const inBase = path === '/pages/landing/landing' ? '/n/' : `/n${path}`;
   window.history.replaceState({}, '', `${inBase}${qs ? `?${qs}` : ''}`);
   return true;
   // #endif

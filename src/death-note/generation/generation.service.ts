@@ -582,6 +582,16 @@ export class DeathNoteGeneratorService {
     return this.generationService.getAllOverviews();
   }
 
+  /** 管理端：设置首页推荐位 */
+  async setFeatured(userId: string, featured: boolean, order?: number) {
+    return this.generationService.setFeaturedByUserId(userId, featured, order);
+  }
+
+  /** 客户端：落地页推荐的玩家 */
+  async getFeaturedPlayers(limit?: number) {
+    return this.generationService.getFeaturedPlayers(limit);
+  }
+
   // ============================================================
   // 私有方法 - 比赛处理
   // ============================================================

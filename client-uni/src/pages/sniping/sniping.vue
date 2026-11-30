@@ -160,8 +160,9 @@ function goRanking() {
   uni.navigateTo({ url: '/pages/sniping/ranking' });
 }
 
+/** 「换人」= 回落地页（昵称搜索暂时隐藏） */
 function goHome() {
-  uni.redirectTo({ url: '/pages/index/index' });
+  uni.redirectTo({ url: '/pages/landing/landing' });
 }
 
 function openSuspect(suspectId: string, name: string) {

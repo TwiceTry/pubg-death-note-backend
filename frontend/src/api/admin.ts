@@ -1030,3 +1030,26 @@ export async function fetchDeathNoteList(): Promise<DeathNoteListResponse> {
   const res = await apiFetch('/tasks/death-note/list')
   return pick(await res.json())
 }
+
+// ==================== 首页推荐位 ====================
+
+/**
+ * 首页推荐位开关（客户端落地页 `/n/` 展示哪些玩家）。
+ *
+ * POST /api/v1/pubg/death-note/:nickname/featured
+ *
+ * 只改 `death_note_generations` 上的标记 —— 不做批量，因为「上首页」
+ * 是个位数的运营决定，一次一个反而清楚。
+ */
+export async function setPlayerFeatured(
+  nickname: string,
+  featured: boolean,
+  order?: number,
+): Promise<{ userId: string; featured: boolean; featuredOrder: number }> {
+  const res = await apiFetch(
+    `/death-note/${encodeURIComponent(nickname)}/featured`,
+    { method: 'POST', body: JSON.stringify({ featured, order }) },
+  )
+  const body = await res.json().catch(() => ({}))
+  return pick(body)
+}

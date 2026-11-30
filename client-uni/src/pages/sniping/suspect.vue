@@ -250,8 +250,9 @@ function goBack() {
   uni.navigateBack();
 }
 
+/** 「换人」= 回落地页（昵称搜索暂时隐藏） */
 function goHome() {
-  uni.redirectTo({ url: '/pages/index/index' });
+  uni.redirectTo({ url: '/pages/landing/landing' });
 }
 
 function copyShare() {

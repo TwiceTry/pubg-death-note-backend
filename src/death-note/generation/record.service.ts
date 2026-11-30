@@ -180,6 +180,83 @@ export class DeathNoteGenerationService {
    *
    * @returns 死亡笔记概览列表
    */
+  /**
+   * 管理端：把某个玩家挂到首页推荐位 / 取消。
+   *
+   * 只改一条生成记录上的标记 —— 推荐与否是「这条记录」的属性，
+   * 不值得为它多开一张表（多一张表就多一套迁移、接口和一致性检查）。
+   */
+  async setFeaturedByUserId(
+    userId: string,
+    featured: boolean,
+    order?: number,
+  ): Promise<{ userId: string; featured: boolean; featuredOrder: number }> {
+    const gen = await this.prisma.deathNoteGeneration.findUnique({
+      where: { userId },
+    });
+    if (!gen) {
+      throw new Error(`没有这个玩家的死亡笔记记录：${userId}`);
+    }
+    const updated = await this.prisma.deathNoteGeneration.update({
+      where: { userId },
+      data: {
+        featured,
+        featuredOrder: order ?? gen.featuredOrder,
+      },
+    });
+    return {
+      userId: updated.userId,
+      featured: updated.featured,
+      featuredOrder: updated.featuredOrder,
+    };
+  }
+
+  /**
+   * 客户端落地页：已生成 + 被管理端推荐的玩家（按 featuredOrder 升序，同序按更新时间倒序）。
+   *
+   * 只回「能不能点进去看」需要的字段：昵称、对局数、最近更新时间。
+   */
+  async getFeaturedPlayers(limit = 8): Promise<
+    Array<{
+      userId: string;
+      nickname: string;
+      totalMatches: number;
+      lastUpdateTime: Date | null;
+    }>
+  > {
+    const gens = await this.prisma.deathNoteGeneration.findMany({
+      where: { featured: true, isGenerated: true },
+      orderBy: [{ featuredOrder: 'asc' }, { updatedAt: 'desc' }],
+      take: limit,
+    });
+    if (gens.length === 0) return [];
+
+    const userIds = gens.map((g) => g.userId);
+    const [users, counts] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { pubgId: { in: userIds } },
+        select: { pubgId: true, nickname: true },
+      }),
+      this.prisma.userMatch.groupBy({
+        by: ['userId'],
+        where: { userId: { in: userIds } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const nickMap = new Map(users.map((u) => [u.pubgId, u.nickname]));
+    const countMap = new Map(counts.map((c) => [c.userId, c._count._all]));
+
+    return gens
+      .filter((g) => nickMap.has(g.userId))
+      .map((g) => ({
+        userId: g.userId,
+        nickname: nickMap.get(g.userId) as string,
+        totalMatches: countMap.get(g.userId) ?? 0,
+        lastUpdateTime: g.updatedAt,
+      }));
+  }
+
   async getAllOverviews(): Promise<DeathNoteOverview[]> {
     const generations = await this.prisma.deathNoteGeneration.findMany({
       orderBy: { updatedAt: 'desc' },
@@ -237,6 +314,8 @@ export class DeathNoteGenerationService {
         latestTaskType: latestTask?.type ?? null,
         firstRequestTime: firstCreatedAt ?? gen.createdAt,
         lastUpdateTime: latestTask?.completedAt ?? null,
+        featured: gen.featured,
+        featuredOrder: gen.featuredOrder,
       };
     });
   }

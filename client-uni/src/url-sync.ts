@@ -42,10 +42,12 @@ export function prettyUrlFor(
 ): string | null {
   if (typeof window === 'undefined') return null;
   const nick = useSessionStore().nickname;
-  if (!nick) return null;
-  const base = `/n/${enc(nick)}`;
+  const base = nick ? `/n/${enc(nick)}` : '/n/';
 
   switch (internalPath) {
+    // 落地页就是根路由本身，不挂昵称
+    case '/pages/landing/landing':
+      return '/n/';
     case '/pages/index/index':
       return base;
     case '/pages/victim/victim':
@@ -94,9 +96,9 @@ export function syncPrettyUrl(
 export function internalFromPath(pathname: string, search = ''): string | null {
   const path = pathname.replace(/\/+$/, '') || '/';
 
-  // 规范形式（分享链接）：/n/?n=昵称
+  // 根路径 = 落地页（没有昵称的入口）
   if (path === '/n' || path === '/n/index.html') {
-    return '/pages/index/index';
+    return '/pages/landing/landing';
   }
 
   const m = path.match(/^\/n\/([^/]+)(\/.*)?$/);
@@ -111,7 +113,7 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   // 记下昵称，供各页面直接用（路径里带昵称时以路径为准）
   useSessionStore().setNickname(nick);
 
-  if (!rest) return '/pages/index/index';
+  if (!rest) return '/pages/landing/landing';
   if (rest === '/victim') return '/pages/victim/victim';
   if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
   if (rest === '/sniping/ranking') return '/pages/sniping/ranking';
@@ -119,8 +121,8 @@ export function internalFromPath(pathname: string, search = ''): string | null {
     const id = decodeURIComponent(rest.slice('/sniping/'.length));
     if (id) return `/pages/sniping/suspect?suspect=${enc(id)}`;
   }
-  // 不认识的子路径：回首页，别白屏
-  return '/pages/index/index';
+  // 不认识的子路径：回落地页，别白屏
+  return '/pages/landing/landing';
 }
 
 /**

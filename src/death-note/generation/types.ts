@@ -98,6 +98,10 @@ export interface DeathNoteOverview {
   latestTaskType: string | null;
   firstRequestTime: Date;
   lastUpdateTime: Date | null;
+  /** 是否在客户端落地页推荐 */
+  featured: boolean;
+  /** 推荐位排序（小的在前） */
+  featuredOrder: number;
 }
 
 /** 死亡笔记数据结果 */

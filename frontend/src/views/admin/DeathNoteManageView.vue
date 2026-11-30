@@ -93,6 +93,7 @@
             <th>进度</th>
             <th>每日增量</th>
             <th>更新时间</th>
+            <th style="text-align: center">首页推荐</th>
             <th class="op-th" style="text-align: right">操作</th>
           </tr>
         </template>
@@ -153,6 +154,21 @@
                   : '—'
               }}
             </td>
+            <td style="text-align: center">
+              <button
+                class="star-btn"
+                :class="{ on: record.featured }"
+                :title="
+                  record.featured
+                    ? '已挂在客户端落地页（/n/）的推荐位，点击取消'
+                    : '挂到客户端落地页（/n/）的推荐位'
+                "
+                :disabled="featuring === record.nickname"
+                @click="toggleFeatured(record)"
+              >
+                {{ record.featured ? '★ 推荐中' : '☆ 推荐' }}
+              </button>
+            </td>
             <td>
               <div class="ops">
                 <AdButton
@@ -207,7 +223,7 @@
             只列全局启用的插件 —— 全局关掉的在这里加不回来（服务端也会过滤）。
           -->
           <tr v-if="pluginRow === record.nickname" class="plugin-row">
-            <td colspan="8">
+            <td colspan="9">
               <div class="plugin-panel">
                 <span class="ad-eyebrow">这个玩家跑哪些插件</span>
                 <div class="plugin-panel__list">
@@ -280,6 +296,8 @@ import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import AdProgress from '@/components/admin/ui/AdProgress.vue';
 import { useQueryFilters } from '@/composables/useQueryFilters';
 import { confirmDialog } from '@/composables/useConfirm';
+import { setPlayerFeatured } from '@/api/admin';
+import type { DeathNoteRecord } from '@/api/types';
 import { toast } from '@/composables/useAdminToast';
 import { formatTaskResult } from '@/composables/useTaskPolling';
 import { conflictHint, errorText } from '@/api/errors';
@@ -293,6 +311,8 @@ const store = useAdminStore();
 // 不给整页每个玩家都预取 —— 一页几十个玩家，绝大多数不会点开。
 
 /** 当前展开插件面板的玩家昵称，空 = 都没有展开 */
+/** 正在切换推荐位的玩家（避免连点） */
+const featuring = ref('')
 const pluginRow = ref('');
 const pluginStages = ref<PipelineStage[]>([]);
 const pluginDisabled = ref<string[]>([]);
@@ -313,6 +333,26 @@ async function togglePluginPanel(record: { nickname: string }) {
     pluginDisabled.value = d.disabledStages ?? [];
   } catch (e) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
+  }
+}
+
+/**
+ * 首页推荐位开关。
+ *
+ * 推荐位是**运营决定**，不做批量 —— 一次一个人，改完立刻反馈。
+ * 只影响客户端落地页（`/n/`）展示，不影响数据本身。
+ */
+async function toggleFeatured(record: DeathNoteRecord) {
+  const next = !record.featured;
+  featuring.value = record.nickname;
+  try {
+    await setPlayerFeatured(record.nickname, next);
+    record.featured = next;
+    toast.ok(next ? '已加入首页推荐' : '已从首页推荐移除');
+  } catch (e) {
+    toast.bad(errorText(e));
+  } finally {
+    featuring.value = '';
   }
 }
 
@@ -653,5 +693,35 @@ onMounted(() => {
   justify-content: flex-end;
   gap: var(--s-1);
   white-space: nowrap;
+}
+
+/* 首页推荐位：一个能一眼看出「在/不在推荐位」的小按钮 */
+.star-btn {
+  border: 1px solid var(--line-2, #2a2a2a);
+  background: transparent;
+  color: var(--c-text-3, #6f6f6f);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.star-btn:hover:not(:disabled) {
+  border-color: #f0c05a;
+  color: #f0c05a;
+}
+
+.star-btn.on {
+  border-color: #f0c05a;
+  background: rgba(240, 192, 90, 0.14);
+  color: #f0c05a;
+  font-weight: 600;
+}
+
+.star-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 </style>

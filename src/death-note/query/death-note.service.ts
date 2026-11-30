@@ -32,6 +32,50 @@ export class DeathNoteService {
   ) {}
 
   // ============================================================
+  // 公开 API - 落地页推荐位
+  // ============================================================
+
+  /**
+   * 客户端落地页（`/n/`）推荐展示的玩家。
+   *
+   * 由管理端在「玩家」页打星标控制；这里只读，且只返回「点进去能看」需要的字段。
+   * 一次最多 8 个 —— 落地页是介绍页，不是排行榜。
+   */
+  async getFeaturedPlayers(limit = 8) {
+    const gens = await this.prisma.deathNoteGeneration.findMany({
+      where: { featured: true, isGenerated: true },
+      orderBy: [{ featuredOrder: 'asc' }, { updatedAt: 'desc' }],
+      take: Math.min(Math.max(limit, 1), 24),
+    });
+    if (gens.length === 0) return [];
+
+    const userIds = gens.map((g) => g.userId);
+    const [users, counts] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { pubgId: { in: userIds } },
+        select: { pubgId: true, nickname: true },
+      }),
+      this.prisma.userMatch.groupBy({
+        by: ['userId'],
+        where: { userId: { in: userIds } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const nickMap = new Map(users.map((u) => [u.pubgId, u.nickname]));
+    const countMap = new Map(counts.map((c) => [c.userId, c._count._all]));
+
+    return gens
+      .filter((g) => nickMap.has(g.userId))
+      .map((g) => ({
+        nickname: nickMap.get(g.userId) as string,
+        totalMatches: countMap.get(g.userId) ?? 0,
+        featuredOrder: g.featuredOrder,
+        lastUpdateTime: g.updatedAt,
+      }));
+  }
+
+  // ============================================================
   // 公开 API - 击杀历史查询
   // ============================================================
 

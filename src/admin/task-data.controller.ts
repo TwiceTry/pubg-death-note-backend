@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Post,
   Query,
   HttpException,
   HttpStatus,
@@ -408,6 +409,34 @@ export class TaskDataController {
       items: deathNotes,
       total: deathNotes.length,
     });
+  }
+
+  /**
+   * 首页推荐位：把某个玩家挂到客户端落地页（`/n/`）/ 取消。
+   *
+   * POST /api/v1/pubg/death-note/:nickname/featured
+   * body: { featured: boolean, order?: number }
+   *
+   * 只改 `death_note_generations` 上的标记 —— 推荐位不是独立概念，
+   * 它是「这个玩家的死亡笔记」的一个展示属性。
+   */
+  @Post('death-note/:nickname/featured')
+  async setFeaturedPlayer(
+    @Param('nickname') nickname: string,
+    @Body() body: { featured?: boolean; order?: number },
+  ): Promise<Record<string, any>> {
+    validateNickname(nickname);
+    // localOnly：管理端在操作已有玩家，本地查不到就是查不到，不必去打 PUBG API
+    const user = await this.pubgUserService.getUserByNickname(nickname, {
+      localOnly: true,
+    });
+    const featured = body?.featured !== false;
+    const r = await this.pubgDeathNoteService.setFeatured(
+      user.id,
+      featured,
+      typeof body?.order === 'number' ? body.order : undefined,
+    );
+    return this.successResponse(r, featured ? '已加入首页推荐' : '已从首页推荐移除');
   }
 
   // ============================================================

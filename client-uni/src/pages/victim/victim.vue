@@ -219,8 +219,9 @@ async function query() {
 }
 
 /** 返回链接固定回死亡笔记（老实现是 router-link 到 `/n/:昵称`） */
+/** 「换人」= 回落地页（昵称搜索暂时隐藏） */
 function goHome() {
-  uni.redirectTo({ url: '/pages/index/index' });
+  uni.redirectTo({ url: '/pages/landing/landing' });
 }
 
 function copyShare() {

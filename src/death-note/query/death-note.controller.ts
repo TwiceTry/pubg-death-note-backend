@@ -312,6 +312,19 @@ export class DeathNoteController {
    * 获取游戏数据翻译对照表
    * GET /api/v1/death-note/i18n/game-data
    */
+  /**
+   * 落地页推荐位：管理端打星的已生成玩家（死亡笔记首页展示用）
+   * GET /api/v1/death-note/featured?limit=8
+   */
+  @Get('featured')
+  async featured(@Query('limit') limit?: string) {
+    const n = limit ? parseInt(limit, 10) : 8;
+    const items = await this.deathNoteService.getFeaturedPlayers(
+      Number.isFinite(n) ? n : 8,
+    );
+    return this.successResponse({ items });
+  }
+
   @Get('i18n/game-data')
   getGameDataI18n() {
     return this.successResponse(this.gameDataI18nService.getI18nData());

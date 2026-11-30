@@ -200,6 +200,10 @@ export interface DeathNoteRecord {
   dailyIncrementalEnabled: boolean
   firstRequestTime: string
   lastUpdateTime: string | null
+  /** 是否挂在客户端落地页（`/n/`）的推荐位上 */
+  featured?: boolean
+  /** 推荐位排序（小的在前） */
+  featuredOrder?: number
 }
 
 export interface DeathNoteListResponse {

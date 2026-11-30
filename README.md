@@ -59,7 +59,8 @@ npm run start:dev
 ```
 
 启动后访问：
-- 客户端: `http://localhost:3000/n/玩家昵称`（新实现，地址栏形状和老链接一致）
+- 客户端: `http://localhost:3000/n/`（落地页：项目介绍 + 推荐玩家入口）
+- 某个玩家的笔记: `http://localhost:3000/n/玩家昵称`
 - 管理后台: `http://localhost:3000/admin/`
 
 ### 客户端多端（H5 / 抖音小程序 / 微信小程序）

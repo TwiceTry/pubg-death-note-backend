@@ -189,6 +189,25 @@ GET /death-note/nickname/:nickname/match/:matchId/kill-details
 
 > `distance` 单位是**厘米**（原始值），前端格式化时除以 100。
 
+### 1.6.1 落地页推荐位
+
+```
+GET /death-note/featured?limit=8
+```
+
+管理端在「玩家」页打星的、**已生成**的死亡笔记玩家，按 `featuredOrder` 升序、
+同序按更新时间倒序。落地页（`/n/`）用这个接口渲染入口卡片。
+
+```json
+{ "success": true, "data": { "items": [
+  { "nickname": "andySOSOS", "totalMatches": 3797, "featuredOrder": 0,
+    "lastUpdateTime": "2026-11-30T06:00:00.954Z" }
+] } }
+```
+
+- 没有昵称搜索（暂时关闭），落地页是唯一入口；名单为空就只显示提示文案
+- 写接口在管理端：`POST /pubg/death-note/:昵称/featured`（body `{ featured, order? }`）
+
 ### 1.7 游戏数据字典
 
 ```

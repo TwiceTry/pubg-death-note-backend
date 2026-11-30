@@ -3,7 +3,7 @@
     :nickname="store.nickname"
     current="deathnote"
     @share="copyShare"
-    @switch="switching = true"
+    @switch="goLanding"
   >
     <!-- 横幅在卡片外面：老实现就是为了让两页第一块位置完全一致 -->
     <MpEntryBanner
@@ -14,28 +14,9 @@
     />
 
     <view class="note-page">
-      <!-- 没有昵称（或点了「换人」）时才出现输入卡 -->
-      <view v-if="!store.nickname || switching" class="form-card">
-        <text class="form-label">我的昵称</text>
-        <input
-          v-model="nickInput"
-          class="form-input"
-          placeholder="输入 PUBG 昵称"
-          placeholder-class="ph"
-          confirm-type="search"
-          @confirm="onSearch"
-        />
-        <view class="form-actions">
-          <MpButton variant="primary" @click="onSearch">查询</MpButton>
-          <MpButton v-if="store.nickname" variant="ghost" size="sm" @click="switching = false">
-            取消
-          </MpButton>
-        </view>
-      </view>
-
       <!-- 日期：快捷区间 + 日历（和狙击分析页同一个组件） -->
       <MpDateBar
-        v-if="store.nickname && !switching"
+        v-if="store.nickname"
         :from="barRange.from"
         :to="barRange.to"
         @pick="onPickQuickRange"
@@ -53,7 +34,7 @@
       </MpDateBar>
 
       <!-- 结果区域 -->
-      <view v-if="store.nickname && !switching" class="result">
+      <view v-if="store.nickname" class="result">
         <!-- 首次加载才用骨架；切日期保留旧列表 + 顶部进度条 -->
         <view v-if="store.loading && !store.days.length" class="page-sk">
           <view class="sk-stats">
@@ -114,15 +95,12 @@ import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
 import MpStatsPanel from '@/components/MpStatsPanel.vue';
 import MpDayCard from '@/components/MpDayCard.vue';
-import MpButton from '@/components/MpButton.vue';
 
 const store = useDeathNoteStore();
 const session = useSessionStore();
 const i18n = useI18nStore();
 const cal = useCalendarStore();
 
-const nickInput = ref('');
-const switching = ref(false);
 
 /** 日期条要显示的区间（点日历某一天也要算） */
 const barRange = computed<{ from: string | null; to: string | null }>(() => {
@@ -135,14 +113,10 @@ const barRange = computed<{ from: string | null; to: string | null }>(() => {
 /** 打开某个昵称：先拿日期列表（定位最新一天），再只查那一天 */
 async function open(nick: string) {
   const name = (nick || '').trim();
-  if (!name) {
-    uni.showToast({ title: '请输入昵称', icon: 'none' });
-    return;
-  }
+  if (!name) return;
   session.setNickname(name);
   store.reset();
   cal.clearSelection();
-  switching.value = false;
   await Promise.all([i18n.load(), store.ensureAvailableDates(name)]);
   const latest = store.availableDates[0];
   if (latest) {
@@ -151,8 +125,9 @@ async function open(nick: string) {
   }
 }
 
-function onSearch() {
-  void open(nickInput.value);
+/** 「换人」= 回落地页挑一个（昵称搜索暂时隐藏） */
+function goLanding() {
+  uni.redirectTo({ url: '/pages/landing/landing' });
 }
 
 async function onSelectDate(dateStr: string) {
@@ -193,20 +168,24 @@ function copyShare() {
 /** H5 深链：`/n/?n=昵称` 直接打开某个人的笔记（history 路由） */
 onLoad((query) => {
   const deep = query?.n || query?.nickname;
-  if (deep) {
-    const name = decodeURIComponent(String(deep));
-    nickInput.value = name;
-    void open(name);
-  }
+  if (deep) void open(decodeURIComponent(String(deep)));
 });
 
 onShow(() => {
-  syncPrettyUrl('/pages/index/index');
-  if (store.nickname) return;
+  if (store.nickname) {
+    syncPrettyUrl('/pages/index/index');
+    void i18n.load();
+    return;
+  }
   const saved = session.restore();
-  nickInput.value = saved;
-  if (saved) void open(saved);
-  void i18n.load();
+  if (saved) {
+    syncPrettyUrl('/pages/index/index');
+    void open(saved);
+    void i18n.load();
+    return;
+  }
+  // 没有昵称 = 直接开 `/n/` 或内部首页：回落地页，别显示一个空笔记
+  uni.redirectTo({ url: '/pages/landing/landing' });
 });
 </script>
 

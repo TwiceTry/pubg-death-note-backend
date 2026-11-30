@@ -148,6 +148,12 @@ model DeathNoteGeneration {
     /// 一个全站关闭的插件（那会让「为什么只有他有这条数据」变成谜）。
     disabledStages          String?
 
+  /// 首页推荐位：管理端勾选后，客户端落地页（`/n/`）会展示这个玩家。
+  /// 不加新表 —— 推荐与否本来就是「这条生成记录」的属性。
+  featured      Boolean @default(false)
+  /// 推荐位排序（小的在前；同值按 updatedAt 倒序）
+  featuredOrder Int     @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

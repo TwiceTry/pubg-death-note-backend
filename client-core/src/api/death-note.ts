@@ -93,6 +93,29 @@ export function fetchMatchKillDetails(
   );
 }
 
+/** 落地页推荐位上的玩家（管理端打星控制） */
+export interface FeaturedPlayer {
+  nickname: string;
+  totalMatches: number;
+  featuredOrder?: number;
+  lastUpdateTime?: string | null;
+}
+
+/**
+ * 落地页推荐位：管理端在「玩家」页打星的已生成玩家。
+ * 拿不到就返回空数组 —— 落地页不能因为这个接口挂了整页白掉。
+ */
+export async function fetchFeaturedPlayers(limit = 8): Promise<FeaturedPlayer[]> {
+  try {
+    const res = await getApi().get<{ items?: FeaturedPlayer[] }>('/death-note/featured', {
+      limit,
+    });
+    return res?.items ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export function fetchGameDataI18n(): Promise<GameDataI18nResponse> {
   return getApi().get<GameDataI18nResponse>('/death-note/i18n/game-data');
 }
