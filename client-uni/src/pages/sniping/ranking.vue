@@ -1,5 +1,5 @@
 <template>
-  <MpShell :nickname="nickname" current="sniping" @share="copyShare" @switch="goHome">
+  <MpShell :nickname="nickname" current="sniping" :bar="false">
     <view v-if="loading && rows.length" class="top-progress"></view>
 
     <view v-if="firstLoading" class="page-sk">
@@ -373,18 +373,7 @@ function goMatch() {
   uni.navigateBack();
 }
 
-/** 「换人」= 回落地页（昵称搜索暂时隐藏） */
-function goHome() {
-  uni.redirectTo({ url: '/pages/landing/landing' });
-}
 
-function copyShare() {
-  if (!session.shareUrl) return;
-  uni.setClipboardData({
-    data: session.shareUrl,
-    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
-  });
-}
 
 onShow(() => {
   session.restore();

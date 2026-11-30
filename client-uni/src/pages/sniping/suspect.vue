@@ -1,5 +1,5 @@
 <template>
-  <MpShell :nickname="me" current="sniping" @share="copyShare" @switch="goHome">
+  <MpShell :nickname="me" current="sniping" :bar="false">
     <view class="detail">
       <text class="back" @click="goBack">← 返回</text>
 
@@ -250,18 +250,7 @@ function goBack() {
   uni.navigateBack();
 }
 
-/** 「换人」= 回落地页（昵称搜索暂时隐藏） */
-function goHome() {
-  uni.redirectTo({ url: '/pages/landing/landing' });
-}
 
-function copyShare() {
-  if (!session.shareUrl) return;
-  uni.setClipboardData({
-    data: session.shareUrl,
-    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
-  });
-}
 
 onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));

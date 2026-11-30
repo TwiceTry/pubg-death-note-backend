@@ -3,7 +3,6 @@
     :nickname="store.nickname"
     current="deathnote"
     @share="copyShare"
-    @switch="goLanding"
   >
     <!-- 横幅在卡片外面：老实现就是为了让两页第一块位置完全一致 -->
     <MpEntryBanner
@@ -125,10 +124,6 @@ async function open(nick: string) {
   }
 }
 
-/** 「换人」= 回落地页挑一个（昵称搜索暂时隐藏） */
-function goLanding() {
-  uni.redirectTo({ url: '/pages/landing/landing' });
-}
 
 async function onSelectDate(dateStr: string) {
   if (!store.nickname) return;

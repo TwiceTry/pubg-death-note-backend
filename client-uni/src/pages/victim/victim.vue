@@ -1,5 +1,5 @@
 <template>
-  <MpShell :nickname="myNick" current="deathnote" @share="copyShare" @switch="goHome">
+  <MpShell :nickname="myNick" current="deathnote" :bar="false">
     <MpPageHead title="交手记录">
       <template #sub>
         {{ myNick ? `查看 ${myNick} 和另一位玩家之间的击杀往来` : '先查询死亡笔记，再挑一位玩家' }}
@@ -224,13 +224,6 @@ function goHome() {
   uni.redirectTo({ url: '/pages/landing/landing' });
 }
 
-function copyShare() {
-  if (!session.shareUrl) return;
-  uni.setClipboardData({
-    data: session.shareUrl,
-    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
-  });
-}
 
 onShow(() => {
   session.restore();
