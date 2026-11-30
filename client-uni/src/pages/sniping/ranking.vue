@@ -170,6 +170,7 @@ import {
   type SnipingStatus,
   type SnipingSuspect,
 } from '@core';
+import { syncPrettyUrl } from '@/url-sync';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
 import MpSegmented, { type SegmentedOption } from '@/components/MpSegmented.vue';
@@ -386,6 +387,7 @@ function copyShare() {
 
 onShow(() => {
   session.restore();
+  syncPrettyUrl('/pages/sniping/ranking');
   void i18n.load();
   const name = nickname.value;
   if (!name) {

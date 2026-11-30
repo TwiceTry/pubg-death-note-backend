@@ -107,6 +107,7 @@
 import { computed, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { useCalendarStore, useDeathNoteStore, useI18nStore, useSessionStore } from '@core';
+import { syncPrettyUrl } from '@/url-sync';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
@@ -200,6 +201,7 @@ onLoad((query) => {
 });
 
 onShow(() => {
+  syncPrettyUrl('/pages/index/index');
   if (store.nickname) return;
   const saved = session.restore();
   nickInput.value = saved;

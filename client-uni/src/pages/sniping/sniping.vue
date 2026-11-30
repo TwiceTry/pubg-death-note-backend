@@ -71,6 +71,7 @@ import {
   useSnipingCalendarStore,
   type SnipingStatus,
 } from '@core';
+import { syncPrettyUrl } from '@/url-sync';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
@@ -185,6 +186,7 @@ onLoad((query) => {
 
 onShow(() => {
   session.restore();
+  syncPrettyUrl('/pages/sniping/sniping');
   void i18n.load();
 
   if (!listening) {

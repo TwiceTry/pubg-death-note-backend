@@ -17,16 +17,16 @@ export const useSessionStore = defineStore('session', () => {
   const nickname = ref('');
 
   /**
-   * 分享链接：指向 **H5 客户端的深链** `/n/?n=<昵称>`（history 路由，没有 `#`）。
+   * 分享链接：指向 **H5 客户端的深链** `/n/<昵称>`（就是老链接的形状）。
    *
    * 小程序里没有可分享的 URL，分享出去的一律是这种网页链接；
-   * H5 页面 `onLoad` 读到 `n` 就自动查这个人。老的 `/n/:nickname`
-   * 由后端 302 到同一处，历史分享不失效。
+   * H5 启动时解析 `location.pathname` 拿到昵称（`client-uni/src/entry-path.ts`），
+   * 所以地址栏形状和老的 web 端一模一样，历史分享链接也不失效。
    */
   const shareUrl = computed(() => {
     if (!nickname.value) return '';
     try {
-      return `${getPlatform().baseUrl.replace(/\/+$/, '')}/n/?n=${encodeURIComponent(nickname.value)}`;
+      return `${getPlatform().baseUrl.replace(/\/+$/, '')}/n/${encodeURIComponent(nickname.value)}`;
     } catch {
       return '';
     }

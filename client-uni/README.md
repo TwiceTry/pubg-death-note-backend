@@ -27,10 +27,16 @@ H5 用 **history 路由**（不是 hash），base = `/n/`，所以线上入口�
 
 | 路径 | 说明 |
 |---|---|
-| `/n/?n=昵称` | 规范形式（分享链接） |
-| `/n/昵称` | 老链接，启动时 canonical 成上面那条（地址栏不变形到别处） |
-| `/n/昵称/victim`、`/n/昵称/sniping` | 老深链，启动时重写到对应页面 |
-| `/n/pages/...` | 客户端内部路由（刷新要服务端回退，`src/main.ts` 已配） |
+| `/n/昵称` | 死亡笔记（分享链接就是这个形状） |
+| `/n/昵称/victim` | 交手记录 |
+| `/n/昵称/sniping` | 狙击分析（按场） |
+| `/n/昵称/sniping/ranking` | 排行榜 |
+| `/n/昵称/sniping/<嫌疑人id>` | 嫌疑人详情 |
+| `/n/pages/...` | 客户端内部路由（启动后地址栏会被 `url-sync.ts` 写回上面的老形状） |
+
+uni 的路由不支持路径参数，所以 `src/url-sync.ts` 做了一层翻译：
+启动时老链接 → 内部路由（`entry-path.ts`），页面 `onShow` 时内部路由 → 老链接（`replaceState`），
+后退由 `installPopstateBridge` 翻回内部路由。
 
 ## 请求通路（重点）
 

@@ -212,6 +212,7 @@ import {
   type SnipingEvidence,
   type SnipingSuspect,
 } from '@core';
+import { syncPrettyUrl } from '@/url-sync';
 import MpShell from '@/components/MpShell.vue';
 
 /**
@@ -223,6 +224,7 @@ import MpShell from '@/components/MpShell.vue';
 const session = useSessionStore();
 
 const loading = ref(true);
+const suspectId = ref('');
 const info = ref<SnipingSuspect | null>(null);
 const evidence = ref<SnipingEvidence[]>([]);
 
@@ -261,16 +263,17 @@ function copyShare() {
 }
 
 onLoad(async (query) => {
-  const suspectId = decodeURIComponent(String(query?.suspect || ''));
+  suspectId.value = decodeURIComponent(String(query?.suspect || ''));
   const name = session.restore();
-  if (!suspectId || !name) {
+  syncPrettyUrl('/pages/sniping/suspect', { suspect: suspectId.value });
+  if (!suspectId.value || !name) {
     loading.value = false;
     return;
   }
   try {
     const [detail, ev] = await Promise.all([
-      fetchSnipingSuspect(name, suspectId),
-      fetchSnipingEvidence(name, suspectId, 200).catch(() => ({ items: [] as SnipingEvidence[] })),
+      fetchSnipingSuspect(name, suspectId.value),
+      fetchSnipingEvidence(name, suspectId.value, 200).catch(() => ({ items: [] as SnipingEvidence[] })),
     ]);
     info.value = detail || null;
     evidence.value = ev.items || [];

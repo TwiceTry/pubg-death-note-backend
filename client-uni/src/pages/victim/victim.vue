@@ -119,6 +119,7 @@ import {
   type KillDetail,
   type OpponentRow,
 } from '@core';
+import { syncPrettyUrl } from '@/url-sync';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
 import MpButton from '@/components/MpButton.vue';
@@ -232,6 +233,7 @@ function copyShare() {
 
 onShow(() => {
   session.restore();
+  syncPrettyUrl('/pages/victim/victim');
   void i18n.load();
 });
 </script>

@@ -181,7 +181,7 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 | | web 客户端 | 小程序客户端 |
 |---|---|---|
 | 当前玩家 | 深链 `?n=昵称`，其次本地存储 `pdn.nickname` | 本地存储 `pdn.nickname`（没有可分享 URL） |
-| 分享 | 复制链接 | 复制链接（H5 深链 `/n/?n=昵称`），微信侧可后续换成卡片转发 |
+| 分享 | 复制链接 | 复制链接（`/n/昵称`，与老链接同形），微信侧可后续换成卡片转发 |
 | 导航 | `vue-router` | `pages.json` + `uni.navigateTo` / tabBar |
 | 日期选择 | 月历网格（可跨月） | 横向日期条 + 「近 7/30 天」快捷 |
 | 击杀明细 | 展开时懒加载 | 同（小程序的明细接口调用量更敏感） |
@@ -222,7 +222,7 @@ npm run build:mp-weixin             # dist/build/mp-weixin
   |---|---|
   | `/n/` | `public/n/index.html`（H5 客户端，base = `/n/`） |
   | `/admin/*` | `public/index.html`（管理端 SPA） |
-  | `/n/:昵称` | 同样回 `public/n/index.html`，客户端启动时 canonical 成 `/n/?n=昵称`（**地址栏不变形**） |
+  | `/n/昵称` | `public/n/index.html`。**地址栏就是这个形状**，启动时客户端把它翻译成内部路由再翻译回来 |
   | `/` | 302 → `/n/` |
   | `/m/*` | 301 → `/n/`（切换前的位置，保留兼容） |
 

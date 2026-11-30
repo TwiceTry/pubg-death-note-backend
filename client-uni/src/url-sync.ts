@@ -1,0 +1,145 @@
+import { useSessionStore } from '@core';
+
+/**
+ * 地址栏「老链接形状」的兼容层（只作用于 H5）。
+ *
+ * ## 为什么要这一层
+ *
+ * uni-app 的 H5 路由是**由 `pages.json` 生成的静态路径**（`pages/index/index`），
+ * 不支持路径参数。base 设成 `/n/` 之后，`/n/andySOSOS` 会被解析成路径
+ * `andySOSOS` —— 没有任何路由能匹配，实测渲染空白（不是报错，是白屏）。
+ *
+ * 所以：客户端内部继续用 `/n/pages/xxx` 这种真实路由，**每次页面 show 之后**
+ * 把地址栏 replaceState 成老链接的形状：
+ *
+ * ```
+ * /pages/index/index      ↔ /n/<昵称>
+ * /pages/victim/victim    ↔ /n/<昵称>/victim
+ * /pages/sniping/sniping  ↔ /n/<昵称>/sniping
+ * /pages/sniping/ranking  ↔ /n/<昵称>/sniping/ranking
+ * /pages/sniping/suspect  ↔ /n/<昵称>/sniping/<嫌疑人id>
+ * ```
+ *
+ * replaceState 不产生历史记录，所以「切 tab 不留历史、进子页留历史」的行为
+ * 与老 web 端（`router.replace` / `router.push`）完全一致；后退时由
+ * `installPopstateBridge` 把好看的路径映射回内部路由。
+ *
+ * 记住的边界：这是在 uni 路由外面套的一层壳。**所有**导航都必须走
+ * `/pages/...`（不要直接 pushState 好看路径），否则路由器不认识那个地址。
+ */
+
+function enc(s: string): string {
+  return encodeURIComponent(s);
+}
+
+let currentInternal = '';
+let bridgeInstalled = false;
+
+/** 内部路由 → 老链接形状的地址；算不出来（没有昵称等）就返回 null */
+export function prettyUrlFor(
+  internalPath: string,
+  query: Record<string, unknown> = {},
+): string | null {
+  if (typeof window === 'undefined') return null;
+  const nick = useSessionStore().nickname;
+  if (!nick) return null;
+  const base = `/n/${enc(nick)}`;
+
+  switch (internalPath) {
+    case '/pages/index/index':
+      return base;
+    case '/pages/victim/victim':
+      return `${base}/victim`;
+    case '/pages/sniping/sniping':
+      return `${base}/sniping`;
+    case '/pages/sniping/ranking':
+      return `${base}/sniping/ranking`;
+    case '/pages/sniping/suspect': {
+      const id = query.suspect ? String(query.suspect) : '';
+      return id ? `${base}/sniping/${enc(id)}` : `${base}/sniping`;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * 页面 `onShow` 里调用：把地址栏写回老链接形状。
+ *
+ * 除了改地址栏，还顺手记下「当前是哪个内部路由」，供 popstate 判重。
+ */
+export function syncPrettyUrl(
+  internalPath: string,
+  query: Record<string, unknown> = {},
+): void {
+  const suspect = query.suspect ? String(query.suspect) : '';
+  currentInternal = `${internalPath}${suspect ? `?suspect=${enc(suspect)}` : ''}`;
+
+  // #ifdef H5
+  const pretty = prettyUrlFor(internalPath, query);
+  if (!pretty) return;
+  const now = window.location.pathname + window.location.search;
+  if (now !== pretty) {
+    // 不产生历史记录：切 tab（replace）与进子页（push）的次数由 uni 决定
+    window.history.replaceState({}, '', pretty);
+  }
+  // #endif
+}
+
+/**
+ * 老链接形状的地址 → 内部路由（`/pages/...`）；不是老链接就返回 null。
+ *
+ * 返回 null 的情况包括 uni 自己的 `/n/pages/...`、静态资源等。
+ */
+export function internalFromPath(pathname: string, search = ''): string | null {
+  const path = pathname.replace(/\/+$/, '') || '/';
+
+  // 规范形式（分享链接）：/n/?n=昵称
+  if (path === '/n' || path === '/n/index.html') {
+    return '/pages/index/index';
+  }
+
+  const m = path.match(/^\/n\/([^/]+)(\/.*)?$/);
+  if (!m) return null;
+
+  const nick = decodeURIComponent(m[1]);
+  const INTERNAL = ['pages', 'assets', 'static', 'favicon.ico'];
+  if (INTERNAL.includes(nick)) return null;
+
+  const rest = (m[2] || '').replace(/\/+$/, '');
+
+  // 记下昵称，供各页面直接用（路径里带昵称时以路径为准）
+  useSessionStore().setNickname(nick);
+
+  if (!rest) return '/pages/index/index';
+  if (rest === '/victim') return '/pages/victim/victim';
+  if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
+  if (rest === '/sniping/ranking') return '/pages/sniping/ranking';
+  if (rest.startsWith('/sniping/')) {
+    const id = decodeURIComponent(rest.slice('/sniping/'.length));
+    if (id) return `/pages/sniping/suspect?suspect=${enc(id)}`;
+  }
+  // 不认识的子路径：回首页，别白屏
+  return '/pages/index/index';
+}
+
+/**
+ * 浏览器前进/后退：地址栏里是好看路径，路由器不认识 —— 这里翻译回内部路由。
+ *
+ * 用一个 replace（`uni.redirectTo`）完成，避免再往历史里塞一条。
+ */
+export function installPopstateBridge(): void {
+  if (bridgeInstalled) return;
+  // #ifdef H5
+  bridgeInstalled = true;
+  window.addEventListener('popstate', () => {
+    const target = internalFromPath(window.location.pathname, window.location.search);
+    if (!target) return;
+    if (target === currentInternal) return;
+    uni.redirectTo({
+      url: target.replace('/pages/', '/pages/'),
+      fail: () => undefined,
+    });
+  });
+  // #endif
+}
