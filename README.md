@@ -50,7 +50,7 @@ cp .env.example .env
 # 3. 初始化数据库
 npx prisma migrate deploy
 
-# 4. 构建管理端（→ public/）与客户端 H5（→ public/m/）
+# 4. 构建管理端（→ public/）与客户端 H5（→ public/n/）
 npm run build:web
 npm run build:client:h5
 
@@ -59,7 +59,7 @@ npm run start:dev
 ```
 
 启动后访问：
-- 客户端: `http://localhost:3000/m/`（老链接 `/n/玩家昵称` 会自动跳到 `/m/?n=玩家昵称`）
+- 客户端: `http://localhost:3000/n/玩家昵称`（新实现，地址栏形状和老链接一致）
 - 管理后台: `http://localhost:3000/admin/`
 
 ### 客户端多端（H5 / 抖音小程序 / 微信小程序）
@@ -72,7 +72,7 @@ npm install
 cp .env.example .env.local     # 填 VITE_API_BASE（小程序必填）/ VITE_TRANSPORT
 
 npm run dev:h5                 # 浏览器 http://localhost:5180/m/
-npm run build:h5:server        # → ../public/m（后端直接托管，同域免跨域）
+npm run build:h5:server        # → ../public/n（后端直接托管，同域免跨域）
 npm run build:mp-toutiao       # → dist/build/mp-toutiao（抖音开发者工具导入）
 npm run build:mp-weixin        # → dist/build/mp-weixin
 ```
@@ -126,7 +126,7 @@ docker compose logs -f
 ├── frontend/                       # 管理端（Vue 3 + TypeScript + Vite），详见 frontend/README.md
 ├── client-core/                    # 客户端平台无关层（请求中间层 / 接口 / store），详见 docs/client/miniapp.md
 ├── client-uni/                     # 客户端（uni-app：H5 / 抖音 / 微信小程序）
-├── public/                         # 构建产物：/ = 管理端，/m/ = 客户端 H5
+├── public/                         # 构建产物：/admin = 管理端，/n = 客户端 H5
 ├── prisma/
 │   ├── schema.prisma               # 数据库模型
 │   └── migrations/                 # 数据库迁移

@@ -4,7 +4,7 @@
 
 | 目标 | 命令 | 产物目录 |
 |---|---|---|
-| 电脑 / 手机浏览器 | `npm run build:h5` | `dist/build/h5` |
+| 电脑 / 手机浏览器 | `npm run build:h5:server` | `../public/n`（后端入口 `/n/`） |
 | 抖音小程序 | `npm run build:mp-toutiao` | `dist/build/mp-toutiao` |
 | 微信小程序（后续） | `npm run build:mp-weixin` | `dist/build/mp-weixin` |
 
@@ -19,9 +19,18 @@ cd client-uni
 npm install
 cp .env.example .env.local     # 填 VITE_API_BASE / VITE_TRANSPORT
 
-npm run dev:h5                 # 浏览器 http://localhost:5180
+npm run dev:h5                 # 浏览器 http://localhost:5180/n/
 npm run dev:mp-toutiao         # 产物在 dist/dev/mp-toutiao，用抖音开发者工具打开
 ```
+
+H5 用 **history 路由**（不是 hash），base = `/n/`，所以线上入口就是老链接：
+
+| 路径 | 说明 |
+|---|---|
+| `/n/?n=昵称` | 规范形式（分享链接） |
+| `/n/昵称` | 老链接，启动时 canonical 成上面那条（地址栏不变形到别处） |
+| `/n/昵称/victim`、`/n/昵称/sniping` | 老深链，启动时重写到对应页面 |
+| `/n/pages/...` | 客户端内部路由（刷新要服务端回退，`src/main.ts` 已配） |
 
 ## 请求通路（重点）
 

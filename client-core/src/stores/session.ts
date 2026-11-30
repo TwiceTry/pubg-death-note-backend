@@ -17,7 +17,7 @@ export const useSessionStore = defineStore('session', () => {
   const nickname = ref('');
 
   /**
-   * 分享链接：指向 **H5 客户端的深链** `/m/?n=<昵称>`（history 路由，没有 `#`）。
+   * 分享链接：指向 **H5 客户端的深链** `/n/?n=<昵称>`（history 路由，没有 `#`）。
    *
    * 小程序里没有可分享的 URL，分享出去的一律是这种网页链接；
    * H5 页面 `onLoad` 读到 `n` 就自动查这个人。老的 `/n/:nickname`
@@ -26,7 +26,7 @@ export const useSessionStore = defineStore('session', () => {
   const shareUrl = computed(() => {
     if (!nickname.value) return '';
     try {
-      return `${getPlatform().baseUrl.replace(/\/+$/, '')}/m/?n=${encodeURIComponent(nickname.value)}`;
+      return `${getPlatform().baseUrl.replace(/\/+$/, '')}/n/?n=${encodeURIComponent(nickname.value)}`;
     } catch {
       return '';
     }

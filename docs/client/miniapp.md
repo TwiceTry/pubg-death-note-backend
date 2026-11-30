@@ -181,7 +181,7 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 | | web 客户端 | 小程序客户端 |
 |---|---|---|
 | 当前玩家 | 深链 `?n=昵称`，其次本地存储 `pdn.nickname` | 本地存储 `pdn.nickname`（没有可分享 URL） |
-| 分享 | 复制链接 | 复制链接（H5 深链 `/m/?n=昵称`），微信侧可后续换成卡片转发 |
+| 分享 | 复制链接 | 复制链接（H5 深链 `/n/?n=昵称`），微信侧可后续换成卡片转发 |
 | 导航 | `vue-router` | `pages.json` + `uni.navigateTo` / tabBar |
 | 日期选择 | 月历网格（可跨月） | 横向日期条 + 「近 7/30 天」快捷 |
 | 击杀明细 | 展开时懒加载 | 同（小程序的明细接口调用量更敏感） |
@@ -202,7 +202,7 @@ cd client-uni
 npm install
 cp .env.example .env.local          # 填 VITE_API_BASE / VITE_TRANSPORT
 
-npm run dev:h5                      # http://localhost:5180/m/
+npm run dev:h5                      # http://localhost:5180/n/
 npm run dev:mp-toutiao              # dist/dev/mp-toutiao → 抖音开发者工具导入
 npm run build:h5                    # dist/build/h5
 npm run build:mp-toutiao            # dist/build/mp-toutiao
@@ -211,19 +211,20 @@ npm run build:mp-weixin             # dist/build/mp-weixin
 
 仓库根还有快捷脚本：`npm run build:client:h5` / `:douyin` / `:weixin`。
 
-- **H5**：`manifest.json → h5.router.base = /m/`，`h5.router.mode = history`
+- **H5**：`manifest.json → h5.router.base = /n/`，`h5.router.mode = history`
   —— **不要用 hash**：URL 里出现 `#` 会和老 web 端的 `/n/:nickname` 完全不是一回事，
-  分享出去的链接也难看。history 模式需要服务端把所有 `/m/*` 都回 `public/m/index.html`
-  （`src/main.ts` 里已经挂了 `GET /m/*splat`，直接刷新 `/m/pages/sniping/ranking` 也能开）。
-  打 `npm run build:h5:server`（`UNI_OUTPUT_DIR=../public/m`）直接进后端的
+  分享出去的链接也难看。history 模式需要服务端把所有 `/n/*` 都回 `public/n/index.html`
+  （`src/main.ts` 里已经挂了 `GET /n/*splat`，直接刷新 `/n/pages/sniping/ranking` 也能开）。
+  打 `npm run build:h5:server`（`UNI_OUTPUT_DIR=../public/n`）直接进后端的
   静态目录，和 `/api/v1` 同域 —— 浏览器端不需要任何跨域配置：
 
   | 路径 | 谁处理 |
   |---|---|
-  | `/m/` | `public/m/index.html`（H5 客户端） |
+  | `/n/` | `public/n/index.html`（H5 客户端，base = `/n/`） |
   | `/admin/*` | `public/index.html`（管理端 SPA） |
-  | `/n/:nickname` | **302** → `/m/?n=昵称`（老分享链接不失效） |
-  | `/` | 302 → `/m/` |
+  | `/n/:昵称` | 同样回 `public/n/index.html`，客户端启动时 canonical 成 `/n/?n=昵称`（**地址栏不变形**） |
+  | `/` | 302 → `/n/` |
+  | `/m/*` | 301 → `/n/`（切换前的位置，保留兼容） |
 
   深链 `?n=` 由首页 `onLoad` 消费：读到就直接查这个人，读不到就用本地存储。
 - **抖音**：开发者工具导入 `dist/build/mp-toutiao`，`manifest.json` 里填 `mp-toutiao.appid`。
@@ -287,11 +288,11 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 
 ---
 
-## 9. 现状：双轨过渡（老 web 仍在线上）
+## 9. 现状：入口已切到 uni-app（老 web 代码仅作回滚）
 
 **别急着删老实现。** uni-app 版目前只是「数据对齐」，**页面排布没对齐**：
 
-| | 老 web（`frontend/`，`/n/:nickname`） | uni-app（`client-uni/`，`/m/`） |
+| | 老 web（`frontend/`，已下线） | uni-app（`client-uni/`，线上 `/n/`） |
 |---|---|---|
 | 顶部 | 大标题 `PUBG DEATH NOTE`（Black Ops One 发光）+ 副标题 + 分享 | ✅ 已对齐（多一个「换人」按钮） |
 | 导航 | 页内两个斜切 tab | ✅ 已对齐（`pages.json` 去掉了系统 tabBar） |
@@ -331,4 +332,4 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 3. 老页面的隐藏信息（KPI 口径、空态文案、骨架屏）也要在，不许「简化」
 
 清单见 `docs/client/port-checklist.md`。全部打勾后，才把 `/n/:nickname` 改成
-302 到 `/m/?n=`，并删除 `frontend/src/views/client`。
+由客户端接管（老链接原样可用），老实现已不再被路由引用。

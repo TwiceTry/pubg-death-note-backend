@@ -139,8 +139,8 @@ export function installClientRuntime(opts: ClientRuntimeOptions): ClientRuntime 
       log: opts.log,
     }),
     shareUrl(nickname: string) {
-      // H5 客户端用 history 路由，深链形如 /m/?n=<昵称>
-      return `${opts.platform.baseUrl.replace(/\/+$/, '')}/m/?n=${encodeURIComponent(nickname)}`;
+      // H5 客户端用 history 路由，深链形如 /n/?n=<昵称>
+      return `${opts.platform.baseUrl.replace(/\/+$/, '')}/n/?n=${encodeURIComponent(nickname)}`;
     },
   };
 

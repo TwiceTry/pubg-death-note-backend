@@ -139,25 +139,27 @@ async function bootstrap() {
 
   // ── 客户端 ──
   //
-  // **临时双轨**：老 web 客户端（`frontend/`，`/n/:nickname`）和新 H5
-  // （`client-uni/`，`/m/`）同时在跑。原因是 uni-app 版还没做到与老页面
-  // 1:1（布局/日历/榜单结构都不一样），先别把老的删掉当唯一实现。
+  // 客户端是 `client-uni/`（uni-app）编译出的 H5，产物在 `public/n/`，
+  // history 路由 base = `/n/`。**入口就是老的 `/n/:nickname`** ——
+  // 地址栏形状和以前一模一样，用户察觉不到换实现：
   //
-  // 验收标准：逐页 A/B 截图一致（同视口宽度）后再拆掉老的那份，
-  // 并把这里改成 `/n/:nickname` → 302 `/m/#/?n=昵称`。
-  httpAdapter.get('/', sendIndex);
-  httpAdapter.get('/n', sendIndex);
-  httpAdapter.get('/n/:nickname', sendIndex);
-  httpAdapter.get('/n/:nickname/*splat', sendIndex);
-  httpAdapter.get('/victim', sendIndex);
+  //   /n/<昵称>              客户端首页（读取 pathname 后 canonical 成 /n/?n=昵称）
+  //   /n/<昵称>/victim       旧的交手记录深链（客户端启动时重写到对应页面）
+  //   /n/<昵称>/sniping      旧的狙击分析深链
+  //   /n/?n=<昵称>           规范形式（分享链接就是这个）
+  //   /n/pages/...           客户端内部路由（history 模式刷新需要这条回退）
+  //
+  // `/m/` 是切换前的位置，保留 301 到 `/n/`，免得已经发出去的链接失效。
+  // 老 web 实现（`frontend/src/views/client`）不再被任何路由引用，
+  // 代码先留着方便回滚，随时可以删。
+  const clientIndex = join(publicPath, 'n', 'index.html');
+  const sendClient = (_req: any, res: any) => res.sendFile(clientIndex);
 
-  // 新 H5（hash 路由，所有页面都从这一张 index.html 进）
-  //
-  // 注意：Express 默认非严格路由，`'/m'` 这一条同时匹配 `/m` 和 `/m/` ——
-  // 所以这里**不能**写条 301 把 `/m` 重定向到 `/m/`，会变成自我重定向死循环。
-  const clientIndex = join(publicPath, 'm', 'index.html');
-  httpAdapter.get('/m', (_req: any, res: any) => res.sendFile(clientIndex));
-  httpAdapter.get('/m/*splat', (_req: any, res: any) => res.sendFile(clientIndex));
+  httpAdapter.get('/', (_req: any, res: any) => res.redirect(302, '/n/'));
+  httpAdapter.get('/n', sendClient);
+  httpAdapter.get('/n/*splat', sendClient);
+  httpAdapter.get('/m', (_req: any, res: any) => res.redirect(301, '/n/'));
+  httpAdapter.get('/m/*splat', (_req: any, res: any) => res.redirect(301, '/n/'));
 
   logger.log(
     `Starting server on port ${process.env.PORT ?? 3000}`,

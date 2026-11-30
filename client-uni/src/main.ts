@@ -2,6 +2,7 @@ import { createSSRApp } from 'vue';
 import * as Pinia from 'pinia';
 import App from './App.vue';
 import { bootstrap } from './bootstrap';
+import { applyEntryFromPath } from './entry-path';
 
 /**
  * uni-app（Vue 3）入口。
@@ -18,6 +19,9 @@ export function createApp() {
 
   // 安装中间层（平台能力 + 请求通路），必须在任何请求之前
   bootstrap();
+
+  // H5：老的 `/n/:昵称`、`/n/:昵称/victim` 这类链接在挂载前解析成对应页面
+  applyEntryFromPath();
 
   return { app, Pinia };
 }

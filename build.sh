@@ -32,7 +32,7 @@ npm install
 cd ..
 echo "  ✓ 客户端依赖安装完成"
 
-echo "[6/6] 构建客户端 H5（→ public/m/）..."
+echo "[6/6] 构建客户端 H5（→ public/n/）..."
 cd client-uni
 npm run build:h5:server
 cd ..

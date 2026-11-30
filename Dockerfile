@@ -18,9 +18,9 @@ RUN npm run build
 # ============================================================
 # 1b) 客户端构建（uni-app → H5）
 #
-# 客户端是 uni-app 一套代码（H5 + 小程序），H5 产物落到 public/m。
+# 客户端是 uni-app 一套代码（H5 + 小程序），H5 产物落到 public/n（入口就是 /n/）。
 # 它需要 client-core（平台无关层）—— 通过 vite alias 引用，不进 node_modules。
-# 产物路径由 package.json 的 `build:h5:server` 指定（UNI_OUTPUT_DIR=../public/m）。
+# 产物路径由 package.json 的 `build:h5:server` 指定（UNI_OUTPUT_DIR=../public/n）。
 # ============================================================
 FROM node:24-slim AS client
 
@@ -92,7 +92,7 @@ COPY --from=builder  /app/prisma           ./prisma
 COPY --from=builder  /app/prisma.config.ts ./prisma.config.ts
 COPY --from=frontend /app/public           ./public
 # 客户端 H5 挂在 /m/（管理端是 / 的那份 index.html）
-COPY --from=client   /app/public/m         ./public/m
+COPY --from=client   /app/public/n         ./public/n
 
 ENV TZ=Asia/Shanghai
 ENV NODE_ENV=production

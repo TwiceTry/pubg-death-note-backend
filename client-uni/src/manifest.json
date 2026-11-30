@@ -19,7 +19,7 @@
     "title": "PUBG 死亡笔记",
     "router": {
       "mode": "history",
-      "base": "/m/"
+      "base": "/n/"
     },
     "optimization": {
       "treeShaking": {
