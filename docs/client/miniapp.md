@@ -181,7 +181,7 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 | | web 客户端 | 小程序客户端 |
 |---|---|---|
 | 当前玩家 | 深链 `?n=昵称`，其次本地存储 `pdn.nickname` | 本地存储 `pdn.nickname`（没有可分享 URL） |
-| 分享 | 复制链接 | 复制链接（H5 深链 `/m/#/?n=昵称`），微信侧可后续换成卡片转发 |
+| 分享 | 复制链接 | 复制链接（H5 深链 `/m/?n=昵称`），微信侧可后续换成卡片转发 |
 | 导航 | `vue-router` | `pages.json` + `uni.navigateTo` / tabBar |
 | 日期选择 | 月历网格（可跨月） | 横向日期条 + 「近 7/30 天」快捷 |
 | 击杀明细 | 展开时懒加载 | 同（小程序的明细接口调用量更敏感） |
@@ -211,7 +211,10 @@ npm run build:mp-weixin             # dist/build/mp-weixin
 
 仓库根还有快捷脚本：`npm run build:client:h5` / `:douyin` / `:weixin`。
 
-- **H5**：`manifest.json → h5.router.base = /m/`（hash 路由）。
+- **H5**：`manifest.json → h5.router.base = /m/`，`h5.router.mode = history`
+  —— **不要用 hash**：URL 里出现 `#` 会和老 web 端的 `/n/:nickname` 完全不是一回事，
+  分享出去的链接也难看。history 模式需要服务端把所有 `/m/*` 都回 `public/m/index.html`
+  （`src/main.ts` 里已经挂了 `GET /m/*splat`，直接刷新 `/m/pages/sniping/ranking` 也能开）。
   打 `npm run build:h5:server`（`UNI_OUTPUT_DIR=../public/m`）直接进后端的
   静态目录，和 `/api/v1` 同域 —— 浏览器端不需要任何跨域配置：
 
@@ -219,7 +222,7 @@ npm run build:mp-weixin             # dist/build/mp-weixin
   |---|---|
   | `/m/` | `public/m/index.html`（H5 客户端） |
   | `/admin/*` | `public/index.html`（管理端 SPA） |
-  | `/n/:nickname` | **302** → `/m/#/?n=昵称`（老分享链接不失效） |
+  | `/n/:nickname` | **302** → `/m/?n=昵称`（老分享链接不失效） |
   | `/` | 302 → `/m/` |
 
   深链 `?n=` 由首页 `onLoad` 消费：读到就直接查这个人，读不到就用本地存储。
@@ -328,4 +331,4 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 3. 老页面的隐藏信息（KPI 口径、空态文案、骨架屏）也要在，不许「简化」
 
 清单见 `docs/client/port-checklist.md`。全部打勾后，才把 `/n/:nickname` 改成
-302 到 `/m/#/?n=`，并删除 `frontend/src/views/client`。
+302 到 `/m/?n=`，并删除 `frontend/src/views/client`。

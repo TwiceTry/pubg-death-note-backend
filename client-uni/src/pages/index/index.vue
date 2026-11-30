@@ -189,7 +189,7 @@ function copyShare() {
   });
 }
 
-/** H5 深链：`/m/#/?n=昵称` 直接打开某个人的笔记 */
+/** H5 深链：`/m/?n=昵称` 直接打开某个人的笔记（history 路由） */
 onLoad((query) => {
   const deep = query?.n || query?.nickname;
   if (deep) {

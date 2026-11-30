@@ -18,7 +18,7 @@
   "h5": {
     "title": "PUBG 死亡笔记",
     "router": {
-      "mode": "hash",
+      "mode": "history",
       "base": "/m/"
     },
     "optimization": {
