@@ -48,7 +48,7 @@ import { useSessionStore } from '@core';
  * ← 首页                          分享链接 ↗    top-bar（操作）
  *        PUBG DEATH NOTE                      site-head（身份）
  *        andySOSOS 的死亡笔记
- *  [死亡笔记] [狙击分析]                        tabs
+ *  [死亡笔记] [遭遇分析]                        tabs
  * ```
  *
  * - **这条只在 H5 出现**：小程序顶部右侧是平台胶囊（. . . + 关闭），
@@ -79,7 +79,7 @@ const session = useSessionStore();
 
 const TABS = [
   { key: 'deathnote', label: '死亡笔记', url: '/pages/index/index' },
-  { key: 'sniping', label: '狙击分析', url: '/pages/sniping/sniping' },
+  { key: 'sniping', label: '遭遇分析', url: '/pages/sniping/sniping' },
 ] as const;
 
 function switchTab(key: 'deathnote' | 'sniping') {

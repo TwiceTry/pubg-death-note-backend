@@ -2,7 +2,7 @@
   <view class="signal-badges" :class="size">
     <text v-if="follow" class="badge follow">跟随 {{ follow }}</text>
     <text v-if="drop" class="badge drop">同跳点 {{ drop }}</text>
-    <text v-if="kill" class="badge kill">击杀你 {{ kill }}</text>
+    <text v-if="kill" class="badge kill">击败你 {{ kill }}</text>
     <text v-if="damage" class="badge dmg">伤害 {{ damage }}</text>
   </view>
 </template>

@@ -60,8 +60,8 @@
           <text class="day-date">{{ g.label }}</text>
           <view class="day-stats">
             <text class="day-stat">{{ g.items.length }} 场</text>
-            <text class="day-stat kills">{{ g.kills }} 杀</text>
-            <text class="day-stat deaths">{{ g.deaths }} 死</text>
+            <text class="day-stat kills">{{ g.kills }} 击败</text>
+            <text class="day-stat deaths">{{ g.deaths }} 阵亡</text>
           </view>
         </view>
 
@@ -83,9 +83,9 @@
                 </view>
                 <view class="mr-bottom">
                   <text class="kd">
-                    击杀 <text class="k">{{ m.myKills ?? 0 }}</text>
+                    击败 <text class="k">{{ m.myKills ?? 0 }}</text>
                     <text class="dot">·</text>
-                    死亡 <text class="d">{{ m.myDeaths ?? 0 }}</text>
+                    阵亡 <text class="d">{{ m.myDeaths ?? 0 }}</text>
                   </text>
                   <text v-if="(m.damage || 0) > 0" class="dmg">受击 {{ Math.round(m.damage || 0) }}</text>
                 </view>
@@ -96,7 +96,7 @@
                   <text v-if="m.alarmCount" class="badge alarm">重点 {{ m.alarmCount }}</text>
                   <text v-if="m.top1Count" class="badge follow">跟随 {{ m.top1Count }}</text>
                   <text v-if="m.dropCount" class="badge drop">同跳点 {{ m.dropCount }}</text>
-                  <text v-if="m.killCount" class="badge kill">被击杀 {{ m.killCount }}</text>
+                  <text v-if="m.killCount" class="badge kill">被击败 {{ m.killCount }}</text>
                   <text v-if="!m.signals" class="badge none">无异常</text>
                 </view>
                 <text class="arrow">{{ expanded === m.matchId ? '▾' : '›' }}</text>
@@ -119,7 +119,7 @@
                     <text v-if="hiddenCount > 0">已隐藏 {{ hiddenCount }} 人（当前筛选外）</text>
                     <view class="spacer"></view>
                     <text class="toggle" :class="{ on: onlyImportant }" @click="onlyImportant = !onlyImportant">
-                      只看击杀/跟随
+                      只看击败/跟随
                     </text>
                     <text v-if="hiddenCount > 0" class="link" @click="toggleAllLevels">
                       {{ allLevelsOn ? '取消全选' : '全选等级' }}
@@ -222,7 +222,7 @@ import MpSignalBadges from './MpSignalBadges.vue';
  *
  * 与老实现保持一致：概览条（有接触场次 / 出现重点场次 / 信号数）、
  * 四个档位勾选（默认只开高度+中度）、按天分组（N 场 · N 杀 · N 死）、
- * 每场的徽章组、展开后的逐人明细与「只看击杀/跟随」开关、分页加载。
+ * 每场的徽章组、展开后的逐人明细与「只看击败/跟随」开关、分页加载。
  *
  * 差异：老实现用 IntersectionObserver 自动加载下一页，小程序端改成按钮兜底
  * （小程序里 observer 与页面滚动耦合不稳定）。

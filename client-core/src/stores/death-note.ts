@@ -24,7 +24,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const winDates = ref<string[]>([]);
   /** 日期 → 当天对局数（日历背景深浅用） */
   const dailyTotals = ref<Record<string, number>>({});
-  /** 日期 → 当天预警场次占比（日历彩点，仅狙击页会拉） */
+  /** 日期 → 当天预警场次占比（日历彩点，仅遭遇页会拉） */
   const dailyRatios = ref<Record<string, number>>({});
 
   /** 当前查询范围（null = 全部历史） */
@@ -171,7 +171,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     await loadAvailableDates(name);
   }
 
-  /** 每日狙击占比（彩点）—— 只有狙击页调，失败不影响主体 */
+  /** 每日遭遇占比（彩点）—— 只有遭遇页调，失败不影响主体 */
   async function loadDailyRatios(name: string) {
     try {
       const res = await fetchSnipingDailyRatio(name);

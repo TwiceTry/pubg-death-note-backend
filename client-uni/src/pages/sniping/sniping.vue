@@ -28,7 +28,7 @@
       <!-- 排行榜是子页：入口做成横幅，和死亡笔记的「交手记录」同一位置 -->
       <MpEntryBanner
         title="排行榜"
-        sub="谁最常盯着你 —— 按可疑度排序"
+        sub="谁最常和你遇上 —— 按可疑度排序"
         @click="goRanking"
       />
 
@@ -81,7 +81,7 @@ import MpMatchAnalysis from '@/components/MpMatchAnalysis.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
 
 /**
- * 狙击分析 · 按场查看 —— `plugins/sniping/SnipingView.vue`（viewMode=match）的移植。
+ * 遭遇分析 · 按场查看 —— `plugins/sniping/SnipingView.vue`（viewMode=match）的移植。
  *
  * 老实现把「按场」和「排行榜」做成同一页的两种 viewMode（两个路由）；
  * 这里拆成两个页面：本页 = 按场（主视角），`ranking` = 排行榜（子页），
@@ -115,7 +115,7 @@ const emptyTitle = computed(() => {
   const st = status.value as (SnipingStatus & { hasMatches?: boolean }) | null;
   if (!nickname.value) return '先选一个玩家';
   if (st && st.hasMatches === false) return '这个玩家还没有对局数据';
-  return '还没有狙击分析结果';
+  return '还没有遭遇分析结果';
 });
 
 const emptySub = computed(() => {
@@ -172,7 +172,7 @@ function openSuspect(suspectId: string, name: string) {
 /** 分享卡片：直接落到「按场看」这一页，昵称带上 */
 onShareAppMessage(() =>
   shareCard({
-    title: nickname.value ? `${nickname.value} 的狙击分析` : '狙击分析',
+    title: nickname.value ? `${nickname.value} 的遭遇分析` : '遭遇分析',
     path: '/pages/sniping/sniping',
   }),
 );
@@ -210,7 +210,7 @@ onShow(() => {
     firstLoading.value = false;
     return;
   }
-  // 日历彩点（每日狙击占比）—— 只有这一页需要
+  // 日历彩点（每日遭遇占比）—— 只有这一页需要
   void dnStore.ensureAvailableDates(name);
   void dnStore.loadDailyRatios(name);
   void loadStatus();

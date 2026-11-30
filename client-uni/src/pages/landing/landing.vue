@@ -9,7 +9,7 @@
     <!-- 一句话说明 -->
     <view class="hero">
       <text class="hero-line">
-        谁在盯着你、谁和你跳同一个点、你和谁互相杀过几次 ——
+        谁总和你遇上、谁和你跳同一个点、你们互相击败过几次 ——
         这些答案都在 PUBG 官方对局遥测里，我们把它整理成一页页能看的笔记。
       </text>
     </view>
@@ -18,15 +18,15 @@
     <view class="features">
       <view class="feature">
         <text class="f-title">死亡笔记</text>
-        <text class="f-desc">按天翻你的每一场：地图、模式、名次，击杀与被击杀的武器和距离。</text>
+        <text class="f-desc">按天翻你的每一场：地图、模式、名次，击败与被击败的武器和距离。</text>
       </view>
       <view class="feature">
-        <text class="f-title">狙击分析</text>
-        <text class="f-desc">同场次数、100 米内共处时长、跳点重合、击杀往来，算出一个可疑度排序。</text>
+        <text class="f-title">遭遇分析</text>
+        <text class="f-desc">同场次数、100 米内共处时长、跳点重合、互相击败，算出一个可疑度排序。</text>
       </view>
       <view class="feature">
         <text class="f-title">交手记录</text>
-        <text class="f-desc">输入对手昵称（支持曾用名），看你们互相杀过几次、每次用的什么枪。</text>
+        <text class="f-desc">输入对手昵称（支持曾用名），看你们互相击败过几次、每次用的什么枪。</text>
       </view>
     </view>
 

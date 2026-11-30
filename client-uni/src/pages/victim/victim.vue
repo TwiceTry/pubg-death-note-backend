@@ -2,7 +2,7 @@
   <MpShell :nickname="myNick" current="deathnote" :bar="false">
     <MpPageHead title="交手记录">
       <template #sub>
-        {{ myNick ? `查看 ${myNick} 和另一位玩家之间的击杀往来` : '先查询死亡笔记，再挑一位玩家' }}
+        {{ myNick ? `查看 ${myNick} 和另一位玩家之间的互相击败` : '先查询死亡笔记，再挑一位玩家' }}
       </template>
       <template #aside>
         <text v-if="myNick" class="view-link" @click="goHome">← 返回 {{ myNick }} 的笔记</text>
@@ -57,7 +57,7 @@
       <text>{{ error }}</text>
     </view>
 
-    <!-- 互杀结果 -->
+    <!-- 互相击败的结果 -->
     <view v-else-if="queried" class="result show success">
       <view style="margin-top: 15px">
         <view class="result-title">{{ myNick }} vs {{ queried }}</view>
@@ -65,25 +65,25 @@
         <view class="vs-stats">
           <view class="vs-stat">
             <view class="vs-stat-value kills">{{ mine.length }}</view>
-            <view class="vs-stat-label">{{ myNick }} 击杀 {{ queried }}</view>
+            <view class="vs-stat-label">{{ myNick }} 击败 {{ queried }}</view>
           </view>
           <view class="vs-divider">VS</view>
           <view class="vs-stat">
             <view class="vs-stat-value deaths">{{ theirs.length }}</view>
-            <view class="vs-stat-label">{{ queried }} 击杀 {{ myNick }}</view>
+            <view class="vs-stat-label">{{ queried }} 击败 {{ myNick }}</view>
           </view>
         </view>
 
         <view v-if="mine.length > 0" class="vs-section">
           <view class="vs-section-title kills">
-            {{ myNick }} 击杀 {{ queried }} ({{ mine.length }}次)
+            {{ myNick }} 击败 {{ queried }} ({{ mine.length }}次)
           </view>
           <MpKillItem v-for="(kill, idx) in mine" :key="'my-' + idx" :item="kill" />
         </view>
 
         <view v-if="theirs.length > 0" class="vs-section">
           <view class="vs-section-title deaths">
-            {{ queried }} 击杀 {{ myNick }} ({{ theirs.length }}次)
+            {{ queried }} 击败 {{ myNick }} ({{ theirs.length }}次)
           </view>
           <MpKillItem
             v-for="(kill, idx) in theirs"
@@ -101,7 +101,7 @@
 
     <view v-else class="result">
       <view class="result-title">交手记录</view>
-      <view class="empty-state">输入对手昵称，看你们互相杀过几次</view>
+      <view class="empty-state">输入对手昵称，看你们互相击败过几次</view>
     </view>
     <MpShareButton />
   </MpShell>

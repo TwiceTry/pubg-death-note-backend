@@ -12,11 +12,11 @@
         <view class="match-stats">
           <view class="match-stat">
             <text class="match-stat-value kills">{{ match.kills }}</text>
-            <text class="match-stat-label">击杀</text>
+            <text class="match-stat-label">击败</text>
           </view>
           <view class="match-stat">
             <text class="match-stat-value deaths">{{ match.deaths }}</text>
-            <text class="match-stat-label">死亡</text>
+            <text class="match-stat-label">阵亡</text>
           </view>
         </view>
         <view class="match-toggle" :class="{ expanded }"></view>
@@ -27,11 +27,11 @@
       <view class="match-details-inner">
         <view v-if="detailLoading" class="details-loading">加载明细…</view>
         <template v-if="shownKills.length > 0">
-          <view class="kill-section-title">击杀</view>
+          <view class="kill-section-title">击败</view>
           <MpKillItem v-for="(kill, idx) in shownKills" :key="'kill-' + idx" :item="kill" />
         </template>
         <template v-if="shownDeaths.length > 0">
-          <view class="death-section-title">被击杀</view>
+          <view class="death-section-title">被击败</view>
           <MpKillItem
             v-for="(death, idx) in shownDeaths"
             :key="'death-' + idx"

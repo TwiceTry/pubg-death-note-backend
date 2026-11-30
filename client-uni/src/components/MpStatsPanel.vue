@@ -29,12 +29,12 @@ const props = defineProps<{
 }>();
 
 const kpis = computed(() => [
-  { label: '击杀', value: props.totalKills, tone: 'ok' },
-  { label: '死亡', value: props.totalDeaths, tone: 'bad' },
+  { label: '击败', value: props.totalKills, tone: 'ok' },
+  { label: '阵亡', value: props.totalDeaths, tone: 'bad' },
   { label: 'K/D', value: props.kdRatio, tone: 'dim' },
   { label: '场次', value: props.totalMatches, tone: 'dim' },
   { label: '吃鸡', value: props.totalWins, tone: 'gold' },
-  { label: 'AI 击杀', value: props.totalAIKills, tone: 'dim' },
+  { label: 'AI 击败', value: props.totalAIKills, tone: 'dim' },
 ]);
 </script>
 

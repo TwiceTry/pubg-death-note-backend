@@ -6,7 +6,7 @@
 </template>
 
 <script setup lang="ts">
-/** 单个 KPI 格（场次 / 击杀 / KD …）。纯展示，无状态。 */
+/** 单个 KPI 格（场次 / 击败 / KD …）。纯展示，无状态。 */
 withDefaults(
   defineProps<{
     label: string;

@@ -58,7 +58,7 @@ export function fetchSnipers(nickname: string): Promise<SnipersResponse> {
   return getApi().get<SnipersResponse>(`${base(nickname)}/snipers`);
 }
 
-/** 我杀过这个人多少次 */
+/** 我击败过这个人多少次 */
 export function fetchVictimHistory(
   nickname: string,
   victimNickname: string,
@@ -68,7 +68,7 @@ export function fetchVictimHistory(
   );
 }
 
-/** 这个人杀过我多少次 */
+/** 这个人击败过我多少次 */
 export function fetchKilledBy(
   nickname: string,
   killerNickname: string,
@@ -79,7 +79,7 @@ export function fetchKilledBy(
 }
 
 /**
- * 单场击杀/死亡明细（按需加载）。
+ * 单场击败/阵亡明细（按需加载）。
  *
  * 区间查询只返回每场摘要 —— 一次区间可能几千场，全带上响应体到几 MB，
  * 而用户只会点开其中一两张卡片。小程序流量更贵，这条更重要。

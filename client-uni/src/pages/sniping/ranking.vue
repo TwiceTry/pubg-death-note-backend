@@ -19,8 +19,8 @@
     </view>
 
     <template v-else>
-      <MpPageHead title="谁在盯着你">
-        <template #title>谁在盯着你</template>
+      <MpPageHead title="谁总和你遇上">
+        <template #title>谁总和你遇上</template>
         <template #sub>
           <text v-if="status.range?.from">
             {{ currentLabel }} 出现过的对手 · 等级按累计计算，可切换本段或整体排序
@@ -134,7 +134,7 @@
 
       <view class="legend">
         <text class="b">可疑度</text>
-        是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 / 击杀」综合算出的 0–100 分，
+        是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 / 击败」综合算出的 0–100 分，
         不是判定结论，只用来排序。
         <text class="legend-more" @click="showMore = !showMore">{{ showMore ? '收起' : '这是怎么算的' }}</text>
         <view v-if="showMore" class="legend-detail">
@@ -182,7 +182,7 @@ import MpCalendar from '@/components/MpCalendar.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
 
 /**
- * 狙击分析 · 排行榜 —— `plugins/sniping/SnipingView.vue`（viewMode=person）的移植。
+ * 遭遇分析 · 排行榜 —— `plugins/sniping/SnipingView.vue`（viewMode=person）的移植。
  *
  * 是「按场查看」的子页（老实现里也是独立路由 `sniping-ranking`），
  * 入口在按场页顶部的横幅。
@@ -273,7 +273,7 @@ function primaryReason(r: SnipingSuspect): string {
 
 const emptyTitle = computed(() => {
   if (!nickname.value) return '先选一个玩家';
-  return '还没有狙击分析结果';
+  return '还没有遭遇分析结果';
 });
 const emptySub = computed(() =>
   nickname.value
@@ -382,10 +382,10 @@ onLoad((query) => {
   readNickFromQuery(query);
 });
 
-/** 分享卡片：落到「谁在盯着你」这一页 */
+/** 分享卡片：落到「谁总和你遇上」这一页 */
 onShareAppMessage(() =>
   shareCard({
-    title: nickname.value ? `谁在盯着 ${nickname.value}` : '谁在盯着你',
+    title: nickname.value ? `谁在盯着 ${nickname.value}` : '谁总和你遇上',
     path: '/pages/sniping/ranking',
   }),
 );

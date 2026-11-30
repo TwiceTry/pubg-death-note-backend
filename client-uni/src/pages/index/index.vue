@@ -8,12 +8,12 @@
     <MpEntryBanner
       v-if="store.nickname"
       title="交手记录"
-      sub="看你和谁交过手、互相杀过几次"
+      sub="看你和谁交过手、互相击败过几次"
       @click="goVictim"
     />
 
     <view class="note-page">
-      <!-- 日期：快捷区间 + 日历（和狙击分析页同一个组件） -->
+      <!-- 日期：快捷区间 + 日历（和遭遇分析页同一个组件） -->
       <MpDateBar
         v-if="store.nickname"
         :from="barRange.from"

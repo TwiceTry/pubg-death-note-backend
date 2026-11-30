@@ -1,5 +1,9 @@
 # 客户端前端设计
 
+> **用词**：界面上统一叫「击败 / 阵亡 / 遭遇分析 / 互相击败 / 谁总和你遇上」，
+> 代码里仍是 `kills` / `deaths` / `sniping`。口径见 `client/README.md` 的用词表。
+> 本文较旧的段落若仍写「击杀 / 狙击」，只因为它描述的是已下线的 web 实现。
+
 > 5 个页面，公开访问（`/n/:nickname`、`/sniping/:nickname`、`/victim`）。
 > 管理端页面见 `admin/frontend.md`。
 > 接口见 `api.md`，后端链路见 `backend.md`。

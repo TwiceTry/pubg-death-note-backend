@@ -2,7 +2,7 @@ import { getApi } from '../runtime';
 import { levelLabel, levelTone } from '../utils/sniping';
 
 /**
- * 狙击分析插件接口。
+ * 遭遇分析插件接口。
  *
  * 路径与 web 端 `frontend/src/api/sniping.ts` 完全一致 —— 插件是「后端声明
  * tab、前端声明路由」的两半结构（见 `docs/plugin-contract.md`），

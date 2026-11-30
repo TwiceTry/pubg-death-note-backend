@@ -157,7 +157,7 @@ function loadLevel(dateStr: string): number {
   return 1;
 }
 
-/** 当天被狙击占比分档（0% 31 天、0-20% 36 天、20-40% 45 天 …） */
+/** 当天被遭遇占比分档（0% 31 天、0-20% 36 天、20-40% 45 天 …） */
 function heat(dateStr: string): number {
   const r = props.dailyRatios?.[dateStr] ?? 0;
   if (r <= 0) return 0;
@@ -359,7 +359,7 @@ function onDayClick(dateStr: string) {
   background: hsl(215, 92%, 53%);
 }
 
-/* 狙击页：同一档位换红调（被盯得狠） */
+/* 遭遇页：同一档位换红调（被盯得狠） */
 .scope-sniping .calendar-day.load-1:not(.selected) {
   background: hsl(2, 58%, 19%);
 }

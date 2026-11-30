@@ -76,30 +76,30 @@
           </view>
         </view>
 
-        <!-- 击杀往来 -->
+        <!-- 互相击败 -->
         <view v-if="(info.kills ?? 0) > 0 || (info.deaths ?? 0) > 0" class="killbox">
-          <view class="kb-title">击杀往来</view>
+          <view class="kb-title">互相击败</view>
           <view v-if="(info.kills ?? 0) > 0" class="kb-block">
             <view class="kb-row">
-              <text class="kb-k">他击杀你</text>
+              <text class="kb-k">他击败你</text>
               <text class="kb-v">{{ info.kills }} 次</text>
             </view>
             <view v-if="(info.farKills ?? 0) > 0" class="kb-note">
-              其中 {{ info.farKills }} 次在 50 米外（远距离狙杀）
+              其中 {{ info.farKills }} 次在 50 米外（远距离击败）
             </view>
             <view v-if="(info.outOfZoneKills ?? 0) > 0" class="kb-note warn">
-              其中 {{ info.outOfZoneKills }} 次他站在圈外、你在圈内（甘愿掉血也要杀）
+              其中 {{ info.outOfZoneKills }} 次他站在圈外、你在圈内（甘愿掉血也要击败你）
             </view>
             <view v-if="(info.suicideAfterTargets ?? 0) > 0" class="kb-note warn">
-              {{ info.suicideAfterTargets }} 次在你死后 25 秒内、200 米内用武器自杀
+              {{ info.suicideAfterTargets }} 次在你阵亡后 25 秒内、200 米内用武器自杀
             </view>
             <view v-if="(info.logoutAfterTargets ?? 0) > 0" class="kb-note warn">
-              {{ info.logoutAfterTargets }} 次在你死后 25 秒内、200 米内还活着就退出游戏
+              {{ info.logoutAfterTargets }} 次在你阵亡后 25 秒内、200 米内还活着就退出游戏
             </view>
           </view>
           <view v-if="(info.deaths ?? 0) > 0" class="kb-block">
             <view class="kb-row">
-              <text class="kb-k">你击杀他</text>
+              <text class="kb-k">你击败他</text>
               <text class="kb-v">{{ info.deaths }} 次</text>
             </view>
             <view class="kb-note">双方有来有往，更可能是长期对手</view>
@@ -141,7 +141,7 @@
             <view class="tl-marks">
               <text v-if="e.top1" class="mark follow">跟随 1</text>
               <text v-if="e.dropOverlap" class="mark drop">同落点 1</text>
-              <text v-if="e.kill" class="mark kill">击杀你 1</text>
+              <text v-if="e.kill" class="mark kill">击败你 1</text>
               <text v-if="!e.kill && e.damage" class="mark dmg">伤害 {{ Math.round(e.damage) }}</text>
               <text v-if="!e.top1 && !e.dropOverlap && !e.kill && !e.damage" class="tl-none">
                 只是同场
@@ -183,7 +183,7 @@
           <view class="lg-list">
             <text><text class="lg-follow">跟随</text> 这一场他和你 100 米内共处的时间，比场上其他任何人都长</text>
             <text><text class="lg-drop">同落点</text> 跳伞落点与你重合（同一片区域）</text>
-            <text><text class="lg-kill">击杀</text> 他击杀了你</text>
+            <text><text class="lg-kill">击败</text> 他击败了你</text>
             <text><text class="lg-dmg">伤害</text> 他对你造成的伤害值</text>
             <text><text class="lg-none">只是同场</text> 同一局，但没有上面任何一项</text>
           </view>
@@ -437,7 +437,7 @@ onLoad(async (query) => {
   line-height: 1.5;
 }
 
-/* ---------- 击杀往来 ---------- */
+/* ---------- 互相击败 ---------- */
 .killbox {
   margin-top: 12px;
   padding: 13px 16px;

@@ -1,5 +1,5 @@
 /**
- * 狙击分析的「翻译层」：把内部统计量翻成玩家能读懂的话。
+ * 遭遇分析的「翻译层」：把内部统计量翻成玩家能读懂的话。
  *
  * 内部术语（LLR / top1 / joint / drop）是模型的语言，不是用户的语言。
  * 这里统一转换，页面只负责排版。**两端共用这一份**（web 端删掉自己的
@@ -26,7 +26,7 @@ export function levelHint(level: string): string {
     case 'alarm':
       return '行为模式高度疑似长期跟踪：同场多、贴得久、反复同点';
     case 'watch':
-      return '有较强的重复接触或反复击杀，需要留意';
+      return '有较强的重复接触或反复击败，需要留意';
     case 'prelim':
       return '只有一次同点证据，强度较弱，可能只是巧合';
     default:
@@ -130,8 +130,8 @@ export function cumulativeFacts(s: SnipingFactsInput): string[] {
   if (matches > 0) out.push(`同场 ${matches} 场`);
   if (s.dropHits > 0) out.push(`同落点 ${s.dropHits}`);
   if (s.top1Count > 0) out.push(`跟随 ${s.top1Count}`);
-  if ((s.kills ?? 0) > 0) out.push(`击杀 ${s.kills}`);
-  if ((s.deaths ?? 0) > 0) out.push(`被反杀 ${s.deaths}`);
+  if ((s.kills ?? 0) > 0) out.push(`击败 ${s.kills}`);
+  if ((s.deaths ?? 0) > 0) out.push(`他击败你 ${s.deaths}`);
   return out;
 }
 
@@ -142,8 +142,8 @@ export function rangeFacts(s: SnipingFactsInput): string[] {
   out.push(`${s.rangeMatches} 场`);
   if (s.rangeDrop) out.push(`同落点 ${s.rangeDrop}`);
   if (s.rangeTop1) out.push(`跟随 ${s.rangeTop1}`);
-  if (s.rangeKills) out.push(`击杀 ${s.rangeKills}`);
-  if (s.rangeDeaths) out.push(`被反杀 ${s.rangeDeaths}`);
+  if (s.rangeKills) out.push(`击败 ${s.rangeKills}`);
+  if (s.rangeDeaths) out.push(`他击败你 ${s.rangeDeaths}`);
   return out;
 }
 
@@ -156,10 +156,10 @@ export function mainReason(s: SnipingFactsInput & {
   const farKills = s.farKills ?? 0;
 
   if ((s.outOfZoneKills ?? 0) >= 1) {
-    return '曾在安全区外击杀你（为了杀你不惜掉血）';
+    return '曾在安全区外击败你（为了击败你不惜掉血）';
   }
-  if (farKills >= 2) return `在 ${farKills} 场里远距离狙杀你`;
-  if (kills >= 2) return `反复击杀你 ${kills} 次`;
+  if (farKills >= 2) return `在 ${farKills} 场里远距离击败你`;
+  if (kills >= 2) return `反复击败你 ${kills} 次`;
   if (s.top1Count >= 2 && s.dropHits >= 2) return '既总在你附近，又常与你同落点';
   if (s.top1Count >= 2) return `在 ${s.top1Count} 场里他和你共处的时间超过场上任何人`;
   if (s.dropHits >= 2) return `与你在 ${s.dropHits} 场里落点重合`;
@@ -178,9 +178,9 @@ export function mainReasonRange(s: SnipingFactsInput): string {
   const rt = s.rangeTop1 ?? 0;
   const rd = s.rangeDrop ?? 0;
 
-  if (rk >= 3) return `这段里击杀你 ${rk} 次`;
-  if (rk >= 1 && rt >= 2) return `这段里击杀你 ${rk} 次，另有 ${rt} 场最关注你`;
-  if (rk >= 1) return `这段里击杀你 ${rk} 次`;
+  if (rk >= 3) return `这段里击败你 ${rk} 次`;
+  if (rk >= 1 && rt >= 2) return `这段里击败你 ${rk} 次，另有 ${rt} 场最关注你`;
+  if (rk >= 1) return `这段里击败你 ${rk} 次`;
   if (rt >= 2 && rd >= 2) return '这段里既总在你附近，又常与你同落点';
   if (rt >= 2) return `这段里 ${rt} 场他和你共处的时间超过场上任何人`;
   if (rd >= 2) return `这段里与你在 ${rd} 场落点重合`;
@@ -230,4 +230,4 @@ export const SIGNAL_META = {
 
 /** 榜单图例：可疑度是排序分，不是判定结论 */
 export const SCORE_LEGEND =
-  '可疑度是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 / 击杀」综合算出的 0–100 分，不是判定结论，只用来排序。';
+  '可疑度是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 / 击败」综合算出的 0–100 分，不是判定结论，只用来排序。';

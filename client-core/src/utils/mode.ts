@@ -24,7 +24,7 @@ export interface ModeInfo {
   /** 详情用的完整描述 */
   detail: string;
   raw: string;
-  /** 是否参与狙击分析（战术竞技） */
+  /** 是否参与遭遇分析（战术竞技） */
   ranked: boolean;
 }
 

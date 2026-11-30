@@ -4,7 +4,7 @@
       <text class="kill-weapon">{{ i18n.translateWeapon(item.weaponId) }}</text>
       <text v-if="!isDeath" class="kill-victim">{{ item.victimName }}</text>
       <text v-else class="kill-victim">
-        被 <text class="strong">{{ item.killerName }}</text> 击杀
+        被 <text class="strong">{{ item.killerName }}</text> 击败
       </text>
       <MpTag v-if="isAI" tone="neutral">AI</MpTag>
     </view>
@@ -20,7 +20,7 @@ import { computed } from 'vue';
 import { formatDistance, isAIPlayer, useI18nStore, type KillDetail } from '@core';
 import MpTag from './MpTag.vue';
 
-/** 单条击杀 —— `frontend/src/components/KillItem.vue` 的 1:1 移植。 */
+/** 单条击败 —— `frontend/src/components/KillItem.vue` 的 1:1 移植。 */
 const props = defineProps<{
   item: KillDetail;
   isDeath?: boolean;
