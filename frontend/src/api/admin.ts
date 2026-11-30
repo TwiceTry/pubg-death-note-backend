@@ -1046,8 +1046,10 @@ export async function setPlayerFeatured(
   featured: boolean,
   order?: number,
 ): Promise<{ userId: string; featured: boolean; featuredOrder: number }> {
+  // 注意前缀：`admin/task-data.controller.ts` 的 @Controller 是 `pubg/tasks`，
+  // 所以这里的路径要带 `/tasks` —— 漏了会 404（这条路踩过一次）。
   const res = await apiFetch(
-    `/death-note/${encodeURIComponent(nickname)}/featured`,
+    `/tasks/death-note/${encodeURIComponent(nickname)}/featured`,
     { method: 'POST', body: JSON.stringify({ featured, order }) },
   )
   const body = await res.json().catch(() => ({}))
