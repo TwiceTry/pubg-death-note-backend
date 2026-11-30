@@ -113,7 +113,8 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   // 记下昵称，供各页面直接用（路径里带昵称时以路径为准）
   useSessionStore().setNickname(nick);
 
-  if (!rest) return '/pages/landing/landing';
+  // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
+  if (!rest) return '/pages/index/index';
   if (rest === '/victim') return '/pages/victim/victim';
   if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
   if (rest === '/sniping/ranking') return '/pages/sniping/ranking';
