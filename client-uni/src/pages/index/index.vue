@@ -80,25 +80,38 @@
         </template>
       </view>
     </view>
+    <MpShareButton />
   </MpShell>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { computed, ref, watch } from 'vue';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import { useCalendarStore, useDeathNoteStore, useI18nStore, useSessionStore } from '@core';
-import { syncPrettyUrl } from '@/url-sync';
+import { syncPrettyUrl, takeEntryQuery } from '@/url-sync';
+import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
 import MpStatsPanel from '@/components/MpStatsPanel.vue';
 import MpDayCard from '@/components/MpDayCard.vue';
+import MpShareButton from '@/components/MpShareButton.vue';
 
 const store = useDeathNoteStore();
 const session = useSessionStore();
 const i18n = useI18nStore();
 const cal = useCalendarStore();
+
+/**
+ * onLoad 正在打开某个昵称时为 true。
+ *
+ * 没有这个闸门时：onLoad 里的 `open(nick, date)` 还在 await，
+ * onShow 紧接着跑，此时 `store.nickname` 还是空（它由查询结果回填），
+ * 于是走上「从本地存储恢复」的分支 → 再 `open()` 一次（不带日期）
+ * → 把用户深链指定的那一天覆盖成「最新一天」。
+ */
+let booting = false;
 
 
 /** 日期条要显示的区间（点日历某一天也要算） */
@@ -110,18 +123,32 @@ const barRange = computed<{ from: string | null; to: string | null }>(() => {
 });
 
 /** 打开某个昵称：先拿日期列表（定位最新一天），再只查那一天 */
-async function open(nick: string) {
+async function open(nick: string, date = '') {
   const name = (nick || '').trim();
   if (!name) return;
+  booting = true;
   session.setNickname(name);
   store.reset();
   cal.clearSelection();
-  await Promise.all([i18n.load(), store.ensureAvailableDates(name)]);
-  const latest = store.availableDates[0];
-  if (latest) {
-    cal.setDate(latest);
-    await store.queryByDate(name, latest);
+  try {
+    await Promise.all([i18n.load(), store.ensureAvailableDates(name)]);
+  } catch {
+    booting = false;
+    return;
   }
+  // 深链/分享卡片带了日期就打开那一天（不存在就退到最新一天）
+  const target =
+    date && store.availableDates.includes(date) ? date : store.availableDates[0];
+  if (target) {
+    cal.setDate(target);
+    try {
+      await store.queryByDate(name, target);
+    } finally {
+      booting = false;
+    }
+    return;
+  }
+  booting = false;
 }
 
 
@@ -162,19 +189,41 @@ function copyShare() {
 
 /** H5 深链：`/n/?n=昵称` 直接打开某个人的笔记（history 路由） */
 onLoad((query) => {
-  const deep = query?.n || query?.nickname;
-  if (deep) void open(decodeURIComponent(String(deep)));
+  const deep = readNickFromQuery(query);
+  const fallback = takeEntryQuery();
+  const date = String(query?.date || fallback.date || '');
+  if (deep) void open(deep, date);
 });
 
+// 选中的日期一变就写进地址栏 —— 这样「复制链接」/分享出去就是同一天
+watch(
+  () => cal.selectedDate,
+  (d) => {
+    if (d) syncPrettyUrl('/pages/index/index', { date: d });
+  },
+);
+
+/** 分享卡片：带上昵称 + 当前选中的日期，点开就是同一页 */
+onShareAppMessage(() =>
+  shareCard({
+    title: store.nickname ? `${store.nickname} 的死亡笔记` : 'PUBG 死亡笔记',
+    path: '/pages/index/index',
+    query: { date: cal.selectedDate || undefined },
+  }),
+);
+
 onShow(() => {
+  enableShareMenu();
+  // onLoad 已经在开了：别用「本地存储」再开一遍（会把深链指定的日期冲掉）
+  if (booting) return;
   if (store.nickname) {
-    syncPrettyUrl('/pages/index/index');
+    syncPrettyUrl('/pages/index/index', { date: cal.selectedDate });
     void i18n.load();
     return;
   }
   const saved = session.restore();
   if (saved) {
-    syncPrettyUrl('/pages/index/index');
+    syncPrettyUrl('/pages/index/index', { date: cal.selectedDate });
     void open(saved);
     void i18n.load();
     return;

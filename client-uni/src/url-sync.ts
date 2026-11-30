@@ -35,6 +35,26 @@ function enc(s: string): string {
 let currentInternal = '';
 let bridgeInstalled = false;
 
+/**
+ * 入口 URL 的查询参数（`?date=` 这种）。
+ *
+ * 为什么需要它：uni-app 的 H5 在 history 模式下，页面 `onLoad` 拿到的 query
+ * 偶尔是空的（尤其是启动时由我们 `replaceState` 改写过 URL 的情况）。
+ * 入口层把参数先存下来，页面 `onLoad` 读不到时用它兜底 —— 比"依赖框架行为"稳。
+ */
+let entryQuery: Record<string, string> = {};
+
+export function setEntryQuery(q: Record<string, string>): void {
+  entryQuery = { ...q };
+}
+
+/** 取走（只生效一次，避免后续进入页面被旧参数污染） */
+export function takeEntryQuery(): Record<string, string> {
+  const q = entryQuery;
+  entryQuery = {};
+  return q;
+}
+
 /** 内部路由 → 老链接形状的地址；算不出来（没有昵称等）就返回 null */
 export function prettyUrlFor(
   internalPath: string,
@@ -48,8 +68,11 @@ export function prettyUrlFor(
     // 落地页就是根路由本身，不挂昵称
     case '/pages/landing/landing':
       return '/n/';
-    case '/pages/index/index':
-      return base;
+    case '/pages/index/index': {
+      // 选中某一天时把日期带进地址栏 —— 分享出去就能精准到那一天
+      const date = query.date ? String(query.date) : '';
+      return date ? `${base}?date=${enc(date)}` : base;
+    }
     case '/pages/victim/victim':
       return `${base}/victim`;
     case '/pages/sniping/sniping':
@@ -104,6 +127,9 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   const m = path.match(/^\/n\/([^/]+)(\/.*)?$/);
   if (!m) return null;
 
+  // `/n/<昵称>?date=` —— 首页带上要打开的日期
+  const date = new URLSearchParams(search).get('date') || '';
+
   const nick = decodeURIComponent(m[1]);
   const INTERNAL = ['pages', 'assets', 'static', 'favicon.ico'];
   if (INTERNAL.includes(nick)) return null;
@@ -114,7 +140,11 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   useSessionStore().setNickname(nick);
 
   // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
-  if (!rest) return '/pages/index/index';
+  if (!rest) {
+    return date
+      ? `/pages/index/index?date=${enc(date)}`
+      : '/pages/index/index';
+  }
   if (rest === '/victim') return '/pages/victim/victim';
   if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
   if (rest === '/sniping/ranking') return '/pages/sniping/ranking';

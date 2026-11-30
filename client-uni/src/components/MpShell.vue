@@ -5,10 +5,12 @@
       身份信息（标题 + 副标题）在下面单独居中显示，操作放这条上，
       左右各一个角 —— 视线不会在中间那行反复横跳。
     -->
+    <!-- #ifdef H5 -->
     <view v-if="bar" class="top-bar">
       <view class="top-link" @click="goHome">← 首页</view>
       <view v-if="shareable" class="top-link" @click="$emit('share')">分享链接 ↗</view>
     </view>
+    <!-- #endif -->
 
     <view class="site-head">
       <text class="site-title">PUBG DEATH NOTE</text>
@@ -49,6 +51,9 @@ import { useSessionStore } from '@core';
  *  [死亡笔记] [狙击分析]                        tabs
  * ```
  *
+ * - **这条只在 H5 出现**：小程序顶部右侧是平台胶囊（. . . + 关闭），
+ *   左侧是原生返回，两角都不能放自己的东西；那边的「回上一页/首页」交给
+ *   原生返回，「分享」交给页内的 `open-type="share"` 按钮与胶囊菜单。
  * - 「回首页」= 客户端落地页 `/n/`（原来的「换人」就是这个意思，
  *   但放在副标题旁边会和昵称、分享挤成一行，所以拆到顶部条）
  * - 「交手记录」不是 tab（它是死亡笔记的子页，入口是页内横幅），

@@ -144,12 +144,13 @@
         </view>
       </view>
     </template>
+    <MpShareButton />
   </MpShell>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   cumulativeFacts,
   fetchSnipingBoard,
@@ -171,12 +172,14 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
 import MpSegmented, { type SegmentedOption } from '@/components/MpSegmented.vue';
 import MpLevelTag from '@/components/MpLevelTag.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
+import MpShareButton from '@/components/MpShareButton.vue';
 
 /**
  * 狙击分析 · 排行榜 —— `plugins/sniping/SnipingView.vue`（viewMode=person）的移植。
@@ -375,8 +378,21 @@ function goMatch() {
 
 
 
+onLoad((query) => {
+  readNickFromQuery(query);
+});
+
+/** 分享卡片：落到「谁在盯着你」这一页 */
+onShareAppMessage(() =>
+  shareCard({
+    title: nickname.value ? `谁在盯着 ${nickname.value}` : '谁在盯着你',
+    path: '/pages/sniping/ranking',
+  }),
+);
+
 onShow(() => {
   session.restore();
+  enableShareMenu();
   syncPrettyUrl('/pages/sniping/ranking');
   void i18n.load();
   const name = nickname.value;

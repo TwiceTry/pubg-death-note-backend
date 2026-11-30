@@ -1,5 +1,5 @@
 import { useSessionStore } from '@core';
-import { installPopstateBridge, internalFromPath } from './url-sync';
+import { installPopstateBridge, internalFromPath, setEntryQuery } from './url-sync';
 
 /**
  * H5 入口：把老链接（`/n/昵称`、`/n/昵称/victim` …）翻译成 uni 的内部路由。
@@ -35,6 +35,11 @@ export function applyEntryFromPath(): boolean {
   if (fromQuery) {
     useSessionStore().setNickname(decodeURIComponent(fromQuery));
   }
+
+  // 入口参数先存一份，页面 onLoad 读不到时兜底（见 url-sync 的 takeEntryQuery）
+  const params = new URLSearchParams(search);
+  const date = params.get('date');
+  if (date) setEntryQuery({ date });
 
   const internal = fromQuery
     ? '/pages/index/index'

@@ -56,12 +56,13 @@
         />
       </view>
     </template>
+    <MpShareButton />
   </MpShell>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { onLoad, onShow } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   fetchSnipingStatus,
   useDeathNoteStore,
@@ -71,11 +72,13 @@ import {
   type SnipingStatus,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
 import MpMatchAnalysis from '@/components/MpMatchAnalysis.vue';
+import MpShareButton from '@/components/MpShareButton.vue';
 
 /**
  * 狙击分析 · 按场查看 —— `plugins/sniping/SnipingView.vue`（viewMode=match）的移植。
@@ -166,6 +169,14 @@ function openSuspect(suspectId: string, name: string) {
   });
 }
 
+/** 分享卡片：直接落到「按场看」这一页，昵称带上 */
+onShareAppMessage(() =>
+  shareCard({
+    title: nickname.value ? `${nickname.value} 的狙击分析` : '狙击分析',
+    path: '/pages/sniping/sniping',
+  }),
+);
+
 function copyShare() {
   if (!session.shareUrl) return;
   uni.setClipboardData({
@@ -176,12 +187,14 @@ function copyShare() {
 
 /** 从嫌疑人详情页「点某一场证据」跳过来：`?focus=<matchId>` */
 onLoad((query) => {
+  readNickFromQuery(query);
   const focus = query?.focus;
   if (focus) focusMatchId.value = decodeURIComponent(String(focus));
 });
 
 onShow(() => {
   session.restore();
+  enableShareMenu();
   syncPrettyUrl('/pages/sniping/sniping');
   void i18n.load();
 

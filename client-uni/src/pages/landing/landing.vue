@@ -60,19 +60,23 @@
         想查自己的？目前只对已生成笔记的玩家开放 —— 昵称搜索暂时关闭。
       </text>
     </view>
+    <MpShareButton />
+
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   fetchFeaturedPlayers,
   useI18nStore,
   useSessionStore,
   type FeaturedPlayer,
 } from '@core';
+import MpShareButton from '@/components/MpShareButton.vue';
 import { syncPrettyUrl } from '@/url-sync';
+import { enableShareMenu, shareCard } from '@/share';
 
 /**
  * 落地页（根路由 `/n/`）。
@@ -104,7 +108,16 @@ function open(nickname: string) {
   uni.navigateTo({ url: '/pages/index/index' });
 }
 
+/** 分享卡片：落地页本身（对方点开就是首页） */
+onShareAppMessage(() =>
+  shareCard({
+    title: 'PUBG DEATH NOTE · 把每一场对局写成一页笔记',
+    path: '/pages/landing/landing',
+  }),
+);
+
 onShow(() => {
+  enableShareMenu();
   syncPrettyUrl('/pages/landing/landing');
   void i18n.load();
   void load();

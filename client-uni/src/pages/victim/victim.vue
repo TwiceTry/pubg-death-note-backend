@@ -103,12 +103,13 @@
       <view class="result-title">交手记录</view>
       <view class="empty-state">输入对手昵称，看你们互相杀过几次</view>
     </view>
+    <MpShareButton />
   </MpShell>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   errorText,
   fetchKilledBy,
@@ -120,10 +121,12 @@ import {
   type OpponentRow,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
 import MpButton from '@/components/MpButton.vue';
 import MpKillItem from '@/components/MpKillItem.vue';
+import MpShareButton from '@/components/MpShareButton.vue';
 
 /**
  * 交手记录 —— `frontend/src/views/client/VictimQueryView.vue` 的 1:1 移植。
@@ -225,8 +228,21 @@ function goHome() {
 }
 
 
+onLoad((query) => {
+  readNickFromQuery(query);
+});
+
+/** 分享卡片：落到交手记录页（对手昵称不带上 —— 那是查询结果，不是位置） */
+onShareAppMessage(() =>
+  shareCard({
+    title: myNick.value ? `${myNick.value} 的交手记录` : '交手记录',
+    path: '/pages/victim/victim',
+  }),
+);
+
 onShow(() => {
   session.restore();
+  enableShareMenu();
   syncPrettyUrl('/pages/victim/victim');
   void i18n.load();
 });

@@ -190,12 +190,13 @@
         </view>
       </template>
     </view>
+    <MpShareButton />
   </MpShell>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   durText,
   fetchSnipingEvidence,
@@ -213,7 +214,9 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
+import MpShareButton from '@/components/MpShareButton.vue';
 
 /**
  * 嫌疑人详情 —— `plugins/sniping/SnipingSuspectView.vue` 的 1:1 移植。
@@ -237,6 +240,15 @@ const nearMatches = computed(() => info.value?.specMatches || info.value?.matche
  * 小程序没有路由 params、也没有跨页 props，走 uni 事件总线：
  * 按场页 `$on('sniping:focus-match')` 收到后展开。
  */
+/** 分享卡片：直接落到这个嫌疑人（带上昵称 + suspectId） */
+onShareAppMessage(() =>
+  shareCard({
+    title: info.value ? `${info.value.nickname} · 可疑度 ${suspectScore(info.value.llr)}` : '嫌疑人详情',
+    path: '/pages/sniping/suspect',
+    query: { suspect: suspectId.value || undefined },
+  }),
+);
+
 function focusMatch(matchId: string) {
   // 用 redirectTo 而不是 navigateBack：详情页可能从「排行榜」进来，
   // 退回排行榜的话「按场看」根本不在栈里。重定向到按场页并带上场次 id，
@@ -254,7 +266,9 @@ function goBack() {
 
 onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));
-  const name = session.restore();
+  // 分享卡片进来时，昵称在 query 里（对方本地没有存储）
+  const name = readNickFromQuery(query);
+  enableShareMenu();
   syncPrettyUrl('/pages/sniping/suspect', { suspect: suspectId.value });
   if (!suspectId.value || !name) {
     loading.value = false;

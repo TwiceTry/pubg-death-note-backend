@@ -189,7 +189,7 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 | 页面 | 干什么 |
 |---|---|
 | `pages/landing/landing` | **落地页（根路由 `/n/`）**：项目介绍 + 管理端配置的推荐玩家入口；昵称搜索暂时关闭 |
-| — | 外壳顶部条：`← 首页`（回落地页，即原「换人」）与 `分享链接 ↗`；身份信息（标题/副标题）单独居中，不与操作同行 |
+| — | 外壳顶部条**只在 H5 出现**：`← 首页`（回落地页，即原「换人」）与 `分享链接 ↗`；小程序顶上左右是平台胶囊/原生返回，不放任何自己的东西 |
 | `pages/index/index` | 死亡笔记：KPI + 快捷区间 + 月历 + 按天分组的对局（明细懒加载） |
 | `pages/victim/victim` | 交手记录：双向击杀对比 + 昵称/曾用名联想 |
 | `pages/sniping/sniping` | 狙击分析：可疑度榜单（档位筛选 / 累计或本段排序）+ 按场逐局展开 |
@@ -335,3 +335,41 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 
 清单见 `docs/client/port-checklist.md`。全部打勾后，才把 `/n/:nickname` 改成
 由客户端接管（老链接原样可用），老实现已不再被路由引用。
+
+## 10. 分享与「精准到达」
+
+### 10.1 两端的分享机制根本不是一回事
+
+| | H5 | 小程序 |
+|---|---|---|
+| 分享是什么 | 一条 URL | 一张**卡片**（标题 + 封面 + `path` + `query`） |
+| 怎么发出去 | 复制链接 / 系统分享 | **只能由用户手势触发**：胶囊菜单「转发」，或页面上 `<button open-type="share">`。代码弹不出来 |
+| 对方怎么进来 | 打开 URL | 冷启动到卡片里的 `path`，`query` 从 `onLoad(query)` 读 |
+| 谁来定义内容 | 我们自己（`url-sync` 拼地址） | 页面的 `onShareAppMessage` 返回值 |
+
+所以客户端只有一处分支（`MpShareButton.vue` + 各页 `onShareAppMessage`）：
+**H5 复制链接，小程序发小程序卡片**。小程序端页脚有一枚 `分享小程序` 按钮，
+同时 `uni.showShareMenu` 把胶囊菜单的转发入口打开。
+
+### 10.2 参数约定（两端同名，`n` 是昵称）
+
+| 参数 | 用在哪 | 例 |
+|---|---|---|
+| `n` | 所有页面 | `/n/andySOSOS`、卡片 `path=/pages/sniping/ranking&query=n=andySOSOS` |
+| `date` | 死亡笔记 | `/n/andySOSOS?date=2026-11-27` → 直接打开那一天 |
+| `suspect` | 嫌疑人详情 | `/n/andySOSOS/sniping/account.xxxx`；卡片 `query=n=…&suspect=account.xxxx` |
+| `focus` | 按场看（从证据跳回） | `/pages/sniping/sniping?focus=<matchId>`（内部路由参数） |
+
+**卡片必须带 `n`**：对方没有你的本地存储，不带昵称就是空白页。
+每个页面的 `onLoad` 都调 `readNickFromQuery(query)` 写回 session。
+
+### 10.3 踩过的坑：`onLoad` 与 `onShow` 会互相覆盖
+
+深链 `/n/昵称?date=2026-11-27` 一开始总是落到「最新一天」。原因是两个生命周期
+**同时**在开数据：`onLoad` 用带日期的 `open(nick, date)`，紧接着 `onShow`
+发现 `store.nickname` 还是空（它由查询结果回填），就按「本地存储恢复」又
+`open()` 了一次，第二次没带日期 → 覆盖成最新一天。
+
+修法：一个 `booting` 闸门 —— `onLoad` 打开期间 `onShow` 直接返回。
+另外 H5 的入口参数还有一层兜底（`takeEntryQuery()`），因为 uni 在
+`history` 模式下偶尔给不到 `onLoad` 的 query。
