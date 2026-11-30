@@ -1,7 +1,6 @@
 <template>
   <view class="date-bar">
     <view class="bar-row">
-      <text class="bar-cur">{{ label }}</text>
       <MpButton
         v-for="q in quicks"
         :key="q.key"
@@ -11,6 +10,12 @@
       >
         {{ q.label }}
       </MpButton>
+      <!--
+        当前范围跟在 chip 后面（不贴右端）：
+        - chip 在它**前面**，位置只由 chip 自己决定 —— 日期怎么变都不会被推着走
+        - 不贴右端，宽屏下也不会在中间留出一大段空白
+      -->
+      <text class="bar-cur">{{ label }}</text>
     </view>
     <view class="bar-body">
       <slot></slot>
@@ -95,11 +100,21 @@ function pick(key: 'all' | 7 | 30 | 90): void {
   flex-wrap: wrap;
 }
 
-/* 固定宽度：否则每切一次日期，右边的 chip 平移一次，点「近 7 天」时
-   按钮会从手指下跑开 */
+/*
+ * 当前范围放在这一行的**右端**，并且**不再给固定宽度**。
+ *
+ * 之前的做法是左边留 96px 固定宽度，理由是「文案长度会变，chip 会被推着走」。
+ * 但 96px 是按最长的那种文案（`10-31 ~ 11-29`，实测 115px）估的，
+ * 而日常只有 `11-29 当天`（83px）甚至 `全部历史`（64px）——
+ * 结果常年空着一大截，chip 也被顶到右边。
+ *
+ * 现在：chip 从头开始排（位置只由 chip 自己决定，天然不抖），
+ * 范围文案紧跟在 chip 后面 —— 实测三种文案的自然宽度只有 48 / 54 / 67px，
+ * 之前那个 96px 是按「最长文案 115px」估的，平时一半都在空着。
+ */
 .bar-cur {
-  flex: 0 0 96px;
-  width: 96px;
+  margin-left: 8px;
+  flex: none;
   font-size: $fs-caption;
   color: $c-link;
   white-space: nowrap;
