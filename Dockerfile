@@ -87,6 +87,8 @@ RUN apt-get update \
 COPY --from=builder  /app/node_modules     ./node_modules
 COPY --from=builder  /app/dist             ./dist
 COPY --from=builder  /app/prisma           ./prisma
+# 分享卡片封面要用的字体（assets/fonts/*.ttf）
+COPY --from=builder  /app/assets           ./assets
 # Prisma 7 的 migrate 子命令需要一个 config 文件来拿 datasource.url
 # （schema 里已经没有 url 了），缺了它 CMD 里的 migrate deploy 会直接失败。
 COPY --from=builder  /app/prisma.config.ts ./prisma.config.ts

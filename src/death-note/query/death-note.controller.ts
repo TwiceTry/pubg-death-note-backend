@@ -6,6 +6,7 @@ import {
   Query,
   HttpStatus,
   HttpException,
+  Res,
 } from '@nestjs/common';
 import { DeathNoteService } from './death-note.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
@@ -14,6 +15,7 @@ import {
   validatePaginationParams,
 } from '../../common/validation.utils';
 import { GameDataI18nService } from '../../game-data-i18n/game-data-i18n.service';
+import { DeathNoteCoverService } from '../cover/cover.service';
 
 @Controller('death-note')
 export class DeathNoteController {
@@ -21,6 +23,7 @@ export class DeathNoteController {
     private readonly deathNoteService: DeathNoteService,
     private readonly logger: DualOutputLoggerService,
     private readonly gameDataI18nService: GameDataI18nService,
+    private readonly coverService: DeathNoteCoverService,
   ) {}
 
   /**
@@ -312,6 +315,30 @@ export class DeathNoteController {
    * 获取游戏数据翻译对照表
    * GET /api/v1/death-note/i18n/game-data
    */
+  /**
+   * 小程序分享卡片封面（PNG，750×600）。
+   *
+   * GET /api/v1/death-note/nickname/:nickname/cover.png
+   *
+   * 数据口径 = 这个玩家**最新一天**的战绩（与客户端首页首屏一致）。
+   * 卡片里 `imageUrl` 指这里；带 ETag + 10 分钟内存缓存，分享高峰不会重复画。
+   */
+  @Get('nickname/:nickname/cover.png')
+  async cover(@Param('nickname') nickname: string, @Res() res: any) {
+    validateNickname(nickname);
+    const r = await this.coverService.getCover(nickname);
+    if (!r) {
+      throw new HttpException(
+        { code: 'NO_DATA', message: '这个玩家还没有对局数据' },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.setHeader('ETag', r.etag);
+    return res.end(r.buf);
+  }
+
   /**
    * 落地页推荐位：管理端打星的已生成玩家（死亡笔记首页展示用）
    * GET /api/v1/death-note/featured?limit=8

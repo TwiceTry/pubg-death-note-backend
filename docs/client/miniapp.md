@@ -351,6 +351,21 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 **H5 复制链接，小程序发小程序卡片**。小程序端页脚有一枚 `分享小程序` 按钮，
 同时 `uni.showShareMenu` 把胶囊菜单的转发入口打开。
 
+**卡片封面**是服务端现画的图（不是端上 canvas）：
+
+```
+GET /api/v1/death-note/nickname/:昵称/cover.png    →  750×600 PNG（5:4）
+```
+
+- 数据 = 这个玩家**最新一天**：日期、场次、击杀、死亡、吃鸡、K/D
+  （复用 `killEventService.getMatchDates` / `getKillEventsByDate` /
+  `userMatchService.getDailyMatchCounts`，不重写时区切天）
+- 画图用 `@napi-rs/canvas` + `assets/fonts/*.ttf`（随仓库提交；Dockerfile 里
+  `COPY --from=builder /app/assets ./assets`）
+- 字体只有拉丁字符 —— 卡片文案刻意全英文，昵称本身也是拉丁
+- 10 分钟内存缓存 + `ETag` + `Cache-Control: public, max-age=600`
+- `shareCard()` 自动把 `imageUrl` 指向这里；没数据时接口 404，平台退回默认截图
+
 ### 10.2 参数约定（两端同名，`n` 是昵称）
 
 | 参数 | 用在哪 | 例 |

@@ -1,4 +1,4 @@
-import { useSessionStore } from '@core';
+import { getPlatform, useSessionStore } from '@core';
 
 /**
  * 小程序分享卡片 + 深链参数的统一入口。
@@ -35,12 +35,29 @@ export function readNickFromQuery(query: Record<string, any> | undefined): strin
   return session.restore();
 }
 
-/** 组装分享卡片：自动带上当前昵称 */
+/**
+ * 封面地址：服务端按「这个玩家最新一天」现画的 750×600 PNG。
+ *
+ * 卡片里 `imageUrl` 只对小程序有意义（H5 分享的是链接）。
+ * 拿不到 baseUrl（比如 H5 用相对路径）就返回空串，让平台用默认截图。
+ */
+export function coverUrl(nickname: string): string {
+  if (!nickname) return '';
+  try {
+    const base = getPlatform().baseUrl.replace(/\/+$/, '');
+    if (!base) return '';
+    return `${base}/api/v1/death-note/nickname/${encodeURIComponent(nickname)}/cover.png`;
+  } catch {
+    return '';
+  }
+}
+
+/** 组装分享卡片：自动带上当前昵称与封面 */
 export function shareCard(opts: {
   title: string;
   path: string;
   query?: Record<string, string | undefined>;
-}): { title: string; path: string; query: string } {
+}): { title: string; path: string; query: string; imageUrl?: string } {
   const nick = useSessionStore().nickname;
   const q: Record<string, string> = {};
   if (nick) q.n = nick;
@@ -50,7 +67,12 @@ export function shareCard(opts: {
   const query = Object.entries(q)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');
-  return { title: opts.title, path: opts.path, query };
+  return {
+    title: opts.title,
+    path: opts.path,
+    query,
+    ...(nick ? { imageUrl: coverUrl(nick) } : {}),
+  };
 }
 
 /** 打开「转发」入口（小程序才有；H5 无此概念） */
