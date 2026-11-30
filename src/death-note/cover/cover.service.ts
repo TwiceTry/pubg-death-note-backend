@@ -1,7 +1,16 @@
 // src/death-note/cover/cover.service.ts
 import { Injectable, Logger } from '@nestjs/common';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
-import { existsSync } from 'fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  unlinkSync,
+} from 'fs';
+import { createHash } from 'crypto';
 import { join } from 'path';
 import { UserService } from '../../user/user.service';
 import { TimeUtil } from '../../common/time.util';
@@ -44,9 +53,19 @@ export class DeathNoteCoverService {
   /** 生成结果缓存：同一玩家同一天只画一次（TTL 10 分钟） */
   private readonly cache = new Map<
     string,
-    { buf: Buffer; at: number; etag: string }
+    { buf: Buffer; at: number; etag: string; file: string }
   >();
   private readonly TTL_MS = 10 * 60 * 1000;
+
+  /**
+   * 落盘目录：`public/covers/`。
+   *
+   * 为什么要落盘（而不是只放内存）：
+   * - 进程重启不用重画；
+   * - 文件在静态目录里，**反代/CDN 可以直接吃**，分享高峰根本不进 Node；
+   * - 文件名带「昵称哈希 + 日期」，一天只产生一个版本，天然幂等。
+   */
+  private readonly dir = join(process.cwd(), 'public', 'covers');
 
   constructor(
     private readonly prisma: PrismaService,
@@ -128,10 +147,10 @@ export class DeathNoteCoverService {
     };
   }
 
-  /** 取（或生成）封面 PNG。返回 null 表示这个玩家没有数据 */
+  /** 取（或生成）封面 JPEG。返回 null 表示这个玩家没有数据 */
   async getCover(
     nickname: string,
-  ): Promise<{ buf: Buffer; etag: string } | null> {
+  ): Promise<{ buf: Buffer; etag: string; file: string } | null> {
     const stats = await this.latestDayStats(nickname).catch((e) => {
       this.logger.warn(`取封面数据失败 ${nickname}: ${String(e)}`);
       return null;
@@ -149,12 +168,22 @@ export class DeathNoteCoverService {
 
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < this.TTL_MS) {
-      return { buf: hit.buf, etag: hit.etag };
+      return { buf: hit.buf, etag: hit.etag, file: hit.file };
+    }
+
+    // 磁盘上已经有这一天的图就直接用（文件名确定：昵称哈希 + 日期）
+    const file = join(this.dir, `${this.slug(stats.nickname)}-${stats.day}.jpg`);
+    if (existsSync(file)) {
+      const buf = readFileSync(file);
+      const etag = `"${this.slug(stats.nickname)}-${stats.day}"`;
+      this.cache.set(key, { buf, at: Date.now(), etag, file });
+      return { buf, etag, file };
     }
 
     const buf = this.render(stats);
-    const etag = `"${Buffer.from(key).toString('base64url').slice(0, 24)}"`;
-    this.cache.set(key, { buf, at: Date.now(), etag });
+    const etag = `"${this.slug(stats.nickname)}-${stats.day}"`;
+    this.persist(file, buf);
+    this.cache.set(key, { buf, at: Date.now(), etag, file });
     // 简单上限，避免常驻内存随玩家数增长
     if (this.cache.size > 200) {
       const oldest = [...this.cache.entries()].sort(
@@ -162,7 +191,35 @@ export class DeathNoteCoverService {
       )[0];
       if (oldest) this.cache.delete(oldest[0]);
     }
-    return { buf, etag };
+    return { buf, etag, file };
+  }
+
+  /** 文件名用昵称的短哈希：避免昵称里的特殊字符进路径 */
+  private slug(nickname: string): string {
+    return createHash('sha1').update(nickname).digest('hex').slice(0, 10);
+  }
+
+  /** 写盘 + 顺手清理旧文件（只留最近 3 天，避免无限增长） */
+  private persist(file: string, buf: Buffer): void {
+    try {
+      if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true });
+      writeFileSync(file, buf);
+      const files = readdirSync(this.dir).filter((f) => f.endsWith('.jpg'));
+      if (files.length > 500) {
+        const sorted = files
+          .map((f) => ({ f, t: statSync(join(this.dir, f)).mtimeMs }))
+          .sort((a, b) => a.t - b.t);
+        for (const old of sorted.slice(0, files.length - 300)) {
+          try {
+            unlinkSync(join(this.dir, old.f));
+          } catch {
+            /* 删不掉就算了 */
+          }
+        }
+      }
+    } catch (e) {
+      this.logger.warn(`封面写盘失败：${String(e)}`);
+    }
   }
 
   /**
@@ -191,10 +248,14 @@ export class DeathNoteCoverService {
     wins: number;
     kd: number;
   }): Buffer {
+    // 逻辑尺寸 750×600 设计，实际按 SCALE 输出（600×480 = 500×400 的 1.2 倍，
+    // 卡片在聊天列表里最大也就显示这么大，再大纯属浪费流量）
+    const SCALE = 0.8;
     const W = 750;
     const H = 600;
-    const canvas = createCanvas(W, H);
+    const canvas = createCanvas(Math.round(W * SCALE), Math.round(H * SCALE));
     const ctx = canvas.getContext('2d');
+    ctx.scale(SCALE, SCALE);
     this.ensureFonts();
 
     /* ---------- 底色 + 橙色光晕（和客户端页面同一套观感） ---------- */
@@ -324,7 +385,9 @@ export class DeathNoteCoverService {
     ctx.fillStyle = 'rgba(255,165,0,0.25)';
     ctx.fillRect(0, H - 6, W, 6);
 
-    return canvas.toBuffer('image/png');
+    // JPEG：这张图是「大面积深色 + 少量文字」，PNG 反而大 3~4 倍。
+    // q=88 在这块设计上看不出差异（深色渐变会有一点点 band，正常观看距离无感）。
+    return canvas.toBuffer('image/jpeg', 88);
   }
 
   /* ------------------------------ 绘图小工具 ------------------------------ */

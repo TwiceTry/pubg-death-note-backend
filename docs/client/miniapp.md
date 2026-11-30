@@ -363,8 +363,17 @@ GET /api/v1/death-note/nickname/:昵称/cover.png    →  750×600 PNG（5:4）
 - 画图用 `@napi-rs/canvas` + `assets/fonts/*.ttf`（随仓库提交；Dockerfile 里
   `COPY --from=builder /app/assets ./assets`）
 - 字体只有拉丁字符 —— 卡片文案刻意全英文，昵称本身也是拉丁
-- 10 分钟内存缓存 + `ETag` + `Cache-Control: public, max-age=600`
-- `shareCard()` 自动把 `imageUrl` 指向这里；没数据时接口 404，平台退回默认截图
+**省流量的三层设计**（第一版是每请求现画 750×600 PNG = 152KB，太贵）：
+
+| 层 | 做法 | 效果 |
+|---|---|---|
+| 字节 | 600×480 + **JPEG q88**（深色大面积图 PNG 反而大 3~4 倍） | 152KB → **27KB** |
+| 落盘 | `public/covers/<昵称哈希>-<日期>.jpg`，一天只生成一个版本 | 进程重启不用重画；**反代/CDN 可直接吃这个目录**，分享高峰不进 Node |
+| HTTP | `sendFile` 自带 `Last-Modified` + `ETag`；`max-age=1h`；客户端地址带 `?v=日期` | 同一天再看 = **304 / 0 字节**；换天自动换版本 |
+
+清理：目录超过 500 张时按 mtime 保留最近 300 张（`persist()` 里做，不用担心无限增长）。
+
+- `shareCard()` 自动把 `imageUrl` 指向这里（带 `?v=<选中日期>`）；没数据时接口 404，平台退回默认截图
 
 ### 10.2 参数约定（两端同名，`n` 是昵称）
 

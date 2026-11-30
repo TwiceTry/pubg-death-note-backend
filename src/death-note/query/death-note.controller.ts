@@ -323,7 +323,7 @@ export class DeathNoteController {
    * 数据口径 = 这个玩家**最新一天**的战绩（与客户端首页首屏一致）。
    * 卡片里 `imageUrl` 指这里；带 ETag + 10 分钟内存缓存，分享高峰不会重复画。
    */
-  @Get('nickname/:nickname/cover.png')
+  @Get(['nickname/:nickname/cover.jpg', 'nickname/:nickname/cover.png'])
   async cover(@Param('nickname') nickname: string, @Res() res: any) {
     validateNickname(nickname);
     const r = await this.coverService.getCover(nickname);
@@ -333,10 +333,17 @@ export class DeathNoteController {
         HttpStatus.NOT_FOUND,
       );
     }
-    res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, max-age=600');
-    res.setHeader('ETag', r.etag);
-    return res.end(r.buf);
+    // 这张图一天只变一次（当日增量跑完后），所以按天版本化（客户端会带 ?v=日期）
+    // + 1 小时缓存：重复分享/同一个人再看都是 304 或直接命中本地缓存。
+    // 走 sendFile：Express 会自动带 Last-Modified + ETag 并处理 304，
+    // 比手动 res.end(buffer) 省一次全量传输（第二次分享/再看就是 ~200 字节）。
+    // 1 小时：当日增量可能还在补数据，过了 TTL 再取新图。
+    return res.sendFile(r.file, { maxAge: 3600 * 1000 }, (err: any) => {
+      if (err && !res.headersSent) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.end(r.buf);
+      }
+    });
   }
 
   /**

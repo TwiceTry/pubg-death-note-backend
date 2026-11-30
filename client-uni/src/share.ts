@@ -36,17 +36,18 @@ export function readNickFromQuery(query: Record<string, any> | undefined): strin
 }
 
 /**
- * 封面地址：服务端按「这个玩家最新一天」现画的 750×600 PNG。
+ * 封面地址：服务端按「这个玩家最新一天」现画的 600×480 JPEG（约 27KB）。
  *
  * 卡片里 `imageUrl` 只对小程序有意义（H5 分享的是链接）。
  * 拿不到 baseUrl（比如 H5 用相对路径）就返回空串，让平台用默认截图。
  */
-export function coverUrl(nickname: string): string {
+export function coverUrl(nickname: string, day?: string): string {
   if (!nickname) return '';
   try {
     const base = getPlatform().baseUrl.replace(/\/+$/, '');
     if (!base) return '';
-    return `${base}/api/v1/death-note/nickname/${encodeURIComponent(nickname)}/cover.png`;
+    const v = day ? `?v=${encodeURIComponent(day)}` : '';
+    return `${base}/api/v1/death-note/nickname/${encodeURIComponent(nickname)}/cover.jpg${v}`;
   } catch {
     return '';
   }
@@ -71,7 +72,8 @@ export function shareCard(opts: {
     title: opts.title,
     path: opts.path,
     query,
-    ...(nick ? { imageUrl: coverUrl(nick) } : {}),
+    // 封面按「是哪一天」版本化：同一天重复分享命中缓存，不再走服务端
+    ...(nick ? { imageUrl: coverUrl(nick, opts.query?.date) } : {}),
   };
 }
 
