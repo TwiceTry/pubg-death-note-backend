@@ -35,8 +35,12 @@ export function applyEntryFromPath(): boolean {
   const internal = internalFromPath(pathname, search);
   if (!internal) return false;
 
+  // 注意：这里必须待在前缀 `/n` 下（`/n/pages/...` 或首页用 `/n/`）。
+  // 写成裸的 `/pages/index/index` 的话，浏览器在这个极短窗口里刷新会 404
+  // —— 服务端只认 `/n/*`。
   const [path, qs] = internal.split('?');
-  window.history.replaceState({}, '', `${path}${qs ? `?${qs}` : ''}`);
+  const inBase = path === '/pages/index/index' ? '/n/' : `/n${path}`;
+  window.history.replaceState({}, '', `${inBase}${qs ? `?${qs}` : ''}`);
   return true;
   // #endif
 
