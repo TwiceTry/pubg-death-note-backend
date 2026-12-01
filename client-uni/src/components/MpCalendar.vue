@@ -78,8 +78,13 @@ import { useCalendarStore, useSnipingCalendarStore } from '@core';
  * 月历 / 周历 —— `frontend/src/views/client/DeathNoteCalendar.vue` 的移植。
  *
  * 与老实现保持一致的：7 格网格（max-width 560px）、42px 格高、
- * 1px 白描边、局数/占比的 4 档背景色（蓝=打了几局，红=被盯得多狠）、
+ * 1px 白描边、局数/占比的 4 档背景色（蓝=打了几局，红=被同场得多频）、
  * 区间模式的四态按钮、点击标题在周/月之间切换。
+ *
+ * **与老实现不同的一处**：老实现的小圆点是「当天被狙击占比」分三档，
+ * 且只在 `heatBy='count'` 的死亡笔记页生效 —— 于是那个点要先访问过狙击页
+ * 才有数据（占比是那边拉的），刷新就消失。现在点改成「这天吃鸡过」，
+ * 死记笔记页恒有、狙击页没有。
  *
  * 与老实现不同的只有图标：老实现用内联 `<svg>`（小程序不支持），
  * 这里箭头用 `«‹›»` 字符、日历图标用 CSS 画，尺寸与位置对齐。
@@ -186,9 +191,20 @@ function bgLevel(dateStr: string): number {
   return props.heatBy === 'ratio' ? heat(dateStr) : loadLevel(dateStr);
 }
 
+/**
+ * 日格的类名。
+ *
+ * 两个页面各自只说一件事，别混：
+ *
+ * - **死亡笔记**（`heatBy='count'`）：底色深浅 = 当天打了几局；**黄点 = 这天吃鸡过**
+ * - **狙击分析 / 排行榜**（`heatBy='ratio'`）：底色红度 = 当天被同场占比；**不画点**
+ *
+ * 之前两页共用一套 `heat-*`（按占比分三档）画点，结果是：
+ * 死亡笔记页的点要「先去过狙击页」才有数据（占比是那边拉的），刷新就消失；
+ * 而狙击页反而没有点。现在点只表示吃鸡，`winDates` 本来就是首页拿到的。
+ */
 function dayClass(dateStr: string, isToday: boolean) {
   const lv = bgLevel(dateStr);
-  const h = heat(dateStr);
   return {
     today: isToday,
     selected: dateStr === cal.selectedDate,
@@ -197,10 +213,8 @@ function dayClass(dateStr: string, isToday: boolean) {
     'range-end': cal.selectedRange.end === dateStr,
     'has-kills': props.availableDates.includes(dateStr),
     ['load-' + lv]: lv > 0,
-    'heat-1': props.heatBy === 'count' && h === 1,
-    'heat-2': props.heatBy === 'count' && h === 2,
-    'heat-3': props.heatBy === 'count' && h === 3,
-    'heat-4': props.heatBy === 'count' && h === 4,
+    // 吃鸡点只在死亡笔记页出现（狙击页看的是占比，不需要第二个含义）
+    'win-day': props.scope === 'deathnote' && props.winDates.includes(dateStr),
   };
 }
 
@@ -427,31 +441,23 @@ function onDayClick(dateStr: string) {
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
 }
 
-/* 小点 = 这天有高度可疑对象（按占比分三档） */
-.calendar-day.heat-2::after,
-.calendar-day.heat-3::after,
-.calendar-day.heat-4::after {
+/*
+ * 小黄点 = 这天吃鸡过（死亡笔记页）。
+ *
+ * 用和 KPI「吃鸡」同一个金色（#f0c05a），一眼能对上：
+ * 上图今天有黄点，下面那格「吃鸡」就不是 0。
+ * 狙击分析页不画点 —— 那边底色本身就是「被同场占比」，不需要第二个含义。
+ */
+.calendar-day.win-day::after {
   content: '';
   position: absolute;
   bottom: 3px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
   left: 50%;
-  margin-left: -2px;
-}
-
-.calendar-day.heat-2::after {
-  background: $c-watch;
-  transform: scale(1.15);
-}
-.calendar-day.heat-3::after {
-  background: $c-brand-strong;
-  transform: scale(1.35);
-}
-.calendar-day.heat-4::after {
-  background: $c-alarm;
-  transform: scale(1.6);
+  margin-left: -2.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #f0c05a;
 }
 
 .calendar-day.selected::after {

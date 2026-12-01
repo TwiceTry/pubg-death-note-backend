@@ -24,7 +24,12 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   const winDates = ref<string[]>([]);
   /** 日期 → 当天对局数（日历背景深浅用） */
   const dailyTotals = ref<Record<string, number>>({});
-  /** 日期 → 当天预警场次占比（日历彩点，仅遭遇页会拉） */
+  /**
+   * 日期 → 当天「有高度可疑对象」的场次占比。
+   *
+   * 只有狙击分析 / 排行榜的日历**底色**用它（红度）；死亡笔记页不用 ——
+   * 那边的圆点是「吃鸡日」（`winDates`），不再依赖这份数据。
+   */
   const dailyRatios = ref<Record<string, number>>({});
 
   /** 当前查询范围（null = 全部历史） */
@@ -171,7 +176,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     await loadAvailableDates(name);
   }
 
-  /** 每日遭遇占比（彩点）—— 只有遭遇页调，失败不影响主体 */
+  /** 每日同场占比（日历底色）—— 只有狙击页调，失败不影响主体 */
   async function loadDailyRatios(name: string) {
     try {
       const res = await fetchSnipingDailyRatio(name);
@@ -179,7 +184,7 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       for (const d of res?.days ?? []) m[d.date] = d.total > 0 ? d.alarmMatches / d.total : 0;
       dailyRatios.value = m;
     } catch {
-      /* 彩点失败不影响日历本身 */
+      /* 底色失败不影响日历本身 */
     }
   }
 

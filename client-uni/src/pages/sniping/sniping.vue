@@ -213,7 +213,7 @@ onShow(() => {
     firstLoading.value = false;
     return;
   }
-  // 日历彩点（每日遭遇占比）—— 只有这一页需要
+  // 日历底色（每日同场占比）—— 只有狙击/排行榜需要
   void dnStore.ensureAvailableDates(name);
   void dnStore.loadDailyRatios(name);
   void loadStatus();

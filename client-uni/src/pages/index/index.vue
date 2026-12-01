@@ -24,7 +24,6 @@
           scope="deathnote"
           :available-dates="store.availableDates"
           :win-dates="store.winDates"
-          :daily-ratios="store.dailyRatios"
           :daily-totals="store.dailyTotals"
           heat-by="count"
           @select-date="onSelectDate"
