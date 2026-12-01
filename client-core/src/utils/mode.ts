@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 /**
  * gameMode / matchType → 可读结构。
  *
@@ -42,18 +44,18 @@ export function parseMode(
   const m = raw.match(/^(solo|duo|squad)(-fpp)?$/) || raw.match(/^(solo|duo|squad)-/);
   const team = m ? lookup.teamName(m[1]) || m[1] : '';
 
-  const label = raw ? (kind === '战术竞技' && team ? `${team} ${view}` : zh || raw) : '未知模式';
+  const label = raw ? (kind === '战术竞技' && team ? `${team} ${view}` : zh || raw) : t('common.unknownMode');
 
-  const parts = [raw || '(空)'];
+  const parts = [raw || t('common.emptyValue')];
   if (team) parts.push(team);
   if (view && view !== '—') parts.push(view);
-  parts.push(kind || '未收录的模式');
+  parts.push(kind || t('common.uncatalogued'));
   if (typeZh) parts.push(typeZh);
 
   return {
     team: team || '—',
     view,
-    kind: kind || '未收录',
+    kind: kind || t('common.uncataloguedShort'),
     label,
     detail: parts.join(' · '),
     raw,

@@ -3,9 +3,9 @@
     <view class="day-header" @click="collapsed = !collapsed">
       <text class="day-date">{{ fmtDayCn(day.date) }}</text>
       <view class="day-stats">
-        <text class="day-stat">{{ day.matches.length }} 场</text>
-        <text class="day-stat kills">{{ day.kills }} 击败</text>
-        <text class="day-stat deaths">{{ day.deaths }} 阵亡</text>
+        <text class="day-stat">{{ t('day.matches', { n: day.matches.length }) }}</text>
+        <text class="day-stat kills">{{ t('day.kills', { n: day.kills }) }}</text>
+        <text class="day-stat deaths">{{ t('day.deaths', { n: day.deaths }) }}</text>
       </view>
     </view>
     <view v-show="!collapsed" class="day-matches">
@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
-import { fmtDayCn, type DayData } from '@core';
+import { fmtDayCn, t, type DayData } from '@core';
 import MpMatchCard from './MpMatchCard.vue';
 
 /**

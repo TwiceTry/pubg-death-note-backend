@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 /**
  * 纯格式化函数（不依赖 i18n 字典，不依赖平台）。
  *
@@ -21,13 +23,27 @@ export function shortDateTime(iso: string | null | undefined): string {
   return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
 }
 
-/** YYYY-MM-DD → 「11 月 16 日 周一」 */
+const WEEK_KEYS = [
+  'week.sun',
+  'week.mon',
+  'week.tue',
+  'week.wed',
+  'week.thu',
+  'week.fri',
+  'week.sat',
+];
+
+/** YYYY-MM-DD → 「11 月 16 日 周一」（格式由 `date.dayFull` 决定） */
 export function fmtDayCn(iso: string | null | undefined): string {
-  if (!iso || iso === 'unknown') return '未知日期';
+  if (!iso || iso === 'unknown') return t('common.unknownDate');
   const d = new Date(iso + 'T00:00:00');
   if (Number.isNaN(d.getTime())) return iso;
-  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`;
+  const wd = t(WEEK_KEYS[d.getDay()]);
+  return t('date.dayFull', {
+    month: d.getMonth() + 1,
+    day: d.getDate(),
+    week: wd,
+  });
 }
 
 /** 厘米 → 人读距离 */
@@ -62,7 +78,7 @@ export function isArcadeMode(gameMode: string): boolean {
  * 单日就是「11 月 1 日 周六」。
  */
 export function formatRangeCn(from?: string | null, to?: string | null): string {
-  if (!from && !to) return '全部历史';
-  if (from && to && from !== to) return `${fmtDayCn(from).replace(/周./, '').trim()} – ${fmtDayCn(to)}`;
+  if (!from && !to) return t('date.allHistory');
+  if (from && to && from !== to) return `${fmtDayCn(from).replace(/\s*周.$/, '').replace(/\s*[A-Za-z]{3}$/, '').trim()} – ${fmtDayCn(to)}`;
   return fmtDayCn(from || to);
 }

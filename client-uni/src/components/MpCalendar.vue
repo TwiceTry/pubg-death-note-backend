@@ -24,7 +24,9 @@
 
       <text class="calendar-title" @click="cal.toggleExpand()">
         {{ calendarTitle }}
-        <text class="calendar-expand-hint">{{ cal.expanded ? '点击收起' : '点击展开整月' }}</text>
+        <text class="calendar-expand-hint">{{
+          cal.expanded ? t('calendar.collapse') : t('calendar.expand')
+        }}</text>
       </text>
 
       <view class="cal-nav" @click="cal.navigateNext()">›</view>
@@ -68,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@core';
 import { computed } from 'vue';
 import { useCalendarStore, useSnipingCalendarStore } from '@core';
 
@@ -100,7 +103,15 @@ const emit = defineEmits<{
 
 const cal = props.scope === 'sniping' ? useSnipingCalendarStore() : useCalendarStore();
 
-const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+const weekdays = computed(() => [
+  t('week.short.sun'),
+  t('week.short.mon'),
+  t('week.short.tue'),
+  t('week.short.wed'),
+  t('week.short.thu'),
+  t('week.short.fri'),
+  t('week.short.sat'),
+]);
 
 function toDateStr(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -110,7 +121,11 @@ function toDateStr(d: Date): string {
 const rangeDone = computed(() => !!(cal.selectedRange.start && cal.selectedRange.end));
 
 const calendarTitle = computed(
-  () => `${cal.currentDate.getFullYear()}年${cal.currentDate.getMonth() + 1}月`,
+  () =>
+    t('date.monthTitle', {
+      year: cal.currentDate.getFullYear(),
+      month: cal.currentDate.getMonth() + 1,
+    }),
 );
 
 const weekDays = computed(() => {

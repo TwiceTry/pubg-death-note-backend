@@ -6,20 +6,20 @@
     <view v-if="rows.length || loading" class="overview">
       <view class="ov-item">
         <text class="ov-num">{{ loading ? '—' : rangeTotal }}</text>
-        <text>场有接触</text>
+        <text>{{ t('sniping.overview.contact') }}</text>
         <text v-if="filtered.length !== rows.length" class="ov-sub">
-          （已筛出 {{ filtered.length }} / 已加载 {{ rows.length }}）
+          {{ t('sniping.overview.filtered', { shown: filtered.length, loaded: rows.length }) }}
         </text>
       </view>
       <view class="ov-sep"></view>
       <view class="ov-item warn">
         <text class="ov-num">{{ loading ? '—' : alarmMatchCount }}</text>
-        <text>场出现重点对象</text>
+        <text>{{ t('sniping.overview.alarm') }}</text>
       </view>
       <view class="ov-sep"></view>
       <view class="ov-item">
         <text class="ov-num">{{ loading ? '—' : signalTotal }}</text>
-        <text>次信号</text>
+        <text>{{ t('sniping.overview.signals') }}</text>
       </view>
       <view class="spacer"></view>
       <view class="lvl-filter">
@@ -42,15 +42,15 @@
         <view class="sk sk-line w60" style="margin-bottom: 0"></view>
       </view>
     </view>
-    <view v-else-if="!rows.length" class="hint">这段时间没有和你有过接触的对局。</view>
+    <view v-else-if="!rows.length" class="hint">{{ t('sniping.empty.noContacts') }}</view>
     <view v-else-if="!filtered.length" class="hint">
       <template v-if="!activeLevels.size">
-        没有勾选任何等级，所以什么都看不到。
-        <text class="link" @click="toggleAllLevels">全选等级</text>
+        {{ t('sniping.empty.noneSelected') }}
+        <text class="link" @click="toggleAllLevels">{{ t('sniping.selectAll') }}</text>
       </template>
       <template v-else>
-        这 {{ rows.length }} 场里，没有出现勾选等级的人。
-        <text class="link" @click="toggleAllLevels">全选等级</text>
+        {{ t('sniping.empty.noneInRange', { n: rows.length }) }}
+        <text class="link" @click="toggleAllLevels">{{ t('sniping.selectAll') }}</text>
       </template>
     </view>
 
@@ -59,9 +59,9 @@
         <view class="day-head">
           <text class="day-date">{{ g.label }}</text>
           <view class="day-stats">
-            <text class="day-stat">{{ g.items.length }} 场</text>
-            <text class="day-stat kills">{{ g.kills }} 击败</text>
-            <text class="day-stat deaths">{{ g.deaths }} 阵亡</text>
+            <text class="day-stat">{{ t('day.matches', { n: g.items.length }) }}</text>
+            <text class="day-stat kills">{{ t('day.kills', { n: g.kills }) }}</text>
+            <text class="day-stat deaths">{{ t('day.deaths', { n: g.deaths }) }}</text>
           </view>
         </view>
 
@@ -76,28 +76,42 @@
               <view class="mr-main">
                 <view class="mr-top">
                   <text class="time">{{ shortTime(m.playedAt) }}</text>
-                  <text class="map">{{ i18n.translateMap(m.mapName || '') || '未知地图' }}</text>
+                  <text class="map">{{
+                    i18n.translateMap(m.mapName || '') || t('common.unknownMap')
+                  }}</text>
                   <text class="mode">{{ i18n.modeOf(m.gameMode, m.matchType).label }}</text>
-                  <text v-if="m.won" class="place win">🏆 第 1</text>
+                  <text v-if="m.won" class="place win">{{ t('match.firstPlace') }}</text>
                   <text v-else-if="m.ranking" class="place">#{{ m.ranking }}</text>
                 </view>
                 <view class="mr-bottom">
                   <text class="kd">
-                    击败 <text class="k">{{ m.myKills ?? 0 }}</text>
+                    {{ t('match.kills', { n: m.myKills ?? 0 }) }}
                     <text class="dot">·</text>
-                    阵亡 <text class="d">{{ m.myDeaths ?? 0 }}</text>
+                    {{ t('match.deaths', { n: m.myDeaths ?? 0 }) }}
                   </text>
-                  <text v-if="(m.damage || 0) > 0" class="dmg">受击 {{ Math.round(m.damage || 0) }}</text>
+                  <text v-if="(m.damage || 0) > 0" class="dmg">{{
+                    t('match.damage', { n: Math.round(m.damage || 0) })
+                  }}</text>
                 </view>
               </view>
 
               <view class="mr-right">
                 <view class="badges">
-                  <text v-if="m.alarmCount" class="badge alarm">重点 {{ m.alarmCount }}</text>
-                  <text v-if="m.top1Count" class="badge follow">跟随 {{ m.top1Count }}</text>
-                  <text v-if="m.dropCount" class="badge drop">同跳点 {{ m.dropCount }}</text>
-                  <text v-if="m.killCount" class="badge kill">被击败 {{ m.killCount }}</text>
-                  <text v-if="!m.signals" class="badge none">无异常</text>
+                  <text v-if="m.alarmCount" class="badge alarm">{{
+                    t('sniping.badge.alarm', { n: m.alarmCount })
+                  }}</text>
+                  <text v-if="m.top1Count" class="badge follow">{{
+                    t('sniping.badge.follow', { n: m.top1Count })
+                  }}</text>
+                  <text v-if="m.dropCount" class="badge drop">{{
+                    t('sniping.badge.drop', { n: m.dropCount })
+                  }}</text>
+                  <text v-if="m.killCount" class="badge kill">{{
+                    t('sniping.badge.kill', { n: m.killCount })
+                  }}</text>
+                  <text v-if="!m.signals" class="badge none">{{
+                    t('sniping.badge.none')
+                  }}</text>
                 </view>
                 <text class="arrow">{{ expanded === m.matchId ? '▾' : '›' }}</text>
               </view>
@@ -113,20 +127,26 @@
               </view>
 
               <template v-else-if="detail">
-                <view v-if="!candidates.length" class="dempty">这一场没有任何人靠近过你。</view>
+                <view v-if="!candidates.length" class="dempty">{{
+                  t('match.noneNear')
+                }}</view>
                 <template v-else>
                   <view class="filter-tip">
-                    <text v-if="hiddenCount > 0">已隐藏 {{ hiddenCount }} 人（当前筛选外）</text>
+                    <text v-if="hiddenCount > 0">{{
+                      t('sniping.hidden', { n: hiddenCount })
+                    }}</text>
                     <view class="spacer"></view>
                     <text class="toggle" :class="{ on: onlyImportant }" @click="onlyImportant = !onlyImportant">
-                      只看击败/跟随
+                      {{ t('sniping.filter.onlyKillFollow') }}
                     </text>
                     <text v-if="hiddenCount > 0" class="link" @click="toggleAllLevels">
-                      {{ allLevelsOn ? '取消全选' : '全选等级' }}
+                      {{ allLevelsOn ? t('sniping.cancelAll') : t('sniping.selectAll') }}
                     </text>
                   </view>
 
-                  <view v-if="!displayRows.length" class="dempty">这一场没有值得注意的人。</view>
+                  <view v-if="!displayRows.length" class="dempty">{{
+                    t('match.noneWorth')
+                  }}</view>
 
                   <view
                     v-for="s in displayRows"
@@ -138,7 +158,7 @@
                       <text class="p-name">{{ s.nickname }}</text>
                       <MpLevelTag :level="s.level" size="sm" />
                       <text v-if="s.matches ?? s.specMatches" class="p-meta">
-                        累计同场 {{ s.matches ?? s.specMatches }} 次
+                        {{ t('sniping.detail.cumulative', { n: s.matches ?? s.specMatches }) }}
                       </text>
                     </view>
 
@@ -153,14 +173,16 @@
                     </view>
 
                     <view class="p-facts">
-                      <text v-if="s.targetSec > 0">100 米内共处 {{ durText(s.targetSec) }}</text>
+                      <text v-if="s.targetSec > 0">{{
+                        t('sniping.detail.closeTime', { dur: durText(s.targetSec) })
+                      }}</text>
                       <text v-if="s.targetSec > 0 && s.medianDist != null" class="dot">·</text>
                       <text v-if="s.targetSec > 0 && s.medianDist != null">
-                        全场中位距离 {{ Math.round(s.medianDist) }}m
+                        {{ t('sniping.detail.medianDist', { dist: Math.round(s.medianDist) + 'm' }) }}
                       </text>
                       <template v-if="(s.encounters ?? 0) >= 2">
                         <text class="dot">·</text>
-                        <text>遭遇 {{ s.encounters }} 次</text>
+                        <text>{{ t('sniping.detail.encounters', { n: s.encounters }) }}</text>
                       </template>
                       <template
                         v-if="
@@ -172,13 +194,17 @@
                       >
                         <text class="dot">·</text>
                         <text>
-                          落地{{ s.landDelayS >= 0 ? '晚 ' + s.landDelayS + ' 秒' : '早 ' + -s.landDelayS + ' 秒' }}
+                          {{
+                            s.landDelayS >= 0
+                              ? t('sniping.detail.landLater', { n: s.landDelayS })
+                              : t('sniping.detail.landEarlier', { n: -s.landDelayS })
+                          }}
                           / {{ Math.round(s.landDistM) }}m
                         </text>
                       </template>
                       <text v-if="s.killInfo" class="killinfo">
                         {{ i18n.translateWeapon(s.killInfo.weapon) }} {{ s.killInfo.distM }}m{{
-                          s.killInfo.headshot ? ' 爆头' : ''
+                          s.killInfo.headshot ? ' ' + t('match.headshot') : ''
                         }}
                       </text>
                     </view>
@@ -196,7 +222,7 @@
     <!-- 兜底加载按钮（小程序没有 IntersectionObserver 的一致性保证） -->
     <view v-if="rows.length && hasMore" class="more-wrap">
       <MpButton variant="ghost" size="sm" :loading="loadingMore" @click="loadMore">
-        加载更多
+        {{ t('common.loadMore') }}
       </MpButton>
     </view>
   </view>
@@ -212,7 +238,19 @@ import {
   useI18nStore,
   type SnipingMatchSummary,
   type SnipingMatchSuspect,
+  levelLabel,
+  t,
 } from '@core';
+const WEEK_KEY = [
+  'week.sun',
+  'week.mon',
+  'week.tue',
+  'week.wed',
+  'week.thu',
+  'week.fri',
+  'week.sat',
+];
+
 import MpButton from './MpButton.vue';
 import MpLevelTag from './MpLevelTag.vue';
 import MpSignalBadges from './MpSignalBadges.vue';
@@ -255,10 +293,10 @@ const detail = ref<{ suspects?: SnipingMatchSuspect[] } | null>(null);
 const onlyImportant = ref(false);
 
 const levelFilters = ref([
-  { key: 'alarm', label: '高度可疑', on: true },
-  { key: 'watch', label: '中度可疑', on: true },
-  { key: 'prelim', label: '轻度可疑', on: false },
-  { key: 'normal', label: '普通', on: false },
+  { key: 'alarm', label: levelLabel('alarm'), on: true },
+  { key: 'watch', label: levelLabel('watch'), on: true },
+  { key: 'prelim', label: levelLabel('prelim'), on: false },
+  { key: 'normal', label: t('level.normalShort'), on: false },
 ]);
 
 const activeLevels = computed(
@@ -304,10 +342,10 @@ const grouped = computed(() => {
 
 function dayLabel(iso: string): string {
   const day = (iso || '').slice(0, 10);
-  if (!day) return '未知日期';
+  if (!day) return t('common.unknownDate');
   const d = new Date(day + 'T00:00:00');
   if (Number.isNaN(d.getTime())) return day;
-  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+  const wd = t(WEEK_KEY[d.getDay()]);
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`;
 }
 

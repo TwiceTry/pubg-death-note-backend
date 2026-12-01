@@ -4,18 +4,21 @@
       <text class="kill-weapon">{{ i18n.translateWeapon(item.weaponId) }}</text>
       <text v-if="!isDeath" class="kill-victim">{{ item.victimName }}</text>
       <text v-else class="kill-victim">
-        被 <text class="strong">{{ item.killerName }}</text> 击败
+        {{ t('match.killedByPrefix') }}
+        <text class="strong">{{ item.killerName }}</text>
+        {{ t('match.killedBySuffix') }}
       </text>
       <MpTag v-if="isAI" tone="neutral">AI</MpTag>
     </view>
     <view class="kill-right">
-      <text v-if="item.isHeadshot" class="kill-headshot">爆头</text>
+      <text v-if="item.isHeadshot" class="kill-headshot">{{ t('match.headshot') }}</text>
       <text class="kill-distance">{{ formatDistance(item.distance) }}</text>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
+import { t } from '@core';
 import { computed } from 'vue';
 import { formatDistance, isAIPlayer, useI18nStore, type KillDetail } from '@core';
 import MpTag from './MpTag.vue';

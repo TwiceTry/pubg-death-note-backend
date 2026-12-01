@@ -11,6 +11,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { t } from '@core';
 
 /**
  * KPI 面板 —— `frontend/src/components/StatsPanel.vue` + `AppStat.vue` 的移植。
@@ -29,12 +30,12 @@ const props = defineProps<{
 }>();
 
 const kpis = computed(() => [
-  { label: '击败', value: props.totalKills, tone: 'ok' },
-  { label: '阵亡', value: props.totalDeaths, tone: 'bad' },
-  { label: 'K/D', value: props.kdRatio, tone: 'dim' },
-  { label: '场次', value: props.totalMatches, tone: 'dim' },
-  { label: '吃鸡', value: props.totalWins, tone: 'gold' },
-  { label: 'AI 击败', value: props.totalAIKills, tone: 'dim' },
+  { label: t('kpi.kills'), value: props.totalKills, tone: 'ok' },
+  { label: t('kpi.deaths'), value: props.totalDeaths, tone: 'bad' },
+  { label: t('kpi.kd'), value: props.kdRatio, tone: 'dim' },
+  { label: t('kpi.matches'), value: props.totalMatches, tone: 'dim' },
+  { label: t('kpi.wins'), value: props.totalWins, tone: 'gold' },
+  { label: t('kpi.aiKills'), value: props.totalAIKills, tone: 'dim' },
 ]);
 </script>
 

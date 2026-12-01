@@ -2,7 +2,7 @@
   <view class="sig-card" :class="{ muted }">
     <view class="sig-head">
       <text class="sig-title">{{ title }}</text>
-      <text class="sig-value">{{ value }}<text class="sig-unit">{{ unit }}</text></text>
+      <text class="sig-value">{{ value }}<text class="sig-unit">{{ unit || t('common.matchUnit') }}</text></text>
     </view>
     <view v-if="freq" class="sig-freq">{{ freq }}</view>
     <view class="sig-note">{{ note }}</view>
@@ -10,6 +10,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@core';
 /**
  * 一张「迹象」卡片：标题 + 场次 + 频率 + 一句人话解释。
  *
@@ -25,7 +26,7 @@ withDefaults(
     note?: string;
     muted?: boolean;
   }>(),
-  { unit: '场', freq: '', note: '', muted: false },
+  { unit: '', freq: '', note: '', muted: false },
 );
 </script>
 

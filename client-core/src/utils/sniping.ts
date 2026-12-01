@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 /**
  * 遭遇分析的「翻译层」：把内部统计量翻成玩家能读懂的话。
  *
@@ -10,13 +12,13 @@
 export function levelLabel(level: string): string {
   switch (level) {
     case 'alarm':
-      return '高度可疑';
+      return t('level.alarm');
     case 'watch':
-      return '中度可疑';
+      return t('level.watch');
     case 'prelim':
-      return '轻度可疑';
+      return t('level.prelim');
     default:
-      return '正常';
+      return t('level.normal');
   }
 }
 
@@ -24,13 +26,13 @@ export function levelLabel(level: string): string {
 export function levelHint(level: string): string {
   switch (level) {
     case 'alarm':
-      return '行为模式高度疑似长期跟踪：同场多、贴得久、反复同点';
+      return t('levelHint.alarm');
     case 'watch':
-      return '有较强的重复接触或反复击败，需要留意';
+      return t('levelHint.watch');
     case 'prelim':
-      return '只有一次同点证据，强度较弱，可能只是巧合';
+      return t('levelHint.prelim');
     default:
-      return '没有明显异常';
+      return t('levelHint.normal');
   }
 }
 
@@ -72,10 +74,10 @@ export function suspectScore(llr: number): number {
 
 /** 可疑度 → 三档文字（阈值与 scoreTone 严格对应） */
 export function scoreBand(score: number): string {
-  if (score >= 78) return '极高';
-  if (score >= 53) return '较高';
-  if (score >= 30) return '中等';
-  return '较低';
+  if (score >= 78) return t('band.veryHigh');
+  if (score >= 53) return t('band.high');
+  if (score >= 30) return t('band.mid');
+  return t('band.low');
 }
 
 /**
@@ -98,9 +100,9 @@ export function scoreTone(score: number): 'alarm' | 'watch' | 'prelim' | 'muted'
 export function freqText(count: number, total: number): string {
   if (!total || !count) return '';
   const every = total / count;
-  if (every < 1.5) return '几乎每场都有';
-  if (every < 2.5) return '大约每 2 场 1 次';
-  return `平均每 ${Math.round(every)} 场 1 次`;
+  if (every < 1.5) return t('freq.almost');
+  if (every < 2.5) return t('freq.about2');
+  return t('freq.every', { n: Math.round(every) });
 }
 
 export interface SnipingFactsInput {
@@ -127,11 +129,11 @@ export interface SnipingFactsInput {
 export function cumulativeFacts(s: SnipingFactsInput): string[] {
   const out: string[] = [];
   const matches = s.matches || s.specMatches || 0;
-  if (matches > 0) out.push(`同场 ${matches} 场`);
-  if (s.dropHits > 0) out.push(`同落点 ${s.dropHits}`);
-  if (s.top1Count > 0) out.push(`跟随 ${s.top1Count}`);
-  if ((s.kills ?? 0) > 0) out.push(`击败 ${s.kills}`);
-  if ((s.deaths ?? 0) > 0) out.push(`他击败你 ${s.deaths}`);
+  if (matches > 0) out.push(t('facts.matches', { n: matches }));
+  if (s.dropHits > 0) out.push(t('facts.drop', { n: s.dropHits }));
+  if (s.top1Count > 0) out.push(t('facts.follow', { n: s.top1Count }));
+  if ((s.kills ?? 0) > 0) out.push(t('facts.kills', { n: s.kills }));
+  if ((s.deaths ?? 0) > 0) out.push(t('facts.deaths', { n: s.deaths }));
   return out;
 }
 
@@ -139,11 +141,11 @@ export function cumulativeFacts(s: SnipingFactsInput): string[] {
 export function rangeFacts(s: SnipingFactsInput): string[] {
   const out: string[] = [];
   if (!s.rangeMatches) return out;
-  out.push(`${s.rangeMatches} 场`);
-  if (s.rangeDrop) out.push(`同落点 ${s.rangeDrop}`);
-  if (s.rangeTop1) out.push(`跟随 ${s.rangeTop1}`);
-  if (s.rangeKills) out.push(`击败 ${s.rangeKills}`);
-  if (s.rangeDeaths) out.push(`他击败你 ${s.rangeDeaths}`);
+  out.push(t('facts.rangeMatches', { n: s.rangeMatches }));
+  if (s.rangeDrop) out.push(t('facts.drop', { n: s.rangeDrop }));
+  if (s.rangeTop1) out.push(t('facts.follow', { n: s.rangeTop1 }));
+  if (s.rangeKills) out.push(t('facts.kills', { n: s.rangeKills }));
+  if (s.rangeDeaths) out.push(t('facts.deaths', { n: s.rangeDeaths }));
   return out;
 }
 
@@ -156,15 +158,15 @@ export function mainReason(s: SnipingFactsInput & {
   const farKills = s.farKills ?? 0;
 
   if ((s.outOfZoneKills ?? 0) >= 1) {
-    return '曾在安全区外击败你（为了击败你不惜掉血）';
+    return t('reason.outOfZone');
   }
-  if (farKills >= 2) return `在 ${farKills} 场里远距离击败你`;
-  if (kills >= 2) return `反复击败你 ${kills} 次`;
-  if (s.top1Count >= 2 && s.dropHits >= 2) return '既总在你附近，又常与你同落点';
-  if (s.top1Count >= 2) return `在 ${s.top1Count} 场里他和你共处的时间超过场上任何人`;
-  if (s.dropHits >= 2) return `与你在 ${s.dropHits} 场里落点重合`;
-  if (s.dropHits === 1) return '有一场落点重合（证据较弱）';
-  return '接触次数偏多';
+  if (farKills >= 2) return t('reason.farKills', { n: farKills });
+  if (kills >= 2) return t('reason.kills', { n: kills });
+  if (s.top1Count >= 2 && s.dropHits >= 2) return t('reason.nearAndSameDrop');
+  if (s.top1Count >= 2) return t('reason.top1', { n: s.top1Count });
+  if (s.dropHits >= 2) return t('reason.dropMany', { n: s.dropHits });
+  if (s.dropHits === 1) return t('reason.dropOne');
+  return t('reason.manyContacts');
 }
 
 /**
@@ -178,14 +180,14 @@ export function mainReasonRange(s: SnipingFactsInput): string {
   const rt = s.rangeTop1 ?? 0;
   const rd = s.rangeDrop ?? 0;
 
-  if (rk >= 3) return `这段里击败你 ${rk} 次`;
-  if (rk >= 1 && rt >= 2) return `这段里击败你 ${rk} 次，另有 ${rt} 场最关注你`;
-  if (rk >= 1) return `这段里击败你 ${rk} 次`;
-  if (rt >= 2 && rd >= 2) return '这段里既总在你附近，又常与你同落点';
-  if (rt >= 2) return `这段里 ${rt} 场他和你共处的时间超过场上任何人`;
-  if (rd >= 2) return `这段里与你在 ${rd} 场落点重合`;
-  if (rd === 1) return '这段里有一场落点重合（证据较弱）';
-  return `这段里同场 ${s.rangeMatches} 场，没有明显信号`;
+  if (rk >= 3) return t('reasonRange.kills', { n: rk });
+  if (rk >= 1 && rt >= 2) return t('reasonRange.killsAndTop1', { n: rk, m: rt });
+  if (rk >= 1) return t('reasonRange.kills', { n: rk });
+  if (rt >= 2 && rd >= 2) return t('reasonRange.nearAndSameDrop');
+  if (rt >= 2) return t('reasonRange.top1', { n: rt });
+  if (rd >= 2) return t('reasonRange.dropMany', { n: rd });
+  if (rd === 1) return t('reasonRange.dropOne');
+  return t('reasonRange.noSignal', { n: s.rangeMatches });
 }
 
 /** 日期：只留月-日，跨年时补年份 */
@@ -204,7 +206,9 @@ export function shortDate(iso: string | null | undefined): string {
 /** 时长：秒 → "412 秒" / "6.9 分钟"（超过 300 秒用分钟更好懂） */
 export function durText(sec: number): string {
   if (!sec) return '—';
-  return sec >= 300 ? `${(sec / 60).toFixed(1)} 分钟` : `${Math.round(sec)} 秒`;
+  return sec >= 300
+    ? t('common.minutes', { n: (sec / 60).toFixed(1) })
+    : t('common.seconds', { n: Math.round(sec) });
 }
 
 /**
@@ -213,21 +217,22 @@ export function durText(sec: number): string {
  * `top1` = 100 米内共处时间全场第一；`joint` = 贴身且在 100 米内造成伤害；
  * `drop` = 跳伞落点重合（排除热门点）。
  */
-export const SIGNAL_META = {
-  top1: {
-    title: '100 米内最关注你',
-    note: '这一场他和你共处的时间，比场上其他任何人都长',
-  },
-  joint: {
-    title: '贴身并打中你',
-    note: '既是最关注你的人，又同时在 100 米内对你造成 50 点以上伤害',
-  },
-  drop: {
-    title: '与你同落点',
-    note: '跳伞落点与你重合（同一片区域），不算精确落点',
-  },
-} as const;
+export type SignalKey = 'top1' | 'joint' | 'drop';
+
+/**
+ * 三个信号的中文名与解释。
+ *
+ * 从常量表改成函数：文案要跟着语言走，常量在模块加载时就固化了，
+ * 换成 t() 后每次调用都读当前语言。
+ */
+export function signalMeta(key: SignalKey): { title: string; note: string } {
+  return {
+    title: t(`signal.${key}.title`),
+    note: t(`signal.${key}.note`),
+  };
+}
 
 /** 榜单图例：可疑度是排序分，不是判定结论 */
-export const SCORE_LEGEND =
-  '可疑度是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 / 击败」综合算出的 0–100 分，不是判定结论，只用来排序。';
+export function scoreLegend(): string {
+  return t('legend.score');
+}

@@ -7,28 +7,29 @@
     -->
     <!-- #ifdef H5 -->
     <view v-if="bar" class="top-bar">
-      <view class="top-link" @click="goHome">← 首页</view>
-      <view v-if="shareable" class="top-link" @click="$emit('share')">分享链接 ↗</view>
+      <view class="top-link" @click="goHome">{{ t('shell.home') }}</view>
+      <view v-if="shareable" class="top-link" @click="$emit('share')">
+        {{ t('shell.share') }}
+      </view>
     </view>
     <!-- #endif -->
 
     <view class="site-head">
-      <text class="site-title">PUBG DEATH NOTE</text>
+      <text class="site-title">{{ t('shell.brand') }}</text>
       <text v-if="nickname" class="subtitle">
-        <text class="nick">{{ nickname }}</text>
-        的死亡笔记
+        <text class="nick">{{ nickname }}</text>{{ t('shell.subtitleSuffix') }}
       </text>
     </view>
 
     <view class="tabs">
       <view
-        v-for="t in TABS"
-        :key="t.key"
+        v-for="tab in TABS"
+        :key="tab.key"
         class="tab"
-        :class="{ active: current === t.key }"
-        @click="switchTab(t.key)"
+        :class="{ active: current === tab.key }"
+        @click="switchTab(tab.key)"
       >
-        {{ t.label }}
+        {{ tab.label }}
       </view>
     </view>
 
@@ -37,7 +38,8 @@
 </template>
 
 <script setup lang="ts">
-import { useSessionStore } from '@core';
+import { computed, onMounted } from 'vue';
+import { t, useSessionStore } from '@core';
 
 /**
  * 站点外壳 —— `frontend/src/views/client/ClientLayout.vue` 的移植。
@@ -77,16 +79,23 @@ defineEmits<{ (e: 'share'): void }>();
 
 const session = useSessionStore();
 
-const TABS = [
-  { key: 'deathnote', label: '死亡笔记', url: '/pages/index/index' },
-  { key: 'sniping', label: '遭遇分析', url: '/pages/sniping/sniping' },
-] as const;
+const TABS = computed(() => [
+  { key: 'deathnote' as const, label: t('shell.tab.deathnote'), url: '/pages/index/index' },
+  { key: 'sniping' as const, label: t('shell.tab.sniping'), url: '/pages/sniping/sniping' },
+]);
+
+// 小程序的原生标题栏也要跟着语言走（H5 的标题栏在 pages.json 里关掉了）
+onMounted(() => {
+  // #ifdef MP
+  uni.setNavigationBarTitle({ title: t('shell.brand') });
+  // #endif
+});
 
 function switchTab(key: 'deathnote' | 'sniping') {
-  const t = TABS.find((x) => x.key === key);
-  if (!t) return;
+  const target = TABS.value.find((x) => x.key === key);
+  if (!target) return;
   // 等价于老实现的 router.replace：不留历史栈，避免来回切 tab 越堆越深
-  uni.redirectTo({ url: t.url });
+  uni.redirectTo({ url: target.url });
 }
 
 /** 「回首页」= 落地页（`/n/`）。用 redirectTo：不把首页压进页面栈 */

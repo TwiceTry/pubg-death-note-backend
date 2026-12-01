@@ -21,6 +21,7 @@
 | 接口的鉴权 / 响应格式 / 分页规则 | `conventions.md` |
 | 客户端某个页面怎么做 | `client/frontend.md` |
 | **uni-app 端的 1:1 移植进度 / 还差什么** | `client/port-checklist.md` |
+| **界面文案怎么国际化（中文/英文/小程序过审版）** | `client/i18n.md` |
 | **客户端怎么同时跑小程序和 Web、请求怎么在"直连/云函数"之间切换** | `client/miniapp.md` |
 | 客户端某个接口返回什么 | `client/api.md` |
 | 死亡笔记 / 狙击分析是怎么算出来的 | `client/backend.md` |

@@ -25,6 +25,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { t } from '@core';
 import MpButton from './MpButton.vue';
 
 /**
@@ -58,17 +59,19 @@ const dayCount = computed(() => {
 });
 
 const quicks = computed(() => [
-  { key: 'all' as const, label: '全部', active: !props.from },
-  { key: 7 as const, label: '近 7 天', active: dayCount.value === 7 },
-  { key: 30 as const, label: '近 30 天', active: dayCount.value === 30 },
-  { key: 90 as const, label: '近 90 天', active: dayCount.value === 90 },
+  { key: 'all' as const, label: t('date.all'), active: !props.from },
+  { key: 7 as const, label: t('date.last7'), active: dayCount.value === 7 },
+  { key: 30 as const, label: t('date.last30'), active: dayCount.value === 30 },
+  { key: 90 as const, label: t('date.last90'), active: dayCount.value === 90 },
 ]);
 
 const label = computed(() => {
-  if (!props.from) return '全部历史';
+  if (!props.from) return t('date.allHistory');
   const md = (d: string) => d.slice(5);
-  if (!props.to || props.from === props.to) return `${md(props.from)} 当天`;
-  return `${md(props.from)} ~ ${md(props.to)}`;
+  if (!props.to || props.from === props.to) {
+    return `${md(props.from)} ${t('date.today')}`;
+  }
+  return t('date.range', { from: md(props.from), to: md(props.to) });
 });
 
 function pick(key: 'all' | 7 | 30 | 90): void {

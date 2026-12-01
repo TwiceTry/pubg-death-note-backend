@@ -1,22 +1,24 @@
 <template>
   <MpShell :nickname="myNick" current="deathnote" :bar="false">
-    <MpPageHead title="交手记录">
+    <MpPageHead :title="t('victim.title')">
       <template #sub>
-        {{ myNick ? `查看 ${myNick} 和另一位玩家之间的互相击败` : '先查询死亡笔记，再挑一位玩家' }}
+        {{ myNick ? t('victim.subtitle') : t('victim.needDeathNote') }}
       </template>
       <template #aside>
-        <text v-if="myNick" class="view-link" @click="goHome">← 返回 {{ myNick }} 的笔记</text>
+        <text v-if="myNick" class="view-link" @click="goHome">{{
+          t('victim.backToNote', { nick: myNick })
+        }}</text>
       </template>
     </MpPageHead>
 
     <view class="form-group">
-      <text class="form-label">另一位玩家</text>
+      <text class="form-label">{{ t('victim.otherSide') }}</text>
       <view class="input-wrap">
         <input
           v-model="target"
           class="form-input"
           type="text"
-          placeholder="输入昵称，支持曾用名"
+          :placeholder="t('victim.placeholder')"
           placeholder-class="ph"
           confirm-type="search"
           @input="onInput"
@@ -25,8 +27,10 @@
         />
         <!-- 候选：只提供昵称，点一下填进输入框 -->
         <view v-if="showSuggest" class="suggest">
-          <view v-if="suggesting" class="sg-hint">搜索中…</view>
-          <view v-else-if="!suggestions.length" class="sg-hint">没有找到和你交过手的人</view>
+          <view v-if="suggesting" class="sg-hint">{{ t('victim.searching') }}</view>
+          <view v-else-if="!suggestions.length" class="sg-hint">{{
+            t('victim.noSuggestions')
+          }}</view>
           <view
             v-for="r in suggestions"
             :key="r.userId"
@@ -40,7 +44,9 @@
     </view>
 
     <view class="victim-buttons">
-      <MpButton variant="primary" block :loading="loading" @click="query">查询</MpButton>
+      <MpButton variant="primary" block :loading="loading" @click="query">{{
+        t('victim.query')
+      }}</MpButton>
     </view>
 
     <!-- 加载 -->
@@ -53,7 +59,7 @@
     </view>
 
     <view v-else-if="error" class="result show error">
-      <view class="result-title">错误</view>
+      <view class="result-title">{{ t('common.error') }}</view>
       <text>{{ error }}</text>
     </view>
 
@@ -65,25 +71,41 @@
         <view class="vs-stats">
           <view class="vs-stat">
             <view class="vs-stat-value kills">{{ mine.length }}</view>
-            <view class="vs-stat-label">{{ myNick }} 击败 {{ queried }}</view>
+            <view class="vs-stat-label">{{
+              t('victim.killsAgainst', { nick: myNick, other: queried })
+            }}</view>
           </view>
           <view class="vs-divider">VS</view>
           <view class="vs-stat">
             <view class="vs-stat-value deaths">{{ theirs.length }}</view>
-            <view class="vs-stat-label">{{ queried }} 击败 {{ myNick }}</view>
+            <view class="vs-stat-label">{{
+              t('victim.killsAgainst', { nick: queried, other: myNick })
+            }}</view>
           </view>
         </view>
 
         <view v-if="mine.length > 0" class="vs-section">
           <view class="vs-section-title kills">
-            {{ myNick }} 击败 {{ queried }} ({{ mine.length }}次)
+            {{
+              t('victim.killsAgainstCount', {
+                nick: myNick,
+                other: queried,
+                n: mine.length,
+              })
+            }}
           </view>
           <MpKillItem v-for="(kill, idx) in mine" :key="'my-' + idx" :item="kill" />
         </view>
 
         <view v-if="theirs.length > 0" class="vs-section">
           <view class="vs-section-title deaths">
-            {{ queried }} 击败 {{ myNick }} ({{ theirs.length }}次)
+            {{
+              t('victim.killsAgainstCount', {
+                nick: queried,
+                other: myNick,
+                n: theirs.length,
+              })
+            }}
           </view>
           <MpKillItem
             v-for="(kill, idx) in theirs"
@@ -94,14 +116,14 @@
         </view>
 
         <view v-if="!mine.length && !theirs.length" class="empty-state">
-          {{ myNick }} 和 {{ queried }} 没有交过手
+          {{ t('victim.noFight', { nick: myNick, other: queried }) }}
         </view>
       </view>
     </view>
 
     <view v-else class="result">
-      <view class="result-title">交手记录</view>
-      <view class="empty-state">输入对手昵称，看你们互相击败过几次</view>
+      <view class="result-title">{{ t('victim.title') }}</view>
+      <view class="empty-state">{{ t('victim.empty') }}</view>
     </view>
     <MpShareButton />
   </MpShell>
@@ -112,6 +134,7 @@ import { computed, ref } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   errorText,
+  t,
   fetchKilledBy,
   fetchOpponents,
   fetchVictimHistory,
@@ -196,11 +219,11 @@ async function query() {
   error.value = '';
 
   if (!me) {
-    uni.showToast({ title: '请先查询自己的昵称', icon: 'none' });
+    uni.showToast({ title: t('victim.errNoSelf'), icon: 'none' });
     return;
   }
   if (!other) {
-    uni.showToast({ title: '请输入对手昵称', icon: 'none' });
+    uni.showToast({ title: t('victim.errNoOpponent'), icon: 'none' });
     return;
   }
 
@@ -235,7 +258,9 @@ onLoad((query) => {
 /** 分享卡片：落到交手记录页（对手昵称不带上 —— 那是查询结果，不是位置） */
 onShareAppMessage(() =>
   shareCard({
-    title: myNick.value ? `${myNick.value} 的交手记录` : '交手记录',
+    title: myNick.value
+      ? `${myNick.value} · ${t('victim.title')}`
+      : t('victim.title'),
     path: '/pages/victim/victim',
   }),
 );

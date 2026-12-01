@@ -1,0 +1,49 @@
+﻿id,优先级,类别,动作,查找,替换,涉及范围,说明
+1,P0,品牌IP,REPLACE,PUBG Death Note,对局记录簿,index.html,站点标题与 OG
+2,P0,品牌IP,REPLACE,PUBG DEATH NOTE,对局记录簿,ClientLayout,页头品牌
+3,P0,品牌IP,REPLACE,PUBG 昵称,玩家昵称,DeathNoteManageView,输入框占位
+4,P0,品牌IP,REPLACE,死亡笔记已创建，但还没有拉取到对局。先去完成一次生成。,对局记录已创建，但还没有拉取到对局。请先完成一次生成。,SnipingView,整句替换
+5,P0,品牌IP,REPLACE,请先查询死亡笔记,请先查询对局记录,VictimQueryView,整句替换
+6,P0,品牌IP,REPLACE,死亡笔记,对局记录,全站,必须在 4、5 之后执行
+7,P0,品牌IP,REPLACE,重建狙击分析,重建同场统计,useFormat,按钮文案
+8,P0,品牌IP,REPLACE,狙击分析,同场统计,全站,页面显示名
+9,P1,术语,REPLACE,狙杀,击败,全站,先去掉定性词
+10,P0,结论,REPLACE,高度可疑对象,高频同场对象,OverviewView,统计卡标题
+11,P0,结论,REPLACE,行为模式高度疑似长期跟踪：同场多、贴得久、反复同点,同场次数多、共处时间长、落点重合多,SignalBadges,删掉跟踪定性
+12,P0,结论,REPLACE,有较强的重复接触或反复击杀，需要留意,重复同场次数较多,SignalBadges,删掉指令性结论
+13,P0,结论,REPLACE,只有一次同点证据，强度较弱，可能只是巧合,仅 1 次落点重合,SignalBadges,删掉证据强度框架
+14,P0,结论,REPLACE,曾在安全区外击杀你（为了杀你不惜掉血）,曾在安全区外击杀你,SignalBadges,删掉动机推断
+15,P0,结论,REPLACE,跟着你跑，还总跳同一个点,多次与你落点重合,SignalBadges,删掉行为指控
+16,P0,结论,REPLACE,次一路跟着你,次与你落点重合,SignalBadges,同上
+17,P0,结论,REPLACE,反复击杀你,击败你,SignalBadges,去掉反复的暗示
+18,P0,结论,REPLACE,你最受关注,同场次数最多,SnipingSuspectView,纯结论
+19,P0,结论,REPLACE,米内最关注你,米内共处时间最长,SnipingSuspectView,同上
+20,P0,结论,REPLACE,次他站在圈外、你在圈内（甘愿掉血也要杀）,次他在圈外、你在圈内,SnipingSuspectView,删掉动机推断
+21,P0,结论,REPLACE,点开这一场的完整分析（谁盯你、谁跳同点、谁击杀）,点开这一场的完整数据（同场、同落点、击败往来）,SnipingSuspectView,谁盯你=定性
+22,P0,结论,REPLACE,这一场他和你 100 米内共处的时间，超过和场上任何其他人,本场你俩 100 米内共处时间为全场最高,SignalBadges,改为客观最高值
+23,P0,结论,REPLACE,场里，他和你共处的时间超过和场上任何其他人,场里，你俩共处时间为全场最高,SnipingSuspectView,同上
+24,P1,结论,REPLACE,高度可疑,高频同场,SignalBadges,建议整块重写见 README
+25,P1,结论,REPLACE,中度可疑,中频同场,SignalBadges,同上
+26,P1,结论,REPLACE,轻度可疑,低频同场,SignalBadges,同上
+27,P1,结论,REPLACE,可疑度,同场频次,SnipingView,筛选与排序维度
+28,P1,结论,REPLACE,档位,区间,SnipingView,筛选器文案
+29,P1,结论,REPLACE,全选档位,全选,SnipingView,同上
+30,P1,术语,REPLACE,吃鸡,第一名,全站,含"只看吃鸡"
+31,P1,术语,REPLACE,K/D,击败比,DeathNoteView,列头与统计卡
+32,P1,术语,REPLACE,你死后,你被击败后,SnipingSuspectView,注意不是"死亡"子串
+33,P1,术语,REPLACE,玩家名册,玩家列表（仅本人可见）,RosterView,收敛可见范围
+34,P1,术语,REPLACE,名册,记录,AdminLayout,导航名
+35,P1,术语,REPLACE,曾用名：,历史昵称：,SnipingSuspectView,先长后短
+36,P1,术语,REPLACE,曾用名,历史昵称,SnipingSuspectView,同上
+37,P2,术语,REPLACE,击杀,击败,全站,必须在 10-29 全部之后执行
+38,P2,术语,REPLACE,死亡,被击败,全站,必须在 6 之后执行
+39,P2,术语,KEEP,爆头,爆头,全站,事实性术语可保留
+40,P2,术语,REPLACE,被反杀,被对方击败,全站,统一去掉杀字
+41,P2,结论,KEEP,双方有来有往，更可能是长期对手,双方有来有往，更可能是长期对手,SnipingSuspectView,本身就是降火文案建议保留
+42,P2,结论,KEEP,这些是模型从遥测里提取的原始事实，用来辅助人工判断，不是结论。,这些是模型从遥测里提取的原始事实，用来辅助人工判断，不是结论。,SnipingSuspectView,这句话很好务必保留
+43,P0,品牌IP,MANUAL,PUBG,,全站,剩余出现处人工处理如"数据来自PUBG"改"数据来自游戏开放接口"
+44,P1,品牌IP,REPLACE,复制专属链接,复制链接,ClientLayout,弱化专属感
+45,P1,品牌IP,REPLACE,分享专属链接,分享给队友,ClientLayout,同上
+46,P1,品牌IP,REPLACE,Death Note,对局记录簿,全站,英文残留
+47,P2,品牌IP,REPLACE,狙击,同场,全站,兜底词
+48,P0,品牌IP,MANUAL,DeathNote,,全站,组件名与路由名是代码标识符禁止批量替换

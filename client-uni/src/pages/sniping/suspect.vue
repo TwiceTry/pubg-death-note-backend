@@ -1,7 +1,7 @@
 <template>
   <MpShell :nickname="me" current="sniping" :bar="false">
     <view class="detail">
-      <text class="back" @click="goBack">← 返回</text>
+      <text class="back" @click="goBack">{{ t('suspect.back') }}</text>
 
       <view v-if="loading" class="page-sk">
         <view class="sk sk-line" style="width: 45%; height: 20px; margin-bottom: 10px"></view>
@@ -9,7 +9,7 @@
         <view v-for="i in 3" :key="i" class="sk sk-line w80" style="margin-top: 10px"></view>
       </view>
 
-      <view v-else-if="!info" class="hint">没找到这个人。</view>
+      <view v-else-if="!info" class="hint">{{ t('suspect.notFound') }}</view>
 
       <template v-else>
         <!-- 头部 -->
@@ -19,27 +19,29 @@
               <view class="dot" :style="{ background: levelColor(info.level) }"></view>
               <text class="nick">{{ info.nickname }}</text>
               <text v-if="info.formerNames?.length" class="former">
-                曾用名 {{ info.formerNames.join('、') }}
+                {{ t('common.formerNames') }} {{ info.formerNames.join(' / ') }}
               </text>
               <text class="level-tag" :style="{ color: levelColor(info.level) }">
                 {{ levelLabel(info.level) }}
               </text>
             </view>
             <view class="meta">
-              同场 {{ info.matches || info.specMatches }} 场
+              {{ t('suspect.matches', { n: info.matches || info.specMatches }) }}
               <text v-if="nearMatches && info.matches && info.specMatches < info.matches">
-                （{{ info.specMatches }} 场贴近过）
+                {{ t('suspect.matchesClose', { n: info.specMatches }) }}
               </text>
               <text class="sep">·</text>
-              首次 {{ shortDate(info.firstSeenAt) }}
+              {{ t('suspect.first', { d: shortDate(info.firstSeenAt) }) }}
               <text class="sep">·</text>
-              最近 {{ shortDate(info.lastSeenAt) }}
+              {{ t('suspect.last', { d: shortDate(info.lastSeenAt) }) }}
             </view>
           </view>
 
           <view class="head-right">
             <view class="score">{{ suspectScore(info.llr) }}</view>
-            <view class="score-label">可疑度 {{ scoreBand(suspectScore(info.llr)) }}</view>
+            <view class="score-label">{{
+              t('suspect.scoreLabel', { band: scoreBand(suspectScore(info.llr)) })
+            }}</view>
           </view>
         </view>
 
@@ -48,61 +50,65 @@
         <!-- 三个迹象 -->
         <view class="cards">
           <view class="sig" :class="{ off: !info.top1Count }">
-            <view class="sig-title">100 米内最关注你</view>
+            <view class="sig-title">{{ t('signal.top1.title') }}</view>
             <view class="sig-num">
-              {{ info.top1Count }}<text class="unit">场</text>
+              {{ info.top1Count }}<text class="unit">{{ t('suspect.unitMatches') }}</text>
             </view>
             <view class="sig-sub">
-              {{ freqText(info.top1Count, nearMatches) || '从没有在 100 米内长时间共处' }}
+              {{ freqText(info.top1Count, nearMatches) || t('suspect.zero.top1') }}
             </view>
           </view>
           <view class="sig" :class="{ off: !info.jointCount }">
-            <view class="sig-title">贴身并打中你</view>
+            <view class="sig-title">{{ t('signal.joint.title') }}</view>
             <view class="sig-num">
-              {{ info.jointCount }}<text class="unit">场</text>
+              {{ info.jointCount }}<text class="unit">{{ t('suspect.unitMatches') }}</text>
             </view>
             <view class="sig-sub">
-              {{ info.jointCount ? freqText(info.jointCount, nearMatches) : '从没有在 100 米内打中过你' }}
+              {{
+                info.jointCount
+                  ? freqText(info.jointCount, nearMatches)
+                  : t('suspect.zero.joint')
+              }}
             </view>
           </view>
           <view class="sig" :class="{ off: !info.dropHits }">
-            <view class="sig-title">与你同落点</view>
+            <view class="sig-title">{{ t('signal.drop.title') }}</view>
             <view class="sig-num">
-              {{ info.dropHits }}<text class="unit">场</text>
+              {{ info.dropHits }}<text class="unit">{{ t('suspect.unitMatches') }}</text>
             </view>
             <view class="sig-sub">
-              {{ freqText(info.dropHits, nearMatches) || '没有和你在同一片区域落过地' }}
+              {{ freqText(info.dropHits, nearMatches) || t('suspect.zero.drop') }}
             </view>
           </view>
         </view>
 
         <!-- 互相击败 -->
         <view v-if="(info.kills ?? 0) > 0 || (info.deaths ?? 0) > 0" class="killbox">
-          <view class="kb-title">互相击败</view>
+          <view class="kb-title">{{ t('suspect.block.mutual') }}</view>
           <view v-if="(info.kills ?? 0) > 0" class="kb-block">
             <view class="kb-row">
-              <text class="kb-k">他击败你</text>
-              <text class="kb-v">{{ info.kills }} 次</text>
+              <text class="kb-k">{{ t('suspect.heBeatYouLabel') }}</text>
+              <text class="kb-v">{{ t('suspect.times', { n: info.kills }) }}</text>
             </view>
             <view v-if="(info.farKills ?? 0) > 0" class="kb-note">
-              其中 {{ info.farKills }} 次在 50 米外（远距离击败）
+              {{ t('suspect.farKills', { n: info.farKills }) }}
             </view>
             <view v-if="(info.outOfZoneKills ?? 0) > 0" class="kb-note warn">
-              其中 {{ info.outOfZoneKills }} 次他站在圈外、你在圈内（甘愿掉血也要击败你）
+              {{ t('suspect.outOfZoneKills', { n: info.outOfZoneKills }) }}
             </view>
             <view v-if="(info.suicideAfterTargets ?? 0) > 0" class="kb-note warn">
-              {{ info.suicideAfterTargets }} 次在你阵亡后 25 秒内、200 米内用武器自杀
+              {{ t('suspect.suicideAfter', { n: info.suicideAfterTargets }) }}
             </view>
             <view v-if="(info.logoutAfterTargets ?? 0) > 0" class="kb-note warn">
-              {{ info.logoutAfterTargets }} 次在你阵亡后 25 秒内、200 米内还活着就退出游戏
+              {{ t('suspect.logoutAfter', { n: info.logoutAfterTargets }) }}
             </view>
           </view>
           <view v-if="(info.deaths ?? 0) > 0" class="kb-block">
             <view class="kb-row">
-              <text class="kb-k">你击败他</text>
-              <text class="kb-v">{{ info.deaths }} 次</text>
+              <text class="kb-k">{{ t('suspect.youBeatHimLabel') }}</text>
+              <text class="kb-v">{{ t('suspect.times', { n: info.deaths }) }}</text>
             </view>
-            <view class="kb-note">双方有来有往，更可能是长期对手</view>
+            <view class="kb-note">{{ t('suspect.balanced') }}</view>
           </view>
         </view>
 
@@ -111,22 +117,22 @@
           v-if="(info.encounter3Matches ?? 0) > 0 || (info.followLandings ?? 0) > 0"
           class="intra"
         >
-          <text class="it-title">局内行为</text>
+          <text class="it-title">{{ t('suspect.inMatch') }}</text>
           <text v-if="(info.encounter3Matches ?? 0) > 0" class="it-item">
-            同一局里分开又重逢 3 次以上：{{ info.encounter3Matches }} 场
+            {{ t('suspect.encounter3', { n: info.encounter3Matches }) }}
           </text>
           <text v-if="(info.followLandings ?? 0) > 0" class="it-item">
-            比你晚落地 5–120 秒且落点 200 米内：{{ info.followLandings }} 次
+            {{ t('suspect.followLandings', { n: info.followLandings }) }}
           </text>
         </view>
 
         <!-- 逐场记录 -->
         <view class="section-title">
-          逐场记录
-          <text class="count">{{ evidence.length }} 场</text>
+          {{ t('suspect.timeline.title') }}
+          <text class="count">{{ t('suspect.timeline.count', { n: evidence.length }) }}</text>
         </view>
 
-        <view v-if="!evidence.length" class="hint small">没有逐场证据。</view>
+        <view v-if="!evidence.length" class="hint small">{{ t('suspect.noEvidence') }}</view>
 
         <view v-else class="timeline">
           <view
@@ -139,24 +145,30 @@
             <text class="tl-date">{{ shortDateTime(e.playedAt) }}</text>
 
             <view class="tl-marks">
-              <text v-if="e.top1" class="mark follow">跟随 1</text>
-              <text v-if="e.dropOverlap" class="mark drop">同落点 1</text>
-              <text v-if="e.kill" class="mark kill">击败你 1</text>
-              <text v-if="!e.kill && e.damage" class="mark dmg">伤害 {{ Math.round(e.damage) }}</text>
+              <text v-if="e.top1" class="mark follow">{{ t('suspect.mark.follow') }}</text>
+              <text v-if="e.dropOverlap" class="mark drop">{{ t('suspect.mark.drop') }}</text>
+              <text v-if="e.kill" class="mark kill">{{ t('suspect.mark.kill') }}</text>
+              <text v-if="!e.kill && e.damage" class="mark dmg">{{
+                t('suspect.mark.damage', { n: Math.round(e.damage) })
+              }}</text>
               <text v-if="!e.top1 && !e.dropOverlap && !e.kill && !e.damage" class="tl-none">
-                只是同场
+                {{ t('suspect.mark.none') }}
               </text>
             </view>
 
             <view class="tl-detail">
-              <text v-if="e.targetSec > 0" class="near">100 米内共处 {{ durText(e.targetSec) }}</text>
+              <text v-if="e.targetSec > 0" class="near">{{
+                t('suspect.nearTime', { dur: durText(e.targetSec) })
+              }}</text>
               <text v-if="e.targetSec > 0 && e.medianDist != null" class="sep">·</text>
               <text v-if="e.targetSec > 0 && e.medianDist != null" class="dist">
-                全场中位距离 {{ Math.round(e.medianDist) }}m
+                {{ t('suspect.medianDist', { dist: Math.round(e.medianDist) + 'm' }) }}
               </text>
               <template v-if="(e.encounters ?? 0) >= 2">
                 <text class="sep">·</text>
-                <text class="enc">本场遭遇 {{ e.encounters }} 次</text>
+                <text class="enc">{{
+                  t('suspect.encountersInMatch', { n: e.encounters })
+                }}</text>
               </template>
               <template
                 v-if="
@@ -168,7 +180,11 @@
               >
                 <text class="sep">·</text>
                 <text class="land">
-                  落地{{ e.landDelayS >= 0 ? '晚 ' + e.landDelayS + ' 秒' : '早 ' + -e.landDelayS + ' 秒' }}
+                  {{
+                    e.landDelayS >= 0
+                      ? t('suspect.landLater', { n: e.landDelayS })
+                      : t('suspect.landEarlier', { n: -e.landDelayS })
+                  }}
                   / {{ Math.round(e.landDistM) }}m
                 </text>
               </template>
@@ -179,13 +195,13 @@
         </view>
 
         <view class="legend">
-          <view>这些是模型从遥测里提取的原始事实，用来辅助人工判断，不是结论。</view>
+          <view>{{ t('suspect.factNote') }}</view>
           <view class="lg-list">
-            <text><text class="lg-follow">跟随</text> 这一场他和你 100 米内共处的时间，比场上其他任何人都长</text>
-            <text><text class="lg-drop">同落点</text> 跳伞落点与你重合（同一片区域）</text>
-            <text><text class="lg-kill">击败</text> 他击败了你</text>
-            <text><text class="lg-dmg">伤害</text> 他对你造成的伤害值</text>
-            <text><text class="lg-none">只是同场</text> 同一局，但没有上面任何一项</text>
+            <text><text class="lg-follow">{{ t('suspect.legend.follow') }}</text> {{ t('signal.top1.note') }}</text>
+            <text><text class="lg-drop">{{ t('suspect.legend.drop') }}</text> {{ t('signal.drop.note') }}</text>
+            <text><text class="lg-kill">{{ t('suspect.legend.kill') }}</text> {{ t('suspect.legend.killNote') }}</text>
+            <text><text class="lg-dmg">{{ t('suspect.legend.damage') }}</text> {{ t('suspect.legend.damageNote') }}</text>
+            <text><text class="lg-none">{{ t('suspect.legend.sameMatch') }}</text> {{ t('suspect.legend.sameMatchNote') }}</text>
           </view>
         </view>
       </template>
@@ -199,6 +215,7 @@ import { computed, ref } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   durText,
+  t,
   fetchSnipingEvidence,
   fetchSnipingSuspect,
   freqText,
@@ -243,7 +260,9 @@ const nearMatches = computed(() => info.value?.specMatches || info.value?.matche
 /** 分享卡片：直接落到这个嫌疑人（带上昵称 + suspectId） */
 onShareAppMessage(() =>
   shareCard({
-    title: info.value ? `${info.value.nickname} · 可疑度 ${suspectScore(info.value.llr)}` : '嫌疑人详情',
+    title: info.value
+      ? `${info.value.nickname} · ${t('suspect.title')} ${suspectScore(info.value.llr)}`
+      : t('suspect.title'),
     path: '/pages/sniping/suspect',
     query: { suspect: suspectId.value || undefined },
   }),

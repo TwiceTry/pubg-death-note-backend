@@ -19,19 +19,20 @@
     </view>
 
     <template v-else>
-      <MpPageHead title="谁总和你遇上">
-        <template #title>谁总和你遇上</template>
+      <MpPageHead :title="t('ranking.title')">
+        <template #title>{{ t('ranking.title') }}</template>
         <template #sub>
           <text v-if="status.range?.from">
-            {{ currentLabel }} 出现过的对手 · 等级按累计计算，可切换本段或整体排序
+            {{ t('ranking.subtitle', { range: currentLabel }) }}
           </text>
           <text v-else>
-            分析了 {{ totalMatches }} 场对局（全部历史）
-            <text v-if="status.lastIngestAt"> · 数据更新于 {{ shortDate(status.lastIngestAt) }}</text>
+            {{ t('ranking.analyzed', { n: totalMatches }) }}
+            <text v-if="status.lastIngestAt">
+              · {{ shortDate(status.lastIngestAt) }}</text>
           </text>
         </template>
         <template #aside>
-          <text class="view-link" @click="goMatch">← 返回按场查看</text>
+          <text class="view-link" @click="goMatch">{{ t('ranking.back') }}</text>
         </template>
       </MpPageHead>
 
@@ -76,10 +77,12 @@
 
       <view v-else-if="!rows.length" class="hint">
         <template v-if="range.from">
-          {{ currentLabel }} 这个等级没有人。
-          <text class="hint-link" @click="onPickQuickRange(null)">查看全部历史</text>
+          {{ currentLabel }} · {{ t('ranking.emptyLevel') }}
+          <text class="hint-link" @click="onPickQuickRange(null)">{{
+            t('ranking.viewAllHistory')
+          }}</text>
         </template>
-        <template v-else>这个等级暂时没有人。</template>
+        <template v-else>{{ t('ranking.emptyLevel') }}</template>
       </view>
 
       <view v-else class="list">
@@ -96,13 +99,16 @@
             <view class="card-top">
               <text class="nick">{{ r.nickname }}</text>
               <text v-if="r.formerNames?.length" class="former">
-                曾用名 {{ r.formerNames[r.formerNames.length - 1] }}
+                {{ t('common.formerNames') }}
+                {{ r.formerNames[r.formerNames.length - 1] }}
               </text>
               <MpLevelTag :level="r.level" size="sm" />
               <view class="score" :class="'tone-' + scoreTone(suspectScore(scoreOf(r)))">
                 <text class="score-num">{{ suspectScore(scoreOf(r)) }}</text>
                 <text class="score-band">{{ scoreBand(suspectScore(scoreOf(r))) }}</text>
-                <text v-if="useRangeScore" class="score-scope">本段</text>
+                <text v-if="useRangeScore" class="score-scope">{{
+                  t('ranking.label.range')
+                }}</text>
               </view>
             </view>
 
@@ -110,11 +116,11 @@
 
             <template v-if="useRangeScore">
               <view v-if="rangeFacts(r).length" class="fact-row primary range">
-                <text class="fact-label">本段</text>
+                <text class="fact-label">{{ t('ranking.label.range') }}</text>
                 <text class="fact-list">{{ rangeFacts(r).join(' · ') }}</text>
               </view>
               <view v-if="cumulativeFacts(r).length" class="fact-row secondary">
-                <text class="fact-label">累计</text>
+                <text class="fact-label">{{ t('ranking.label.cumulative') }}</text>
                 <text class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</text>
               </view>
             </template>
@@ -133,14 +139,19 @@
       </view>
 
       <view class="legend">
-        <text class="b">可疑度</text>
-        是模型根据「同场频率 / 100 米内共处时长 / 跳点重合 / 击败」综合算出的 0–100 分，
-        不是判定结论，只用来排序。
-        <text class="legend-more" @click="showMore = !showMore">{{ showMore ? '收起' : '这是怎么算的' }}</text>
+        {{ t('legend.score') }}
+        <text class="legend-more" @click="showMore = !showMore">{{
+          showMore ? t('ranking.legend.collapse') : t('ranking.legend.title')
+        }}</text>
         <view v-if="showMore" class="legend-detail">
-          · <text class="b">100 米内最关注你</text>：那一场他和你共处的时间，比场上其他任何人都长{'\n'}
-          · <text class="b">贴身并打中你</text>：既是最关注你的人，又同时在 100 米内对你造成 50 点以上伤害
-          {'\n'}· <text class="b">跳同一个点</text>：开局落点在你附近（且这局落点不算热门，排除「机场人人都跳」的情况）
+          · <text class="b">{{ t('signal.top1.title') }}</text
+          >：{{ t('signal.top1.note') }}
+          <text>{{ '\n' }}</text>·
+          <text class="b">{{ t('signal.joint.title') }}</text
+          >：{{ t('signal.joint.note') }}
+          <text>{{ '\n' }}</text>·
+          <text class="b">{{ t('signal.drop.title') }}</text
+          >：{{ t('signal.drop.note') }}
         </view>
       </view>
     </template>
@@ -153,6 +164,8 @@ import { computed, ref, watch } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   cumulativeFacts,
+  levelLabel,
+  t,
   fetchSnipingBoard,
   fetchSnipingStatus,
   levelColor,
@@ -211,9 +224,11 @@ const range = computed(() => {
 
 const currentLabel = computed(() => {
   const r = range.value;
-  if (!r.from) return '全部历史';
+  if (!r.from) return t('date.allHistory');
   const md = (d: string) => d.slice(5);
-  return r.from === r.to ? `${md(r.from)} 当天` : `${md(r.from)} ~ ${md(r.to || r.from)}`;
+  return r.from === r.to
+    ? `${md(r.from)} ${t('date.today')}`
+    : t('date.range', { from: md(r.from), to: md(r.to || r.from) });
 });
 
 const counts = computed<Record<string, number>>(
@@ -225,34 +240,34 @@ const totalMatches = computed(() => (status.value?.matches ?? 0).toLocaleString(
 const levelOptions = computed<SegmentedOption[]>(() => {
   const c = counts.value;
   return [
-    { value: 'alarm', label: '高度可疑', count: c.alarm || 0, tone: 'alarm' },
-    { value: 'watch', label: '中度可疑', count: c.watch || 0, tone: 'watch' },
-    { value: 'prelim', label: '轻度可疑', count: c.prelim || 0, tone: 'prelim' },
-    { value: 'all', label: '全部', count: (c.alarm || 0) + (c.watch || 0) + (c.prelim || 0) },
+    { value: 'alarm', label: levelLabel('alarm'), count: c.alarm || 0, tone: 'alarm' },
+    { value: 'watch', label: levelLabel('watch'), count: c.watch || 0, tone: 'watch' },
+    { value: 'prelim', label: levelLabel('prelim'), count: c.prelim || 0, tone: 'prelim' },
+    { value: 'all', label: t('ranking.allLevels'), count: (c.alarm || 0) + (c.watch || 0) + (c.prelim || 0) },
   ];
 });
 
 const tierHint = computed(() => {
-  if (level.value === 'all') return '三类可疑对象的混合视图；点单选看其中一类。';
+  if (level.value === 'all') return t('ranking.mixedHint');
   return levelHint(level.value);
 });
 
 const sortOptions = computed(() =>
   range.value.from
     ? [
-        { key: 'rangeLlr', label: '本段证据度' },
-        { key: 'llr', label: '整体可疑度' },
-        { key: 'recent', label: '最近出现' },
+        { key: 'rangeLlr', label: t('ranking.sort.range') },
+        { key: 'llr', label: t('ranking.sort.cumulative') },
+        { key: 'recent', label: t('ranking.sort.recent') },
       ]
     : [
-        { key: 'llr', label: '整体可疑度' },
-        { key: 'recent', label: '最近出现' },
+        { key: 'llr', label: t('ranking.sort.cumulative') },
+        { key: 'recent', label: t('ranking.sort.recent') },
       ],
 );
 
 const sortLabels = computed(() => sortOptions.value.map((o) => o.label));
 const sortLabel = computed(
-  () => sortOptions.value.find((o) => o.key === sort.value)?.label || '整体可疑度',
+  () => sortOptions.value.find((o) => o.key === sort.value)?.label || t('ranking.sort.cumulative'),
 );
 
 const useRangeScore = computed(
@@ -272,13 +287,11 @@ function primaryReason(r: SnipingSuspect): string {
 }
 
 const emptyTitle = computed(() => {
-  if (!nickname.value) return '先选一个玩家';
-  return '还没有遭遇分析结果';
+  if (!nickname.value) return t('sniping.hint.pickPlayer');
+  return t('ranking.emptyNoAnalysis');
 });
 const emptySub = computed(() =>
-  nickname.value
-    ? '分析跑完后这里会出现可疑对象排行；也可以回死亡笔记页查看对局'
-    : '先在「死亡笔记」页查询自己的昵称',
+  nickname.value ? t('ranking.emptyHint') : t('sniping.hint.needNick'),
 );
 
 watch(
@@ -385,7 +398,9 @@ onLoad((query) => {
 /** 分享卡片：落到「谁总和你遇上」这一页 */
 onShareAppMessage(() =>
   shareCard({
-    title: nickname.value ? `谁在盯着 ${nickname.value}` : '谁总和你遇上',
+    title: nickname.value
+      ? `${t('ranking.title')} · ${nickname.value}`
+      : t('ranking.title'),
     path: '/pages/sniping/ranking',
   }),
 );

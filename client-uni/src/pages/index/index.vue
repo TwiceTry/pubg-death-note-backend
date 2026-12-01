@@ -7,8 +7,8 @@
     <!-- 横幅在卡片外面：老实现就是为了让两页第一块位置完全一致 -->
     <MpEntryBanner
       v-if="store.nickname"
-      title="交手记录"
-      sub="看你和谁交过手、互相击败过几次"
+      :title="t('victim.title')"
+      :sub="t('victim.subtitle')"
       @click="goVictim"
     />
 
@@ -51,7 +51,7 @@
         </view>
 
         <template v-else-if="store.error">
-          <view class="result-title">错误</view>
+          <view class="result-title">{{ t('common.error') }}</view>
           <text class="error-text">{{ store.error }}</text>
         </template>
 
@@ -75,8 +75,8 @@
         </template>
 
         <template v-else-if="store.nickname && !store.loading">
-          <view class="result-title">死亡笔记</view>
-          <view class="empty-state">暂无比赛记录</view>
+          <view class="result-title">{{ t('shell.tab.deathnote') }}</view>
+          <view class="empty-state">{{ t('common.empty') }}</view>
         </template>
       </view>
     </view>
@@ -87,7 +87,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
-import { useCalendarStore, useDeathNoteStore, useI18nStore, useSessionStore } from '@core';
+import {
+  useCalendarStore,
+  useDeathNoteStore,
+  useI18nStore,
+  useSessionStore,
+  t,
+} from '@core';
 import { syncPrettyUrl, takeEntryQuery } from '@/url-sync';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -183,7 +189,7 @@ function copyShare() {
   if (!session.shareUrl) return;
   uni.setClipboardData({
     data: session.shareUrl,
-    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
+    success: () => uni.showToast({ title: t('shell.shareCopied'), icon: 'none' }),
   });
 }
 
@@ -206,7 +212,9 @@ watch(
 /** 分享卡片：带上昵称 + 当前选中的日期，点开就是同一页 */
 onShareAppMessage(() =>
   shareCard({
-    title: store.nickname ? `${store.nickname} 的死亡笔记` : 'PUBG 死亡笔记',
+    title: store.nickname
+      ? `${store.nickname} ${t('shell.subtitleSuffix')}`
+      : t('shell.brand'),
     path: '/pages/index/index',
     query: { date: cal.selectedDate || undefined },
   }),

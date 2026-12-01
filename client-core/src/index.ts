@@ -46,3 +46,6 @@ export * from './utils/mode';
 export * from './utils/sniping';
 
 export * from './share-card-paint';
+
+// 界面文案（i18n）：t() / setLocale / locale
+export * from './i18n';

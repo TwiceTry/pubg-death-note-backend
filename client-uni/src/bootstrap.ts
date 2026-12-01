@@ -2,6 +2,7 @@ import { installClientRuntime, type TransportMode } from '@core';
 import { configureCloud, createCloudCaller } from './platform/cloud';
 import { createUniPlatform, detectPlatformName } from './platform/uni-platform';
 import { loadBrandFonts } from './fonts';
+import { bindLocaleStorage, initLocale } from '@core';
 
 /**
  * 客户端装配入口 —— **每个端只差这里的一行配置**。
@@ -48,6 +49,19 @@ export interface BootstrapResult {
 let bootstrapped = false;
 
 /** 幂等：uni-app 的 H5 端在热更新时可能重复执行入口 */
+/** H5 的 `?lang=` 覆盖；小程序没有 URL，永远返回 undefined */
+function readLangOverride(): string | undefined {
+  // #ifdef H5
+  try {
+    const v = new URLSearchParams(window.location.search).get('lang');
+    return v || undefined;
+  } catch {
+    return undefined;
+  }
+  // #endif
+  return undefined;
+}
+
 export function bootstrap(): BootstrapResult {
   const name = detectPlatformName();
   const isMiniProgram = name.startsWith('mp-');
@@ -95,6 +109,11 @@ export function bootstrap(): BootstrapResult {
   // （`scopes: ['native']` 让 canvas 分享卡也能用上，见 fonts.ts）。
   // 失败就回退到 tokens.scss 里同一份字体栈（视觉上略窄，但不影响排版）。
   void loadBrandFonts();
+
+  // 界面文案的语言：小程序默认走「过审版」，H5 走标准中文，
+  // H5 可用 `?lang=en|zh-CN|zh-CN-mp` 临时覆盖（验收/调试用，不落盘）。
+  bindLocaleStorage(platform.storage);
+  initLocale(name, readLangOverride());
 
   bootstrapped = true;
   return { platformName: name, mode, cloudAvailable: !!cloudCaller };

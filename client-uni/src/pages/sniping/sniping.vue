@@ -27,8 +27,8 @@
     <template v-else>
       <!-- 排行榜是子页：入口做成横幅，和死亡笔记的「交手记录」同一位置 -->
       <MpEntryBanner
-        title="排行榜"
-        sub="谁最常和你遇上 —— 按可疑度排序"
+        :title="t('sniping.entry.ranking')"
+        :sub="t('sniping.entry.rankingSub')"
         @click="goRanking"
       />
 
@@ -64,6 +64,7 @@
 import { computed, ref, watch } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
+  t,
   fetchSnipingStatus,
   useDeathNoteStore,
   useI18nStore,
@@ -113,14 +114,14 @@ const rangeKey = computed(() => `${range.value.from || ''}~${range.value.to || '
 /** 空态文案按实际原因分三种（老实现的注释：笼统一句「稍后再来看看」是错的） */
 const emptyTitle = computed(() => {
   const st = status.value as (SnipingStatus & { hasMatches?: boolean }) | null;
-  if (!nickname.value) return '先选一个玩家';
-  if (st && st.hasMatches === false) return '这个玩家还没有对局数据';
-  return '还没有遭遇分析结果';
+  if (!nickname.value) return t('sniping.hint.pickPlayer');
+  if (st && st.hasMatches === false) return t('sniping.hint.noMatches');
+  return t('sniping.hint.noAnalysis');
 });
 
 const emptySub = computed(() => {
-  if (!nickname.value) return '先在「死亡笔记」页查询自己的昵称';
-  return '分析跑完后这里会出现逐场接触记录；也可以回死亡笔记页查看对局';
+  if (!nickname.value) return t('sniping.hint.needNick');
+  return t('sniping.hint.afterAnalysis');
 });
 
 async function loadStatus() {
@@ -172,7 +173,9 @@ function openSuspect(suspectId: string, name: string) {
 /** 分享卡片：直接落到「按场看」这一页，昵称带上 */
 onShareAppMessage(() =>
   shareCard({
-    title: nickname.value ? `${nickname.value} 的遭遇分析` : '遭遇分析',
+    title: nickname.value
+      ? `${nickname.value} · ${t('shell.tab.sniping')}`
+      : t('shell.tab.sniping'),
     path: '/pages/sniping/sniping',
   }),
 );
@@ -181,7 +184,7 @@ function copyShare() {
   if (!session.shareUrl) return;
   uni.setClipboardData({
     data: session.shareUrl,
-    success: () => uni.showToast({ title: '链接已复制', icon: 'none' }),
+    success: () => uni.showToast({ title: t('shell.shareCopied'), icon: 'none' }),
   });
 }
 

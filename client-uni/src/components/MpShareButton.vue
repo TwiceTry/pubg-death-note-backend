@@ -11,11 +11,12 @@
   -->
   <!-- #ifdef MP -->
   <MpShareCanvas />
-  <button class="mp-share" open-type="share">分享小程序</button>
+  <button class="mp-share" open-type="share">{{ t('shell.shareMini') }}</button>
   <!-- #endif -->
 </template>
 
 <script setup lang="ts">
+import { t } from '@core';
 import MpShareCanvas from '@/components/MpShareCanvas.vue';
 
 /**

@@ -3,62 +3,57 @@
     <!-- 站点头：与内页同一个大标题 -->
     <view class="site-head">
       <text class="site-title">PUBG DEATH NOTE</text>
-      <text class="hero-sub">把每一场对局，写成一页死亡笔记</text>
+      <text class="hero-sub">{{ t('landing.heroSub') }}</text>
     </view>
 
     <!-- 一句话说明 -->
     <view class="hero">
-      <text class="hero-line">
-        谁总和你遇上、谁和你跳同一个点、你们互相击败过几次 ——
-        这些答案都在 PUBG 官方对局遥测里，我们把它整理成一页页能看的笔记。
-      </text>
+      <text class="hero-line">{{ t('landing.heroLine') }}</text>
     </view>
 
     <!-- 三个能力 -->
     <view class="features">
       <view class="feature">
-        <text class="f-title">死亡笔记</text>
-        <text class="f-desc">按天翻你的每一场：地图、模式、名次，击败与被击败的武器和距离。</text>
+        <text class="f-title">{{ t('landing.feature.deathnote') }}</text>
+        <text class="f-desc">{{ t('landing.feature.deathnoteDesc') }}</text>
       </view>
       <view class="feature">
-        <text class="f-title">遭遇分析</text>
-        <text class="f-desc">同场次数、100 米内共处时长、跳点重合、互相击败，算出一个可疑度排序。</text>
+        <text class="f-title">{{ t('landing.feature.sniping') }}</text>
+        <text class="f-desc">{{ t('landing.feature.snipingDesc') }}</text>
       </view>
       <view class="feature">
-        <text class="f-title">交手记录</text>
-        <text class="f-desc">输入对手昵称（支持曾用名），看你们互相击败过几次、每次用的什么枪。</text>
+        <text class="f-title">{{ t('landing.feature.victim') }}</text>
+        <text class="f-desc">{{ t('landing.feature.victimDesc') }}</text>
       </view>
     </view>
 
     <!-- 推荐玩家：管理端打星的已生成玩家 -->
     <view v-if="players.length" class="featured">
       <view class="sec-head">
-        <text class="sec-title">已经生成笔记的玩家</text>
-        <text class="sec-sub">点进去直接看</text>
+        <text class="sec-title">{{ t('landing.featured.title') }}</text>
+        <text class="sec-sub">{{ t('landing.featured.sub') }}</text>
       </view>
 
       <view class="plist">
         <view v-for="p in players" :key="p.nickname" class="pcard" @click="open(p.nickname)">
           <view class="p-main">
             <text class="p-name">{{ p.nickname }}</text>
-            <text class="p-meta">{{ p.totalMatches }} 场 · 点进去看笔记</text>
+            <text class="p-meta">{{
+              t('landing.featured.meta', { n: p.totalMatches })
+            }}</text>
           </view>
           <text class="p-go">›</text>
         </view>
       </view>
     </view>
 
-    <view v-else-if="loading" class="loading">加载中…</view>
-    <view v-else class="loading">推荐位还没有配置玩家。</view>
+    <view v-else-if="loading" class="loading">{{ t('common.loading') }}</view>
+    <view v-else class="loading">{{ t('landing.featured.empty') }}</view>
 
     <!-- 底部说明 -->
     <view class="foot">
-      <text class="foot-line">
-        数据来自 PUBG 官方 API 的对局遥测；分析结果只用于自我复盘，不是判定结论。
-      </text>
-      <text class="foot-line dim">
-        想查自己的？目前只对已生成笔记的玩家开放 —— 昵称搜索暂时关闭。
-      </text>
+      <text class="foot-line">{{ t('landing.footer.source') }}</text>
+      <text class="foot-line dim">{{ t('landing.footer.closed') }}</text>
     </view>
     <MpShareButton />
 
@@ -70,6 +65,7 @@ import { ref } from 'vue';
 import { onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   fetchFeaturedPlayers,
+  t,
   useI18nStore,
   useSessionStore,
   type FeaturedPlayer,
@@ -111,7 +107,7 @@ function open(nickname: string) {
 /** 分享卡片：落地页本身（对方点开就是首页） */
 onShareAppMessage(() =>
   shareCard({
-    title: 'PUBG DEATH NOTE · 把每一场对局写成一页笔记',
+    title: `${t('shell.brand')} · ${t('landing.heroSub')}`,
     path: '/pages/landing/landing',
   }),
 );

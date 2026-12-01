@@ -6,17 +6,19 @@
         <text class="match-mode">{{ modeInfo.label }}</text>
         <text class="match-time">{{ shortTime(match.matchTime) }}</text>
         <MpTag v-if="typeTag" tone="neutral">{{ typeTag }}</MpTag>
-        <MpTag v-if="match.ranking === 1" tone="solid">{{ isArcade ? '胜利' : '吃鸡' }}</MpTag>
+        <MpTag v-if="match.ranking === 1" tone="solid">{{
+          isArcade ? t('match.victory') : t('match.win')
+        }}</MpTag>
       </view>
       <view class="match-actions">
         <view class="match-stats">
           <view class="match-stat">
             <text class="match-stat-value kills">{{ match.kills }}</text>
-            <text class="match-stat-label">击败</text>
+            <text class="match-stat-label">{{ t('kpi.kills') }}</text>
           </view>
           <view class="match-stat">
             <text class="match-stat-value deaths">{{ match.deaths }}</text>
-            <text class="match-stat-label">阵亡</text>
+            <text class="match-stat-label">{{ t('kpi.deaths') }}</text>
           </view>
         </view>
         <view class="match-toggle" :class="{ expanded }"></view>
@@ -25,13 +27,13 @@
 
     <view class="match-details" :class="{ expanded }">
       <view class="match-details-inner">
-        <view v-if="detailLoading" class="details-loading">加载明细…</view>
+        <view v-if="detailLoading" class="details-loading">{{ t('match.detailLoading') }}</view>
         <template v-if="shownKills.length > 0">
-          <view class="kill-section-title">击败</view>
+          <view class="kill-section-title">{{ t('kpi.kills') }}</view>
           <MpKillItem v-for="(kill, idx) in shownKills" :key="'kill-' + idx" :item="kill" />
         </template>
         <template v-if="shownDeaths.length > 0">
-          <view class="death-section-title">被击败</view>
+          <view class="death-section-title">{{ t('match.killedBy') }}</view>
           <MpKillItem
             v-for="(death, idx) in shownDeaths"
             :key="'death-' + idx"
@@ -45,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@core';
 import { computed, ref } from 'vue';
 import {
   fetchMatchKillDetails,
