@@ -115,15 +115,38 @@ const rules = rows
   });
 
 /**
- * 本地补充规则：CSV 是按「旧措辞（狙击分析/可疑度）」写的，
- * 我们现在的 zh-CN 已经叫「遭遇分析 / 同场频次」。这里把 CSV 的**意图**
- * （8 / 27 / 47 行）映射到现有措辞上，同样放在 P0 段最先执行。
+ * 本仓补充规则：**在 CSV 全部规则之后**再应用一次。
+ *
+ * 用途只有两类：
+ * 1. CSV 的 find 串是照着旧 web 实现写的，和本仓 uni-app 的措辞差一两个字，
+ *    替换不到 —— 这里补上（注释里标出对应的 CSV 行号，语义一致）；
+ * 2. CSV 没覆盖、但仍属定性/血腥的词（盯、可疑对象、嫌疑人、自杀、PUBG 残留）。
+ *
+ * 改这些规则前先确认：zh-CN 里没有 → 就不用加。
  */
 const EXTRA_RULES = [
-  { find: '遭遇分析', replace: '同场统计' },
-  { find: '遭遇', replace: '同场' },
-  // CSV 里没列、但同样含「杀」字：自杀 → 自我淘汰（游戏内中性说法）
+  // CSV #21 的意图：谁盯你 = 定性（先替换整句，再兜底单字）
+  { find: '谁在盯着你', replace: '谁总和你遇上' },
+  { find: '谁最常盯着你', replace: '谁最常和你遇上' },
+  { find: '盯着你', replace: '和你遇上' },
+  // CSV #37 是「击杀」，口语的「杀过几次」也要一并收掉
+  { find: '互相杀过几次', replace: '互相击败过几次' },
+  // CSV #19 的意图：把「最关注你」换成客观的共处时长
+  { find: '最关注你的人', replace: '与你共处时间最长的人' },
+  // CSV #27 只覆盖「可疑度」，「可疑对象」在标题里
+  { find: '可疑对象', replace: '同场对象' },
+  // 嫌疑人 = 定性（CSV 未列）
+  { find: '嫌疑人详情', replace: '同场对象详情' },
+  // CSV #23：本仓文案是「超过场上任何人」，find 串对不上
+  { find: '他和你共处的时间超过场上任何人', replace: '你俩共处时间为全场最高' },
+  // CSV #43（MANUAL）指出的 PUBG 残留
+  { find: 'PUBG 官方 API', replace: '游戏官方接口' },
+  { find: 'PUBG 官方', replace: '游戏官方' },
+  { find: 'PUBG ', replace: '游戏 ' },
+  // 含「杀」字但 CSV 未列：自杀 → 自我淘汰
   { find: '自杀', replace: '自我淘汰' },
+  // 收尾：去掉「在 游戏官方」这种替换后残留的空格（必须放最后）
+  { find: '在 游戏官方', replace: '在游戏官方' },
 ];
 
 const replaceRules = rules.filter((r) => r.action === 'REPLACE');
@@ -133,8 +156,9 @@ const manual = rules.filter((r) => r.action === 'MANUAL');
 
 function applyRules(value) {
   let out = value;
-  for (const r of EXTRA_RULES) out = out.split(r.find).join(r.replace);
+  // 先按对照表的优先级顺序（P0 → P1 → P2），再走本仓补充规则
   for (const r of replaceRules) out = out.split(r.find).join(r.replace);
+  for (const r of EXTRA_RULES) out = out.split(r.find).join(r.replace);
   return out;
 }
 
