@@ -242,10 +242,18 @@ cd client-uni
 npm run type-check     # vue-tsc，含 client-core
 npm run build:h5       # 编译通过 = 模板/条件编译没写错
 npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / 云函数协议 / 降级熔断
+npm run card:preview   # 分享卡截图：浏览器跑同一份绘制函数 → dist/share-card-preview/*.jpg
 ```
 
 `npm run smoke` 打的是真实后端（`SMOKE_BASE`，默认 `http://localhost:3000`），
 覆盖的是「在 IDE 外最容易出错、也最容易被忽略」的那条链路。
+
+`npm run card:preview` 是**没有开发者工具/没有 appid 时的分享卡验收**：它把
+`client-core/src/share-card-paint.ts` 打成 IIFE 丢进 puppeteer 的 `<canvas>`，
+同一个 `paintShareCard()`、同样的 600×480，导出的 JPEG 和真机产物尺寸一致。
+字体来自 Google Fonts，断网时脚本会打印 `[warn]`（那时的图只能验布局）。
+依赖本机 `chrome-headless-shell`；二进制缺库时用
+`LD_LIBRARY_PATH=<libs> npm run card:preview`，或设 `PUPPETEER_EXECUTABLE_PATH`。
 
 ---
 
@@ -275,6 +283,10 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 
 7. **`rpx` 与设计稿**
    以 750 宽设计稿为准；web 端的 `px` 不要直接搬，否则小屏上会偏大。
+
+8. **分享卡片的三个坑**（`imageUrl` 不吃 base64 / `onShareAppMessage` 必须同步 /
+   canvas 2d 要 `scopes:['native']` 才吃字体）—— 见 §10.1，这三条都不会报错，
+   只会静默退回默认截图或系统字体。
 
 ---
 
@@ -351,29 +363,46 @@ npm run smoke          # 中间层冒烟：解包 / 时区头 / 错误收敛 / �
 **H5 复制链接，小程序发小程序卡片**。小程序端页脚有一枚 `分享小程序` 按钮，
 同时 `uni.showShareMenu` 把胶囊菜单的转发入口打开。
 
-**卡片封面**是服务端现画的图（不是端上 canvas）：
+**卡片封面在端上画**（canvas 2d → `canvasToTempFilePath`）：
 
 ```
-GET /api/v1/death-note/nickname/:昵称/cover.png    →  750×600 PNG（5:4）
+MpShareCanvas.vue（隐藏 canvas） → share-card.ts 预渲染 → 本地临时文件路径 → imageUrl
 ```
 
-- 数据 = 这个玩家**最新一天**：日期、场次、击杀、死亡、吃鸡、K/D
-  （复用 `killEventService.getMatchDates` / `getKillEventsByDate` /
-  `userMatchService.getDailyMatchCounts`，不重写时区切天）
-- 画图用 `@napi-rs/canvas` + `assets/fonts/*.ttf`（随仓库提交；Dockerfile 里
-  `COPY --from=builder /app/assets ./assets`）
-- 字体只有拉丁字符 —— 卡片文案刻意全英文，昵称本身也是拉丁
-**省流量的三层设计**（第一版是每请求现画 750×600 PNG = 152KB，太贵）：
+- 数据 = 这个玩家**最新一天**：日期、场次、击杀、死亡、吃鸡、K/D。
+  只用现有两个接口（`available-dates` 拿最新一天 → `matches?date=` 拿当天），
+  **不新增后端接口**。
+- 画图用 uni-app 的 canvas 2d（`type="2d"`），设计尺寸 750×600（5:4），
+  按 0.8 输出 **600×480 JPEG q88 ≈ 27KB**。
+- 字体：Black Ops One / Roboto Condensed，`fonts.ts` 里 `loadFontFace`
+  统一加载（页面文字和 canvas 共用一份）。只有拉丁字符 —— 卡片文案刻意全英文，
+  昵称本身也是拉丁。
+- 缓存：`share-card.ts` 里按「昵称|日期」记住临时文件路径，同一次运行内不重画。
 
-| 层 | 做法 | 效果 |
-|---|---|---|
-| 字节 | 600×480 + **JPEG q88**（深色大面积图 PNG 反而大 3~4 倍） | 152KB → **27KB** |
-| 落盘 | `public/covers/<昵称哈希>-<日期>.jpg`，一天只生成一个版本 | 进程重启不用重画；**反代/CDN 可直接吃这个目录**，分享高峰不进 Node |
-| HTTP | `sendFile` 自带 `Last-Modified` + `ETag`；`max-age=1h`；客户端地址带 `?v=日期` | 同一天再看 = **304 / 0 字节**；换天自动换版本 |
+**三条硬约束（踩过才知道）**：
 
-清理：目录超过 500 张时按 mtime 保留最近 300 张（`persist()` 里做，不用担心无限增长）。
+| 约束 | 说明 |
+|---|---|
+| `imageUrl` **不吃 base64** | 只认网络图和本地临时文件路径。`data:image/jpeg;base64,...` 会被**静默忽略**（不报错，卡片退回默认截图）—— 所以 base64 这一步没有意义，直接出临时文件 |
+| `onShareAppMessage` **必须同步** | 不能在里面 await 画图。进页面（`MpShareCanvas` 挂载 + 昵称变化）就预渲染，回调里只做同步查表 |
+| canvas 2d 是 **native 层** | `loadFontFace` 必须带 `scopes: ['webview','native']`，否则字体在页面上生效、在 canvas 里不生效，且不报错 |
 
-- `shareCard()` 自动把 `imageUrl` 指向这里（带 `?v=<选中日期>`）；没数据时接口 404，平台退回默认截图
+- 导出时 `canvas` 节点和 `canvasId` 都传（微信认前者、抖音/部分版本认后者），
+  失败再单独用 `canvasId` 重试一次。
+- 拿不到节点 / 没有数据 / 导出失败 → 不设 `imageUrl`，平台退回默认截图。
+- `shareCard()` 只做同步查表，查不到就不带封面 —— **不会**因为封面失败让分享入口报错。
+
+**分层（为了能验收）**：
+
+```
+client-core/src/share-card-paint.ts   paintShareCard(ctx, stats)  ← 纯 canvas 2d，无平台 API
+client-uni/src/share-card.ts          节点登记 / 取数 / canvasToTempFilePath / 缓存
+client-uni/src/components/MpShareCanvas.vue   页面里那张隐藏 canvas
+client-uni/scripts/render-share-card.mjs      浏览器里跑同一个 paintShareCard → JPEG
+```
+
+改间距/字号只需跑 `npm run card:preview` 看图，**不用扫码、不用 appid**；
+真机只剩「导出临时文件 + 分享面板展示」一次验收。
 
 ### 10.2 参数约定（两端同名，`n` 是昵称）
 

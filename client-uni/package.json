@@ -12,6 +12,7 @@
     "build:mp-toutiao": "uni build -p mp-toutiao",
     "build:mp-weixin": "uni build -p mp-weixin",
     "type-check": "vue-tsc --noEmit -p tsconfig.json",
+    "card:preview": "node scripts/render-share-card.mjs",
     "smoke": "esbuild scripts/smoke-api.ts --bundle --platform=node --format=esm --outfile=.smoke.mjs --log-level=warning && node .smoke.mjs",
     "build:h5:server": "UNI_OUTPUT_DIR=../public/n uni build"
   },

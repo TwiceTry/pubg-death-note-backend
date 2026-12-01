@@ -4,13 +4,20 @@
 
     H5 不渲染它：那边顶部条里已经有「分享链接 ↗」（复制 URL）。
     小程序没有 URL，只能发卡片 —— 卡片内容由各页的 `onShareAppMessage` 决定。
+
+    `MpShareCanvas` 是隐藏的预渲染画布：分享卡片的封面必须在用户点转发**之前**
+    画好（`onShareAppMessage` 是同步回调），跟随这个按钮走可以保证
+    「有分享入口的页面一定有画布」，页面不用各自挂一遍。
   -->
   <!-- #ifdef MP -->
+  <MpShareCanvas />
   <button class="mp-share" open-type="share">分享小程序</button>
   <!-- #endif -->
 </template>
 
 <script setup lang="ts">
+import MpShareCanvas from '@/components/MpShareCanvas.vue';
+
 /**
  * 分享按钮（小程序专用）。
  *

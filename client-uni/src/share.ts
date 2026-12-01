@@ -1,4 +1,5 @@
-import { getPlatform, useSessionStore } from '@core';
+import { useSessionStore } from '@core';
+import { shareImageFor } from './share-card';
 
 /**
  * 小程序分享卡片 + 深链参数的统一入口。
@@ -36,24 +37,15 @@ export function readNickFromQuery(query: Record<string, any> | undefined): strin
 }
 
 /**
- * 封面地址：服务端按「这个玩家最新一天」现画的 600×480 JPEG（约 27KB）。
+ * 组装分享卡片：自动带上当前昵称与封面。
  *
- * 卡片里 `imageUrl` 只对小程序有意义（H5 分享的是链接）。
- * 拿不到 baseUrl（比如 H5 用相对路径）就返回空串，让平台用默认截图。
+ * 封面是**端上 canvas 预渲染**出来的本地临时文件路径（见 `share-card.ts`）。
+ * 这里只做同步查表，绝不画图 —— `onShareAppMessage` 必须是同步返回。
+ * 还没画好就返回 undefined，平台会用默认截图兜底，不会报错。
+ *
+ * ⚠️ 不能填 base64：`imageUrl` 只认网络图和本地临时文件路径，
+ * `data:image/jpeg;base64,...` 会被静默忽略。
  */
-export function coverUrl(nickname: string, day?: string): string {
-  if (!nickname) return '';
-  try {
-    const base = getPlatform().baseUrl.replace(/\/+$/, '');
-    if (!base) return '';
-    const v = day ? `?v=${encodeURIComponent(day)}` : '';
-    return `${base}/api/v1/death-note/nickname/${encodeURIComponent(nickname)}/cover.jpg${v}`;
-  } catch {
-    return '';
-  }
-}
-
-/** 组装分享卡片：自动带上当前昵称与封面 */
 export function shareCard(opts: {
   title: string;
   path: string;
@@ -68,12 +60,12 @@ export function shareCard(opts: {
   const query = Object.entries(q)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');
+  const imageUrl = nick ? shareImageFor(nick, opts.query?.date) : undefined;
   return {
     title: opts.title,
     path: opts.path,
     query,
-    // 封面按「是哪一天」版本化：同一天重复分享命中缓存，不再走服务端
-    ...(nick ? { imageUrl: coverUrl(nick, opts.query?.date) } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
   };
 }
 

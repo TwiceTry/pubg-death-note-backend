@@ -10,7 +10,6 @@ import { MatchModule } from '../../match/match.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { TaskModule } from '../../task/task.module';
 import { GameDataI18nModule } from '../../game-data-i18n/game-data-i18n.module';
-import { DeathNoteCoverService } from '../cover/cover.service';
 
 @Module({
   imports: [
@@ -22,7 +21,7 @@ import { DeathNoteCoverService } from '../cover/cover.service';
     GameDataI18nModule,
   ],
   controllers: [DeathNoteController],
-  providers: [DeathNoteService, DeathNoteCoverService],
-  exports: [DeathNoteService, DeathNoteCoverService],
+  providers: [DeathNoteService],
+  exports: [DeathNoteService],
 })
 export class DeathNoteModule {}

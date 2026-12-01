@@ -6,7 +6,6 @@ import {
   Query,
   HttpStatus,
   HttpException,
-  Res,
 } from '@nestjs/common';
 import { DeathNoteService } from './death-note.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
@@ -15,7 +14,6 @@ import {
   validatePaginationParams,
 } from '../../common/validation.utils';
 import { GameDataI18nService } from '../../game-data-i18n/game-data-i18n.service';
-import { DeathNoteCoverService } from '../cover/cover.service';
 
 @Controller('death-note')
 export class DeathNoteController {
@@ -23,7 +21,6 @@ export class DeathNoteController {
     private readonly deathNoteService: DeathNoteService,
     private readonly logger: DualOutputLoggerService,
     private readonly gameDataI18nService: GameDataI18nService,
-    private readonly coverService: DeathNoteCoverService,
   ) {}
 
   /**
@@ -312,41 +309,6 @@ export class DeathNoteController {
   }
 
   /**
-   * 获取游戏数据翻译对照表
-   * GET /api/v1/death-note/i18n/game-data
-   */
-  /**
-   * 小程序分享卡片封面（PNG，750×600）。
-   *
-   * GET /api/v1/death-note/nickname/:nickname/cover.png
-   *
-   * 数据口径 = 这个玩家**最新一天**的战绩（与客户端首页首屏一致）。
-   * 卡片里 `imageUrl` 指这里；带 ETag + 10 分钟内存缓存，分享高峰不会重复画。
-   */
-  @Get(['nickname/:nickname/cover.jpg', 'nickname/:nickname/cover.png'])
-  async cover(@Param('nickname') nickname: string, @Res() res: any) {
-    validateNickname(nickname);
-    const r = await this.coverService.getCover(nickname);
-    if (!r) {
-      throw new HttpException(
-        { code: 'NO_DATA', message: '这个玩家还没有对局数据' },
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    // 这张图一天只变一次（当日增量跑完后），所以按天版本化（客户端会带 ?v=日期）
-    // + 1 小时缓存：重复分享/同一个人再看都是 304 或直接命中本地缓存。
-    // 走 sendFile：Express 会自动带 Last-Modified + ETag 并处理 304，
-    // 比手动 res.end(buffer) 省一次全量传输（第二次分享/再看就是 ~200 字节）。
-    // 1 小时：当日增量可能还在补数据，过了 TTL 再取新图。
-    return res.sendFile(r.file, { maxAge: 3600 * 1000 }, (err: any) => {
-      if (err && !res.headersSent) {
-        res.setHeader('Content-Type', 'image/jpeg');
-        res.end(r.buf);
-      }
-    });
-  }
-
-  /**
    * 落地页推荐位：管理端打星的已生成玩家（死亡笔记首页展示用）
    * GET /api/v1/death-note/featured?limit=8
    */
@@ -359,6 +321,10 @@ export class DeathNoteController {
     return this.successResponse({ items });
   }
 
+  /**
+   * 获取游戏数据翻译对照表
+   * GET /api/v1/death-note/i18n/game-data
+   */
   @Get('i18n/game-data')
   getGameDataI18n() {
     return this.successResponse(this.gameDataI18nService.getI18nData());

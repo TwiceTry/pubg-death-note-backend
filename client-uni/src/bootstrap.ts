@@ -1,6 +1,7 @@
 import { installClientRuntime, type TransportMode } from '@core';
 import { configureCloud, createCloudCaller } from './platform/cloud';
 import { createUniPlatform, detectPlatformName } from './platform/uni-platform';
+import { loadBrandFonts } from './fonts';
 
 /**
  * 客户端装配入口 —— **每个端只差这里的一行配置**。
@@ -47,44 +48,6 @@ export interface BootstrapResult {
 let bootstrapped = false;
 
 /** 幂等：uni-app 的 H5 端在热更新时可能重复执行入口 */
-/** 品牌字体：H5 由 index.html 的 <link> 负责，小程序走这里 */
-function loadBrandFonts() {
-  // #ifdef MP
-  const faces = [
-    {
-      family: 'Black Ops One',
-      source:
-        'url("https://fonts.gstatic.com/s/blackopsone/v20/UXW2yZndl7aq_4YQ6tcpuEGi4hZJ_P2bJw.woff2")',
-    },
-    {
-      family: 'Roboto Condensed',
-      source:
-        'url("https://fonts.gstatic.com/s/robotocondensed/v25/ieVl2ZhZI2eCN5jzbjEETS9weq8-19K7DQ.woff2")',
-      weight: '400',
-    },
-    {
-      family: 'Roboto Condensed',
-      source:
-        'url("https://fonts.gstatic.com/s/robotocondensed/v25/ieVl2ZhZI2eCN5jzbjEETS9weq8-19K7DQ.woff2")',
-      weight: '700',
-    },
-  ];
-  for (const f of faces) {
-    try {
-      uni.loadFontFace({
-        global: true,
-        family: f.family,
-        source: f.source,
-        ...(f.weight ? { weight: f.weight } : {}),
-        fail: () => undefined,
-      } as any);
-    } catch {
-      /* 平台不支持就静默回退 */
-    }
-  }
-  // #endif
-}
-
 export function bootstrap(): BootstrapResult {
   const name = detectPlatformName();
   const isMiniProgram = name.startsWith('mp-');
@@ -128,9 +91,10 @@ export function bootstrap(): BootstrapResult {
     },
   });
 
-  // 小程序不能像 H5 那样 <link> 字体，只能用 loadFontFace 动态加载。
+  // 小程序不能像 H5 那样 <link> 字体，只能用 loadFontFace 动态加载
+  // （`scopes: ['native']` 让 canvas 分享卡也能用上，见 fonts.ts）。
   // 失败就回退到 tokens.scss 里同一份字体栈（视觉上略窄，但不影响排版）。
-  loadBrandFonts();
+  void loadBrandFonts();
 
   bootstrapped = true;
   return { platformName: name, mode, cloudAvailable: !!cloudCaller };

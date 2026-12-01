@@ -674,3 +674,31 @@ httpAdapter.get('/m/*',     (q, r) => r.sendFile(publicPath + '/m/index.html'));
 我一开始写了一条 `GET /m → 301 /m/`，结果 `/m/` 也被它接住，浏览器直接
 `ERR_TOO_MANY_REDIRECTS`。要么开 `strict routing`，要么干脆别写这条重定向
 （直接对 `/m` 返回 index.html，静态资源路径是绝对的，不带尾斜杠也能跑）。
+
+### 8.4 小程序分享卡：三个「静默失败」
+
+分享卡片的封面（`onShareAppMessage.imageUrl`）有三处不满足条件时**不报错**，
+只是悄悄退回默认截图或系统字体 —— 用户不会报 bug，你也看不到日志。
+
+| 想当然的写法 | 实际行为 |
+|---|---|
+| `imageUrl: 'data:image/jpeg;base64,...'` | **被忽略**。只认网络图和本地临时文件路径 |
+| 在 `onShareAppMessage` 里 `await` 画图 | 回调是同步的，await 之后返回的对象已经没人等了 |
+| `loadFontFace` 只加载 `scopes: ['webview']` | 页面上字体生效，**canvas 2d 里不生效**（canvas 走 native 渲染层） |
+
+**正确做法**：
+
+1. canvas 画完立刻 `canvasToTempFilePath` 落成临时文件，正文里不必经过 base64；
+   导出时 `canvas` 节点和 `canvasId` 都传（微信认前者、抖音/部分版本认后者）。
+2. **进页面就预渲染**（昵称变化时重画），分享回调里只做同步查表；没画好就不带 `imageUrl`。
+3. 字体加载显式声明 `scopes: ['webview','native']`，并给 `whenFontsReady()` 加超时兜底
+   —— 字体接口在断网时不一定会回调。
+
+**教训**：跨端能力里凡是「失败即降级、降级结果看起来也合理」的路径，
+都是最难发现的一类 bug。能用 `console.warn` 覆盖的分支就别空着。
+
+**顺带一个验收技巧**：这类"只能在真机上跑"的画图/截图能力，把**绘制做成
+平台无关的纯函数**（`paint(ctx, data)`，不含任何 SDK 调用），就能在浏览器里
+用同一份代码 + puppeteer 截图验证布局与字体；真机只剩"导出/上传"那一步。
+这样改一行间距不用再走一次"打包 → 扫码 → 看手机"的循环，
+也顺带解释了为什么不该把绘制逻辑写在组件里。

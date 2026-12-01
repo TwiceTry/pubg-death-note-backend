@@ -44,3 +44,5 @@ export * from './stores/session';
 export * from './utils/format';
 export * from './utils/mode';
 export * from './utils/sniping';
+
+export * from './share-card-paint';
