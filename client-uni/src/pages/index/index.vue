@@ -94,6 +94,7 @@ import {
   t,
 } from '@core';
 import { syncPrettyUrl, takeEntryQuery } from '@/url-sync';
+import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
@@ -212,11 +213,23 @@ watch(
 onShareAppMessage(() =>
   shareCard({
     title: store.nickname
-      ? `${store.nickname} ${t('shell.subtitleSuffix')}`
-      : t('shell.brand'),
+      ? t('title.deathnote', { nick: store.nickname })
+      : t('title.brand'),
     path: '/pages/index/index',
     query: { date: cal.selectedDate || undefined },
   }),
+);
+
+/**
+ * 浏览器标签 / 小程序导航栏：`昵称 的死亡笔记`
+ *
+ * 放在这里而不是 `MpShell`：外壳不知道「当前是哪个人、有没有数据」，
+ * 而且子页共用同一个外壳，标题必须由页面自己负责。
+ */
+usePageTitle(() =>
+  store.nickname
+    ? t('title.deathnote', { nick: store.nickname })
+    : t('title.brand'),
 );
 
 onShow(() => {

@@ -73,6 +73,7 @@ import {
   type SnipingStatus,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
@@ -174,8 +175,8 @@ function openSuspect(suspectId: string, name: string) {
 onShareAppMessage(() =>
   shareCard({
     title: nickname.value
-      ? `${nickname.value} · ${t('shell.tab.sniping')}`
-      : t('shell.tab.sniping'),
+      ? t('title.sniping', { nick: nickname.value })
+      : t('title.snipingPlain'),
     path: '/pages/sniping/sniping',
   }),
 );
@@ -194,6 +195,12 @@ onLoad((query) => {
   const focus = query?.focus;
   if (focus) focusMatchId.value = decodeURIComponent(String(focus));
 });
+
+usePageTitle(() =>
+  nickname.value
+    ? t('title.sniping', { nick: nickname.value })
+    : t('title.snipingPlain'),
+);
 
 onShow(() => {
   session.restore();

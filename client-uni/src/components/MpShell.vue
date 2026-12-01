@@ -38,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed } from 'vue';
 import { t, useSessionStore } from '@core';
 
 /**
@@ -84,12 +84,7 @@ const TABS = computed(() => [
   { key: 'sniping' as const, label: t('shell.tab.sniping'), url: '/pages/sniping/sniping' },
 ]);
 
-// 小程序的原生标题栏也要跟着语言走（H5 的标题栏在 pages.json 里关掉了）
-onMounted(() => {
-  // #ifdef MP
-  uni.setNavigationBarTitle({ title: t('shell.brand') });
-  // #endif
-});
+// 导航栏标题由各页自己设（`usePageTitle`）—— 外壳不该知道「这是哪一页」。
 
 function switchTab(key: 'deathnote' | 'sniping') {
   const target = TABS.value.find((x) => x.key === key);

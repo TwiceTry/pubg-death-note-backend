@@ -14,6 +14,16 @@
 import type { MessageKey } from './zh-CN';
 
 export const zhCNMp: Record<MessageKey, string> = {
+  'title.brand': "对局记录簿",
+  'title.landing': "对局记录簿 · 把每一场对局写成一页笔记",
+  'title.deathnote': "{nick} 的对局记录",
+  'title.victim': "交手记录",
+  'title.victimWith': "{nick} 的交手记录",
+  'title.sniping': "{nick} 的同场统计",
+  'title.snipingPlain': "同场统计",
+  'title.ranking': "谁总和你遇上",
+  'title.suspect': "{nick} · 同场频次 {score}",
+  'title.suspectPlain': "同场对象详情",
   'shell.brand': "对局记录簿",
   'shell.subtitleSuffix': " 的对局记录",
   'shell.tab.deathnote': "对局记录",

@@ -149,6 +149,19 @@ const EXTRA_RULES = [
   { find: '在 游戏官方', replace: '在游戏官方' },
 ];
 
+/**
+ * **前置规则**：在 CSV 之前跑，只为处理「品牌名整词」。
+ *
+ * 为什么抢在 CSV 前面：CSV 的 `死亡笔记 → 对局记录`（#6）会先把
+ * `PUBG 死亡笔记` 拆成 `PUBG 对局记录`，之后怎么替换都拼不回 `对局记录簿`
+ * （会和 `shell.brand` 不一致）。整词先换掉最省事。
+ */
+const PRE_RULES = [
+  { find: 'PUBG DEATH NOTE', replace: '对局记录簿' },
+  { find: 'PUBG 死亡笔记', replace: '对局记录簿' },
+  { find: 'PUBG Death Note', replace: '对局记录簿' },
+];
+
 const replaceRules = rules.filter((r) => r.action === 'REPLACE');
 const manual = rules.filter((r) => r.action === 'MANUAL');
 
@@ -156,7 +169,8 @@ const manual = rules.filter((r) => r.action === 'MANUAL');
 
 function applyRules(value) {
   let out = value;
-  // 先按对照表的优先级顺序（P0 → P1 → P2），再走本仓补充规则
+  // 1) 品牌名整词  2) 对照表（P0 → P1 → P2）  3) 本仓补充规则
+  for (const r of PRE_RULES) out = out.split(r.find).join(r.replace);
   for (const r of replaceRules) out = out.split(r.find).join(r.replace);
   for (const r of EXTRA_RULES) out = out.split(r.find).join(r.replace);
   return out;

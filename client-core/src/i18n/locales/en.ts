@@ -8,6 +8,19 @@ import type { MessageKey } from './zh-CN';
  * `击败 → kill`、`阵亡 → death`、`吃鸡 → chicken dinner`。
  */
 export const en: Record<MessageKey, string> = {
+
+  /* ---------------- page titles (browser tab / mini program navbar) ---------------- */
+  'title.brand': 'PUBG Death Note',
+  'title.landing': 'PUBG Death Note · Every match, one page',
+  'title.deathnote': '{nick}’s Death Note',
+  'title.victim': 'Head-to-head',
+  'title.victimWith': '{nick}’s head-to-head',
+  'title.sniping': '{nick}’s encounters',
+  'title.snipingPlain': 'Encounters',
+  'title.ranking': 'Who you keep running into',
+  'title.suspect': '{nick} · frequency {score}',
+  'title.suspectPlain': 'Encounter detail',
+
   /* ---------------- shell ---------------- */
   'shell.brand': 'PUBG DEATH NOTE',
   'shell.subtitleSuffix': '’s Death Note',

@@ -231,6 +231,7 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
@@ -261,8 +262,11 @@ const nearMatches = computed(() => info.value?.specMatches || info.value?.matche
 onShareAppMessage(() =>
   shareCard({
     title: info.value
-      ? `${info.value.nickname} · ${t('suspect.title')} ${suspectScore(info.value.llr)}`
-      : t('suspect.title'),
+      ? t('title.suspect', {
+          nick: info.value.nickname,
+          score: suspectScore(info.value.llr),
+        })
+      : t('title.suspectPlain'),
     path: '/pages/sniping/suspect',
     query: { suspect: suspectId.value || undefined },
   }),
@@ -282,6 +286,15 @@ function goBack() {
 }
 
 
+
+usePageTitle(() =>
+  info.value
+    ? t('title.suspect', {
+        nick: info.value.nickname,
+        score: suspectScore(info.value.llr),
+      })
+    : t('title.suspectPlain'),
+);
 
 onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));

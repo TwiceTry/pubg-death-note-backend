@@ -185,6 +185,7 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
@@ -398,12 +399,12 @@ onLoad((query) => {
 /** 分享卡片：落到「谁总和你遇上」这一页 */
 onShareAppMessage(() =>
   shareCard({
-    title: nickname.value
-      ? `${t('ranking.title')} · ${nickname.value}`
-      : t('ranking.title'),
+    title: t('title.ranking'),
     path: '/pages/sniping/ranking',
   }),
 );
+
+usePageTitle(() => t('title.ranking'));
 
 onShow(() => {
   session.restore();

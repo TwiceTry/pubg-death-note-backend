@@ -72,6 +72,7 @@ import {
 } from '@core';
 import MpShareButton from '@/components/MpShareButton.vue';
 import { syncPrettyUrl } from '@/url-sync';
+import { usePageTitle } from '@/page-title';
 import { enableShareMenu, shareCard } from '@/share';
 
 /**
@@ -107,10 +108,13 @@ function open(nickname: string) {
 /** 分享卡片：落地页本身（对方点开就是首页） */
 onShareAppMessage(() =>
   shareCard({
-    title: `${t('shell.brand')} · ${t('landing.heroSub')}`,
+    title: t('title.landing'),
     path: '/pages/landing/landing',
   }),
 );
+
+/** 浏览器标签 / 小程序导航栏 */
+usePageTitle(() => t('title.landing'));
 
 onShow(() => {
   enableShareMenu();

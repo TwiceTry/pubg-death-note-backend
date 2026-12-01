@@ -144,6 +144,7 @@ import {
   type OpponentRow,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
@@ -259,10 +260,14 @@ onLoad((query) => {
 onShareAppMessage(() =>
   shareCard({
     title: myNick.value
-      ? `${myNick.value} · ${t('victim.title')}`
-      : t('victim.title'),
+      ? t('title.victimWith', { nick: myNick.value })
+      : t('title.victim'),
     path: '/pages/victim/victim',
   }),
+);
+
+usePageTitle(() =>
+  myNick.value ? t('title.victimWith', { nick: myNick.value }) : t('title.victim'),
 );
 
 onShow(() => {

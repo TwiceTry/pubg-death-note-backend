@@ -3,13 +3,13 @@
     {
       "path": "pages/landing/landing",
       "style": {
-        "navigationBarTitleText": "PUBG 死亡笔记"
+        "navigationBarTitleText": "对局记录"
       }
     },
     {
       "path": "pages/index/index",
       "style": {
-        "navigationBarTitleText": "死亡笔记",
+        "navigationBarTitleText": "对局记录",
         "enablePullDownRefresh": false
       }
     },
@@ -22,19 +22,19 @@
     {
       "path": "pages/sniping/sniping",
       "style": {
-        "navigationBarTitleText": "遭遇分析"
+        "navigationBarTitleText": "同场统计"
       }
     },
     {
       "path": "pages/sniping/ranking",
       "style": {
-        "navigationBarTitleText": "排行榜"
+        "navigationBarTitleText": "同场排行"
       }
     },
     {
       "path": "pages/sniping/suspect",
       "style": {
-        "navigationBarTitleText": "嫌疑人详情"
+        "navigationBarTitleText": "同场对象"
       }
     }
   ],
@@ -43,7 +43,7 @@
       "titleNView": false
     },
     "navigationBarTextStyle": "white",
-    "navigationBarTitleText": "PUBG 死亡笔记",
+    "navigationBarTitleText": "对局记录",
     "navigationBarBackgroundColor": "#0a0a0a",
     "backgroundColor": "#0a0a0a",
     "backgroundColorTop": "#0a0a0a",

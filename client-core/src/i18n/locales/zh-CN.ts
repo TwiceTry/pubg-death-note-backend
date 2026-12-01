@@ -15,6 +15,19 @@
  * - `en.ts` 与 `zh-CN-mp.ts` 的键集合必须与本文件一致（TS 会强制检查）
  */
 export const zhCN = {
+
+  /* ---------------- 页面标题（浏览器标签 / 小程序导航栏） ---------------- */
+  'title.brand': 'PUBG 死亡笔记',
+  'title.landing': 'PUBG 死亡笔记 · 把每一场对局写成一页笔记',
+  'title.deathnote': '{nick} 的死亡笔记',
+  'title.victim': '交手记录',
+  'title.victimWith': '{nick} 的交手记录',
+  'title.sniping': '{nick} 的狙击分析',
+  'title.snipingPlain': '狙击分析',
+  'title.ranking': '谁在盯着你',
+  'title.suspect': '{nick} · 可疑度 {score}',
+  'title.suspectPlain': '嫌疑人详情',
+
   /* ---------------- 外壳 ---------------- */
   'shell.brand': 'PUBG DEATH NOTE',
   'shell.subtitleSuffix': ' 的死亡笔记',

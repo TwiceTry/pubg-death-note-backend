@@ -189,6 +189,7 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 | 页面 | 干什么 |
 |---|---|
 | `pages/landing/landing` | **落地页（根路由 `/n/`）**：项目介绍 + 管理端配置的推荐玩家入口；昵称搜索暂时关闭 |
+| — | 各页标题在运行时由 `usePageTitle()` 写（H5 写 `document.title`、小程序 `setNavigationBarTitle`），三套语言各一份；`pages.json` 的标题只是首帧兜底 |
 | — | 外壳顶部条**只在 H5 出现**：`← 首页`（回落地页，即原「换人」）与 `分享链接 ↗`；小程序顶上左右是平台胶囊/原生返回，不放任何自己的东西 |
 | `pages/index/index` | 死亡笔记：KPI + 快捷区间 + 月历 + 按天分组的对局（明细懒加载） |
 | `pages/victim/victim` | 交手记录：双向击杀对比 + 昵称/曾用名联想 |
