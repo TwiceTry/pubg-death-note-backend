@@ -48,10 +48,9 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 34%">昵称</th>
-            <th style="width: 28%">accountId</th>
+            <th style="width: 38%">昵称</th>
+            <th style="width: 32%">accountId</th>
             <th style="width: 9%; text-align: right">昵称数</th>
-            <th style="width: 12%">最近出场</th>
             <th style="width: 12%">上次巡检</th>
             <th style="text-align: right">操作</th>
           </tr>
@@ -74,7 +73,6 @@
             </td>
             <td class="mono dim" :title="r.pubgId">{{ short(r.pubgId) }}</td>
             <td class="num">{{ r.namesCount }}</td>
-            <td class="mono">{{ fmt(r.lastSeenAt) }}</td>
             <td class="mono dim">
               {{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}
             </td>
@@ -92,7 +90,7 @@
           </tr>
 
           <tr v-if="openId === r.pubgId" class="hist-row">
-            <td colspan="6">
+            <td colspan="5">
               <div v-if="historyLoading" class="hist-empty">加载中…</div>
               <ul v-else class="hist-list">
                 <li

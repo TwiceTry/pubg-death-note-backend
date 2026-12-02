@@ -427,7 +427,6 @@ export interface RosterRow {
   pubgId: string
   nickname: string
   namesCount: number
-  lastSeenAt: string | null
   lastCheckedAt: string | null
   changeCount: number
 }

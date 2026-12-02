@@ -220,12 +220,16 @@ export class TaskController {
       return this.successResponse(cached.value);
 
     const t0 = Date.now();
-    // 主查询直接走 users（一行一个账号），不再对 16 万行历史表做 GROUP BY
+    // 主查询直接走 users（一行一个账号），不再对 16 万行历史表做 GROUP BY。
+    //
+    // 排序按 pubgId：users 上没有「最近出场」这类时间列（那是 nickname_history
+    // 的领域，且我们明确不维护「users 最后一次写入时间」），按 id 排至少保证
+    // 翻页稳定、且走主键。
     const [rows, total] = await Promise.all([
       prisma.client.user.findMany({
         where,
-        select: { pubgId: true, nickname: true, updatedAt: true },
-        orderBy: { updatedAt: 'desc' },
+        select: { pubgId: true, nickname: true },
+        orderBy: { pubgId: 'asc' },
         skip: offset,
         take: l,
       }),
@@ -260,8 +264,6 @@ export class TaskController {
         pubgId: r.pubgId,
         nickname: r.nickname,
         namesCount: countMap.get(r.pubgId) ?? 1,
-        // 语义是「这个昵称最后一次被确认的时间」= users.updatedAt
-        lastSeenAt: toIsoString(r.updatedAt),
         lastCheckedAt: c?.lastCheckedAt ?? null,
         changeCount: c?.changeCount ?? 0,
       };
