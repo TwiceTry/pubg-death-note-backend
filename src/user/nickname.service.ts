@@ -36,10 +36,31 @@ export class NicknameService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * 记录一次「这个 id 现在叫这个名字」。
+   * 记录一次「这个 id 在 `at` 时刻叫这个名字」。
    *
-   * 幂等：重复调用只会推进 `lastSeenAt`；重放老数据不会把 current 顶回去
-   * （重算看的是时间，不是调用顺序）。
+   * ## 时间语义（重放老比赛时必须成立）
+   *
+   * 解析比赛数据时**经常会重复遇到** `(pubgId, nickname)` 这同一对：
+   * 重放旧比赛、增量补历史场次、同一场被多个目标分析到。
+   * 所以两列都不能“覆盖”，只能往两端推：
+   *
+   * | 列 | 语义 | 写法 |
+   * |---|---|---|
+   * | `firstSeenAt` | 这个名字**最早**一次出现 | 只在更早时前移（min） |
+   * | `lastSeenAt` | 这个名字**最晚**一次出现 | 只在更晚时后移（max） |
+   *
+   * 这样重放 2024 年的比赛不会把 `lastSeenAt` 拉回去，历史时间轴始终单调。
+   *
+   * ## `users.nickname` 该写谁
+   *
+   * 写完历史后**不直接用入参**更新 `users`，而是取该 pubgId 历史里
+   * `lastSeenAt` 最大的那行 —— 因为：
+   *
+   * - 解析老比赛（昵称还是旧的）时，`users` 不该被改回旧名
+   * - 并发/乱序写入时，只有「时间上最新」的那次能决定当前昵称
+   *
+   * 也就是说：`users.nickname` 恒等于「该 id 历史中 lastSeenAt 最大的昵称」，
+   * 两条写入路径不会打架。
    */
   async record(
     pubgId: string,
@@ -52,29 +73,46 @@ export class NicknameService {
 
     const db = this.prisma.client;
 
-    // 1) 历史行：已存在就只推进 lastSeenAt
+    // 1) 历史行：先保证存在（更新用空 payload，时间在下面按 min/max 推）
     await db.nicknameHistory.upsert({
       where: { pubgId_nickname: { pubgId: id, nickname: name } },
-      update: { lastSeenAt: at },
+      update: {},
       create: {
         pubgId: id,
         nickname: name,
-        isCurrent: false, // 2) 里统一重算，不在这里猜
+        isCurrent: false, // 这个标记马上会被移除，见 docs/database.md
         firstSeenAt: at,
         lastSeenAt: at,
       },
     });
 
-    // 2) 按时间重算 isCurrent（同一个 pubgId 只留一行 true）
-    const ops = await refreshCurrentNicknameOps(db, id);
-    await db.$transaction(ops);
-
-    // 3) 过渡期双写：users 是 user_matches 的外键锚点，老代码还在读它的 nickname
-    await db.user.upsert({
-      where: { pubgId: id },
-      update: { nickname: name },
-      create: { pubgId: id, nickname: name },
+    // 2) 只前移 firstSeenAt、只后移 lastSeenAt —— 带条件更新，天然幂等
+    await db.nicknameHistory.updateMany({
+      where: { pubgId: id, nickname: name, firstSeenAt: { gt: at } },
+      data: { firstSeenAt: at },
     });
+    await db.nicknameHistory.updateMany({
+      where: { pubgId: id, nickname: name, lastSeenAt: { lt: at } },
+      data: { lastSeenAt: at },
+    });
+
+    // 3) 当前昵称 = 历史里 lastSeenAt 最大的那行（并列取后插入的）
+    const newest = await db.nicknameHistory.findFirst({
+      where: { pubgId: id },
+      orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, nickname: true },
+    });
+    if (newest) {
+      // `users` 是「最新昵称」的权威表：任何见过的账号都该有一行
+      await db.user.upsert({
+        where: { pubgId: id },
+        update: { nickname: newest.nickname },
+        create: { pubgId: id, nickname: newest.nickname },
+      });
+      // 过渡期：isCurrent 还没从 schema 里删掉，先保持一致
+      const ops = await refreshCurrentNicknameOps(db, id);
+      await db.$transaction(ops);
+    }
   }
 
   /**
