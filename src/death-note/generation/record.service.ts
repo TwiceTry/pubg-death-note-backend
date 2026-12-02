@@ -2,6 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { UserService } from '../../user/user.service';
+import { NicknameService } from '../../user/nickname.service';
 import { DeathNoteStatusResult, DeathNoteOverview } from './types';
 
 /** `account.b1a0753c8b3a464d…` → `account.b1a0753c…`（列表昵称缺失时的兜底） */
@@ -14,6 +15,7 @@ export class DeathNoteGenerationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly userService: UserService,
+    private readonly nicknameService: NicknameService,
   ) {}
 
   // ============================================================
@@ -273,11 +275,8 @@ export class DeathNoteGenerationService {
 
     const userIds = generations.map((g) => g.userId);
 
-    const [users, firstTasks, latestTasks] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { pubgId: { in: userIds } },
-        select: { pubgId: true, nickname: true },
-      }),
+    // 注意：这里不再查 users 表取昵称 —— 统一走 NicknameService（history 优先）
+    const [firstTasks, latestTasks] = await Promise.all([
       this.prisma.task.findMany({
         where: { userId: { in: userIds } },
         orderBy: { createdAt: 'asc' },
@@ -298,7 +297,10 @@ export class DeathNoteGenerationService {
       }),
     ]);
 
-    const userMap = new Map(users.map((u) => [u.pubgId, u.nickname]));
+    // 昵称统一经 NicknameService 取（nickname_history.isCurrent 优先，users 只作兜底）
+    const userMap = await this.nicknameService.currentNames(
+      generations.map((g) => g.userId),
+    );
     const firstTaskMap = new Map(
       firstTasks.map((t) => [t.userId, t.createdAt]),
     );

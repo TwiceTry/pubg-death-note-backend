@@ -211,6 +211,8 @@ await fetch('.../api/v1/...')               // ❌ 绕过中间层 = 没有时�
 - 三份语言包键集合由 TS 强制一致（`Record<MessageKey, string>`）
 - 小程序过审版是**生成**的（`npm run i18n:mp` + 对照表 CSV），不要手改
 - 代码标识（`kills` / `deaths` / `sniping`）不翻译，只翻「给人看的字」
+- **昵称只经 `NicknameService`**：读 `currentNames()` / `currentName()`，写 `record()`。
+  不要把 `users.nickname` 当数据源（它是过渡期副本，且和 `nickname_history` 会不一致）
 - **页面标题也要写**：每个页面 `usePageTitle(() => t('title.xxx', ...))`，
   不要指望 `pages.json` 的 `navigationBarTitleText`（它是静态 JSON，跟不了语言；
   H5 的 `<title>` 更是永远不变）

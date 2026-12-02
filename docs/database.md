@@ -10,6 +10,32 @@
 
 ---
 
+## 昵称：只有一份真理
+
+同一个账号的「当前昵称」在库里有两处，**只有一处算数**：
+
+| 位置 | 角色 |
+|---|---|
+| `nickname_history`（`isCurrent = 1`） | **真理来源**。改名历史、首次/最近出现时间都在这 |
+| `users.nickname` | **过渡期的冗余副本**（新代码不要读），只为 `user_matches` 的外键锚点与老读者保留 |
+
+读写都走 `src/user/nickname.service.ts`：
+
+```ts
+await nickname.record(pubgId, nickname);      // 写：upsert 历史行 → 重算 isCurrent → 双写 users
+const names = await nickname.currentNames(ids); // 读：isCurrent 优先，users 兜底
+```
+
+**为什么不能各写各的**（踩过）：老方法只更新 `users`、新方法只更新 `nickname_history`，
+于是管理端列表读一边、接口读另一边，出现「新建的玩家显示 `Unknown`」「接口里的昵称
+和页面不一致」。更隐蔽的是写入路径：录入时若信任本地缓存的 id，改名后会把记录静默
+挂到旧账号上。
+
+**待迁移的读点**（还直接读 `users.nickname`，改动时顺手换掉）：
+
+- `src/match/kill-event.service.ts` 两处（接口响应里的 `nickname`）
+- `src/match/match-ingest.service.ts` 一处（传给分析插件的上下文，值来自当次遥测，影响小）
+
 ## 0. 概览
 
 ```
@@ -25,7 +51,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 |---|---:|---:|---|
 | `sniper_suspect_state` | ~30 万 | 3 | 算法运行状态，每人一行（JSON）。**最大的表** |
 | `sniper_match_evidence` | ~19 万 | 4 | 逐场证据 |
-| `nickname_history` | ~17 万 | 3 | id × 昵称（`roster` 插件维护） |
+| `nickname_history` | ~17 万 | 3 | id × 昵称（`roster` 插件维护）。**当前昵称的真理来源**：`isCurrent = 1` 那行，按 `lastSeenAt` 重算 |
 | `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
 | `KillEvent` | ~8 千 | 3 | **只存与目标相关**的击杀（2026-11 起过滤；过滤前是全量，约 43 万行） |
 | `Match` | ~4.5 千 | 1 | 对局元数据 |

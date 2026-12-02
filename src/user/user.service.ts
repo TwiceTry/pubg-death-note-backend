@@ -1,6 +1,7 @@
 // src/user/user.service.ts
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NicknameService } from './nickname.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { USER_CACHE_EXPIRY_MS } from '../api-client/constants';
@@ -11,6 +12,7 @@ export class UserService {
     private prisma: PrismaService,
     private pubgApi: PubgApiService,
     private logger: DualOutputLoggerService,
+    private nicknameService: NicknameService,
   ) {}
 
   // ============================================================
@@ -53,18 +55,19 @@ export class UserService {
             // 4. 检查是否改名
             if (latestUserInfo.id !== user.pubgId) {
               // 用户 ID 不匹配，可能是昵称被其他用户使用
-              // 重新查询或创建新记录
-              await this.createOrUpdateUser(latestUserInfo);
+              await this.nicknameService.record(
+                latestUserInfo.id,
+                latestUserInfo.name,
+              );
               return latestUserInfo;
             }
 
-            // 5. 更新用户信息
-            user = await this.prisma.user.update({
-              where: { pubgId: user.pubgId },
-              data: {
-                nickname: latestUserInfo.name,
-              },
-            });
+            // 5. 记一次「这个 id 现在叫这个名字」（history 为准，users 双写）
+            await this.nicknameService.record(
+              user.pubgId,
+              latestUserInfo.name,
+            );
+            user = { ...user, nickname: latestUserInfo.name };
           } catch (error) {
             // API 调用失败，返回数据库中的记录
             this.logger.warn(
@@ -87,8 +90,8 @@ export class UserService {
       }
       const userInfo = await this.pubgApi.getPlayerByNickname(nickname);
 
-      // 7. 存储到数据库
-      await this.createOrUpdateUser(userInfo);
+      // 7. 落库：history 为准（isCurrent）+ 过渡期双写 users
+      await this.nicknameService.record(userInfo.id, userInfo.name);
 
       return userInfo;
     } catch (error) {
@@ -119,7 +122,8 @@ export class UserService {
     nickname: string,
   ): Promise<{ id: string; name: string }> {
     const info = await this.pubgApi.getPlayerByNickname(nickname);
-    await this.createOrUpdateUser(info);
+    // 写入口统一到 NicknameService：历史表（isCurrent）+ 过渡期双写 users
+    await this.nicknameService.record(info.id, info.name);
     return info;
   }
 
@@ -149,13 +153,9 @@ export class UserService {
             // 3. 调用 API 获取最新信息
             const latestUserInfo = await this.pubgApi.getPlayerById(userId);
 
-            // 4. 更新用户信息
-            user = await this.prisma.user.update({
-              where: { pubgId: userId },
-              data: {
-                nickname: latestUserInfo.name,
-              },
-            });
+            // 4. 记一次当前昵称（history 为准，users 双写）
+            await this.nicknameService.record(userId, latestUserInfo.name);
+            user = { ...user, nickname: latestUserInfo.name };
           } catch (error) {
             // API 调用失败，返回数据库中的记录
             this.logger.warn(
@@ -171,8 +171,8 @@ export class UserService {
       // 6. 数据库未命中，调用 API
       const userInfo = await this.pubgApi.getPlayerById(userId);
 
-      // 7. 存储到数据库
-      await this.createOrUpdateUser(userInfo);
+      // 7. 落库：history 为准（isCurrent）+ 过渡期双写 users
+      await this.nicknameService.record(userInfo.id, userInfo.name);
 
       return userInfo;
     } catch (error) {
@@ -204,26 +204,17 @@ export class UserService {
   // ============================================================
 
   /**
-   * 创建或更新用户信息
+   * 创建或更新用户信息 —— **已并入 `NicknameService.record()`**。
    *
-   * 功能说明：
-   * - 使用 upsert 保证数据唯一性
-   * - 用户存在时更新昵称，不存在时创建新记录
+   * 保留这个方法只为兼容可能的外部脚本（仓库内已无调用方）。
+   * 不要让新代码直接调它：只写 `users` 会让昵称出现「两份、互相不一致」，
+   * 统一入口是 `NicknameService.record()`（history + isCurrent + 双写 users）。
    *
-   * @param userInfo - 用户信息，包含 ID 和昵称
-   * @returns 更新后的用户信息
+   * @deprecated 用 `nicknameService.record(id, name)`
    */
   async createOrUpdateUser(userInfo: { id: string; name: string }) {
-    return this.prisma.user.upsert({
-      where: { pubgId: userInfo.id },
-      update: {
-        nickname: userInfo.name,
-      },
-      create: {
-        pubgId: userInfo.id,
-        nickname: userInfo.name,
-      },
-    });
+    await this.nicknameService.record(userInfo.id, userInfo.name);
+    return this.prisma.user.findUnique({ where: { pubgId: userInfo.id } });
   }
 
   /**
