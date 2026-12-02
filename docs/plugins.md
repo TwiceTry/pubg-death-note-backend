@@ -172,6 +172,39 @@ focusUserIds = 参与本场 且 已生成死亡笔记 的人
 **成本**：3 个关注玩家 × 300ms ≈ 1 秒/场，可接受。
 注意传进来的是**同一份遥测**，按 `ctx.userId` 过滤，不要重复读盘。
 
+#### ⚠️ 这两处踩过（判定条件的两个坑）
+
+**① 条件里用了「本次处理完成后才成立」的状态位**
+
+`resolveFocusUsers()` 要求 `death_note_generations.is_generated = 1`，而这个位是
+**生成结束**才置 1。新玩家首次生成时它还是 0：
+
+```
+建记录(isGenerated=0) → 拉 162 场 → 每场算 focus → JOIN 要求 =1 → 空
+                     → sniping 一场没跑 → 收尾才置 1 → 那 162 场再也不会被分析
+```
+
+`kills` 插件早踩过（改成按 `user_matches` 有行判定）。现在的兜底是
+`finalizeMatchProcessing(..., { focusUserId })`：把**本次任务的目标玩家**显式并入
+（先确认他确实参与本场），生成/增量两条路径都传。
+
+**② 两条原生 SQL 漏改列名，被 `.catch(() => [])` 吞掉 → 全线静默空转**
+
+命名统一（camelCase → snake_case）时漏了：
+
+```sql
+JOIN death_note_generations d ON d.userId = um.user_id   -- 应 d.user_id / d.is_generated
+JOIN sniper_targets st ON st.userId = um.user_id         -- 应 st.user_id
+```
+
+第一条就在 `resolveFocusUsers()` 里。后果：查询报错 → 空数组 → **所有 match 级插件
+一场都不分析**，任务仍显示 `completed / 100%`，页面上只是「没有数据」。
+
+排查路径（留着备用）：`sniping/board` 空但 `sniper_match_evidence` 有旧数据 →
+看任务 `result` 是「处理 N 场」还是「处理 0 场」→ 有产出数却零结果就查 focus →
+直接手跑那条 SQL 验证列名。
+
+
 ### 什么时候该用 `match` + `focusUserIds` 而不是 `match_user`
 
 **关注玩家可能很多的时候。**

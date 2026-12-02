@@ -10,6 +10,22 @@
 
 ---
 
+## 改名验收清单
+
+Prisma 会帮你改生成代码里的列名，**但改不了字符串里的 SQL**。2026-12 那次
+camelCase → snake_case 漏了两条，其中一条还被 `.catch(() => [])` 吞掉，
+结果是整条分析管线静默空转（任务 `completed`、产出 0）。所以改名的验收步骤是：
+
+```bash
+# 1. 列出所有原生查询
+grep -rn '\$queryRaw\|\$executeRaw' src
+# 2. 逐个确认引用的列名（别名也不行：st.userId 一样会报 no such column）
+# 3. 跑一次「会产生数据」的业务路径，对比行数前后变化
+```
+
+容易漏的写法：`JOIN x st ON st.userId = ...`、子查询里的 `d.isGenerated`、
+`WHERE` 里手写的字段名 —— 全都在类型检查之外。
+
 ## 昵称：最新在 users，历史在 nickname_history
 
 同一个账号的昵称只有**一个**权威位置：
@@ -68,6 +84,7 @@ const names = await nickname.currentNames(ids); // 读：users 优先，history 
 ORM       Prisma 7.10（better-sqlite3 adapter）
 时间戳    统一存整数毫秒（Prisma DateTime → SQLite INTEGER），全部 UTC
 命名      表名/列名一律 snake_case；Prisma 字段 camelCase + `@map`（见 conventions §7.5.1）
+          改完必须人工核对原生 SQL —— 见下方「改名验收清单」
 ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement 或 cuid
 ```
 
