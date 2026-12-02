@@ -98,6 +98,32 @@ export class UserService {
   }
 
   /**
+   * 昵称 → accountId，**强制走官方接口**（不读、不兜底本地缓存）。
+   *
+   * ## 什么时候必须用这个
+   *
+   * 「新建一个玩家的死亡笔记」—— 这是一次**录入**，昵称是用户手打的，
+   * 可能是旧名、可能是别人改名后的空位。此时相信本地缓存就是错的：
+   *
+   * - `getUserByNickname()` 是 cache-first：本地有同名记录就直接返回，
+   *   哪怕那人早就改名了；而且 API 失败时它会**静默**回退到缓存值
+   * - 一旦缓存里的 accountId 已经不对，后面所有数据都会挂到错误的账号上，
+   *   而且是静默的（列表里只显示一个昵称，看不出错）
+   *
+   * 所以录入路径用这个：只认官方接口的返回，失败就抛（让调用方明确报错），
+   * 成功后把「官方返回的现名」写回 `users`，顺带修正缓存。
+   *
+   * @throws 昵称不存在 / 已改名时，`pubgApi.getPlayerByNickname` 会抛 404
+   */
+  async resolveFreshByNickname(
+    nickname: string,
+  ): Promise<{ id: string; name: string }> {
+    const info = await this.pubgApi.getPlayerByNickname(nickname);
+    await this.createOrUpdateUser(info);
+    return info;
+  }
+
+  /**
    * 通过用户 ID 获取用户信息
    *
    * 功能说明：

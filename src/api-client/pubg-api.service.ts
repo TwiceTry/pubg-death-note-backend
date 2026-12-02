@@ -384,6 +384,31 @@ export class PubgApiService implements OnModuleInit {
           continue;
         }
 
+        // 404 / 400 / 422 这类是**确定性失败**：重试不会变，只浪费请求和等待。
+        //
+        // 实测：查一个不存在的昵称（404）会重试 3 次、每次 sleep 1s/2s，
+        // 一次「新建玩家」要白等约 3 秒，日志还被重试刷满、把真因（404）
+        // 埋在最后一行堆栈里。只有 408/429/5xx 值得重试。
+        if (
+          typeof status === 'number' &&
+          status >= 400 &&
+          status < 500 &&
+          status !== 408 &&
+          status !== 429
+        ) {
+          this.record(
+            endpoint,
+            url,
+            lease.masked,
+            responseTime,
+            false,
+            errorMessage,
+            undefined,
+            rateLimited,
+          );
+          throw error;
+        }
+
         pool.reportFail(lease.index, errorMessage);
         this.record(
           endpoint,

@@ -1,5 +1,5 @@
 // src/pubg/pubg-death-note.service.ts
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { MatchService } from '../../match/match.service';
 import { UserService } from '../../user/user.service';
 import { TaskService } from '../../task/task.service';
@@ -460,92 +460,75 @@ export class DeathNoteGeneratorService {
    * 根据昵称获取用户 ID（仅查询数据库）
    */
   /**
-   * 只建死亡笔记记录，不拉任何比赛（不调 API）。
+   * 昵称 → accountId（**只查本地**）。
    *
-   * 为什么需要它：从别的环境复制了 game-data 之后，用户想先用本地数据
-   * 建好笔记，再决定要不要走 API 补最新对局。而原来的「初次生成」
-   * 第一步就是调 API 拿比赛列表——本地明明有全量数据也用不上。
+   * 给「删除 / 重建」这类**操作已有玩家**的接口用：对象一定已经在库里，
+   * 不该为了一个可能已改名的昵称去打官方接口。
+   * 录入新玩家走 `initDeathNotePlayer`（那边强制走官方接口）。
+   */
+  async getUserIdByNickname(nickname: string): Promise<string | null> {
+    return this.userService.getUserIdByNickname(nickname);
+  }
+
+  /**
+   * 新建一个玩家的死亡笔记记录（**不拉比赛数据**）。
    *
-   * 昵称到 accountId 的解析优先查本地：
-   *   users（生成过的玩家）→ nickname_history（所有出现过的账号）
-   * 都查不到才提示走「直接生成」（那条路会调 API 按昵称反查）。
+   * ## 昵称 → accountId 必须走官方接口
+   *
+   * 这是一次**录入**：昵称是管理端手打的，可能是旧名，可能正好是别人
+   * 改名后腾出来的名字。所以这里**不允许**用本地 `users` / `nickname_history`
+   * 兜底：
+   *
+   * - 本地表里的映射来自历史分析，可能已经过期（改名后 accountId 还是旧的）
+   * - 一旦挂错，后续所有数据都会静默地记到另一个账号名下 ——
+   *   列表里只显示一个昵称，看不出错，等发现时数据已经脏了
+   *
+   * 代价是每次新建多 1 次 API 请求；换来的是「记录一定属于当前叫这个名字的人」。
+   *
+   * 昵称查不到（404，多半是改名或注销）就**直接报错、不建记录**，让用户
+   * 去确认昵称，而不是在库里留一条指向 accountId、却没有昵称的孤儿记录
+   * （那正是管理端显示 `Unknown` 的来源）。
    */
   async initDeathNotePlayer(
     nickname: string,
-  ): Promise<{ userId: string; nickname: string; source: 'local' | 'api' }> {
+  ): Promise<{ userId: string; nickname: string; source: 'api' }> {
     const name = (nickname || '').trim();
     if (!name) throw new Error('昵称不能为空');
 
-    // ① 本地优先：users → nickname_history，纯本地查询，零 API
-    let userId = await this.resolveUserIdLocally(name);
-    let source: 'local' | 'api' = 'local';
-
-    // ② 本地没有 → 走 PUBG API 反查，并把这名玩家记进 users 表
-    //
-    // 原来是直接抛错让用户「改用直接生成」，结果新环境（空库 + 有 game-data）
-    // 完全走不通：新建需要本地有昵称映射，而昵称映射只有分析比赛时才产生，
-    // 分析又要求先有 generation 记录——闭环死锁。
-    // 反查本身只要 1 次请求，比让用户改用「直接生成」（会拉上百场）划算得多。
-    if (!userId) {
-      let info: { id: string; name: string };
-      try {
-        info = await this.userService.getUserByNickname(name);
-      } catch {
-        throw new Error(
-          `「${name}」在本地的玩家记录里没有，PUBG API 也查不到。请确认昵称是否正确（改名或注销的账号查不到）。`,
-        );
-      }
-      userId = info.id;
-      source = 'api';
-      this.logger.log(
-        `[新建] ${name} 本地无记录，API 反查得到 ${userId}，已写入 users 表`,
+    // ① 官方接口反查（唯一来源）
+    let info: { id: string; name: string };
+    try {
+      info = await this.userService.resolveFreshByNickname(name);
+    } catch (e: any) {
+      const status = e?.response?.status;
+      const reason =
+        status === 404
+          ? '官方接口查不到这个昵称（可能已改名或注销）'
+          : `官方接口请求失败（${status || e?.message || 'unknown'}）`;
+      throw new BadRequestException(
+        `「${name}」${reason}，未创建记录。请确认昵称后重试。`,
       );
     }
 
-    // ③ 建/复用 generation 记录（不碰任何比赛数据）
+    const userId = info.id;
+    if (info.name !== name) {
+      // 大小写/全角差异、或对方刚改过名：记一笔，便于排查
+      this.logger.log(`[新建] 输入昵称「${name}」经官方接口规范为「${info.name}」`);
+    }
+
+    // ② 建/复用 generation 记录（不碰任何比赛数据）
     const gen = await this.generationService.findByUserId(userId);
     if (gen?.isGenerated) {
-      throw new Error(`「${name}」已生成死亡笔记，请直接做增量更新`);
+      throw new Error(`「${info.name}」已生成死亡笔记，请直接做增量更新`);
     }
     if (!gen) {
       await this.generationService.create(userId, { isGenerated: false });
     }
 
     this.logger.log(
-      `[新建] ${name} → ${userId}（来源 ${source}，仅建记录，未拉数据）`,
+      `[新建] ${info.name} → ${userId}（来源 api 校验，仅建记录，未拉数据）`,
     );
-    return { userId, nickname: name, source };
-  }
-
-  /** 昵称 → accountId，只查本地库 */
-  async resolveUserIdLocally(nickname: string): Promise<string | null> {
-    const n = (nickname || '').trim();
-    if (!n) return null;
-
-    // 1) 已生成过的玩家（users 表有昵称）
-    const user = await this.prisma.user.findFirst({
-      where: { nickname: { equals: n } },
-      select: { pubgId: true },
-    });
-    if (user?.pubgId) return user.pubgId;
-
-    // 2) 昵称历史里的当前昵称（覆盖所有在比赛里出现过的账号）
-    // 排除 AI 怪物（Monster.Bear-1 之类）——它们也在昵称表里，
-    // 名字还重得离谱（"Bear" 对应三个 id），不加过滤会建出无意义的目标
-    const hist = await this.prisma.client.nicknameHistory.findFirst({
-      where: {
-        nickname: n,
-        isCurrent: true,
-        pubgId: { not: { startsWith: 'Monster.' } },
-      },
-      orderBy: { lastSeenAt: 'desc' },
-      select: { pubgId: true },
-    });
-    return hist?.pubgId ?? null;
-  }
-
-  async getUserIdByNickname(nickname: string): Promise<string | null> {
-    return this.userService.getUserIdByNickname(nickname);
+    return { userId, nickname: info.name, source: 'api' };
   }
 
   /**

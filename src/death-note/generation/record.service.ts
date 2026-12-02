@@ -4,6 +4,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { UserService } from '../../user/user.service';
 import { DeathNoteStatusResult, DeathNoteOverview } from './types';
 
+/** `account.b1a0753c8b3a464d…` → `account.b1a0753c…`（列表昵称缺失时的兜底） */
+function shortAccountId(userId: string): string {
+  return userId.length > 16 ? `${userId.slice(0, 16)}…` : userId;
+}
+
 @Injectable()
 export class DeathNoteGenerationService {
   constructor(
@@ -305,7 +310,10 @@ export class DeathNoteGenerationService {
 
       return {
         userId: gen.userId,
-        nickname: userMap.get(gen.userId) || 'Unknown',
+        // 昵称是「显示缓存」，缺了别写 Unknown —— 那会被当成昵称回传接口
+        // （踩过：列表显示 Unknown，用户点「生成」→ 拿 'Unknown' 去查 → 404 ×3）。
+        // 用 accountId 短码兜底，至少能定位到是哪条记录。
+        nickname: userMap.get(gen.userId) || shortAccountId(gen.userId),
         isGenerated: gen.isGenerated,
         createdAt: gen.createdAt,
         dailyIncrementalEnabled: gen.dailyIncrementalEnabled,
