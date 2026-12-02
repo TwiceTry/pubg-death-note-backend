@@ -42,6 +42,7 @@ const names = await nickname.currentNames(ids); // 读：isCurrent 优先，user
 引擎      SQLite 3（单文件 prisma/dev.db）
 ORM       Prisma 7.10（better-sqlite3 adapter）
 时间戳    统一存整数毫秒（Prisma DateTime → SQLite INTEGER），全部 UTC
+命名      表名/列名一律 snake_case；Prisma 字段 camelCase + `@map`（见 conventions §7.5.1）
 ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement 或 cuid
 ```
 

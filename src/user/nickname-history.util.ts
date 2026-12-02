@@ -99,11 +99,11 @@ export async function refreshCurrentNicknameOps(
  */
 export const REFRESH_ALL_CURRENT_SQL = `
   UPDATE nickname_history
-  SET isCurrent = CASE
+  SET is_current = CASE
     WHEN id = (
       SELECT id FROM nickname_history h2
-      WHERE h2.pubgId = nickname_history.pubgId
-      ORDER BY h2.lastSeenAt DESC, h2.id DESC
+      WHERE h2.pubg_id = nickname_history.pubg_id
+      ORDER BY h2.last_seen_at DESC, h2.id DESC
       LIMIT 1
     ) THEN 1 ELSE 0
   END

@@ -14,15 +14,15 @@ datasource db {
 // 比赛表：只要下载过一次，就永久存着，无需重复下载
 model Match {
   id        String   @id
-  mapName   String?
-  gameMode  String?
+  mapName   String? @map("map_name")
+  gameMode  String? @map("game_mode")
   // 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz
   // 之前只在原始 JSON 里，查一次要读 150KB 文件；入库后前端可直接标记
-  matchType String?
-  playedAt  DateTime
-  dataPath  String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  matchType String? @map("match_type")
+  playedAt  DateTime @map("played_at")
+  dataPath  String? @map("data_path")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   killEvents  KillEvent[]
   userMatches UserMatch[]
@@ -31,22 +31,24 @@ model Match {
   /// 加它是为了让「已解析但没有某 target 证据的场次」能用 `evidence: { none: ... }`
   /// 表达，而不是把几千个 matchId 塞进 `IN (...)`（会超 SQLite 参数上限）。
   evidence SniperMatchEvidence[]
+
+  @@map("matches")
   }
 
 // 击杀事件表：核心数据
 model KillEvent {
   id      Int    @id @default(autoincrement())
-  matchId String
+  matchId String @map("match_id")
   match   Match  @relation(fields: [matchId], references: [id])
 
-  killerId   String?
-  killerName String?
-  victimId   String
-  victimName String
+  killerId   String? @map("killer_id")
+  killerName String? @map("killer_name")
+  victimId   String @map("victim_id")
+  victimName String @map("victim_name")
 
-  weaponId   String
+  weaponId   String @map("weapon_id")
   distance   Float
-  isHeadshot Boolean  @default(false)
+  isHeadshot Boolean  @default(false) @map("is_headshot")
   timestamp  DateTime
 
   // ⚠️ 曾经的 @@index([killerId, matchId]) / @@index([victimId, matchId]) 已删除：
@@ -65,6 +67,8 @@ model KillEvent {
   // 按时间排序的查询：击杀数/死亡数统计、OR 杀/被杀列表
   @@index([killerId, timestamp])
   @@index([victimId, timestamp])
+
+  @@map("kill_events")
 }
 
 // 用户表：存储用户信息，处理昵称变化
@@ -89,11 +93,11 @@ model UserMatch {
   won        Boolean   @default(false)
   // 最后一次跑完分析管线的时间。有值 = 这场解析过；
   // 空 = 从未解析（区别于"解析过但这局没证据"，后者 analyzedAt 有值但证据数 0）
-  analyzedAt DateTime?
+  analyzedAt DateTime? @map("analyzed_at")
   user       User      @relation(fields: [userId], references: [pubgId], onDelete: Cascade)
   match      Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
 
   @@unique([userId, matchId])
   @@index([userId])
@@ -105,15 +109,15 @@ model UserMatch {
 model ApiStats {
   id                Int       @id @default(autoincrement())
   endpoint          String // API 端点标识，如 "match", "player", "season"
-  totalRequests     Int       @default(0) // 总请求次数
-  successCount      Int       @default(0) // 成功次数
-  failureCount      Int       @default(0) // 失败次数
-  rateLimitCount    Int       @default(0) // 触发限流次数
-  totalResponseTime Float     @default(0) // 总响应时间（毫秒）
-  avgResponseTime   Float     @default(0) // 平均响应时间（毫秒）
-  lastRequestAt     DateTime? // 最后请求时间
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  totalRequests     Int       @default(0) @map("total_requests") // 总请求次数
+  successCount      Int       @default(0) @map("success_count") // 成功次数
+  failureCount      Int       @default(0) @map("failure_count") // 失败次数
+  rateLimitCount    Int       @default(0) @map("rate_limit_count") // 触发限流次数
+  totalResponseTime Float     @default(0) @map("total_response_time") // 总响应时间（毫秒）
+  avgResponseTime   Float     @default(0) @map("avg_response_time") // 平均响应时间（毫秒）
+  lastRequestAt     DateTime? @map("last_request_at") // 最后请求时间
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   @@unique([endpoint])
   @@map("api_stats")
@@ -122,12 +126,12 @@ model ApiStats {
 // 赛季表：存储 PUBG 赛季信息（建议一个月刷新一次）
 model Season {
   id            String   @id
-  isCurrent     Boolean  @default(false)
-  startDate     String?
-  endDate       String?
-  lastFetchedAt DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  isCurrent     Boolean  @default(false) @map("is_current")
+  startDate     String? @map("start_date")
+  endDate       String? @map("end_date")
+  lastFetchedAt DateTime @default(now()) @map("last_fetched_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   @@map("seasons")
 }
@@ -135,9 +139,9 @@ model Season {
 // 死亡笔记生成表：记录用户请求生成死亡笔记的状态
 model DeathNoteGeneration {
   id                      Int     @id @default(autoincrement())
-  userId                  String
-  isGenerated             Boolean @default(false)
-  dailyIncrementalEnabled Boolean @default(true) // 是否启用每日增量
+  userId                  String @map("user_id")
+  isGenerated             Boolean @default(false) @map("is_generated")
+  dailyIncrementalEnabled Boolean @default(true) @map("daily_incremental_enabled") // 是否启用每日增量
 
     /// 这个玩家**关掉**的插件（JSON 数组，如 `["sniping"]`）。
     ///
@@ -152,10 +156,10 @@ model DeathNoteGeneration {
   /// 不加新表 —— 推荐与否本来就是「这条生成记录」的属性。
   featured      Boolean @default(false)
   /// 推荐位排序（小的在前；同值按 updatedAt 倒序）
-  featuredOrder Int     @default(0)
+  featuredOrder Int     @default(0) @map("featured_order")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([userId])
   @@map("death_note_generations")
@@ -163,14 +167,16 @@ model DeathNoteGeneration {
 
 // 死亡笔记进度表：用于断点续传
 model DeathNoteProgress {
-  userId           String   @id
-  taskId           String
-  totalMatches     Int
-  processedCount   Int      @default(0)
-  processedMatches String // JSON 数组：["match1", "match2", ...]
-  failedMatches    String   @default("[]") // JSON 数组：[{matchId, error, retryCount}]
-  startedAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  userId           String   @id @map("user_id")
+  taskId           String @map("task_id")
+  totalMatches     Int @map("total_matches")
+  processedCount   Int      @default(0) @map("processed_count")
+  processedMatches String @map("processed_matches") // JSON 数组：["match1", "match2", ...]
+  failedMatches    String   @default("[]") @map("failed_matches") // JSON 数组：[{matchId, error, retryCount}]
+  startedAt        DateTime @default(now()) @map("started_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("death_note_progress")
 }
 
 // 定时任务配置表
@@ -183,8 +189,8 @@ model DeathNoteProgress {
 model PipelineDefault {
   id            String   @id @default("default")
   /// 全局启用的 stage 名（JSON 数组）
-  enabledStages String
-  updatedAt     DateTime @updatedAt
+  enabledStages String @map("enabled_stages")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   @@map("pipeline_default")
 }
@@ -215,13 +221,13 @@ model ScheduledTaskConfig {
   ///
   /// 刻意**不支持「固定用户名单」**：那种配置在玩家新增/移除后就不对了，
   /// 而且和「按类别」表达的是同一种意图，只是前者会腐化。
-  scopeType     String    @default("all")
+  scopeType     String    @default("all") @map("scope_type")
 
   /// 玩家类别：death_note（已生成笔记）| sniper_leveled（有档位嫌疑人）| roster_all（全部账号）
   ///
   /// 这些类别的成员是**每次执行时现查**的 —— 新增的玩家自动纳入，
   /// 被移除的自动排除。
-  scopeCategory String?
+  scopeCategory String? @map("scope_category")
 
   /// `type = 'stage_run'` 时跑哪个插件（name）。
   ///
@@ -239,15 +245,15 @@ model ScheduledTaskConfig {
   ///
   /// 为什么放在配置上而不是让插件自己猜：一个 3661 场的玩家全量跑一遍要几分钟，
   /// 而「最近 30 天」通常只有几十场。这是**使用者的意图**，不是插件能推断的。
-  recentDays    Int?
+  recentDays    Int? @map("recent_days")
 
-  lastRun       DateTime?
+  lastRun       DateTime? @map("last_run")
   /// 注意：这里**没有** nextRun 字段。
   /// 「下次执行时间」是 (cron, enabled, now) 的纯函数，落库必然过期 ——
   /// 进程停机、cron 被改、任务被停用，三种情况下库里的值都是错的。
   /// 现在由 `listConfigs()` 用 `CronJob.nextDate()` 现算返回。
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   @@map("scheduled_task_configs")
 }
@@ -268,7 +274,7 @@ model Task {
   /// 而代码里实际用的是 `death_note_incremental_update` —— 按注释去查历史任务，
   /// 一条都查不到。
   type        String
-  userId      String? // 关联的用户ID（用于用户相关任务）
+  userId      String? @map("user_id") // 关联的用户ID（用于用户相关任务）
   status      String    @default("pending") // pending, running, completed, failed
   progress    Int       @default(0) // 进度百分比 0-100
   heartbeat   DateTime? // 最后心跳时间，用于检测任务是否卡死
@@ -298,8 +304,8 @@ model Task {
 
   result      String?
   error       String? // 错误信息
-  startedAt   DateTime?
-  completedAt DateTime?
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
   /// 暂停标记。
   ///
   /// 语义：**当前工作项跑完之后不再取下一个**，不中断正在跑的那一场。
@@ -318,12 +324,12 @@ model Task {
   ///
   /// **不要加 `kind: 'group' | 'unit'`** —— 有没有 children 就决定了。
   /// 加个布尔标记会出现「有 children 但 kind=unit」这种自相矛盾的状态。
-  parentId    String?
+  parentId    String? @map("parent_id")
 
   /// 子任务计数（冗余，避免每次算父进度都递归查子表）
-  childCount  Int       @default(0)
-  childDone   Int       @default(0)
-  childFailed Int       @default(0)
+  childCount  Int       @default(0) @map("child_count")
+  childDone   Int       @default(0) @map("child_done")
+  childFailed Int       @default(0) @map("child_failed")
 
   /// 已归档。归档的任务**不删数据**，只是不出现在默认列表里。
   ///
@@ -336,8 +342,8 @@ model Task {
   ///   · 30 天后由 `purgeOldTasks` **真删**（归档表不能无限涨）
   archived    Boolean   @default(false)
 
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
 
   items    TaskItem[]
   parent   Task?  @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
@@ -360,17 +366,17 @@ model Task {
 // 分析目标：生成过死亡笔记的玩家
 model SniperTarget {
   id               Int       @id @default(autoincrement())
-  userId           String    @unique
+  userId           String    @unique @map("user_id")
   nickname         String
   // 算法内部状态（紧凑 JSON + gzip），用于跨进程续算
-  stateBlob        Bytes?
-  stateVersion     Int       @default(2)
+  stateBlob        Bytes? @map("state_blob")
+  stateVersion     Int       @default(2) @map("state_version")
   // 已分析的对局数：从 stateBlob 里读需要 gunzip 20MB+（实测 2.8s/次），
   // 单独存一个数字供接口直接读取
-  processedMatches Int       @default(0)
-  lastIngestAt     DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  processedMatches Int       @default(0) @map("processed_matches")
+  lastIngestAt     DateTime? @map("last_ingest_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
 
   suspects    SniperSuspect[]
   transitions SniperTransition[]
@@ -382,37 +388,37 @@ model SniperTarget {
 // 榜单主体：每个目标下的嫌疑人及当前等级/证据强度
 model SniperSuspect {
   id                  Int       @id @default(autoincrement())
-  targetId            Int
-  suspectUserId       String
+  targetId            Int @map("target_id")
+  suspectUserId       String @map("suspect_user_id")
   // 不存昵称：只有 nickname_history 是权威源，读时按 suspectUserId 批量取
   level               String    @default("normal") // alarm | watch | prelim | normal
   llr                 Float     @default(0) // 证据强度（nats），榜单排序键
   // 判据分解：三个维度各自贡献多少 nats（界面上用来解释"凭什么是他"）
-  llrTop1             Float     @default(0) // 全场最关注维度
-  llrJoint            Float     @default(0) // 联合维度（top1 且 伤害>=50）
-  llrDrop             Float     @default(0) // 落点重合维度
-  specMatches         Int       @default(0)
-  top1Count           Int       @default(0)
-  jointCount          Int       @default(0)
-  dropHits            Int       @default(0)
+  llrTop1             Float     @default(0) @map("llr_top1") // 全场最关注维度
+  llrJoint            Float     @default(0) @map("llr_joint") // 联合维度（top1 且 伤害>=50）
+  llrDrop             Float     @default(0) @map("llr_drop") // 落点重合维度
+  specMatches         Int       @default(0) @map("spec_matches")
+  top1Count           Int       @default(0) @map("top1_count")
+  jointCount          Int       @default(0) @map("joint_count")
+  dropHits            Int       @default(0) @map("drop_hits")
   // 击杀类证据（硬规则用，界面上解释"为什么进观察档"）
   kills               Int       @default(0) // 击杀目标的场次数
-  farKills            Int       @default(0) // 其中距离 >= 50m 的场次数
-  outOfZoneKills      Int       @default(0) // 击杀目标时自己在安全区外、目标在圈内的场次数
-  suicideAfterTargets Int       @default(0) // 目标死后 25 秒内、200 米内用武器自杀的场次数
-  logoutAfterTargets  Int       @default(0) // 目标死后 25 秒内、200 米内活着登出的场次数
+  farKills            Int       @default(0) @map("far_kills") // 其中距离 >= 50m 的场次数
+  outOfZoneKills      Int       @default(0) @map("out_of_zone_kills") // 击杀目标时自己在安全区外、目标在圈内的场次数
+  suicideAfterTargets Int       @default(0) @map("suicide_after_targets") // 目标死后 25 秒内、200 米内用武器自杀的场次数
+  logoutAfterTargets  Int       @default(0) @map("logout_after_targets") // 目标死后 25 秒内、200 米内活着登出的场次数
   /// 单局内与目标遭遇 ≥3 次的场次数（分开又重逢，NOTES §39）
-  encounter3Matches   Int       @default(0)
+  encounter3Matches   Int       @default(0) @map("encounter3_matches")
   /// 跟跳次数：比目标晚 5~120s 落地且落点 ≤200m（NOTES §39）
-  followLandings      Int       @default(0)
+  followLandings      Int       @default(0) @map("follow_landings")
   /// 有落点时间记录的场次数（跟跳的分母）
-  landingSamples      Int       @default(0)
+  landingSamples      Int       @default(0) @map("landing_samples")
   deaths              Int       @default(0) // 被目标击杀的场次数（双向对抗）
   matches             Int       @default(0) // 与目标的同场总次数
-  firstSeenAt         DateTime?
-  lastSeenAt          DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  firstSeenAt         DateTime? @map("first_seen_at")
+  lastSeenAt          DateTime? @map("last_seen_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   target   SniperTarget          @relation(fields: [targetId], references: [id], onDelete: Cascade)
   evidence SniperMatchEvidence[]
@@ -427,26 +433,26 @@ model SniperSuspect {
 // 逐场证据（全量保留，含两个关键零假设值，缺了就无法复算）
 model SniperMatchEvidence {
   id           Int      @id @default(autoincrement())
-  suspectId    Int
+  suspectId    Int @map("suspect_id")
   // 冗余的目标 id：按场聚合时避免 JOIN 12.9 万行 suspects（实测省 400ms+）
-  targetId     Int      @default(0)
-  matchId      String
-  playedAt     DateTime
-  targetSec    Float
-  medianDist   Float?
+  targetId     Int      @default(0) @map("target_id")
+  matchId      String @map("match_id")
+  playedAt     DateTime @map("played_at")
+  targetSec    Float @map("target_sec")
+  medianDist   Float? @map("median_dist")
   /// 单局内与目标的独立遭遇次数（≤120m 片段，片段 ≥20s，间隔 >90s 算分开）
   encounters   Int      @default(0)
   /// 落点跟随：比目标晚落地多少秒（负数 = 先落）
-  landDelayS   Int?
+  landDelayS   Int? @map("land_delay_s")
   /// 落点距离（米），与 landDelayS 一起判断「跟跳」
-  landDistM    Float?
+  landDistM    Float? @map("land_dist_m")
   damage       Float    @default(0)
   kill         Boolean  @default(false)
-  dropOverlap  Boolean  @default(false)
+  dropOverlap  Boolean  @default(false) @map("drop_overlap")
   top1         Boolean  @default(false)
   joint        Boolean  @default(false)
-  p0Top1       Float
-  dropBaseRate Float
+  p0Top1       Float @map("p0_top1")
+  dropBaseRate Float @map("drop_base_rate")
 
   suspect SniperSuspect @relation(fields: [suspectId], references: [id], onDelete: Cascade)
 
@@ -464,14 +470,14 @@ model SniperMatchEvidence {
 
 model NicknameHistory {
   id          Int      @id @default(autoincrement())
-  pubgId      String
+  pubgId      String @map("pubg_id")
   nickname    String
   /// 该 pubgId 当前使用的昵称。每个 pubgId 只有一行 true。
   /// 有了它就不用「按 lastSeenAt 排序取第一行」的子查询了
   /// （13 万行的名册页原来就是被这个子查询拖到 1.1 秒）。
-  isCurrent   Boolean  @default(false)
-  firstSeenAt DateTime @default(now())
-  lastSeenAt  DateTime @default(now())
+  isCurrent   Boolean  @default(false) @map("is_current")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
 
   @@unique([pubgId, nickname])
   @@index([pubgId])
@@ -484,11 +490,11 @@ model NicknameHistory {
 /// 单独建表而不是给 nickname_history 加列：
 /// 后者是「id × 昵称」的多行，加巡检时间会重复 13 万行里的每一行。
 model NicknameCheckState {
-  pubgId        String    @id
+  pubgId        String    @id @map("pubg_id")
   nickname      String
-  lastCheckedAt DateTime  @default(now())
-  changedAt     DateTime?
-  changeCount   Int       @default(0)
+  lastCheckedAt DateTime  @default(now()) @map("last_checked_at")
+  changedAt     DateTime? @map("changed_at")
+  changeCount   Int       @default(0) @map("change_count")
 
   @@index([lastCheckedAt])
   @@map("nickname_check_state")
@@ -496,7 +502,7 @@ model NicknameCheckState {
 
 model SniperTransition {
   id       Int      @id @default(autoincrement())
-  targetId Int
+  targetId Int @map("target_id")
   nickname String
   at       DateTime @default(now())
   from     String
@@ -513,12 +519,12 @@ model SniperTransition {
 // 增量批次记录
 model SniperIngestRun {
   id               Int       @id @default(autoincrement())
-  targetId         Int
-  startedAt        DateTime  @default(now())
-  finishedAt       DateTime?
+  targetId         Int @map("target_id")
+  startedAt        DateTime  @default(now()) @map("started_at")
+  finishedAt       DateTime? @map("finished_at")
   status           String    @default("running") // running | ok | failed
-  matchesProcessed Int       @default(0)
-  matchesSkipped   Int       @default(0)
+  matchesProcessed Int       @default(0) @map("matches_processed")
+  matchesSkipped   Int       @default(0) @map("matches_skipped")
   error            String?
 
   target SniperTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
@@ -540,8 +546,8 @@ model ApiKey {
   /// 备注，便于区分多个 key 的用途（如「主账号」「备用」）
   label     String?
   enabled   Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([enabled])
   @@map("api_keys")
@@ -578,8 +584,8 @@ model ApiKey {
 ///
 /// 结论：不需要的列不要加，尤其是与 JSON 重复的那种。
 model SniperSuspectState {
-  targetId      Int
-  suspectUserId String
+  targetId      Int @map("target_id")
+  suspectUserId String @map("suspect_user_id")
   /// 完整 SuspectState 的 JSON（约 1KB）
   state         String
 
@@ -594,18 +600,18 @@ model SniperSuspectState {
 /// 单独放 sniper_ingested 表 —— 3450 个 uuid 存 JSON 的话每场要重写 124KB，
 /// 而按行 INSERT 只有几十字节。
 model SniperDetectorStats {
-  targetId    Int     @id
+  targetId    Int     @id @map("target_id")
   /// 已处理场次序号
   processed   Int     @default(0)
   /// 当前时段 id（换时段时整表 sessionCount 清零）
-  sessionId   Int     @default(0)
+  sessionId   Int     @default(0) @map("session_id")
   /// 毫秒时间戳（13 位）。必须用 BigInt：Prisma 的 Int 是 32 位，
   /// 上限 21 亿，而毫秒时间戳是 1.7 万亿 —— 存进去能成功（SQLite 是 64 位），
   /// 但读出来会报 "does not fit in an INT column"，
   /// 走 raw query 时则表现为无从解释的 `Code: N/A / Message: N/A`。
-  lastMatchAt BigInt?
+  lastMatchAt BigInt? @map("last_match_at")
   /// 状态时钟：最近一次处理的对局时间（衰减基准），同样是毫秒时间戳
-  clockAt     BigInt?
+  clockAt     BigInt? @map("clock_at")
   /// 注意：这里不能用 @updatedAt —— 写入走的是原生 SQL，
   /// Prisma 的自动填充只在 ORM 的 create/update 上生效，
   /// 原生 INSERT 会因 NOT NULL 而失败（实测报 code 1299）。
@@ -617,8 +623,8 @@ model SniperDetectorStats {
 ///
 /// detector 内部用 Set 判断「这场处理过没有」，表方案下改成一次主键查询。
 model SniperIngested {
-  targetId Int
-  matchId  String
+  targetId Int @map("target_id")
+  matchId  String @map("match_id")
 
   @@id([targetId, matchId])
   @@map("sniper_ingested")
@@ -655,7 +661,7 @@ model SniperIngested {
 /// ```
 model TaskItem {
   id     Int    @id @default(autoincrement())
-  taskId String
+  taskId String @map("task_id")
   /// 处理顺序。按它升序消费，保证「按时间先后分析」这类语义可重现
   seq    Int
   /// 工作项标识：matchId / userId / 文件名，具体含义由任务类型决定
@@ -663,8 +669,8 @@ model TaskItem {
   status String @default("pending")
 
   error      String?
-  startedAt  DateTime?
-  finishedAt DateTime?
+  startedAt  DateTime? @map("started_at")
+  finishedAt DateTime? @map("finished_at")
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 

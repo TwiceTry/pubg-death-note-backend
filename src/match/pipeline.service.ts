@@ -583,7 +583,7 @@ export class PipelineService {
             FROM user_matches um
             JOIN sniper_targets st ON st.userId = um.user_id
            WHERE um.match_id = ?) AS should,
-         (SELECT COUNT(*) FROM sniper_ingested WHERE matchId = ?) AS done`,
+         (SELECT COUNT(*) FROM sniper_ingested WHERE match_id = ?) AS done`,
       matchId,
       matchId,
     );

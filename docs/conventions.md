@@ -197,6 +197,30 @@ await fetch('.../api/v1/...')               // ❌ 绕过中间层 = 没有时�
 理由：小程序有时连不上后端（域名白名单 / 备案 / 端口），需要换云函数通路；
 把 `fetch` 写死在页面里，就再也切不动了。详见 `client/miniapp.md`。
 
+### 7.5.1 命名：DB 用 snake_case，代码用 camelCase
+
+数据库里的**表名与列名一律 snake_case**（`pubg_id`、`first_seen_at`、`kill_events`）；
+Prisma 模型字段保持 camelCase，用 `@map` / `@@map` 映射。
+
+```prisma
+model NicknameHistory {
+  pubgId      String   @map("pubg_id")
+  isCurrent   Boolean  @map("is_current")
+  firstSeenAt DateTime @map("first_seen_at")
+
+  @@map("nickname_history")
+}
+```
+
+为什么不是 camelCase（2026-12 统一过一次，128 列）：
+
+- **PostgreSQL** 把未加引号的标识符折叠成小写 → 原生 SQL 写 `pubgId` 直接
+  `column "pubgid" does not exist`；**Oracle** 折叠成大写，同理
+- **MySQL / SQLite** 对列名大小写不敏感 → 本地永远跑得通，**换库那天才炸**
+- 只有全小写 snake_case 在五种关系库里都不依赖引号规则
+
+新增字段必须带 `@map`：`createdAt DateTime @default(now()) @map("created_at")`。
+
 ### 7.6 界面文案必须走 i18n
 
 客户端有三套文案：**H5 用原版表述、小程序用保守表述**、另有英文
