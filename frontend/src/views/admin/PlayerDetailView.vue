@@ -240,7 +240,7 @@
               size="sm"
               variant="ghost"
               :disabled="reparsing === r.matchId"
-              title="重新解析这一场（分析 → 击杀）"
+              title="重新解析这一场（击杀 → 分析）"
               @click="rowReparse(r.matchId)"
             >
               {{ reparsing === r.matchId ? '…' : '重解析' }}

@@ -3,7 +3,7 @@
     <AdPageHead
       eyebrow="Tasks"
       title="任务"
-      sub="用户主动触发的长任务（生成 / 同步 / 重建 / 重解析）"
+      sub="用户主动触发的长任务（生成 / 同步 / 重跑分析）"
     >
       <template #actions>
         <AdButton size="sm" :loading="store.loading" @click="refresh"

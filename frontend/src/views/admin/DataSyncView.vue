@@ -38,11 +38,11 @@
         <p v-else-if="syncError" class="result bad">{{ syncError }}</p>
       </AdCard>
 
-      <!-- 解析管线：范围 × 阶段 × 重建档位 -->
-      <AdCard eyebrow="Pipeline" title="解析管线">
+      <!-- 重跑分析：范围 × 分析环节 × 重跑方式 -->
+      <AdCard eyebrow="Analysis" title="重跑分析">
         <p class="desc">
-          入库之后按需重跑。<b>击杀事件</b>是所有分析的基础 ——
-          只勾「狙击分析」时后端会自动把击杀补上。
+          入库之后按需重跑。<b>击杀事件</b>是所有分析的地基 ——
+          只勾「狙击分析」时后端会自动把击杀一起跑。
         </p>
 
         <div class="field">
@@ -53,7 +53,7 @@
         </div>
 
         <div class="field">
-          <span class="field__label">阶段</span>
+          <span class="field__label">分析环节</span>
           <div class="stages">
             <label
               v-for="st in stages"
@@ -77,7 +77,7 @@
         </div>
 
         <div class="field">
-          <span class="field__label">模式</span>
+          <span class="field__label">重跑方式</span>
           <div class="seg">
             <button
               v-for="opt in rebuildOptions"
@@ -102,7 +102,7 @@
             :disabled="reparseRunning || !canRunPipeline"
             @click="doRunPipeline"
           >
-            {{ reparseRunning ? '执行中…' : '开始执行' }}
+            {{ reparseRunning ? '执行中…' : '开始重跑' }}
           </AdButton>
         </div>
 
@@ -320,7 +320,7 @@ watch(syncFinal, (t) => {
 watch(reparseFinal, (t) => {
   if (!t) return;
   if (t.status === 'completed') toast.ok(formatTaskResult(t));
-  else if (t.status === 'cancelled') toast.info('重解析已取消');
+  else if (t.status === 'cancelled') toast.info('重跑已取消');
 });
 
 // ---------- 本地文件筛选 ----------

@@ -41,46 +41,46 @@ export interface TaskMeta {
 
 export const TASK_META: Record<TaskType, TaskMeta> = {
   sync_local_matches: {
-    label: '同步本地数据',
-    hint: '扫描 game-data 目录，把新场次入库（不解析）',
+    label: '同步本地对局',
+    hint: '扫描服务器上的对局文件，把新场次入库（不做分析）',
     resource: 'db',
   },
 
   daily_incremental_batch: {
-    label: '每日增量',
-    hint: '定时触发：批量更新所有玩家的新对局（下面挂每个玩家一条子任务）',
+    label: '每日增量（总）',
+    hint: '定时触发：为每个玩家建一条增量任务；自己只做汇总，不跑数据',
     resource: 'db', // 自己不跑解析，只写聚合状态
   },
   pipeline_analyze: {
-    label: '解析管线',
-    hint: '按范围 × 阶段 × 重建档位重跑',
+    label: '重跑分析',
+    hint: '按范围重跑分析环节：可只跑某几项，也可先清空再算',
     resource: 'cpu',
   },
 
   nickname_refresh: {
     label: '昵称巡检',
-    hint: '拉最新昵称，更新历史记录',
+    hint: '向官方接口核对昵称：更新当前昵称与改名历史',
     resource: 'io',
   },
 
   death_note_generate: {
     label: '初次生成',
-    hint: '为玩家生成死亡笔记',
+    hint: '下载全部对局并生成笔记（首次最慢）',
     resource: 'cpu',
   },
   death_note_force_generate: {
-    label: '强制生成',
-    hint: '忽略缓存与增量，重新生成',
+    label: '重新生成',
+    hint: '重新下载全部对局遥测再重算（最慢，慎用）',
     resource: 'cpu',
   },
   death_note_incremental_update: {
     label: '增量更新',
-    hint: '只处理新对局',
+    hint: '只处理新出现的对局（已有场次不重算）',
     resource: 'cpu',
   },
   death_note_resume: {
     label: '断点续传',
-    hint: '接着上次中断的生成继续',
+    hint: '服务重启后接着上次中断的生成继续',
     resource: 'cpu',
   },
 };

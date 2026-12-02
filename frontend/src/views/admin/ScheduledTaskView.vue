@@ -489,7 +489,7 @@ const CATEGORY_DEFS = [
   {
     key: 'roster_all',
     label: '全部账号',
-    hint: '名册里所有出现过的 id，约 13 万',
+    hint: '昵称表里所有见过的账号（当前约 16 万），巡检最慢的一档',
   },
 ];
 
@@ -558,7 +558,7 @@ function displayName(c: ScheduledTaskConfig) {
 }
 const TYPE_DESC: Record<string, string> = {
   daily_incremental: '拉取新比赛并做解析与分析',
-  nickname_refresh: '按 accountId 反查高度/中度可疑者的当前昵称',
+  nickname_refresh: '向官方接口核对昵称，写回当前昵称（并留一条改名前后的历史）',
 };
 
 function typeLabel(t: string) {
