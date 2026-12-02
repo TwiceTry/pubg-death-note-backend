@@ -126,11 +126,11 @@
             </template>
             <template v-else>
               <view v-if="cumulativeFacts(r).length" class="fact-row primary">
-                <text class="fact-label">累计</text>
+                <text class="fact-label">{{ t('ranking.label.cumulative') }}</text>
                 <text class="fact-list">{{ cumulativeFacts(r).join(' · ') }}</text>
               </view>
               <view v-if="rangeFacts(r).length" class="fact-row secondary range">
-                <text class="fact-label">本段</text>
+                <text class="fact-label">{{ t('ranking.label.range') }}</text>
                 <text class="fact-list">{{ rangeFacts(r).join(' · ') }}</text>
               </view>
             </template>
