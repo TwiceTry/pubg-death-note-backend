@@ -36,7 +36,7 @@
 
 ---
 
-## 三、42 个接口
+## 三、53 个接口
 
 按 controller 分组（`pubg/tasks` 拆成了三个 controller，但路由前缀不变）：
 
@@ -61,7 +61,7 @@
 ```
 页面（9）
    ↓
-接口（45）              AdminAuthGuard 拦住 /admin/* 和 /pubg/tasks/*
+接口（53）              AdminAuthGuard 拦住 /admin/* 和 /pubg/tasks/*
    ↓ @ExecutableTask
 任务（Task 表）          一次操作 = 一行，含进度/心跳/结果
    ↓
@@ -104,8 +104,8 @@ HTTP 等不了几十分钟。
 ```
 admin/
 ├── README.md       ← 你在这里
-├── frontend.md     9 个页面的设计与交互
-├── api.md          42 个接口 + 枚举速查
+├── frontend.md     11 个页面的设计与交互
+├── api.md          53 个接口 + 枚举速查
 ├── backend.md      任务状态机、定时任务、数据同步
 └── data.md         Task / ScheduledTaskConfig / ApiStats / ApiKey
 ```

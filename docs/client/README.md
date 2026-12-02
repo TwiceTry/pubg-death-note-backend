@@ -14,20 +14,21 @@
 
 | 页面 | 路由 | 作用 |
 |---|---|---|
-| `DeathNoteView` | `/n/:nickname` | 死亡笔记主页面：按天分组的对局 + 狙击名单 |
-| `SnipingView` | `/sniping/:nickname` | 狙击分析总览：榜单 + 每日占比 |
+| `DeathNoteView` | `/n/:nickname` | 死亡笔记：按天分组的对局 |
+| ↳ `VictimQueryView` | `/n/:nickname/victim` | **子页**·交手记录：我杀他 / 他杀我 |
+| `SnipingView` | `/n/:nickname/sniping` | 狙击分析（插件 tab）：逐局接触 |
+| ↳ 同组件 | `/n/:nickname/sniping/ranking` | **子页**·排行榜：按可疑度排序 |
+| `SnipingSuspectView` | `/n/:nickname/sniping/:suspect` | 单个嫌疑人的逐场证据 |
+| `ClientLayout` | — | 外壳：标签页、标题、分享链接 |
 
-| 页面 | 路由 | 作用 |
-|---|---|---|
-| `SnipingSuspectView` | `/sniping/:nickname/s/:suspect` | 单个嫌疑人的逐场证据时间线 |
-| `VictimQueryView` | `/victim` | 「我杀某人」「某人杀我」双向查询 |
-| `ClientLayout` | — | 外壳：顶栏、昵称切换、主题 |
+> 带 ↳ 的是**子页**：不占 tab，入口是父页里的一条横幅，返回在标题右上角。
+> 路由上它们是独立 URL（刷新、分享链接、后退都落对地方）。
 
 详见 `frontend.md`。
 
 ---
 
-## 二、18 个接口
+## 二、20 个接口
 
 | 分组 | 数量 | 说明 |
 |---|---:|---|

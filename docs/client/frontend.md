@@ -108,12 +108,15 @@ view  →  store  →  api  →  fetch
 
 #### 0.3.1 api 层
 
-| 文件 | 行数 | 覆盖 |
-|---|---:|---|
-| `api/admin.ts` | 594 | 管理端全部接口 |
-| `api/sniping.ts` | 294 | 狙击分析 11 个 |
-| `api/death-note.ts` | 102 | 死亡笔记 6 个 |
-| `api/types.ts` | 155 | 共享类型 |
+| 文件 | 覆盖 |
+|---|---|
+| `api/admin.ts` | 管理端全部接口（玩家 / 任务 / 定时 / 插件 / 日志 / 数据浏览） |
+| `api/sniping.ts` | 狙击分析 11 个 |
+| `api/death-note.ts` | 死亡笔记 6 个 |
+| `api/types.ts` | 共享类型 |
+
+> 不写行数：这几个文件几个月里翻了倍（`admin.ts` 594 → 1057），
+> 手抄的数字只会过时。要精确值跑 `npm run stats`。
 
 **统一解包**：后端所有响应都是 `{ success, data }`（`main.ts` 的 Express
 中间件包装），三个文件各有一个 `unwrap` / `pick`，逻辑一致：
@@ -128,11 +131,12 @@ return { ...inner, success: true }    // 保留 success，见 §3.1
 
 #### 0.3.2 composables
 
-| 文件 | 行数 | 用途 |
-|---|---:|---|
-| `useFormat.ts` | 171 | 日期 / 距离 / 模式 / 地图的格式化。`formatDistance` 把厘米转米，`parseMode` 把 `squad-fpp` 解析成「四排 FPP」 |
-| `useTaskPolling.ts` | 76 | 任务进度轮询 + `formatTaskResult` 把各类型的 result JSON 转成一句话 |
-| `useToast.ts` | 33 | 全局轻提示（`ToastContainer` 渲染） |
+| 文件 | 用途 |
+|---|---|
+| `useFormat.ts` | 日期 / 距离 / 模式 / 地图的格式化。`formatDistance` 把厘米转米，`parseMode` 把 `squad-fpp` 解析成「四排 FPP」 |
+| `useTaskPolling.ts` | 任务进度轮询 + `formatTaskResult` 把各类型的 result JSON 转成一句话 |
+| `useToast.ts` | 全局轻提示（`ToastContainer` 渲染） |
+| `useQueryFilters.ts` | 列表页的筛选条件 ↔ URL query 同步 |
 | `snipingMatch.ts` | 21 | `provide/inject` 单场狙击徽章数据，避免逐层透传 |
 | `sniperIds.ts` | 6 | 同上，传「狙击手 id 集合」给 `KillItem` |
 
@@ -144,12 +148,24 @@ Set，必须保持响应式，直接传 `Set` 会拿到旧值。
 
 #### 0.3.3 utils
 
-`utils/sniping.ts`（165 行）是**狙击分析的翻译层**：
+```
+utils/format.ts          时间格式化（shortTime / shortDateTime），跨页面共用
+plugins/sniping/utils.ts 狙击分析的翻译层（12 个导出）
+```
+
+**翻译层跟着插件走了**：原来在 `utils/sniping.ts`，后来随「一个插件的代码放在
+一个目录里」搬到 `plugins/sniping/utils.ts`。它是**插件专属**的，放全局 utils
+反而会让「删掉插件」变得不可能——基础页面不该依赖它。
+
+它做的事：把模型的语言翻成用户的语言。
 
 ```ts
-levelLabel('alarm')            → '高度可疑'
-llrHint(llr)                   → '强证据' / '中等证据' / '弱证据'
-signalText({ top1, joint })    → '全场最关注 18 次' / '伤害≥50 时也关注 9 次'
+levelLabel('alarm')      → '高度可疑'
+levelHint('alarm')       → '行为模式高度疑似长期跟踪：同场多、贴得久、反复同点'
+suspectScore(llr)        → 0–100 的可疑度分数
+scoreBand(score)         → '极高' / '较高' / '中等'
+freqText(18, 42)         → '同场 42 次 · 全场最关注 18 次'
+mainReason(s)            → 一句话主因（榜单卡片右上角那句）
 ```
 
 **为什么单独抽一层**：内部术语（LLR / top1 / joint / drop）是模型的语言，
@@ -177,22 +193,21 @@ components/admin/ui/      管理端专用（Ad* 前缀，独立于客户端的 A
   AdButton       按钮  default / primary / danger / ghost  ×  md / sm
   AdTag          标签
 
-  ⚠️ **这套组件目前只覆盖了 API 监控和日志两个页面**（各 1~2 处引用）。
-     其余 7 个管理端页面仍在用 admin.css 里的全局 class（.card / .btn /
-     .seg / .status-filter）。迁移是半完成状态——新增页面建议用 Ad*，
-     老页面临时改样式直接动全局 class 即可，不必先做迁移。
+  ✅ **12 个管理端页面已全部迁移到 Ad***（每页 3~9 处引用）。
+     原来的「只覆盖两个页面、其余仍在用全局 class」已经是过去时。
 
 components/               业务组件
   MatchCard            单场比赛卡片（展开看击杀明细，明细懒加载）
-  DayCard              按天分组容器（品牌橙底，与灰色 AppPanel 区分层级）
-  KillItem             单条击杀
-  AppDateBar           日期条（面板 + 快捷区间 + 当前范围 + 右端插槽 + 日历插槽）
-  AppEntryBanner       子页入口横幅（整行可点：标题 + 一句说明 + 箭头）
-  DeathNoteCalendar    日历（周/月视图 + 区间选择）
+  DayCard              按天分组容器（橙底 + 4px 橙左条 = 第一级）
+  KillItem             单条击杀（中性底 = 第三级；击杀/被击杀靠小标题上色）
   StatsPanel           KPI 行（AppStat × 7）
-  ProgressBar          进度条（同步/解析任务用）
   ToastContainer       全局轻提示
-  sniping/MatchAnalysis  按场视图（无限滚动 + 按档筛选）
+  sniping/MatchAnalysis  按场视图（无限滚动 + 按等级筛选）
+
+views/client/DeathNoteCalendar.vue
+                       日历（周/月视图 + 区间选择）。两个页面共用，
+                       但它在 views/ 里 —— 只有页面级组件才需要路由感知，
+                       放 components/ 会让「它到底属于谁」变模糊
   sniping/LevelTag       档位标签
   sniping/SignalBadges   信号徽章（同场/跟随/落点）
 ```
@@ -393,20 +408,24 @@ fetchFlaggedIds         哪些场次有可疑对象（打标用，比 board 轻 
 **布局**
 
 ```
-┌─ 日期条（AppDateBar）───────────────────────┐
-│  日期  全部 近7天 近30天 近90天   11-29 当天  │
-├─ 日历（DeathNoteCalendar）──────────────────┤
-│  ‹  ‹  [2026年11月]  ›  ›      区间模式按钮  │
-│        日 一 二 三 四 五 六                  │
-│       [15][16][17][18][19][20][21]           │  ← 格子深浅 = 当天局数
-├─ KPI 行（StatsPanel）────────────────────────┤
-│  总局数   吃鸡   击杀   死亡   K/D   最高击杀  │  ← AppStat × 7
-├─ DayCard × N ──────────────────────────────┤
-│  2026/11/19  4 场  18 杀  3 死              │
-│   ┌ MatchCard ────────────────────────┐    │
-│   │ 泰戈 四排TPP 09:01    [狙击分析] 0 1 │    │
-│   └───────────────────────────────────┘    │
-└─────────────────────────────────────────────┘
+▌ 交手记录                                    →    ← AppEntryBanner（日历上方）
+▌ 看你和谁交过手、互相杀过几次
+
+┌───────────────────────────────────────────────┐
+│ 11-29 当天   [全部][近7天][近30天][近90天]      │  ← AppDateBar（定宽 96px）
+├───────────────────────────────────────────────┤
+│  ‹  ‹  [2026年11月]  ›  ›      区间模式按钮    │
+│        日 一 二 三 四 五 六                    │
+│       [15][16][17][18][19][20][21]             │  ← 格子深浅 = 当天局数
+└───────────────────────────────────────────────┘
+
+ 总局数 22 │ 吃鸡 1 │ 击杀 21 │ 死亡 26 │ …      ← StatsPanel（结果区）
+▌ 2026/11/29 周日      4 场  18 杀  3 死           ← DayCard（4px 橙条）
+  ▐ 泰戈 四排TPP 13:01                     7 1     ← MatchCard（3px 蓝条）
+  │   击杀                                         ← 小标题（绿）
+  │   [M249] WELI 166m                              ← KillItem（中性底）
+  │   被击杀                                       ← 小标题（红）
+  │   [M416] 被 ivan 击杀 84m
 ```
 
 **关键设计**
@@ -424,6 +443,29 @@ fetchFlaggedIds         哪些场次有可疑对象（打标用，比 board 轻 
 
 4. **KPI 口径可切换**。默认按查询范围统计；`lifetime=1` 时 KPI 按全部历史算。
    两种口径混用会导致「列表只有 3 场，KPI 却说 3000 场」。
+
+5. **三级色阶**。展开一场后层级有三层，靠左侧竖条区分：
+
+   ```text
+   日   4px  品牌橙 #ffa500        第一级
+   场   3px  蓝 rgba(106,176,255)  第二级
+   行   —    中性白 3% 底           第三级（不加条）
+   ```
+
+   之前三层全是橙色，展开后一整片橙，分不清哪条线属于「日」、哪条属于「场」。
+   **击杀/被击杀不再上行内色** —— 它们已经有绿/红小标题，再上色会同屏三套颜色打架。
+
+6. **页面不套外层卡片**。内容本身（横幅 / 日期条+日历 / KPI / 日卡片）都是卡片，
+   外面再包一层 `.panel` 是盒中盒，还平白多 20px 内边距 —— 顶部会比狙击页高出
+   35px。
+
+   > ⚠️ 顺带记一个 Vue 的坑：`ClientLayout` 的 `<style scoped>` 里写了
+   > `body[data-area='client'] .panel { padding: 20px }`，它能作用到子组件**根元素**
+   > 是因为「子组件根节点会继承父组件的 scope id」。这个页面改成多根节点
+   > （横幅 + 内容）之后**没有那个根节点可继承**，规则静默失效。
+   > 依赖「父作用域打到子根元素」的写法，和多根组件不兼容。
+
+7. **页面没有 h1**。tab 已经写着「死亡笔记」，标题只是复述。
 
 ### 1.3 SnipingView — 狙击分析
 

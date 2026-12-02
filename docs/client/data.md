@@ -127,9 +127,14 @@ SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY pubgId ORDER BY lastSee
 WHERE isCurrent = 1
 ```
 
-**为什么必须有这张表**：改名后 `SniperSuspect.nickname` 会被覆盖，
-但证据仍挂在同一个 `suspectUserId` 上。没有历史表就永远不知道「这人以前叫什么」。
-实测 167 个重点对象里有 11 个改过名。
+**为什么必须有这张表**：它是**昵称的唯一权威源**。
+
+2026-11 之后 `sniper_suspects` 不再存昵称副本（存了就会过时：实测 15.9 万行里
+有 143 行显示的是改名前的旧名）。所有「这个人现在叫什么」都按 `pubgId` 查这张表
+的 `isCurrent=1` 那行 —— 改名立刻生效，不需要任何同步任务。
+
+证据和等级挂在 `suspectUserId` 上，不受改名影响；没有历史表就永远不知道
+「这人以前叫什么」（实测 167 个重点对象里有 11 个改过名）。
 
 **`isCurrent` 的判定规则（重要）**
 
@@ -146,8 +151,13 @@ WHERE pubgId = ? AND id = (
 );
 ```
 
-这段逻辑封装在 `src/common/nickname-history.util.ts` 的
-`refreshCurrentNicknameOps()`，分析管线和改名巡检共用。
+这段逻辑封装在 `src/user/nickname-history.util.ts` 的
+`refreshCurrentNicknameOps()`。写入方只有两个：
+
+```
+roster 插件      每场从 LogMatchStart 采全场（order 0，跑在其他插件之前）
+定时巡检         调 PUBG API 主动查改名（roster_all）
+```
 
 **改造前踩的两个坑**：
 

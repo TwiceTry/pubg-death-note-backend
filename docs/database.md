@@ -19,25 +19,30 @@ ORM       Prisma 7.10（better-sqlite3 adapter）
 ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement 或 cuid
 ```
 
-**当前数据量**（2026-11-19，从 `game-data` 全量同步后）
+**数据量级**（写量级，不写精确行数 —— 每同步一次就会变）
 
-| 表 | 行数 | 索引 | 说明 |
+| 表 | 量级 | 索引 | 说明 |
 |---|---:|---:|---|
-| `KillEvent` | 7,417 | 3 | **只存与目标相关**的击杀（2026-11 起过滤，原 43 万行全量） |
-| `sniper_match_evidence` | 165,466 | 4 | 逐场证据，第二大 |
-| `sniper_suspects` | 159,375 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
-| `sniper_suspect_state` | 149,592 | 3 | 算法运行状态，每人一行（JSON） |
-| `sniper_detector_stats` | 3 | 1 | 每目标一行的全局计数 |
-| `sniper_ingested` | 2,102 | 1 | 已处理场次的幂等集合 |
-| `nickname_history` | 139,368 | 3 | id × 昵称 |
-| `Match` | 4,007 | 1 | 对局元数据 |
-| `user_matches` | 3,646 | 3 | 玩家 × 对局 |
-| `sniper_transitions` | 697 | 1 | 档位变更流水 |
-| `nickname_check_state` | 178 | 2 | 巡检进度 |
-| `tasks` | 500+ | 4 | 异步任务（一次点击 = 一行） |
-  | `task_items` | 动态 | 2 | 任务工作项队列（一条 = 一场比赛/一个玩家），跑完即删或按任务清理 |
-| `death_note_generations` | 3 | 1 | 玩家清单 |
+| `sniper_suspect_state` | ~30 万 | 3 | 算法运行状态，每人一行（JSON）。**最大的表** |
+| `sniper_match_evidence` | ~19 万 | 4 | 逐场证据 |
+| `nickname_history` | ~17 万 | 3 | id × 昵称（`roster` 插件维护） |
+| `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
+| `KillEvent` | ~8 千 | 3 | **只存与目标相关**的击杀（2026-11 起过滤；过滤前是全量，约 43 万行） |
+| `Match` | ~4.5 千 | 1 | 对局元数据 |
+| `sniper_ingested` | ~4 千 | 1 | 已处理场次的幂等集合 |
+| `user_matches` | ~3.9 千 | 3 | 玩家 × 对局 |
+| `sniper_transitions` | ~2 千 | 1 | 等级变更流水（点时间语义，含当时的昵称） |
+| `nickname_check_state` | ~600 | 2 | 巡检进度 |
+| `tasks` | ~600 | 4 | 异步任务（一次点击 = 一行） |
+| `task_items` | 动态 | 2 | 任务工作项队列（一条 = 一场比赛/一个玩家），跑完即删或按任务清理 |
+| `death_note_generations` | 个位数 | 1 | 玩家清单 |
+| `sniper_detector_stats` | 个位数 | 1 | 每目标一行的全局计数 |
 | `api_keys` | 0–N | 1 | 管理端添加的 PUBG API Key |
+
+> 精确值：`sqlite3 prisma/dev.db "SELECT COUNT(*) FROM <表>"`
+>
+> **别把精确行数抄进文档** —— 这张表原来写的是 2026-11-19 的快照，
+> 两周后 `sniper_suspect_state` 就从 14.9 万涨到 29 万，整张表都错了。
 | 其余 7 张 | 0–41 | — | 配置 / 日志 / 空表 |
 
 ---

@@ -414,7 +414,7 @@ export class TaskDataController {
   /**
    * 首页推荐位：把某个玩家挂到客户端落地页（`/n/`）/ 取消。
    *
-   * POST /api/v1/pubg/death-note/:nickname/featured
+   * POST /api/v1/pubg/tasks/death-note/:nickname/featured
    * body: { featured: boolean, order?: number }
    *
    * 只改 `death_note_generations` 上的标记 —— 推荐位不是独立概念，
@@ -436,7 +436,10 @@ export class TaskDataController {
       featured,
       typeof body?.order === 'number' ? body.order : undefined,
     );
-    return this.successResponse(r, featured ? '已加入首页推荐' : '已从首页推荐移除');
+    return this.successResponse(
+      r,
+      featured ? '已加入首页推荐' : '已从首页推荐移除',
+    );
   }
 
   // ============================================================

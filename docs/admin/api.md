@@ -329,6 +329,90 @@ GET /pubg/tasks/pipeline/stages
 | `enabled` | 是否启用（false 的不会跑） |
 | `requires` | 依赖的前置阶段（只传子集时会被自动补齐） |
 
+### 1.9.2 插件管线：全局开关 / 预览 / 清空
+
+插件是可开关的（插件体系见 [`../plugins.md`](../plugins.md)）。这组接口让管理端
+**不需要知道有哪些插件** —— 清单由后端给，前端照着渲染。
+
+**读全局开关**
+
+```
+GET /pubg/tasks/pipeline/config
+```
+
+```json
+{
+  "enabledStages": ["roster", "kills", "sniping"],
+  "stages": [
+    {
+      "name": "roster", "label": "玩家名册", "order": 0,
+      "core": true, "summary": "none", "tables": ["nickname_history"]
+    }
+  ]
+}
+```
+
+`core: true` 的插件**不可关闭**（`roster` / `kills`）—— 关掉等于「采集停摆」。
+所以它们不进 `enabledStages`（存的时候就被过滤掉），读取时再由
+`globalEnabled()` 补回来。
+
+> 这个「存的过滤掉、读的补回来」不对称，曾经让新加的 core 插件静默不执行：
+> 库里存的是旧白名单，`roster` 不在里面 → 被过滤 → 日志里连一行都没有。
+
+**写全局开关**
+
+```
+PUT /pubg/tasks/pipeline/config
+{ "enabledStages": ["roster", "kills"] }     // 没列的 = 关闭
+```
+
+> ⚠️ **只影响「以后跑哪些」，不删已有数据。** 关掉 `sniping` 之后
+> `sniper_match_evidence` 一条不少，只是不再新增。
+
+**预览影响范围（不建任务、不写库）**
+
+```
+POST /pubg/tasks/pipeline/preview
+{ "scope": "all", "mode": "rebuild" }
+```
+
+`rebuild` 不可逆，确认框必须说清「要清掉多少条」—— 只写「该模式会先清空已有
+分析结果」不够：实测一次误操作把 139,015 条证据清成 307 条，跑了 40 分钟才恢复。
+
+**单个玩家的插件开关**
+
+```
+GET /pubg/tasks/player/:nickname/stages
+PUT /pubg/tasks/player/:nickname/stages   { "disabledStages": ["sniping"] }
+```
+
+`stages` 只列**全局启用**的插件（全局关掉的不该出现在玩家选项里）。
+**只能减不能加** —— 传一个全局没开的插件会被忽略。
+
+**清空某个插件的数据（破坏性）**
+
+```
+POST /pubg/tasks/pipeline/plugins/:name/purge
+→ { "plugin": "kills", "deleted": 7659 }
+```
+
+删除该插件 `tables` 声明的所有行。前端要求**手打插件名**才允许提交
+（`kills` 的表有几十万行，点两下就没了）。
+
+### 1.12 首页推荐位（打星）
+
+```
+POST /pubg/tasks/death-note/:nickname/featured
+{ "featured": true, "order": 0 }
+→ { "userId": "...", "featured": true, "featuredOrder": 0 }
+```
+
+把某个玩家挂到客户端落地页（`/n/`）或取消。**只改 `death_note_generations`
+上的标记** —— 推荐位不是独立概念，它是「这个玩家的死亡笔记」的一个展示属性。
+
+客户端读取走 `GET /death-note/featured?limit=8`（见 [`../client/api.md`](../client/api.md)），
+按 `featuredOrder` 升序、只返回**已生成**笔记的玩家。
+
 ### 1.13 本地数据总览
 
 ```
@@ -1287,6 +1371,13 @@ GET /pubg/admin/logs/read
 |---|---|---|
 | POST | `/pubg/tasks/pipeline` | **解析管线**：范围 × 阶段 × 重建档位 |
 | GET | `/pubg/tasks/pipeline/stages` | 可用的阶段清单（前端渲染多选框） |
+| POST | `/pubg/tasks/death-note/:nickname/featured` | 首页推荐位（打星） |
+| GET | `/pubg/tasks/pipeline/config` | 全局插件开关 + 每个插件的元信息 |
+| PUT | `/pubg/tasks/pipeline/config` | 保存全局开关（不删已有数据） |
+| POST | `/pubg/tasks/pipeline/preview` | 预估影响范围（不建任务、不写库） |
+| POST | `/pubg/tasks/pipeline/plugins/:name/purge` | 清空某插件的数据（破坏性） |
+| GET | `/pubg/tasks/player/:nickname/stages` | 某个玩家的插件开关状态 |
+| PUT | `/pubg/tasks/player/:nickname/stages` | 设置玩家级关闭（只能减不能加） |
 | POST | `/pubg/tasks/sync-local-matches` | 扫描本地文件、入库新场次 |
 | POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家（不拉数据） |
 | POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成（走 API 拉取） |

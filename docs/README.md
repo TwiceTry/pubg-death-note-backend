@@ -30,6 +30,7 @@
 | 管理端某个接口返回什么 | `admin/api.md` |
 | 任务状态机 / 定时任务 / 数据同步怎么跑 | `admin/backend.md` |
 | `Task` / `ScheduledTaskConfig` / `ApiStats` 长什么样 | `admin/data.md` |
+| **想加一个分析插件 / 改插件契约** | `plugins.md` + `plugin-contract.md` |
 | 数据库整体有多少表、怎么分域 | `database.md` |
 | 踩过哪些坑、有什么经验 | `lessons.md` |
 
@@ -44,6 +45,8 @@ docs/
 ├── architecture.md      跨端：分层、模块树、横切机制（时区、缓存、响应包装）
 ├── database.md          跨端：数据库整体结构、分域、迁移、运维
 ├── lessons.md           可迁移的工程经验（换一个项目也成立）
+├── plugins.md           插件教程：从 20 行骨架到检查清单（写新插件看这篇）
+├── plugin-contract.md   插件契约：框架↔插件双向责任 + 现状对照
 │
 ├── client/              ── 客户端 ──
 │   ├── README.md            总览：5 个页面 / 18 个接口 / 业务链路
@@ -55,7 +58,7 @@ docs/
 │   └── data.md              对局域 / 狙击域的表
 │
 └── admin/               ── 管理端 ──
-    ├── README.md            总览：9 个页面 / 42 个接口 / 四层关系
+    ├── README.md            总览：11 个页面 / 53 个接口 / 四层关系
     ├── frontend.md          页面设计
     ├── api.md               接口
     ├── backend.md           任务状态机 / 定时任务 / 数据同步
@@ -71,7 +74,7 @@ docs/
 | 入口 | `/n/昵称`（uni-app H5）；老链接 `/n/昵称` 同样可用 | `/admin/*` |
 | 鉴权 | 无 | `x-admin-token` |
 | 用户 | 自己或别人的公开数据 | 管理员 |
-| 接口数 | 18 | 32 |
+| 接口数 | 20 | 53 |
 | 页面数 | 5 | 9 |
 | 核心动作 | **读**（看笔记、看嫌疑人） | **写**（触发任务、改配置、管 key） |
 | 缓存 | 全部有 60s 缓存 | 多数直查 |

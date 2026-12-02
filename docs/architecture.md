@@ -25,7 +25,7 @@ Prisma 7           ORM（SQLite + better-sqlite3 adapter，单文件 prisma/dev.
 TypeScript 5.9     strict 模式
 ```
 
-**规模**：约 2.8 万行 TS / 100 个文件。最大的三块是 `analysis`（管线 + 两个插件，
+**规模**：约 2.8 万行 TS / 100 个文件。最大的三块是 `analysis`（管线 + 三个插件：roster / kills / sniping，
 其中 sniping 的 core 算法占三分之一）、`match`（比赛入库 / 重解析）、
 `death-note`（读 + 生成）。
 
