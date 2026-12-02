@@ -210,6 +210,26 @@ export class UserMatchService {
     return out;
   }
 
+  /**
+   * 这个玩家**吃过鸡的所有日期**（业务时区）。
+   *
+   * 与 `getWinDates(userId, matchIds)` 的关系：那个要传一批 matchId（内部再查
+   * 两次库），这里直接从 `user_matches.won = 1` 出发，一次查询搞定。
+   * 日历需要「全部历史上的吃鸡日」，传 matchIds 既慢又容易漏。
+   */
+  async getWinDays(userId: string): Promise<string[]> {
+    const rows = await this.prisma.client.userMatch.findMany({
+      where: { userId, won: true },
+      select: { match: { select: { playedAt: true } } },
+    });
+    const days = new Set<string>();
+    for (const r of rows) {
+      const at = r.match?.playedAt;
+      if (at) days.add(this.time.dayKey(new Date(at)));
+    }
+    return [...days];
+  }
+
   async getWinDates(userId: string, matchIds: string[]): Promise<string[]> {
     const userMatches = await this.findMatchesByUserIdAndMatchIds(
       userId,

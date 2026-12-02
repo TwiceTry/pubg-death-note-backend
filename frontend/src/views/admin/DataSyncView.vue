@@ -14,9 +14,9 @@
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
       <AdCard eyebrow="Sync" title="同步本地比赛数据">
         <p class="desc">
-          <b>只入库，不解析。</b>读取 game-data 目录，把 Match / UserMatch
-          写进数据库。
-          击杀与分析要另外点（正因为分开，同步很快，也不会卡住页面）。
+          <b>入库 + 自动接力解析。</b>读取 game-data 目录，把 Match / UserMatch
+          写进数据库；有新增场次时会自动接一个「重跑分析」任务（击杀 + 狙击），
+          已解析过的场次会被跳过。
         </p>
         <div class="row">
           <AdButton variant="primary" :disabled="syncRunning" @click="doSync">
@@ -584,7 +584,7 @@ async function doSync() {
     syncStart(data.taskId);
     toast.info(
       '同步任务已创建，进度在左下角',
-      '入库完成后，击杀与分析还需在右侧手动触发',
+      '入库完成后会自动接力解析；也可以在这里手动重跑',
     );
   } catch (e) {
     reportCreateError(e);

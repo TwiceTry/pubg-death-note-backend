@@ -11,6 +11,7 @@ import { ExecutableTask } from '../task/task.decorator';
 import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
 import { MatchIngestService } from './match-ingest.service';
+import { PipelineService } from './pipeline.service';
 import { getCurrentTaskContext } from '../task/task.decorator';
 import * as fs from 'fs';
 
@@ -53,6 +54,13 @@ export class MatchTaskService {
     private readonly paths: MatchPathService,
     private readonly query: MatchQueryService,
     private readonly ingest: MatchIngestService,
+    /**
+     * 同步完成后要接力一次解析（见 `syncLocalMatches` 末尾）。
+     *
+     * 用 `forwardRef` 不必要：PipelineService 只依赖 TaskService / MatchIngestService /
+     * StagePrefService，不反向依赖本服务，注入方向是单向的。
+     */
+    private readonly pipeline: PipelineService,
   ) {}
 
   /**
@@ -211,6 +219,40 @@ export class MatchTaskService {
 
     // 清除所有受影响用户的死亡笔记缓存
     await this.ingest.invalidateDeathNoteCache();
+
+    /**
+     * 入库完立刻接力一次解析（kills + sniping）。
+     *
+     * ## 为什么合并成「同步 = 入库 + 解析」
+     *
+     * 只入库不解析的话，玩家的笔记页会是「有 3800 场对局，但只有个位数击杀、
+     * 日历只认出几天」——因为击杀事件和日历日期都来自分析产物。
+     * 用户点完「同步」看到这一幕，只会以为同步没生效。
+     *
+     * ## 为什么不是同步任务自己跑
+     *
+     * 解析是 `cpu` 池（限 1 并发）的长活，塞进同步任务会让「同步」这个动作
+     * 迟迟不返回、也没法单独取消。接力成一个独立的 `pipeline_analyze` 任务，
+     * 两件事在任务列表里各占一行，各自可取消。
+     *
+     * `rebuild: 'none'` → 已经解析过的场次会被快筛跳过，只补新的。
+     */
+    if (newMatches > 0 || updatedMatches > 0) {
+      try {
+        const ret = (await this.pipeline.run({
+          scope: 'all',
+          stages: ['kills', 'sniping'],
+          rebuild: 'none',
+        })) as unknown as { taskId?: string };
+        this.logger.log(
+          `[同步] 已自动接力解析任务 ${ret?.taskId ?? '(未返回 taskId)'}（kills + sniping）`,
+        );
+      } catch (error) {
+        // 解析失败不该让「入库成功」这件事看起来也失败 —— 数据已经在库里，
+        // 用户还能手动点「重跑分析」。
+        this.logger.error('[同步] 自动接力解析失败（数据已入库，可手动重跑分析）', error as Error);
+      }
+    }
 
     return {
       success: true,

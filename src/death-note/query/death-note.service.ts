@@ -344,15 +344,20 @@ export class DeathNoteService {
     }
 
     const userId = cachedUser.pubgId;
-    const [allDates, dailyTotals] = await Promise.all([
-      this.killEventService.getMatchDates(userId),
-      // 每天打了几局 —— 日历背景深浅。不依赖任何插件的接口。
+
+    // 日期口径：**以 user_matches 为准**（打过就算一天），不再用「有击杀事件的日子」。
+    //
+    // 后者只在「解析过」的场次上有数据 —— 同步入库但还没解析时，日历会只剩零星几天，
+    // 明明库里有 3800 场却显示「只有 5 天有数据」，非常误导。
+    // 而且 `getMatchDates` 是按 UTC 切天、按天查询（`dayBounds`）是按业务时区，
+    // 两者本来就差一天；改成 `getDailyMatchCounts` 的 key 之后口径统一。
+    const [dailyTotals, winDates] = await Promise.all([
+      // 每天打了几局 —— 同时也是「有哪些天」的来源
       this.userMatchService.getDailyMatchCounts(userId),
+      this.userMatchService.getWinDays(userId),
     ]);
 
-    const matchIds = await this.getMatchIdsFromDates(userId, allDates);
-    const winDates = await this.userMatchService.getWinDates(userId, matchIds);
-
+    const allDates = Object.keys(dailyTotals).sort().reverse();
     const result = { dates: allDates, winDates, dailyTotals };
     await cache.set(cacheKey, result, this.CACHE_TTL);
     return result;
@@ -923,32 +928,4 @@ export class DeathNoteService {
     };
   }
 
-  /**
-   * 从日期列表获取比赛 ID 列表
-   *
-   * 功能说明：
-   * - 根据日期范围查询击杀事件
-   * - 提取并去重比赛 ID
-   *
-   * @param userId - 用户 ID
-   * @param dates - 日期列表（YYYY-MM-DD 格式）
-   * @returns 比赛 ID 列表（去重）
-   */
-  private async getMatchIdsFromDates(
-    userId: string,
-    dates: string[],
-  ): Promise<string[]> {
-    if (dates.length === 0) return [];
-
-    // 按**请求时区**切天（与分组名同口径）；dates 上面已判非空
-    const startDate = this.dayBounds(dates[dates.length - 1]).start;
-    const endDate = this.dayBounds(dates[0]).end;
-
-    const matches = await this.killEventService.findByUserIdAndDateRange(
-      userId,
-      startDate,
-      endDate,
-    );
-    return [...new Set(matches.map((m) => m.matchId))];
-  }
 }
