@@ -59,7 +59,7 @@ export const TASK_TYPES = [
    */
   'pipeline_analyze',
   /**
-   * 每日增量的**分组任务**（不自己跑数据，只聚合子任务）。
+   * 定时增量的**分组任务**（不自己跑数据，只聚合子任务）。
    *
    * 每次定时触发建 1 条，下面挂 N 条 `death_note_incremental_update`。
    * 作用是让「3 个玩家各跑一次」在任务列表里呈现为一行，

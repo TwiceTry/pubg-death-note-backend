@@ -757,7 +757,7 @@ export async function fetchTaskList(
 /**
  * 任务详情（含 children）。
  *
- * 分组任务的子任务清单只有这个接口返回 —— 列表接口为了避免「一次每日增量
+ * 分组任务的子任务清单只有这个接口返回 —— 列表接口为了避免「一次定时增量
  * 多出 3 行」默认只给顶层。所以展开时才懒加载。
  */
 export interface TaskDetailResponse {

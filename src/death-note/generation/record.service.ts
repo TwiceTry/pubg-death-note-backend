@@ -77,7 +77,7 @@ export class DeathNoteGenerationService {
    * 功能说明：
    * - 创建用户的死亡笔记生成记录
    * - 默认 isGenerated 为 false
-   * - 默认开启每日增量更新
+   * - 默认开启定时增量更新
    *
    * @param userId - 用户 ID
    * @param data - 可选的初始配置

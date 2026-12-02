@@ -47,8 +47,8 @@ export const TASK_META: Record<TaskType, TaskMeta> = {
   },
 
   daily_incremental_batch: {
-    label: '每日增量（总）',
-    hint: '定时触发：为每个玩家建一条增量任务；自己只做汇总，不跑数据',
+    label: '定时增量（总）',
+    hint: '按 cron 触发：为每个玩家建一条增量任务；自己只做汇总，不跑数据',
     resource: 'db', // 自己不跑解析，只写聚合状态
   },
   pipeline_analyze: {

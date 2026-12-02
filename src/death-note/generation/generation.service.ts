@@ -271,7 +271,7 @@ export class DeathNoteGeneratorService {
   @ExecutableTask({
     type: 'death_note_incremental_update',
     getUserId: (args) => args[0] as string,
-    // 批量场景（每日增量）会传 { parentId }，把自己挂到分组任务下面
+    // 批量场景（定时增量）会传 { parentId }，把自己挂到分组任务下面
     getParentId: (args) =>
       (args[1] as { parentId?: string } | undefined)?.parentId,
     async: true,

@@ -13,7 +13,7 @@ import { AnalysisModule } from '../analysis/analysis.module';
     ApiClientModule,
     TaskModule,
     // 批量取对局列表（getPlayersMatchesBatch）—— `ScheduledTaskService`
-    // 在跑每日增量前先一次性把所有 target 的对局列表拉回来
+    // 在跑定时增量前先一次性把所有 target 的对局列表拉回来
     MatchModule,
     // 插件开关（StagePrefService）：每个玩家跑哪些 stage
     AnalysisModule,

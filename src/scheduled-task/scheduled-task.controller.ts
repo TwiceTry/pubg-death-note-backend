@@ -155,7 +155,7 @@ export class ScheduledTaskController {
       success: r.started,
       started: r.started,
       message: r.started
-        ? '每日增量已启动'
+        ? '定时增量已启动'
         : `未启动：${(r as any).reason ?? '已有增量任务在运行'}`,
     };
   }

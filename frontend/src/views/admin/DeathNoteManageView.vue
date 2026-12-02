@@ -91,7 +91,7 @@
             <th>状态</th>
             <th>最近任务</th>
             <th>进度</th>
-            <th>每日增量</th>
+            <th>定时增量</th>
             <th>更新时间</th>
             <th style="text-align: center">首页推荐</th>
             <th class="op-th" style="text-align: right">操作</th>
