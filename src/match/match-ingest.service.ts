@@ -33,6 +33,29 @@ import type { MatchDataResult } from './types';
  * 用于 `wasFetchedFromApi()` 判断「这场是否已经分析过」。
  * 纯内存集合，重启即丢，不影响正确性。
  */
+/**
+ * `finalizeMatchProcessing` 的选项。
+ *
+ * 放在这里导出，`MatchService`（转发层）与调用方共用同一个类型 ——
+ * 之前三处各写一份，加一个字段要改三个地方，漏一个就编译不过。
+ */
+export interface FinalizeMatchOpts {
+  only?: string[];
+  skip?: string[];
+  markAnalyzed?: boolean;
+  /**
+   * **本次任务的目标玩家**，无条件并入关注名单。
+   *
+   * 为什么需要：`resolveFocusUsers()` 的 JOIN 条件要求
+   * `death_note_generations.isGenerated = 1`，而新玩家的这条记录在
+   * 「首次生成/首次增量」跑完之前一直是 0（`finalizeAndCleanup` 才置 1）。
+   * 于是 `match` 级插件（sniping）拿到空的 `focusUserIds` ——
+   * 一场都不分析，表现为「生成完了但没有遭遇分析数据」，而且要等到
+   * 下一批新对局才会有数据，历史那批永远不会补。
+   */
+  focusUserId?: string;
+}
+
 @Injectable()
 export class MatchIngestService {
   /** 本进程内「从 API 下载过」的 matchId（= 数据是新的，分析要做） */
@@ -202,7 +225,7 @@ export class MatchIngestService {
   async finalizeMatchProcessing(
     matchId: string,
     matchData: MatchDataResult,
-    opts?: { only?: string[]; skip?: string[]; markAnalyzed?: boolean },
+    opts?: FinalizeMatchOpts,
   ): Promise<void> {
     const events = matchData.telemetryEvents;
 
@@ -222,6 +245,23 @@ export class MatchIngestService {
     // 一条 JOIN 约 1ms —— 为省它加判断反而埋坑：第一版按 hasMatchUserScope
     // 判断，sniping 从 match_user 改成 match 之后拿到空数组，静默 0ms 跳过。
     const focus = await this.analysisRunner.resolveFocusUsers(matchId);
+
+    // 任务目标玩家无条件并入（见 opts.focusUserId 的注释）。
+    // 只在他确实参与本场时加：靠 user_matches 判定，避免把别人算进来。
+    if (opts?.focusUserId && !focus.some((f) => f.userId === opts.focusUserId)) {
+      const uid = opts.focusUserId;
+      const joined = await this.prisma.client.userMatch.findUnique({
+        where: { userId_matchId: { userId: uid, matchId } },
+        select: { userId: true },
+      });
+      if (joined) {
+        const u = await this.prisma.client.user.findUnique({
+          where: { pubgId: uid },
+          select: { nickname: true },
+        });
+        if (u) focus.push({ userId: uid, nickname: u.nickname });
+      }
+    }
 
     const ctx = {
       matchId,

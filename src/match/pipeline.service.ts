@@ -581,7 +581,7 @@ export class PipelineService {
       `SELECT
          (SELECT COUNT(DISTINCT um.user_id)
             FROM user_matches um
-            JOIN sniper_targets st ON st.userId = um.user_id
+            JOIN sniper_targets st ON st.user_id = um.user_id
            WHERE um.match_id = ?) AS should,
          (SELECT COUNT(*) FROM sniper_ingested WHERE match_id = ?) AS done`,
       matchId,

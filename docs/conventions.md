@@ -219,6 +219,9 @@ model NicknameHistory {
 - **MySQL / SQLite** 对列名大小写不敏感 → 本地永远跑得通，**换库那天才炸**
 - 只有全小写 snake_case 在五种关系库里都不依赖引号规则
 
+改列名/表名后必须扫一遍原生 SQL：`grep -rn '\$queryRaw\|\$executeRaw' src`，
+逐个核对引用的列名（TypeScript 不检查它们）。
+
 新增字段必须带 `@map`：`createdAt DateTime @default(now()) @map("created_at")`。
 
 ### 7.6 界面文案必须走 i18n

@@ -836,11 +836,12 @@ export class DeathNoteGeneratorService {
     //
     // 传了 `stages` 就是「这个玩家启用的全部插件」—— 对**这个玩家**而言
     // 这就是完整执行，所以要 markAnalyzed（否则「已解析」筛选会失真）。
-    await this.matchService.finalizeMatchProcessing(
-      matchId,
-      matchData,
-      stages?.length ? { only: stages, markAnalyzed: true } : undefined,
-    );
+    await this.matchService.finalizeMatchProcessing(matchId, matchData, {
+      ...(stages?.length ? { only: stages, markAnalyzed: true } : {}),
+      // 首次生成/首次增量时 isGenerated 还是 0，必须显式把这个玩家并入关注名单，
+      // 否则 sniping 拿不到 focus、一场都不分析（详见 finalizeMatchProcessing 的注释）
+      focusUserId: userId,
+    });
   }
 
   /**

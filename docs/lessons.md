@@ -429,6 +429,47 @@ JSON.parse(row.jsonColumn)     // 一行脏数据 → 整个列表接口挂
    退避。本项目改前「新建不存在的昵称」要 6.0s（3 次重试），改后 0.5s，
    而且真因（404）不再被重试日志淹没。
 
+### 5.4 静默 catch + 原生 SQL：一次改名能让整条分析管线「合法地什么都不做」
+
+改列名（camelCase → snake_case）后，两条 `$queryRawUnsafe` 漏改：
+
+```sql
+JOIN death_note_generations d ON d.userId = um.user_id     -- 应 d.user_id
+JOIN sniper_targets st ON st.userId = um.user_id           -- 应 st.user_id
+```
+
+第一条在 `resolveFocusUsers()` 里，外面套着 `.catch(() => [])` —— 于是：
+
+- 查询报错 → 返回空数组 → `match` 级插件拿到 `focusUserIds = []` → **一场都不分析**
+- 任务状态还是 `completed / progress 100 / failedMatches 0`
+- 页面上只是「没有遭遇分析数据」，没有任何报错线索
+
+**教训**：
+
+1. **`catch` 里必须留痕**。吞异常只有在「失败等价于默认值、且默认值无害」时才成立；
+   这里失败等价于「分析全部跳过」，绝不属于此列。
+2. **TypeScript 不检查原生 SQL 的列名**。改命名的验收清单里必须有一步：
+   `grep -rn '\$queryRaw\|\$executeRaw' src` 逐个核对引用的列。
+3. **「跑完但什么都没产出」比报错更危险**。给管线加一条廉价自检：
+   处理 N 场却写出 0 条证据时打 warn（本次就是靠这个现象才发现）。
+
+### 5.5 「首次运行」的资格判定：别用「完成之后才成立」的标志
+
+`resolveFocusUsers()` 用 `death_note_generations.isGenerated = 1` 判断「这个玩家要不要分析」。
+但这个标志是**生成结束后**才置 1 的 —— 于是新玩家第一次跑时永远不满足条件：
+
+```
+建记录(isGenerated=0) → 拉 162 场 → 每场算 focus → JOIN 要求 =1 → 空
+                     → sniping 一场没跑 → 收尾把 isGenerated 置 1
+                     → 那 162 场再也不会被分析（除非强制重生成）
+```
+
+`kills` 插件早就踩过并绕开了（它按 `user_matches` 有行判定）。正确做法是**把任务目标
+显式并入**：`finalizeMatchProcessing(..., { focusUserId })`，只有他确实参与本场才加。
+
+判断标准：*任何「用状态位决定要不要处理」的地方，都要问一句「这个位在本次处理完成
+之前成立吗」*。
+
 ## 6. 工程流程
 
 ### 6.1 一致性验证要具体到「哪种一致」

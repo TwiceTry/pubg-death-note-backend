@@ -467,11 +467,18 @@ export class AnalysisRunnerService implements OnModuleInit {
         `SELECT um.user_id AS userId, u.nickname AS nickname
              FROM user_matches um
              JOIN users u ON u.pubg_id = um.user_id
-             JOIN death_note_generations d ON d.userId = um.user_id
-            WHERE um.match_id = ? AND d.isGenerated = 1`,
+             JOIN death_note_generations d ON d.user_id = um.user_id
+            WHERE um.match_id = ? AND d.is_generated = 1`,
         matchId,
       )
-      .catch(() => [] as Array<{ userId: string; nickname: string }>);
+      .catch((e: any) => {
+        // 原来这里静默吞掉异常 —— 一条列名写错（`d.userId` vs `d.user_id`）
+        // 就让所有 match 级插件拿到空 focus、一场都不分析，而且不报错。
+        this.logger.warn(
+          `[focus] 查询关注玩家失败（matchId=${matchId}）：${String(e?.message || e).slice(0, 200)}`,
+        );
+        return [] as Array<{ userId: string; nickname: string }>;
+      });
     return rows;
   }
 

@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { UserService } from '../user/user.service';
 import type { MatchDataResult } from './types';
+import type { FinalizeMatchOpts } from './match-ingest.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
@@ -121,7 +122,7 @@ export class MatchService {
   async finalizeMatchProcessing(
     matchId: string,
     matchData: MatchDataResult,
-    opts?: { only?: string[]; skip?: string[]; markAnalyzed?: boolean },
+    opts?: FinalizeMatchOpts,
   ): Promise<void> {
     return this.ingest.finalizeMatchProcessing(matchId, matchData, opts);
   }
