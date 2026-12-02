@@ -297,7 +297,7 @@ export class DeathNoteGenerationService {
       }),
     ]);
 
-    // 昵称统一经 NicknameService 取（nickname_history.isCurrent 优先，users 只作兜底）
+    // 昵称统一经 NicknameService 取（users.nickname 权威，history 兜底）
     const userMap = await this.nicknameService.currentNames(
       generations.map((g) => g.userId),
     );

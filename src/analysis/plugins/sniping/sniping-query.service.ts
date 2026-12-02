@@ -774,13 +774,18 @@ export class SnipingQueryService {
       return (await this.attachFormerNames(named))[0];
     }
 
-    // 按名字查：历史表 → pubgId → suspect
-    // 优先取「当前名」的行（同一字面串可能是别人的旧名，也可能是这人的当前名）
-    const hist = await this.prisma.nicknameHistory.findFirst({
+    // 按名字查：先看「谁现在叫这个名字」（users），再退回历史里最近用过这名字的人
+    const current = await this.prisma.user.findFirst({
       where: { nickname: key },
-      orderBy: [{ isCurrent: 'desc' }, { lastSeenAt: 'desc' }],
       select: { pubgId: true },
     });
+    const hist =
+      current ??
+      (await this.prisma.nicknameHistory.findFirst({
+        where: { nickname: key },
+        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+        select: { pubgId: true },
+      }));
     if (!hist) return null;
 
     const row = await this.prisma.sniperSuspect.findUnique({

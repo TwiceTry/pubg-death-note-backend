@@ -653,7 +653,7 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 ```
 src/analysis/plugins/roster/
   roster.analyzer.ts          插件本体：从 LogMatchStart 抽全场玩家
-  roster-writer.service.ts    nickname_history 的写入（单调时间戳 + 裁决 isCurrent）
+  roster-writer.service.ts    nickname_history + users.nickname 的写入（单调时间戳）
 ```
 
 数据源是遥测的 `LogMatchStart.characters`——**唯一带完整花名册的事件**。

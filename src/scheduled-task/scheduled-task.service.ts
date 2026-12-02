@@ -10,7 +10,6 @@ import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
-import { refreshCurrentNicknameOps } from '../user/nickname-history.util';
 import { safeJsonStringArray } from '../common/safe-json';
 
 /**
@@ -491,10 +490,14 @@ export class ScheduledTaskService implements OnModuleInit {
             update: { lastSeenAt: now },
           });
 
-          // 3) 按时间裁决当前昵称（与分析管线共用同一套规则）
-          for (const op of await refreshCurrentNicknameOps(tx, r.pubgId)) {
-            await op;
-          }
+          // 3) 当前昵称写进 users。
+          //    巡检是「官方接口确认改名」这个权威来源 —— 它说的就是当前名，
+          //    不需要再按时间裁决（那是 isCurrent 时代的做法）。
+          await tx.user.upsert({
+            where: { pubgId: r.pubgId },
+            update: { nickname: cur },
+            create: { pubgId: r.pubgId, nickname: cur },
+          });
 
           // 4) 原来这里要把新名字同步回 `sniper_suspects.nickname`。
           //    那份副本已经删了 —— 榜单/证据读的时候按 suspectUserId
@@ -577,8 +580,10 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     if (category === 'roster_all') {
-      const rows = await this.prisma.client.nicknameHistory.findMany({
-        where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
+      // 当前昵称在 users；AI 怪物不进 users，所以不用再按前缀过滤也行，
+      // 但保留过滤：万一以后有写到 users 的怪物流入。
+      const rows = await this.prisma.client.user.findMany({
+        where: { pubgId: { not: { startsWith: 'Monster.' } } },
         select: { pubgId: true },
       });
       return rows.map((r) => r.pubgId);
@@ -615,8 +620,8 @@ export class ScheduledTaskService implements OnModuleInit {
           distinct: ['suspectUserId'],
         })
         .then((r) => r.length),
-      this.prisma.client.nicknameHistory.count({
-        where: { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
+      this.prisma.client.user.count({
+        where: { pubgId: { not: { startsWith: 'Monster.' } } },
       }),
     ]);
     return {
@@ -722,17 +727,15 @@ export class ScheduledTaskService implements OnModuleInit {
     excludeIds: string[],
   ): Promise<string[]> {
     if (cat === 'roster_all') {
-      const rows = await this.prisma.client.nicknameHistory.findMany({
+      const rows = await this.prisma.client.user.findMany({
         where: {
-          isCurrent: true,
           pubgId: {
             not: { startsWith: 'Monster.' },
             ...(excludeIds.length ? { notIn: excludeIds } : {}),
           },
         },
         select: { pubgId: true },
-        // 旧 SQL 走 (isCurrent, pubgId) 覆盖索引，天然按 pubgId 有序 ——
-        // 这里必须显式按 pubgId 排，否则拿到的是另一批人（虽然也都是未巡检的）。
+        // 显式按 pubgId 排：巡检轮转要稳定顺序，否则每次拿到的批次不一样
         orderBy: { pubgId: 'asc' },
         take,
       });
@@ -789,13 +792,9 @@ export class ScheduledTaskService implements OnModuleInit {
     if (!orderedIds.length || need <= 0) return [];
 
     if (cat === 'roster_all') {
-      const rows = await this.prisma.client.nicknameHistory.findMany({
-        where: {
-          isCurrent: true,
-          pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } },
-        },
+      const rows = await this.prisma.client.user.findMany({
+        where: { pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } } },
         select: { pubgId: true },
-        distinct: ['pubgId'],
       });
       const ok = new Set(rows.map((r) => r.pubgId));
       return orderedIds.filter((id) => ok.has(id)).slice(0, need);
@@ -1216,11 +1215,8 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     if (cat === 'roster_all') {
-      return this.prisma.client.nicknameHistory.count({
-        where: {
-          isCurrent: true,
-          pubgId: { not: { startsWith: 'Monster.' } },
-        },
+      return this.prisma.client.user.count({
+        where: { pubgId: { not: { startsWith: 'Monster.' } } },
       });
     }
 

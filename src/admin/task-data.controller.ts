@@ -181,21 +181,24 @@ export class TaskDataController {
     @Param('pubgId') pubgId: string,
   ): Promise<Record<string, any>> {
     const prisma = (this.pubgMatchService as any).prisma;
-    const rows = await prisma.client.nicknameHistory.findMany({
-      where: { pubgId },
-      select: {
-        nickname: true,
-        firstSeenAt: true,
-        lastSeenAt: true,
-        isCurrent: true,
-      },
-      orderBy: [{ isCurrent: 'desc' }, { lastSeenAt: 'desc' }],
-    });
+    const [rows, user] = await Promise.all([
+      prisma.client.nicknameHistory.findMany({
+        where: { pubgId },
+        select: { nickname: true, firstSeenAt: true, lastSeenAt: true },
+        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+      }),
+      prisma.client.user.findUnique({
+        where: { pubgId },
+        select: { nickname: true },
+      }),
+    ]);
+    // isCurrent 不再是表上的列：和 users.nickname 比一下就成了
+    const current = user?.nickname ?? null;
     return this.successResponse({
       pubgId,
       items: rows.map((r) => ({
         nickname: r.nickname,
-        isCurrent: r.isCurrent === 1 || r.isCurrent === true,
+        isCurrent: r.nickname === current,
         firstSeenAt: toIsoString(r.firstSeenAt),
         lastSeenAt: toIsoString(r.lastSeenAt),
       })),

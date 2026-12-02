@@ -90,7 +90,7 @@ export class UserService {
       }
       const userInfo = await this.pubgApi.getPlayerByNickname(nickname);
 
-      // 7. 落库：history 为准（isCurrent）+ 过渡期双写 users
+      // 7. 落库：users（当前昵称）+ history（追加历史）
       await this.nicknameService.record(userInfo.id, userInfo.name);
 
       return userInfo;
@@ -122,7 +122,7 @@ export class UserService {
     nickname: string,
   ): Promise<{ id: string; name: string }> {
     const info = await this.pubgApi.getPlayerByNickname(nickname);
-    // 写入口统一到 NicknameService：历史表（isCurrent）+ 过渡期双写 users
+    // 写入口统一到 NicknameService：users 记最新、history 记历史
     await this.nicknameService.record(info.id, info.name);
     return info;
   }
@@ -208,7 +208,7 @@ export class UserService {
    *
    * 保留这个方法只为兼容可能的外部脚本（仓库内已无调用方）。
    * 不要让新代码直接调它：只写 `users` 会让昵称出现「两份、互相不一致」，
-   * 统一入口是 `NicknameService.record()`（history + isCurrent + 双写 users）。
+   * 统一入口是 `NicknameService.record()`（users 记最新 + history 追加）。
    *
    * @deprecated 用 `nicknameService.record(id, name)`
    */

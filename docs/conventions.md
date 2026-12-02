@@ -235,6 +235,8 @@ model NicknameHistory {
 - 三份语言包键集合由 TS 强制一致（`Record<MessageKey, string>`）
 - 小程序过审版是**生成**的（`npm run i18n:mp` + 对照表 CSV），不要手改
 - 代码标识（`kills` / `deaths` / `sniping`）不翻译，只翻「给人看的字」
+- **`nickname_history` 不许再出现「当前」标志位**（`isCurrent` 已删）：
+  当前昵称只在 `users.nickname`。历史表只追加，不裁决
 - **昵称只经 `NicknameService`**：读 `currentNames()` / `currentName()`，写 `record()`。
   不要把 `users.nickname` 当数据源（它是过渡期副本，且和 `nickname_history` 会不一致）
 - **页面标题也要写**：每个页面 `usePageTitle(() => t('title.xxx', ...))`，

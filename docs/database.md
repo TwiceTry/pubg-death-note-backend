@@ -10,31 +10,56 @@
 
 ---
 
-## 昵称：只有一份真理
+## 昵称：最新在 users，历史在 nickname_history
 
-同一个账号的「当前昵称」在库里有两处，**只有一处算数**：
+同一个账号的昵称只有**一个**权威位置：
 
-| 位置 | 角色 |
-|---|---|
-| `nickname_history`（`isCurrent = 1`） | **真理来源**。改名历史、首次/最近出现时间都在这 |
-| `users.nickname` | **过渡期的冗余副本**（新代码不要读），只为 `user_matches` 的外键锚点与老读者保留 |
+| 表 | 角色 | 内容 |
+|---|---|---|
+| `users.nickname` | **当前昵称（权威）** | 一个账号一行，永远是最新名字 |
+| `nickname_history` | **历史（追加式）** | `(pubgId, nickname)` 多行 + `firstSeenAt` / `lastSeenAt` |
+
+`nickname_history` 上**没有** `isCurrent` 之类的标志位 —— 那是 2026-12 之前的设计，
+和 `users.nickname` 形成两份可写副本，正是「新建的玩家显示 `Unknown`」「接口昵称
+和页面不一致」的根源。现在 history 只回答「这个名字什么时候出现过」，不裁决谁是当前。
 
 读写都走 `src/user/nickname.service.ts`：
 
 ```ts
-await nickname.record(pubgId, nickname);      // 写：upsert 历史行 → 重算 isCurrent → 双写 users
-const names = await nickname.currentNames(ids); // 读：isCurrent 优先，users 兜底
+await nickname.record(pubgId, nickname);        // 写：upsert 历史行（min/max 时间）→ 同步 users.nickname
+const names = await nickname.currentNames(ids); // 读：users 优先，history 最新一行兜底
 ```
 
-**为什么不能各写各的**（踩过）：老方法只更新 `users`、新方法只更新 `nickname_history`，
-于是管理端列表读一边、接口读另一边，出现「新建的玩家显示 `Unknown`」「接口里的昵称
-和页面不一致」。更隐蔽的是写入路径：录入时若信任本地缓存的 id，改名后会把记录静默
-挂到旧账号上。
+两个不容易注意到但必须保留的细节：
 
-**待迁移的读点**（还直接读 `users.nickname`，改动时顺手换掉）：
+1. **`lastSeenAt` 只后移、`firstSeenAt` 只前移**。解析比赛数据时会反复遇到同一个
+   `(pubgId, nickname)`（重放旧比赛、补历史场次），直接写 `now()` 会让时间轴回退。
+2. **`users.nickname` 写「历史里最新那行」，不写调用方的入参**。解析老比赛时入参
+   是旧名，直接写会把当前昵称改回去。
 
-- `src/match/kill-event.service.ts` 两处（接口响应里的 `nickname`）
-- `src/match/match-ingest.service.ts` 一处（传给分析插件的上下文，值来自当次遥测，影响小）
+### 谁在写
+
+| 写入路径 | 场景 |
+|---|---|
+| `NicknameService.record()` | 官方 API 查到的玩家（新建、增量、按 id 查） |
+| `RosterWriterService.save()` | **遥测里的全场玩家**（`LogMatchStart.characters`） |
+| 昵称巡检任务 | 官方接口确认改名后，直接写 `users.nickname` |
+
+名册插件是「`users` 覆盖所有见过的账号」这条口径的**主要来源**；跳过
+`Monster.*`（AI 怪物不是玩家）。存量由迁移 `20261202191000_backfill_users_from_history`
+从历史表补了一次（4 行 → 16.5 万行）。
+
+### 外键
+
+三张表以 `users.pubg_id` 为锚点，删玩家时的行为各不相同：
+
+| 表 | 列 | onDelete |
+|---|---|---|
+| `user_matches` | `user_id` | Cascade |
+| `death_note_generations` | `user_id` | Cascade（没登记过就不该有笔记） |
+| `tasks` | `user_id` | SetNull（任务记录保留，排查历史任务用） |
+
+`users` 因此**不能删** —— 它同时承担「当前昵称」和「三张表的外键锚点」两个职责。
 
 ## 0. 概览
 
@@ -52,7 +77,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 |---|---:|---:|---|
 | `sniper_suspect_state` | ~30 万 | 3 | 算法运行状态，每人一行（JSON）。**最大的表** |
 | `sniper_match_evidence` | ~19 万 | 4 | 逐场证据 |
-| `nickname_history` | ~17 万 | 3 | id × 昵称（`roster` 插件维护）。**当前昵称的真理来源**：`isCurrent = 1` 那行，按 `lastSeenAt` 重算 |
+| `nickname_history` | ~17 万 | 2 | id × 昵称的历史（`roster` 插件维护）。**只是历史** —— 当前昵称在 `users.nickname` |
 | `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
 | `KillEvent` | ~8 千 | 3 | **只存与目标相关**的击杀（2026-11 起过滤；过滤前是全量，约 43 万行） |
 | `Match` | ~4.5 千 | 1 | 对局元数据 |
@@ -145,7 +170,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | 这场处理过没有 | `sniper_ingested` | `(targetId, matchId)` 主键 |
 | 某嫌疑人的逐场证据 | `sniper_match_evidence` | `(suspectId, playedAt)` |
 | 某场的证据（单场详情） | `sniper_match_evidence` | `(targetId, matchId)` |
-| 名册当前昵称 | `nickname_history` | `(isCurrent, pubgId)` |
+| 当前昵称（名册页 / 按昵称找人） | `users` | `nickname`、`pubg_id` |
 | 巡检轮转（最久没查的） | `nickname_check_state` | `(lastCheckedAt)` |
 
 ---

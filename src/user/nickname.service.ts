@@ -1,35 +1,30 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { refreshCurrentNicknameOps } from './nickname-history.util';
+import { loadCurrentNicknames } from './nickname-history.util';
 
 /**
  * 昵称的唯一读写入口。
  *
- * ## 为什么要有这个服务
+ * ## 两张表的分工（2026-12 定稿）
  *
- * 同一个「当前昵称」现在有两份：
- *
- * | 表 | 谁写 | 特点 |
+ * | 表 | 角色 | 内容 |
  * |---|---|---|
- * | `users.nickname` | 调官方接口的地方（user.service） | 一行一个 id，最后一次 API 的结果 |
- * | `nickname_history` | 分析管线 / 名册 / 巡检 | 多行历史 + `isCurrent` 标记，按 `lastSeenAt` 重算 |
+ * | `users.nickname` | **当前昵称权威** | 一个账号一行，永远是最新名字 |
+ * | `nickname_history` | **历史** | `(pubgId, nickname)` 多行 + 首次/最近出现时间 |
  *
- * 两份就会不一致：老代码读 `users`、新代码读 `nickname_history`，
- * 于是「管理端显示 Unknown / 和接口不一致」这类问题反复出现。
+ * 原来历史表还有 `isCurrent` 标记，和 `users.nickname` 重复 —— 已经删掉：
+ * 当前昵称只存在 users 里，历史表只追加、不裁决。
  *
- * **口径统一为 `nickname_history`**（`isCurrent = 1` 那行）：
- * 它天然表达「最新昵称」，且改名历史都在里面。
- *
- * 注意 `users` 表**不能删**：`user_matches.user_id` 外键指向 `users.pubg_id`。
- * 所以 `users.nickname` 降级为**过渡期的冗余副本**（双写，只为还没迁移的老读者），
- * 新代码一律不要再直接读它 —— 用 `currentNames()`。
+ * `users` 表**不能删**：`user_matches.user_id`、`death_note_generations.user_id`、
+ * `tasks.user_id` 都指向它（前两个 Cascade、tasks 是 SetNull）。
  *
  * ## 写入规则
  *
  * `record()` 做三件事，顺序不能反：
  * 1. upsert 历史行（唯一键 `pubgId + nickname`），把 `lastSeenAt` 推到这次见到的时间
- * 2. 按 `lastSeenAt` 重算 `isCurrent`（`refreshCurrentNicknameOps`，幂等）
- * 3. 双写 `users.nickname`（外键锚点 + 老读者）
+ *    （`firstSeenAt` 只前移、`lastSeenAt` 只后移 —— 重放老比赛不会把时间轴拉回去）
+ * 2. 取该 id 历史里 `lastSeenAt` 最大的那行作为「当前昵称」
+ * 3. 写进 `users.nickname`（**不用入参**：解析老比赛时入参可能是旧名）
  */
 @Injectable()
 export class NicknameService {
@@ -77,13 +72,7 @@ export class NicknameService {
     await db.nicknameHistory.upsert({
       where: { pubgId_nickname: { pubgId: id, nickname: name } },
       update: {},
-      create: {
-        pubgId: id,
-        nickname: name,
-        isCurrent: false, // 这个标记马上会被移除，见 docs/database.md
-        firstSeenAt: at,
-        lastSeenAt: at,
-      },
+      create: { pubgId: id, nickname: name, firstSeenAt: at, lastSeenAt: at },
     });
 
     // 2) 只前移 firstSeenAt、只后移 lastSeenAt —— 带条件更新，天然幂等
@@ -109,42 +98,17 @@ export class NicknameService {
         update: { nickname: newest.nickname },
         create: { pubgId: id, nickname: newest.nickname },
       });
-      // 过渡期：isCurrent 还没从 schema 里删掉，先保持一致
-      const ops = await refreshCurrentNicknameOps(db, id);
-      await db.$transaction(ops);
     }
   }
 
   /**
    * 批量取「当前昵称」。
    *
-   * 优先级：`nickname_history.isCurrent` → `users.nickname`（迁移期兜底）。
-   * 都没有就**不放进 Map**，由调用方决定兜底显示（通常是 accountId 短码）。
+   * 权威是 `users.nickname`；users 里没有的 id 回退到历史表最新一行
+   * （见 `loadCurrentNicknames`）。返回的 Map 里没有 = 真没见过。
    */
   async currentNames(pubgIds: string[]): Promise<Map<string, string>> {
-    const ids = [...new Set((pubgIds || []).filter(Boolean))];
-    const out = new Map<string, string>();
-    if (ids.length === 0) return out;
-
-    const db = this.prisma.client;
-
-    const rows = await db.nicknameHistory.findMany({
-      where: { pubgId: { in: ids }, isCurrent: true },
-      select: { pubgId: true, nickname: true },
-    });
-    for (const r of rows) out.set(r.pubgId, r.nickname);
-
-    // 迁移期兜底：历史表里还没有这个人的记录（比如刚建、还没分析过）
-    const missing = ids.filter((id) => !out.has(id));
-    if (missing.length > 0) {
-      const users = await db.user.findMany({
-        where: { pubgId: { in: missing } },
-        select: { pubgId: true, nickname: true },
-      });
-      for (const u of users) if (u.nickname) out.set(u.pubgId, u.nickname);
-    }
-
-    return out;
+    return loadCurrentNicknames(this.prisma.client, pubgIds);
   }
 
   /** 单个账号的当前昵称；查不到返回 null（调用方自己兜底） */

@@ -160,7 +160,7 @@ targetIds = user_matches WHERE match_id = ?     // 本场我们追踪的玩家
 
 ### 3.1.2 昵称：只存 id，不存副本
 
-**唯一权威源是 `nickname_history` 里 `isCurrent=1` 那行。** 业务表不要存名字副本。
+**唯一权威源是 `users.nickname`（当前）与 `nickname_history`（历史）。** 业务表不要存名字副本。
 
 存副本的代价是**永远要同步**，而同步总会漏：
 

@@ -193,9 +193,8 @@ export class TaskController {
     // 它们也在遥测里被记进 nickname_history，但不是玩家。
     // 排除 AI 怪物（Monster.Zombie-1 / Monster.Bear-1 之类），
     // 它们也在遥测里被记进 nickname_history，但不是玩家。
-    const conditions: any[] = [
-      { isCurrent: true, pubgId: { not: { startsWith: 'Monster.' } } },
-    ];
+    // 当前昵称在 users（一行一个账号）；AI 怪物不进 users，过滤保留作双保险
+    const conditions: any[] = [{ pubgId: { not: { startsWith: 'Monster.' } } }];
     if (kw) {
       conditions.push({
         OR: [{ pubgId: { contains: kw } }, { nickname: { contains: kw } }],
@@ -221,16 +220,16 @@ export class TaskController {
       return this.successResponse(cached.value);
 
     const t0 = Date.now();
-    // isCurrent 让主查询直接走索引，不再对 13 万行做 GROUP BY（原来 1.1 秒）
+    // 主查询直接走 users（一行一个账号），不再对 16 万行历史表做 GROUP BY
     const [rows, total] = await Promise.all([
-      prisma.client.nicknameHistory.findMany({
+      prisma.client.user.findMany({
         where,
-        select: { pubgId: true, nickname: true, lastSeenAt: true },
-        orderBy: { lastSeenAt: 'desc' },
+        select: { pubgId: true, nickname: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
         skip: offset,
         take: l,
       }),
-      prisma.client.nicknameHistory.count({ where }),
+      prisma.client.user.count({ where }),
     ]);
     const totalRow = [{ n: total }];
 
@@ -261,7 +260,8 @@ export class TaskController {
         pubgId: r.pubgId,
         nickname: r.nickname,
         namesCount: countMap.get(r.pubgId) ?? 1,
-        lastSeenAt: toIsoString(r.lastSeenAt),
+        // 语义是「这个昵称最后一次被确认的时间」= users.updatedAt
+        lastSeenAt: toIsoString(r.updatedAt),
         lastCheckedAt: c?.lastCheckedAt ?? null,
         changeCount: c?.changeCount ?? 0,
       };
