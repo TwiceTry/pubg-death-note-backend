@@ -12,6 +12,7 @@ import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
 import { MatchIngestService } from './match-ingest.service';
 import { PipelineService } from './pipeline.service';
+import { StagePrefService } from '../analysis/stage-pref.service';
 import { getCurrentTaskContext } from '../task/task.decorator';
 import * as fs from 'fs';
 
@@ -61,6 +62,14 @@ export class MatchTaskService {
      * StagePrefService，不反向依赖本服务，注入方向是单向的。
      */
     private readonly pipeline: PipelineService,
+    /**
+     * 「默认管线要跑哪些插件」—— 签名时不能只写死 kills+sniping。
+     *
+     * 第一版写死了，结果名册插件（`roster`，昵称写入）被漏掉：
+     * 3874 场解析完，`users` 里还只有 1 行，名册页全空的。
+     * 现在跟「每日增量」用同一个来源（`defaultPipelineStages`）。
+     */
+    private readonly stagePref: StagePrefService,
   ) {}
 
   /**
@@ -239,13 +248,16 @@ export class MatchTaskService {
      */
     if (newMatches > 0 || updatedMatches > 0) {
       try {
+        // stage 来源必须和「增量更新」一致：`defaultPipelineStages` = 全局启用
+        // 且 `autoRun` 的那些（kills / sniping / roster …）。
+        const stages = await this.stagePref.defaultPipelineStages();
         const ret = (await this.pipeline.run({
           scope: 'all',
-          stages: ['kills', 'sniping'],
+          stages,
           rebuild: 'none',
         })) as unknown as { taskId?: string };
         this.logger.log(
-          `[同步] 已自动接力解析任务 ${ret?.taskId ?? '(未返回 taskId)'}（kills + sniping）`,
+          `[同步] 已自动接力解析任务 ${ret?.taskId ?? '(未返回 taskId)'}（${stages.join(' + ')}）`,
         );
       } catch (error) {
         // 解析失败不该让「入库成功」这件事看起来也失败 —— 数据已经在库里，
