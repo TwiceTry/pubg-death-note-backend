@@ -1,7 +1,7 @@
 /**
  * 每 30 秒强制一次 full GC，记录「存活堆」与解析进度，算真实斜率。
  *
- * 用法：node tools/heap-live.js [秒数] [端口]
+ * 用法：node tools/heap-live.js [秒数] [端口] [taskId]
  */
 const WebSocket = require('ws');
 const http = require('http');
@@ -24,8 +24,14 @@ function getTargets() {
   });
 }
 
+/** 进度：优先用任务自己的 task_items（不依赖 sniping 是否真的产出证据） */
+const TASK_ID = process.argv[4];
 const analyzed = () =>
-  db.prepare('select count(*) c from sniper_ingested').get().c;
+  TASK_ID
+    ? db
+        .prepare("select count(*) c from task_items where task_id=? and status in ('done','failed')")
+        .get(TASK_ID).c
+    : db.prepare('select count(*) c from sniper_ingested').get().c;
 
 (async () => {
   const [target] = await getTargets();

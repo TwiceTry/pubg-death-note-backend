@@ -108,66 +108,129 @@ export class RosterWriterService {
     };
     for (const e of existing) bump(e.pubgId, e.nickname, e.lastSeenAt.getTime());
 
-    const ops: any[] = [];
-    let created = 0;
-    let updated = 0;
+    /**
+     * 写入策略：**批量，而不是逐人一条**。
+     *
+     * ## 为什么改
+     *
+     * 原来每人一条 `create/update`（一场 30–70 条）+ 每人一条 `user.upsert`，
+     * 一场比赛 ~140 条 Prisma 语句。每条要过一遍查询编译器、驻留 8–9KB 产物，
+     * 实测存活堆 +1003KB/场（`docs/architecture.md §8.5`）。
+     *
+     * ## 单调性交给 SQL 的 where 条件
+     *
+     * 逐行比较 min/max 可以完全写进谓词：
+     *
+     * ```sql
+     * UPDATE ... SET first_seen_at = ? WHERE (每对 id+name) AND first_seen_at > ?   -- 只前移
+     * UPDATE ... SET last_seen_at  = ? WHERE (每对 id+name) AND last_seen_at  < ?   -- 只后移
+     * ```
+     *
+     * 语义与逐行 `Math.min/Math.max` 完全一致，且重复执行/乱序执行仍然幂等。
+     *
+     * ## 语句数
+     *
+     * `createMany` + 2 条 `updateMany` + `users` 的 `createMany` + 按名字分组的
+     * `updateMany`（通常 0~2 条）≈ **4~5 条/场**。
+     */
+    const toCreate: Array<{
+      pubgId: string;
+      nickname: string;
+      firstSeenAt: Date;
+      lastSeenAt: Date;
+    }> = [];
+    /** 需要在库里推进时间戳的 (id, name) 对；实际改不改由 where 条件裁决 */
+    const toBump: Array<{ pubgId: string; nickname: string }> = [];
+    const handled = new Set<string>();
 
     for (const p of players) {
-      const prev = byKey.get(keyOf(p.pubgId, p.nickname));
+      const k = keyOf(p.pubgId, p.nickname);
+      if (handled.has(k)) continue; // 同一场重复出现（罕见）时保持幂等
+      handled.add(k);
 
+      const prev = byKey.get(k);
       if (!prev) {
-        ops.push(
-          db.nicknameHistory.create({
-            data: {
-              pubgId: p.pubgId,
-              nickname: p.nickname,
-              firstSeenAt: seen,
-              lastSeenAt: seen,
-            },
-          }),
-        );
-        created += 1;
+        toCreate.push({
+          pubgId: p.pubgId,
+          nickname: p.nickname,
+          firstSeenAt: seen,
+          lastSeenAt: seen,
+        });
         bump(p.pubgId, p.nickname, seen.getTime());
         continue;
       }
 
-      // 单调：重放老比赛不能把时间戳改回去
-      const first =
-        prev.firstSeenAt.getTime() < seen.getTime() ? prev.firstSeenAt : seen;
-      const last =
-        prev.lastSeenAt.getTime() > seen.getTime() ? prev.lastSeenAt : seen;
-
+      // JS 侧只判断「要不要把它放进待更新名单」，真正的单调裁决在 where 里
       if (
-        first.getTime() !== prev.firstSeenAt.getTime() ||
-        last.getTime() !== prev.lastSeenAt.getTime()
+        prev.firstSeenAt.getTime() > seen.getTime() ||
+        prev.lastSeenAt.getTime() < seen.getTime()
       ) {
-        ops.push(
-          db.nicknameHistory.update({
-            where: { id: prev.id },
-            data: { firstSeenAt: first, lastSeenAt: last },
-          }),
-        );
-        updated += 1;
+        toBump.push({ pubgId: p.pubgId, nickname: p.nickname });
       }
-      bump(p.pubgId, p.nickname, last.getTime());
+      bump(
+        p.pubgId,
+        p.nickname,
+        Math.max(prev.lastSeenAt.getTime(), seen.getTime()),
+      );
     }
 
-    // `users.nickname` 只在「最新昵称变了」或「还没有这行」时写
-    let usersTouched = 0;
-    for (const [pubgId, cur] of newest) {
-      if (isBot(pubgId)) continue;
-      if (userNick.get(pubgId) === cur.name) continue;
+    const ops: any[] = [];
+    let created = toCreate.length;
+    let updated = toBump.length;
+
+    if (toCreate.length) {
+      ops.push(db.nicknameHistory.createMany({ data: toCreate }));
+    }
+    if (toBump.length) {
+      // 两条 updateMany 分别负责「first 只前移」「last 只后移」。
+      // 不用 `$transaction([...])` 逐条：这里每条本身就是一条语句。
       ops.push(
-        db.user.upsert({
-          where: { pubgId },
-          update: { nickname: cur.name },
-          create: { pubgId, nickname: cur.name },
+        db.nicknameHistory.updateMany({
+          where: { OR: toBump, firstSeenAt: { gt: seen } },
+          data: { firstSeenAt: seen },
         }),
       );
-      usersTouched += 1;
+      ops.push(
+        db.nicknameHistory.updateMany({
+          where: { OR: toBump, lastSeenAt: { lt: seen } },
+          data: { lastSeenAt: seen },
+        }),
+      );
     }
 
-    // 数组式事务：一次性提交，比逐条 await 快一个数量级
+    // `users.nickname`：缺行的批量插入；已存在但昵称变了的按「新名字」分组，
+    // 一组一条 updateMany（同名的账号极少，通常 0~2 条语句）。
+    const userCreates: Array<{ pubgId: string; nickname: string }> = [];
+    const byNewName = new Map<string, string[]>();
+    for (const [pubgId, cur] of newest) {
+      if (isBot(pubgId)) continue;
+      const prev = userNick.get(pubgId);
+      if (prev === cur.name) continue;
+      if (prev === undefined) {
+        userCreates.push({ pubgId, nickname: cur.name });
+      } else {
+        const bucket = byNewName.get(cur.name) ?? [];
+        bucket.push(pubgId);
+        byNewName.set(cur.name, bucket);
+      }
+    }
+
+    if (userCreates.length) {
+      ops.push(db.user.createMany({ data: userCreates }));
+    }
+    for (const [name, idsWithName] of byNewName) {
+      ops.push(
+        db.user.updateMany({
+          where: { pubgId: { in: idsWithName } },
+          data: { nickname: name },
+        }),
+      );
+    }
+
+    const usersTouched = userCreates.length +
+      [...byNewName.values()].reduce((n, arr) => n + arr.length, 0);
+
+    // 几条语句一起提交（顺序无关：history 先写，users 的取值已在内存里算好）
     await db.$transaction(ops);
 
     return {

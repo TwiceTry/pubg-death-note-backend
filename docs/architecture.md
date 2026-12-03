@@ -1424,6 +1424,32 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 `INSERT … ON CONFLICT DO UPDATE`」或 `createMany` + `updateMany`，每场编译次数
 144 → 2~3，斜率降一个数量级以上（顺带减少 140 次数据库往返）。
 
+**修法已落地（2026-12-03，ORM，未引入 raw SQL）**
+
+`roster` 从「每人一条语句」改成批量（`src/analysis/plugins/roster/roster-writer.service.ts`）：
+
+| 写入 | 原来 | 现在 |
+|---|---|---|
+| 历史新行 | 逐条 `create` | `createMany`（1 条） |
+| 时间戳推进 | 逐条 `update` | 2 条 `updateMany`：`where { OR: pairs, firstSeenAt: { gt: seen } }` / `lastSeenAt: { lt: seen }` |
+| `users.nickname` | 逐条 `upsert` | `createMany`（缺行）+ 按新名字分组的 `updateMany`（通常 0~2 条） |
+
+单调性由 `where` 里的 `gt` / `lt` 裁决 —— 与逐行 `Math.min/Math.max` 等价，
+重复/乱序执行仍幂等。**每场 Prisma 语句 140 → ~5**。
+
+实测（200 场，只跑 roster）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 存活堆斜率 | **1003 KB/场** | **1 KB/场** |
+
+数据一致性（跑完立即抽查）：`first_seen_at > last_seen_at` 违规 **0** 行；
+随机 200 个账号 `users.nickname` 与「该 id 历史里 lastSeenAt 最大的名字」不一致 **0**；
+`Monster.*` 进 `users` **0** 行；重放旧比赛不回退（脚本 ①~④ 全对）。
+
+**剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
+都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
+
 #### 暂缓项（配置级改动，随时可做）
 
 | 项 | 做法 | 预期 | 何时做 |
