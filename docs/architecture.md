@@ -1395,6 +1395,35 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 所以：**worker 只抬基线（约 0.1–0.15GB），不随场次增长**；真正要查的是主堆里
 那 1MB/场 的残留（需要 heap snapshot 对比，按 retained size 排序）。
 
+#### 根因（2026-12-03 堆快照实证）
+
+用 `--inspect` + CDP 采样/快照跑了一遍（`tools/heap-live.js` / `heap-snapshot.js` / `heap-top.js`）：
+
+- **斜率**：每 30 秒强制 full GC 后读存活堆 → 1003 KB/场（480MB → 923MB / 453 场），
+  任务结束后**不回落**（停在 921MB），确认是残留而非 GC 节奏。
+- **构成**（300 场前后两份快照 diff，堆 +364MB）：
+
+| 增长 | 数量 | 是什么 |
+|---|---|---|
+| +131MB | +246 万 `Object` | 查询编译的中间对象 |
+| +11.5MB | +183 个字符串 | `{"batch":[{"modelName":"NicknameHistory",…}]}` 批处理载荷 |
+| +8.9 / 7.4 / 5.3 / 5.1MB | +29万 / 24万 / 23万 / 22万 | 字符串 `stringChunk` / `parameter` / `field` / `param` |
+| +3.5MB | +22,626 | ``INSERT INTO `main`.`nickname_history` …`` |
+| +2.0MB | +20,610 | ``INSERT INTO `main`.`users` … ON CONFLICT DO UPDATE`` |
+
+**结论：泄漏在 Prisma 的查询编译/语句缓存，不在业务缓存**（`cache.entries`、
+插件缓存实测都是 0）。每执行一条 Prisma 语句，约留下 8–9KB 的 SQL 文本 + 参数
+描述符 + 中间对象，且不淘汰。
+
+**放大器是 `roster` 插件**：它用 `db.$transaction([...])` 一次传 30–70 条语句
+（每个玩家一条 `nicknameHistory.create/update`，昵称变了的再加一条 `user.upsert`），
+即每场 ~144 次编译；而每次 batch 的人数不同 → 内部缓存的 key 几乎每次都新 →
+无上限增长。
+
+**修法方向**（未实施）：把名册写入从「每人一条语句」改成「一条多值
+`INSERT … ON CONFLICT DO UPDATE`」或 `createMany` + `updateMany`，每场编译次数
+144 → 2~3，斜率降一个数量级以上（顺带减少 140 次数据库往返）。
+
 #### 暂缓项（配置级改动，随时可做）
 
 | 项 | 做法 | 预期 | 何时做 |
