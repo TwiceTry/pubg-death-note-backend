@@ -1377,3 +1377,31 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 因为没开 `strict`，所以 `catch (e) { e.message }` 一直在靠隐式 `any` 工作。
 如果哪天开 `strict`，会一次性爆出 18 处 —— TS 7 只是提前把这件事暴露了。
 
+### 8.5 解析任务的内存构成（2026-12 实测，结论：暂不改）
+
+空库跑一次「同步 + 全量解析」（3874 场，2 核 / 5.9GB 机器）时的实测：
+
+| 组成 | 量级 | 是否随场次增长 |
+|---|---|---|
+| V8 主堆 committed（`heapTotal`） | 1.6 → 1.9GB | ✅ 与场次同向 |
+| 遥测解析 worker（池大小 1） | 100–150MB | ❌ 复用，不增长 |
+| glibc 线程 arena | ~380MB（7 个 55–64MB 段） | ❌ 贴着 64MB/arena 上限 |
+| native / malloc 碎片 + 未归还页 | ~0.5GB | ❌ 基本恒定 |
+
+**关键实测**：每 20 场调一次 `global.gc()`（`--expose-gc` 已带），GC 后的
+**存活堆**从 20 场的 58MB 涨到 940 场的 976MB —— 约 **+1MB/场，线性**。
+按此斜率约 3000 场会触及 `--max-old-space-size=3072`。
+
+所以：**worker 只抬基线（约 0.1–0.15GB），不随场次增长**；真正要查的是主堆里
+那 1MB/场 的残留（需要 heap snapshot 对比，按 retained size 排序）。
+
+#### 暂缓项（配置级改动，随时可做）
+
+| 项 | 做法 | 预期 | 何时做 |
+|---|---|---|---|
+| worker 堆封顶 | `new Worker(p, { resourceLimits: { maxOldGenerationSizeMb: 256 } })` | 单 worker 不会涨到 300–600MB | 内存吃紧 / 开多 worker 前 |
+| 线程 arena | 启动加 `MALLOC_ARENA_MAX=2` | RSS 降 0.2–0.3GB | 部署在内存限额的容器里 |
+
+监控手段：`tools/mem-monitor.js` 每 5s 采样 `RSS / heapUsed·heapTotal / external / 库内进度`，
+写 `mem.log`（`*.log` 已忽略）；配合 `GET /pubg/api/memory`（返回堆、缓存、
+插件缓存）一起看。
