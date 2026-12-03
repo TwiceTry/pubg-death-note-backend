@@ -1452,10 +1452,10 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 
 #### 暂缓项（配置级改动，随时可做）
 
-| 项 | 做法 | 预期 | 何时做 |
-|---|---|---|---|
-| worker 堆封顶 | `new Worker(p, { resourceLimits: { maxOldGenerationSizeMb: 256 } })` | 单 worker 不会涨到 300–600MB | 内存吃紧 / 开多 worker 前 |
-| 线程 arena | 启动加 `MALLOC_ARENA_MAX=2` | RSS 降 0.2–0.3GB | 部署在内存限额的容器里 |
+| 项 | 做法 | 结果（2026-12-03 已落地） |
+|---|---|---|
+| worker 堆封顶 | `resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }`，可用 `TELEMETRY_WORKER_MAX_OLD_MB` 覆盖 | 150 场真实解析：worker 异常退出 **0** 次、降级主线程 **0** 次 → 256MB 够用；`stats.crashes` 计数 + 超限 warn，便于随时发现给小了 |
+| 线程 arena | 启动命令带 `MALLOC_ARENA_MAX=2`（`npm run start:prod` / `start:mem`） | 同类负载下 ≥50MB 的匿名段 **7 个（~380MB）→ 0 个** |
 
 监控手段：`tools/mem-monitor.js` 每 5s 采样 `RSS / heapUsed·heapTotal / external / 库内进度`，
 写 `mem.log`（`*.log` 已忽略）；配合 `GET /pubg/api/memory`（返回堆、缓存、

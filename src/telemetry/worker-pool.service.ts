@@ -47,6 +47,8 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   private readonly workers = new Set<Worker>();
   /** 空闲可用的 */
   private idle: Worker[] = [];
+  /** worker 异常退出计数（堆超限 / 崩溃） */
+  private crashes = 0;
   /** 池满时排队等 worker 的请求 */
   private waiting: Array<{
     filePath: string;
@@ -102,7 +104,8 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     this.timeoutMs = Number(process.env.TELEMETRY_WORKER_TIMEOUT_MS ?? 120_000);
 
     this.logger.log(
-      `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms`,
+      `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms，` +
+        `堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB`,
     );
   }
 
@@ -113,6 +116,9 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     idle: number;
     waiting: number;
     inflight: number;
+    /** worker 异常退出次数（多为堆超限）—— 非 0 说明 `maxOldGenerationSizeMb` 给小了 */
+    crashes: number;
+    maxOldMb: number;
   } {
     return {
       size: this.size,
@@ -120,6 +126,8 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
       idle: this.idle.length,
       waiting: this.waiting.length,
       inflight: this.pending.size,
+      crashes: this.crashes,
+      maxOldMb: Number(process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256),
     };
   }
 
@@ -187,7 +195,27 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
           `这里的文件名是字符串，tsc 不会帮你查。`,
       );
     }
-    const worker = new Worker(workerPath);
+    /**
+     * worker 的堆上限。
+     *
+     * 不加限制时 worker 的 V8 堆只增不减（它和主 isolate 各算各的），
+     * 处理 30MB 数组时实测 100~150MB 起步，异常情况下能涨到几百 MB，
+     * 而这部分**不体现在主线程的 `heapTotal` 里**，排查时很容易漏掉。
+     *
+     * 256MB 是「够用 + 一旦失控立刻暴露」的折中：超限时 worker 以
+     * ERR_WORKER_OUT_OF_MEMORY 退出，`TelemetryReaderService` 有降级主线程的兜底，
+     * 不会让整场解析失败（但会慢，所以 `stats.crashes` 要盯）。
+     */
+    const maxOldMb = Number(process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256);
+    const worker = new Worker(workerPath, {
+      resourceLimits: {
+        maxOldGenerationSizeMb: maxOldMb,
+        // 新生代给小一点：worker 里几乎全是「解析完立刻返回」的短命对象
+        maxYoungGenerationSizeMb: Number(
+          process.env.TELEMETRY_WORKER_MAX_YOUNG_MB ?? 32,
+        ),
+      },
+    });
 
     this.workers.add(worker);
 
@@ -221,6 +249,15 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
     });
 
     worker.on('exit', (code) => {
+      // 异常退出（含 ERR_WORKER_OUT_OF_MEMORY）计数，供监控判断上限是否过紧
+      if (!this.destroying) {
+        this.crashes += 1;
+        this.logger.warn(
+          `[worker 池] 解析 worker 异常退出（第 ${this.crashes} 次），堆上限 ` +
+            `${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB —— ` +
+            `若非 0 且持续增长，说明上限给小了，用 TELEMETRY_WORKER_MAX_OLD_MB 调大`,
+        );
+      }
       // 正常退出（terminate）时 already removed
       if (!this.workers.has(worker)) return;
       this.failWorker(worker, new Error(`worker 退出（code=${code}）`));
