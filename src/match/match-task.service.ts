@@ -496,7 +496,13 @@ export class MatchTaskService {
     newUserMatches: number;
     pendingKillEvents: number;
   }> {
-    const matchData = await this.ingest.getMatchOriginalData(matchId);
+    // ⚡ 只读元数据（150KB），**不读遥测**（30MB）。
+    //
+    // 入库只需要 attributes + included；遥测是分析阶段的事。
+    // 原来这里调 `getMatchOriginalData()`，等于每场都解压 30MB 遥测 ——
+    // 4676 场 ≈ 9GB，占「同步」总耗时的 95%，只为算一个没人用的
+    // `pendingKillEvents`。
+    const matchData = await this.ingest.getMatchMeta(matchId);
     const existingMatch = await this.query.existsInDatabase(matchId);
 
     await this.ingest.saveMatch(matchId, matchData);
@@ -526,12 +532,9 @@ export class MatchTaskService {
     //
     // 代价：同步完成后，客户端「我杀谁」和狙击页面还是空数据 ——
     // 需要再点一次解析。这个取舍是有意的：**先让数据进库，再决定解析什么**。
-    const pendingKillEvents = (matchData.telemetryEvents ?? []).filter(
-      (event) => event._T === 'LogPlayerKillV2' || event._T === 'LogPlayerKill',
-    ).length;
-
-    // 遥测可能有几十 MB，入完库立刻释放，别让它挂到下一场
-    if (matchData.telemetryEvents) matchData.telemetryEvents.length = 0;
+    // 不再统计「待解析击杀数」—— 那需要解析遥测，而它只是返回体里的一个
+    // 数字（界面没在用）。真正的「待解析场次」由 `awaitingParse` 表达。
+    const pendingKillEvents = 0;
 
     return {
       newMatches: existingMatch ? 0 : 1,

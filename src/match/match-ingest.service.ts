@@ -96,6 +96,24 @@ export class MatchIngestService {
   }
 
   /**
+   * 取「比赛元数据」—— 只要 `attributes` + `included`，**不读遥测**。
+   *
+   * 入库（`saveMatch` + `extractParticipants`）只需要这两个字段。
+   * 本地没有这个文件时才退回 API（那条路本来就整场下载，无法更省）。
+   */
+  async getMatchMeta(matchId: string): Promise<MatchDataResult> {
+    const paths = this.paths.getMatchPaths(matchId);
+    const meta = await this.paths.readLocalMatchMeta(matchId, paths);
+    if (meta) {
+      this.apiFetchCache.delete(matchId);
+      return meta;
+    }
+    this.apiFetchCache.add(matchId);
+    if (this.apiFetchCache.size > 2000) this.apiFetchCache.clear();
+    return this.fetchMatchDataFromApi(matchId);
+  }
+
+  /**
    * 强制从 API 获取比赛原始数据（跳过本地缓存）
    *
    * 功能说明：

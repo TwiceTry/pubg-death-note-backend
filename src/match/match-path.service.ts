@@ -190,7 +190,48 @@ export class MatchPathService {
   }
 
   /**
-   * 读取本地缓存的比赛数据
+   * 只读「比赛元数据」（`match-data/*.json`，约 150KB），**不碰遥测**。
+   *
+   * ## 为什么需要它
+   *
+   * `readLocalMatchData()` 会连遥测一起解压 + parse —— 每场 gz 约 1.8MB、
+   * 解开后 30MB。但「同步入库」只需要 `attributes` + `included`
+   * （参与者名单、地图、时间），根本用不到遥测。
+   *
+   * 实测账：4676 场 × 30MB ≈ 9GB 的解压 + JSON.parse，换来一个
+   * 只用来显示的「待解析击杀数」。同步 25 分钟里有 95% 花在这儿。
+   *
+   * @returns 遥测字段为空数组（调用方若要遥测，得用 `readLocalMatchData`）
+   */
+  async readLocalMatchMeta(
+    matchId: string,
+    paths: MatchPaths,
+  ): Promise<MatchDataResult | null> {
+    try {
+      const matchFile = this.findMatchFile(
+        this.matchBaseDir,
+        paths.dataFileName,
+      );
+      if (!matchFile) return null;
+
+      const raw = JSON.parse(await readFile(matchFile, 'utf-8'));
+      return {
+        attributes: raw.data.attributes,
+        included: raw.included,
+        telemetryEvents: [],
+        dataPath: matchFile,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Failed to read local match meta for ${matchId}:`,
+        error,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * 读取本地缓存的比赛数据（**含遥测**）
    *
    * @param matchId - 比赛 ID
    * @param paths - 文件路径对象
