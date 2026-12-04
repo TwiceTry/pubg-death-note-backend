@@ -57,9 +57,32 @@
           size="sm"
           @update:model-value="changeLevel"
         />
-        <picker :range="sortLabels" @change="onSortPick">
-          <view class="sort-select">{{ sortLabel }} ▾</view>
-        </picker>
+        <!-- 自定义下拉：原生的 picker 在 H5 宽屏会拉出一张系统菜单，
+             既没有「这里能排序」的暗示，也不跟主题走 -->
+        <view class="sort" :class="{ 'is-open': sortOpen }">
+          <view
+            class="sort__btn"
+            hover-class="sort__btn--hover"
+            @click.stop="sortOpen ? (sortOpen = false) : openSort()"
+          >
+            <text class="sort__cap">{{ t('ranking.sort.label') }}</text>
+            <text class="sort__val">{{ sortLabel }}</text>
+            <text class="sort__chev">▾</text>
+          </view>
+          <view v-if="sortOpen" class="sort__mask" @click="sortOpen = false" />
+          <view v-if="sortOpen" class="sort__menu" :style="menuStyle">
+            <view
+              v-for="o in sortOptions"
+              :key="o.key"
+              class="sort__item"
+              :class="{ 'is-on': o.key === sort }"
+              @click="pickSort(o.key)"
+            >
+              <text class="sort__item-label">{{ o.label }}</text>
+              <text v-if="o.key === sort" class="sort__tick">✓</text>
+            </view>
+          </view>
+        </view>
       </view>
 
       <view class="tier-hint">{{ tierHint }}</view>
@@ -214,6 +237,8 @@ const loading = ref(false);
 const firstLoading = ref(true);
 const level = ref('alarm');
 const sort = ref('llr');
+/** 排序下拉是否展开（自定义面板，不用原生 picker） */
+const sortOpen = ref(false);
 const showMore = ref(false);
 
 const range = computed(() => {
@@ -253,20 +278,66 @@ const tierHint = computed(() => {
   return levelHint(level.value);
 });
 
+/**
+ * 排序项。
+ *
+ * 分两组是因为口径不同：
+ * - **有日期范围**时，能按「这段内的」各项计数排（range*），后端用范围内证据重算
+ * - **全部历史**时，只有累计值可排
+ *
+ * 键名必须和后端 `sniping-query` 的 `sortMap` / 范围分支对齐，否则静默退回可疑度。
+ */
 const sortOptions = computed(() =>
   range.value.from
     ? [
         { key: 'rangeLlr', label: t('ranking.sort.range') },
         { key: 'llr', label: t('ranking.sort.cumulative') },
+        { key: 'rangeMatches', label: t('ranking.sort.rangeMatches') },
+        { key: 'rangeTop1', label: t('ranking.sort.rangeTop1') },
+        { key: 'rangeDrop', label: t('ranking.sort.rangeDrop') },
         { key: 'recent', label: t('ranking.sort.recent') },
       ]
     : [
         { key: 'llr', label: t('ranking.sort.cumulative') },
+        { key: 'kills', label: t('ranking.sort.kills') },
+        { key: 'matches', label: t('ranking.sort.matches') },
+        { key: 'top1', label: t('ranking.sort.top1') },
+        { key: 'drop', label: t('ranking.sort.drop') },
         { key: 'recent', label: t('ranking.sort.recent') },
       ],
 );
 
-const sortLabels = computed(() => sortOptions.value.map((o) => o.label));
+/**
+ * 面板对齐。
+ *
+ * 默认左对齐（`left: 0`）：窄屏时按钮在最左，往右展开最安全。
+ * H5 宽屏按钮跑到右侧时，右对齐才不会溢出 —— 打开瞬间量一次位置再决定，
+ * 用 clamp 保证面板始终留在视口内（12px 边距）。
+ */
+const menuStyle = ref<Record<string, string>>({});
+
+function openSort() {
+  // #ifdef H5
+  const el = document.querySelector('.sort') as HTMLElement | null;
+  if (el) {
+    const r = el.getBoundingClientRect();
+    const width = 210;
+    const left = Math.min(
+      Math.max(12, r.left + r.width - width),
+      window.innerWidth - width - 12,
+    );
+    menuStyle.value = { left: `${Math.round(left - r.left)}px`, right: 'auto' };
+  }
+  // #endif
+  sortOpen.value = true;
+}
+
+/** 选中排序项：关面板 + 落值 */
+function pickSort(key: string) {
+  sort.value = key;
+  sortOpen.value = false;
+  void loadBoard();
+}
 const sortLabel = computed(
   () => sortOptions.value.find((o) => o.key === sort.value)?.label || t('ranking.sort.cumulative'),
 );
@@ -350,14 +421,6 @@ async function loadBoard() {
 async function changeLevel(v: string) {
   level.value = v;
   await loadBoard();
-}
-
-function onSortPick(e: any) {
-  const idx = Number(e.detail.value || 0);
-  const opt = sortOptions.value[idx];
-  if (!opt) return;
-  sort.value = opt.key;
-  void loadBoard();
 }
 
 function onPickDate(dateStr: string) {
@@ -454,19 +517,107 @@ onShow(() => {
   margin-top: 16px;
 }
 
-.sort-select {
-  background: $c-bg-1;
-  color: #cfcfcf;
+/* ---------- 排序下拉 ---------- */
+.sort {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.sort__btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid $c-line-2;
-  border-radius: 7px;
-  padding: 6px 10px;
+  border-radius: 6px;
+  background: $c-bg-1;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sort__btn--hover,
+.is-open .sort__btn {
+  border-color: $c-brand-border;
+  background: $c-brand-bg;
+}
+
+/* 「排序」两个字：让用户一眼看出这里能点、点的是什么 */
+.sort__cap {
+  font-size: $fs-label-xs;
+  color: $c-text-2;
+  letter-spacing: 0.04em;
+}
+
+.sort__val {
   font-size: $fs-caption;
+  color: $c-text-1;
+  max-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sort__chev {
+  font-size: 10px;
+  color: $c-text-3;
+  transition: transform 0.15s ease;
+}
+
+.is-open .sort__chev {
+  transform: rotate(180deg);
+  color: $c-brand;
+}
+
+/* 点空白处关闭：铺满屏幕的透明层，层级压在面板下面 */
+.sort__mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 98;
+}
+
+/* 面板：固定宽度 + 右对齐。原生 picker 在宽屏会横贯整页，这里不会 */
+.sort__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 99;
+  width: 210px;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid $c-line-2;
+  border-radius: $r-md;
+  background: $c-bg-2;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+}
+
+.sort__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: $fs-body-sm;
+  color: $c-text-2;
+}
+
+.sort__item.is-on {
+  color: $c-brand;
+  background: $c-brand-bg;
+}
+
+.sort__tick {
+  font-size: $fs-caption;
+  color: $c-brand;
 }
 
 .tier-hint {
   margin: 10px 2px 14px;
   font-size: $fs-caption;
-  color: #707070;
+  color: $c-text-3;
   line-height: 1.6;
 }
 

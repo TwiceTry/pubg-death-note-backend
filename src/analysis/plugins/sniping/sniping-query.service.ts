@@ -605,11 +605,33 @@ export class SnipingQueryService {
 
     const sortMap: Record<string, any[]> = {
       llr: [{ llr: 'desc' }, { specMatches: 'desc' }],
-      matches: [{ specMatches: 'desc' }, { llr: 'desc' }],
+      /** 同场总次数（卡片上显示的「同场 N 场」就是它） */
+      matches: [{ matches: 'desc' }, { llr: 'desc' }],
       top1: [{ top1Count: 'desc' }, { llr: 'desc' }],
       drop: [{ dropHits: 'desc' }, { llr: 'desc' }],
+      /** 他击败你的场次数 —— 硬事实，很多人只看这一项 */
+      kills: [{ kills: 'desc' }, { llr: 'desc' }],
       recent: [{ lastSeenAt: 'desc' }, { llr: 'desc' }],
     };
+
+    /**
+     * 内存里的排序比较器：与 `sortMap` 一一对应。
+     *
+     * 「全部档位」是分档查完再合并的，数据库的 orderBy 管不到合并结果，
+     * 原来这里**无条件按 llr 重排** —— 于是选「同场次数 / 他击败你」时
+     * 列表顺序还是可疑度，等于排序项失效。
+     */
+    const cmp: Record<string, (a: any, b: any) => number> = {
+      llr: (a, b) => (b.llr || 0) - (a.llr || 0) || (b.specMatches || 0) - (a.specMatches || 0),
+      matches: (a, b) => (b.matches || 0) - (a.matches || 0) || (b.llr || 0) - (a.llr || 0),
+      top1: (a, b) => (b.top1Count || 0) - (a.top1Count || 0) || (b.llr || 0) - (a.llr || 0),
+      drop: (a, b) => (b.dropHits || 0) - (a.dropHits || 0) || (b.llr || 0) - (a.llr || 0),
+      kills: (a, b) => (b.kills || 0) - (a.kills || 0) || (b.llr || 0) - (a.llr || 0),
+      recent: (a, b) =>
+        +new Date(b.lastSeenAt || 0) - +new Date(a.lastSeenAt || 0) || (b.llr || 0) - (a.llr || 0),
+    };
+    const sortKey = opts.sort || 'llr';
+    const comparator = cmp[sortKey] || cmp.llr;
     const orderBy = sortMap[opts.sort || 'llr'] || sortMap.llr;
     const cap0 = opts.limit ?? 50;
     let rows: Array<Record<string, any>>;
@@ -620,6 +642,7 @@ export class SnipingQueryService {
         orderBy,
         take: cap0,
       })) as Array<Record<string, any>>;
+      rows.sort(comparator);
     } else {
       // 「全部」= 三类可疑档：分档查再合并（见 queryByLevels 的注释）
       rows = await this.queryByLevels<Record<string, any>>(
@@ -627,7 +650,8 @@ export class SnipingQueryService {
         orderBy,
         cap0,
       );
-      rows.sort((a, b) => (b.llr || 0) - (a.llr || 0));
+      // 按**请求的排序键**排（原来是写死 llr，导致 level=all 时排序项失效）
+      rows.sort(comparator);
       if (rows.length > cap0) rows.length = cap0;
     }
 
@@ -679,7 +703,8 @@ export class SnipingQueryService {
 
       // 仅「落点预警」档按击杀优先（该档本就是弱证据清单，硬事件更该先看）；
       // 预警/观察档必须保持 LLR 统计排序，不能被击杀数打乱。
-      if (opts.level === 'prelim') {
+      // 用户显式选了排序项时不干预 —— 否则「最近出现」也会被击杀数顶掉。
+      if (opts.level === 'prelim' && !opts.sort) {
         rows.sort(
           (a, b) =>
             (b.targetKills || 0) - (a.targetKills || 0) ||
