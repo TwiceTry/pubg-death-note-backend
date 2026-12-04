@@ -248,6 +248,8 @@ import { ref, computed, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useSnipingCalendarStore } from '@/stores/calendar';
 import { useDeathNoteStore } from '@/stores/death-note';
+import { useTermsStore } from '@/stores/terms';
+import { t } from '@/i18n';
 import DeathNoteCalendar from '@/views/client/DeathNoteCalendar.vue';
 import AppDateBar from '@/components/ui/AppDateBar.vue';
 import AppEntryBanner from '@/components/ui/AppEntryBanner.vue';
@@ -301,20 +303,25 @@ function tabCount(key: string) {
  * （.alarm / .watch / .prelim）表达色彩，样式和数据耦合在一起。
  */
 const levelOptions = computed(() =>
-  levels.map((t) => ({
-    value: t.key,
-    label: t.label,
-    count: tabCount(t.key),
-    tone: t.key === 'all' ? undefined : (t.key as 'alarm' | 'watch' | 'prelim'),
+  levels.value.map((lv) => ({
+    value: lv.key,
+    label: lv.label,
+    count: tabCount(lv.key),
+    tone: lv.key === 'all' ? undefined : (lv.key as 'alarm' | 'watch' | 'prelim'),
   })),
 );
 
-const levels = [
-  { key: 'alarm', label: '高度可疑' },
-  { key: 'watch', label: '中度可疑' },
-  { key: 'prelim', label: '轻度可疑' },
-  { key: 'all', label: '全部' },
-];
+/**
+ * 档位筛选项。名字来自术语表（后端定义），加档位/改名只改后端一处。
+ * 用 computed 是因为术语表是异步加载的：拉到后这个数组会重建。
+ */
+const terms = useTermsStore();
+const levels = computed(() => [
+  { key: 'alarm', label: terms.levelLabel('alarm') },
+  { key: 'watch', label: terms.levelLabel('watch') },
+  { key: 'prelim', label: terms.levelLabel('prelim') },
+  { key: 'all', label: t('common.all') },
+]);
 
 const status = ref<SnipingStatus | null>(null);
 const rows = ref<SnipingSuspect[]>([]);

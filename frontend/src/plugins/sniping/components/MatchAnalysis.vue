@@ -295,6 +295,7 @@ import SignalBadges from './SignalBadges.vue';
 import { durText } from '../utils';
 import { useI18nStore } from '@/stores/i18n';
 import { useFormat } from '@/composables/useFormat';
+import { useTermsStore } from '@/stores/terms';
 
 const props = defineProps<{
   nickname: string;
@@ -326,12 +327,24 @@ const onlyImportant = ref(false);
  * 默认只勾「高度可疑 / 中度可疑」——轻度可疑大多是"只有一次同点"的弱信号，
  * 一场能出好几条，默认显示会盖住真正值得看的。普通档默认也不看。
  */
-const levelFilters = ref([
-  { key: 'alarm', label: '高度可疑', on: true },
-  { key: 'watch', label: '中度可疑', on: true },
-  { key: 'prelim', label: '轻度可疑', on: false },
-  { key: 'normal', label: '普通', on: false },
-]);
+/**
+ * 档位勾选。名字走术语表（后端定义），勾选状态是本地 UI 状态，所以两者分开：
+ * `on` 存在本地 ref，`label` 每次渲染时按术语表取。
+ */
+const terms = useTermsStore();
+const levelOn = ref<Record<string, boolean>>({
+  alarm: true,
+  watch: true,
+  prelim: false,
+  normal: false,
+});
+const levelFilters = computed(() =>
+  ['alarm', 'watch', 'prelim', 'normal'].map((key) => ({
+    key,
+    label: terms.levelLabel(key),
+    on: levelOn.value[key],
+  })),
+);
 
 /** 只看「出现重点对象」的场次 */
 const focusAlarm = ref(false);

@@ -113,10 +113,28 @@ for (const file of walk(path.join(ROOT, 'frontend/src'))) {
   const rel = path.relative(ROOT, file).split(path.sep).join('/');
   if (ALLOW_DIRS.some((d) => rel.startsWith(d))) continue;
   const src = readFileSync(file, 'utf8');
+  /**
+   * 只匹配**整串就是术语**的字面量（`'狙击分析'`），不匹配包含它的话
+   * （`'增量更新完成'`）与注释里的说明 —— 后者是历史消息的兼容映射，误报会让清单失真。
+   */
+  const lines = src.split('\n');
   for (const label of LABELS) {
-    // 只看「成对引号/模板里的整串」，避免把注释里的说明算进来
-    const re = new RegExp(`['"\`][^'"\`\\n]*${label}[^'"\`\\n]*['"\`]`);
-    if (re.test(src)) hits.push(`${rel} → ${label}`);
+    const re = new RegExp(`['"\`]${label}['"\`]`);
+    if (
+      lines.some((line) => {
+        const trimmed = line.trim();
+        if (
+          trimmed.startsWith('*') ||
+          trimmed.startsWith('//') ||
+          trimmed.startsWith('/*')
+        ) {
+          return false;
+        }
+        return re.test(line);
+      })
+    ) {
+      hits.push(`${rel} → ${label}`);
+    }
   }
 }
 /**

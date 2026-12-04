@@ -586,6 +586,9 @@ export class PipelineService {
     },
   ): Promise<{
     success: boolean;
+    /** 机器可读结果码（前端按语言拼显示文案） */
+    code?: string;
+    params?: Record<string, string | number>;
     message: string;
     scope: PipelineScope;
     stages: string[];
@@ -665,6 +668,13 @@ export class PipelineService {
 
     return {
       success: failed === 0,
+      code: 'pipeline.done',
+      params: {
+        processed,
+        skipped,
+        failed,
+        total: ctx.totalMatches,
+      },
       message:
         `管线完成：处理 ${processed} 场` +
         (skipped ? `，跳过 ${skipped} 场（已分析过）` : '') +
@@ -694,6 +704,8 @@ export class PipelineService {
    */
   async continueTask(taskId: string): Promise<{
     success: boolean;
+    code?: string;
+    params?: Record<string, string | number>;
     message: string;
     scope: PipelineScope;
     stages: string[];
@@ -771,6 +783,13 @@ export class PipelineService {
       });
       return {
         success: out.failedMatches === 0,
+        code: 'pipeline.continued',
+        params: {
+          processed: out.processedMatches,
+          skipped: out.skippedMatches,
+          failed: out.failedMatches,
+          total: out.totalMatches,
+        },
         message:
           `续跑完成：本次处理 ${out.processedMatches} 场` +
           `（跳过 ${out.skippedMatches}、失败 ${out.failedMatches}）`,

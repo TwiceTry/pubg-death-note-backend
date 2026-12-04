@@ -2,6 +2,8 @@ import { computed, onUnmounted, ref } from 'vue'
 import { useTasksStore } from '@/stores/tasks'
 import { errorText } from '@/api/errors'
 import { taskTypeLabel } from '@/api/errors'
+import { formatTaskResult as composeResultText } from '@/api/task-result'
+import { t as i18n } from '@/i18n'
 import type { Task } from '@/api/types'
 
 /**
@@ -54,8 +56,9 @@ export function useTaskPolling() {
   const taskError = computed(() => {
     const t = finalTask.value
     if (!t) return ''
-    if (t.status === 'failed') return t.error || t.result?.message || '任务失败'
-    if (t.status === 'cancelled') return '任务已取消'
+    if (t.status === 'failed')
+      return t.error || (t.result?.message as string) || i18n('tasks.error.failed')
+    if (t.status === 'cancelled') return i18n('tasks.error.cancelled')
     return ''
   })
 
@@ -107,6 +110,12 @@ export function useTaskPolling() {
 /** 把任务结果翻译成一句话（各任务类型字段不同，这里只挑最有信息量的） */
 export function formatTaskResult(task: Task): string {
   const r = task.result || {}
+  /**
+   * 优先走后端给的 `code + params`（`api/task-result.ts` 按语言拼），
+   * 历史任务没有 code 时它会退回 `message`；两边都没有才落到下面的老分支。
+   */
+  const composed = composeResultText(r as any, { max: 0 })
+  if (composed) return localize(composed)
   const msg = typeof r.message === 'string' ? localize(r.message) : ''
   switch (task.type) {
     case 'sync_local_matches':

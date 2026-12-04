@@ -18,6 +18,15 @@ export enum TaskStatus {
 
 export interface TaskResult {
   success: boolean;
+  /**
+   * 机器可读的结果码（如 `pipeline.done`）。
+   *
+   * `message` 是后端拼好的中文句子，**只留给日志与老前端**；界面显示走
+   * `code + params` 由前端按语言拼 —— 否则一句话的语言就焊死在后端了。
+   */
+  code?: string;
+  /** 结果码的参数（数量、场次等），由前端插值 */
+  params?: Record<string, string | number>;
   message: string;
   [key: string]: any;
 }
