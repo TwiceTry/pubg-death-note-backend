@@ -134,64 +134,67 @@
 
         <view v-if="!evidence.length" class="hint small">{{ t('suspect.noEvidence') }}</view>
 
-        <view v-else class="timeline">
-          <view
-            v-for="e in evidence"
-            :key="e.id"
-            class="tl-item"
-            :class="{ quiet: !e.top1 && !e.dropOverlap && !e.kill && !e.damage }"
-            @click="focusMatch(e.matchId)"
-          >
-            <text class="tl-date">{{ shortDateTime(e.playedAt) }}</text>
+        <view v-else class="tl-wrap">
+          <view class="timeline">
+            <view
+              v-for="e in evidence"
+              :key="e.id"
+              class="tl-item"
+              :class="{ quiet: !e.top1 && !e.dropOverlap && !e.kill && !e.damage }"
+              @click="focusMatch(e.matchId)"
+            >
+              <text class="tl-date">{{ shortDateTime(e.playedAt) }}</text>
 
-            <view class="tl-marks">
-              <text v-if="e.top1" class="mark follow">{{ t('suspect.mark.follow') }}</text>
-              <text v-if="e.dropOverlap" class="mark drop">{{ t('suspect.mark.drop') }}</text>
-              <text v-if="e.kill" class="mark kill">{{ t('suspect.mark.kill') }}</text>
-              <text v-if="!e.kill && e.damage" class="mark dmg">{{
-                t('suspect.mark.damage', { n: Math.round(e.damage) })
-              }}</text>
-              <text v-if="!e.top1 && !e.dropOverlap && !e.kill && !e.damage" class="tl-none">
-                {{ t('suspect.mark.none') }}
-              </text>
-            </view>
-
-            <view class="tl-detail">
-              <text v-if="e.targetSec > 0" class="near">{{
-                t('suspect.nearTime', { dur: durText(e.targetSec) })
-              }}</text>
-              <text v-if="e.targetSec > 0 && e.medianDist != null" class="sep">·</text>
-              <text v-if="e.targetSec > 0 && e.medianDist != null" class="dist">
-                {{ t('suspect.medianDist', { dist: Math.round(e.medianDist) + 'm' }) }}
-              </text>
-              <template v-if="(e.encounters ?? 0) >= 2">
-                <text class="sep">·</text>
-                <text class="enc">{{
-                  t('suspect.encountersInMatch', { n: e.encounters })
+              <view class="tl-marks">
+                <text v-if="e.top1" class="mark follow">{{ t('suspect.mark.follow') }}</text>
+                <text v-if="e.dropOverlap" class="mark drop">{{ t('suspect.mark.drop') }}</text>
+                <text v-if="e.kill" class="mark kill">{{ t('suspect.mark.kill') }}</text>
+                <text v-if="!e.kill && e.damage" class="mark dmg">{{
+                  t('suspect.mark.damage', { n: Math.round(e.damage) })
                 }}</text>
-              </template>
-              <template
-                v-if="
-                  e.landDelayS != null &&
-                  e.landDistM != null &&
-                  e.landDistM <= 500 &&
-                  Math.abs(e.landDelayS) <= 300
-                "
-              >
-                <text class="sep">·</text>
-                <text class="land">
-                  {{
-                    e.landDelayS >= 0
-                      ? t('suspect.landLater', { n: e.landDelayS })
-                      : t('suspect.landEarlier', { n: -e.landDelayS })
-                  }}
-                  / {{ Math.round(e.landDistM) }}m
+                <text v-if="!e.top1 && !e.dropOverlap && !e.kill && !e.damage" class="tl-none">
+                  {{ t('suspect.mark.none') }}
                 </text>
-              </template>
-            </view>
+              </view>
 
-            <text class="tl-go">›</text>
-          </view>
+              <view class="tl-detail">
+                <text v-if="e.targetSec > 0" class="near">{{
+                  t('suspect.nearTime', { dur: durText(e.targetSec) })
+                }}</text>
+                <text v-if="e.targetSec > 0 && e.medianDist != null" class="sep">·</text>
+                <text v-if="e.targetSec > 0 && e.medianDist != null" class="dist">
+                  {{ t('suspect.medianDist', { dist: Math.round(e.medianDist) + 'm' }) }}
+                </text>
+                <template v-if="(e.encounters ?? 0) >= 2">
+                  <text class="sep">·</text>
+                  <text class="enc">{{
+                    t('suspect.encountersInMatch', { n: e.encounters })
+                  }}</text>
+                </template>
+                <template
+                  v-if="
+                    e.landDelayS != null &&
+                    e.landDistM != null &&
+                    e.landDistM <= 500 &&
+                    Math.abs(e.landDelayS) <= 300
+                  "
+                >
+                  <text class="sep">·</text>
+                  <text class="land">
+                    {{
+                      e.landDelayS >= 0
+                        ? t('suspect.landLater', { n: e.landDelayS })
+                        : t('suspect.landEarlier', { n: -e.landDelayS })
+                    }}
+                    / {{ Math.round(e.landDistM) }}m
+                  </text>
+                </template>
+              </view>
+
+              <text class="tl-go">›</text>
+            </view>
+        </view>
+        <view class="tl-fade" />
         </view>
 
         <view class="legend">
@@ -541,7 +544,7 @@ onLoad(async (query) => {
 .section-title {
   margin: 24px 2px 10px;
   font-size: $fs-body-lg;
-  color: #b5b5b5;
+  color: $c-text-1;
 }
 
 .count {
@@ -550,14 +553,68 @@ onLoad(async (query) => {
   color: $c-text-3;
 }
 
+/* 滚动容器外面包一层：渐隐提示要贴在容器底部，不能跟着内容滚 */
+.tl-wrap {
+  position: relative;
+}
+
+/* 底部渐隐：提示「下面还有」。pointer-events: none，不挡点击 */
+.tl-fade {
+  position: absolute;
+  left: 0;
+  right: 8px;
+  bottom: 0;
+  height: 26px;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(180deg, rgba(16, 16, 16, 0) 0%, rgba(16, 16, 16, 0.92) 100%);
+  pointer-events: none;
+}
+
 .timeline {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: 520px;
-  overflow: auto;
+  /* 限高但别定死：手机约 62% 视口；宽屏放宽到 720px（min() 在部分 WXSS 里不认，用 media 更稳） */
+  max-height: 62vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 8px;
   background: $c-bg-1;
+  /* Firefox */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.06);
+}
+
+/* WebKit（H5 / 小程序 webview 都认）：8px，半透明白，留一点存在感但不抢眼 */
+.timeline::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.timeline::-webkit-scrollbar-track {
+  /* 一道极浅的槽：让「这里可以滚」一眼可见，光有滑块在深色底上太弱 */
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 4px;
+}
+
+.timeline::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.45);
+  border-radius: 4px;
+  transition: background 0.15s ease;
+}
+
+.timeline::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.68);
+}
+
+.timeline::-webkit-scrollbar-thumb:active {
+  background: $c-brand;
+}
+
+@media (min-width: 768px) {
+  .timeline {
+    max-height: 720px;
+  }
 }
 
 .tl-item {
@@ -567,6 +624,12 @@ onLoad(async (query) => {
   padding: 9px 14px;
   background: $c-bg-2;
   font-size: $fs-body;
+  transition: background 0.12s ease;
+}
+
+/* 每行都能点进该场分析，hover 给个反馈（H5） */
+.tl-item:hover {
+  background: $c-bg-3;
 }
 
 .tl-item.quiet {
