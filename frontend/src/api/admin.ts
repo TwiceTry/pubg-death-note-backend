@@ -147,6 +147,25 @@ export async function setGlobalPause(paused: boolean): Promise<{ globalPaused: b
   return pick(await res.json())
 }
 
+/** 客户端接口缓存（死亡笔记查询结果）的占用 */
+export interface CacheStats {
+  entries: number
+  bytes: number
+  maxEntries: number
+  maxBytes: number
+}
+
+export async function fetchClientCacheStats(): Promise<CacheStats> {
+  const res = await apiFetch('/cache/client')
+  return pick(await res.json())
+}
+
+/** 清空客户端接口缓存（下一次查询回源） */
+export async function clearClientCache(): Promise<{ cleared: number; clearedBytes: number; after: CacheStats }> {
+  const res = await apiFetch('/cache/client', { method: 'DELETE' })
+  return pick(await res.json())
+}
+
 // ==================== 运行期开关（解析性能） ====================
 
 export interface TelemetryPoolStats {

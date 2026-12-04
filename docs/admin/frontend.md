@@ -554,3 +554,13 @@ fetchSuspects({ level, page, limit })   → /pubg/tasks/suspects
 - 切换调 `PUT /pubg/settings/telemetry`，成功后会弹 toast 并刷新池状态
 - 默认关闭：实测本机单场 273ms（直读）vs 697ms（worker），重负载下 worker 的
   接口 p99 反而更差（详见 `../architecture.md` §8.5）
+
+### 概览 → 常用操作：清理接口缓存
+
+第四项是一个动作（不是链接）：显示当前缓存占用 `N/16 条 · X MB`，点击后确认再清空。
+
+- `GET /pubg/cache/client` → `SimpleCache.stats()`
+- `DELETE /pubg/cache/client` → 清空并返回清掉的条数/字节
+
+清的是**死亡笔记查询结果**（按天/按区间，单条 1~4MB，上限 16 条 / 32MB）。
+日常只在「任务跑完」时按用户自动失效；手动清的场景是「换算法/修数据后要立刻看到真结果」。

@@ -14,7 +14,17 @@
  * 右列比左列矮时下方会留一条灰带，两块看起来不像一组。
  */
 import { ref, onMounted, onUnmounted, computed } from 'vue';
-import { fetchOverview, fetchTaskList, type OverviewStats } from '@/api/admin';
+import {
+  fetchOverview,
+  fetchTaskList,
+  fetchClientCacheStats,
+  clearClientCache,
+  type OverviewStats,
+  type CacheStats,
+} from '@/api/admin';
+import { confirmDialog } from '@/composables/useConfirm';
+import { toast } from '@/composables/useAdminToast';
+import { errorText } from '@/api/errors';
 import { useFormat } from '@/composables/useFormat';
 import type { Task } from '@/api/types';
 import AdPage from '@/components/admin/ui/AdPage.vue';
@@ -36,6 +46,45 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 const stats = ref<OverviewStats | null>(null);
+
+/** 客户端接口缓存（死亡笔记查询结果） */
+const cacheStats = ref<CacheStats | null>(null);
+const cacheBusy = ref(false);
+const cacheText = computed(() => {
+  const c = cacheStats.value;
+  if (!c) return '未知';
+  const mb = (c.bytes / 1048576).toFixed(1);
+  return `${c.entries}/${c.maxEntries} 条 · ${mb}MB`;
+});
+
+async function loadCacheStats() {
+  try {
+    cacheStats.value = await fetchClientCacheStats();
+  } catch {
+    /* 拿不到就不显示，不影响概览 */
+  }
+}
+
+async function clearCache() {
+  const ok = await confirmDialog({
+    title: '清理接口缓存',
+    message:
+      '客户端接口缓存（死亡笔记的按天/区间查询结果）会被全部清空。\n' +
+      '下一次打开页面会回源重算（几秒钟），期间数据不会变。',
+    confirmText: '清理',
+  });
+  if (!ok) return;
+  cacheBusy.value = true;
+  try {
+    const r = await clearClientCache();
+    cacheStats.value = r.after;
+    toast.ok(`已清理 ${r.cleared} 条缓存（${(r.clearedBytes / 1048576).toFixed(1)}MB）`);
+  } catch (e) {
+    toast.bad(errorText(e));
+  } finally {
+    cacheBusy.value = false;
+  }
+}
 const recentTasks = ref<Task[]>([]);
 const loading = ref(false);
 
@@ -69,6 +118,7 @@ const busy = computed(() => (stats.value?.runningTasks ?? 0) > 0);
 
 let timer: ReturnType<typeof setInterval> | null = null;
 onMounted(async () => {
+  void loadCacheStats();
   await reload();
   // 只在有任务在跑时自动刷新 —— 空闲时没必要打扰后端
   timer = setInterval(() => {
@@ -167,6 +217,15 @@ onUnmounted(() => {
                 <span>查看日志</span>
                 <span class="ad-hint">task / api / sync</span>
               </router-link>
+            </li>
+            <li>
+              <!-- 客户端接口缓存：只在任务跑完时自动失效，运维需要「立刻看到真结果」时手动清 -->
+              <button class="link-btn" :disabled="cacheBusy" @click="clearCache">
+                <span>清理接口缓存</span>
+                <span class="ad-hint">
+                  {{ cacheBusy ? '清理中…' : cacheText }}
+                </span>
+              </button>
             </li>
           </ul>
         </AdCard>
@@ -300,6 +359,33 @@ onUnmounted(() => {
 
 .links a:hover {
   background: var(--surface-2);
+}
+
+/* 「清理接口缓存」是个动作而不是跳转，但排版要和上面三条对齐 */
+.link-btn {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  padding: 10px var(--s-4);
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ease);
+}
+
+.link-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.link-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 @media (max-width: 1100px) {

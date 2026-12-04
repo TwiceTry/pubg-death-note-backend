@@ -11,6 +11,7 @@ import { MatchModule } from '../match/match.module';
 import { DeathNoteGenerationModule } from '../death-note/generation/generation.module';
 import { TaskController } from './task.controller';
 import { SettingsController } from './settings.controller';
+import { CacheAdminController } from './cache.controller';
 import { TaskActionController } from './task-action.controller';
 import { TaskDataController } from './task-data.controller';
 
@@ -59,6 +60,7 @@ import { TaskDataController } from './task-data.controller';
   // 另外两个 controller 只挂多段路径，放前面即可。
   controllers: [
     SettingsController,
+    CacheAdminController,
     TaskActionController,
     TaskDataController,
     TaskController,
