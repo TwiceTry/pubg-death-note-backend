@@ -16,7 +16,7 @@ import { RuntimeSettingService } from '../system/runtime-setting.service';
  * （管理端「数据 → 比赛 → 解析性能」），**默认关闭**。
  *
  * 到期复盘：若届时仍无人开启，删掉这一整套 worker（约 600 行 + 池/降级逻辑）。
- * 详见 `docs/telemetry-io-todo.md` 的决策记录。
+ * 详见 `docs/telemetry-io.md` 的决策记录。
  *
  * 把「读文件 + 解压 + JSON.parse」这三步同步 CPU 操作挪到独立线程，
  * 主线程只等服务结果。
