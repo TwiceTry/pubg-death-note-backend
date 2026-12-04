@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "rm -rf ../public/assets ../public/index.html",
     "build": "vue-tsc --noEmit && vite build",
     "build:no-check": "vite build",
     "preview": "vite preview"

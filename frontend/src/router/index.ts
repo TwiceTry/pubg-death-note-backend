@@ -1,31 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { PLUGIN_ROUTES } from '@/plugins/registry';
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      // 老 web 客户端已删除（客户端是 client-uni 编译的 H5，由后端在 /n/ 提供），
+      // 管理端成为唯一的 SPA 入口。
       path: '/',
-      redirect: '/n/',
-    },
-    {
-      path: '/n/:nickname?',
-      name: 'client',
-      component: () => import('@/views/client/ClientLayout.vue'),
-      children: [
-        {
-          path: '',
-          name: 'deathnote',
-          component: () => import('@/views/client/DeathNoteView.vue'),
-        },
-        {
-          path: 'victim',
-          name: 'victim',
-          component: () => import('@/views/client/VictimQueryView.vue'),
-        },
-        // 插件的子路由由 registry 展开 —— 加插件的 UI 只改 plugins/ 目录
-        ...PLUGIN_ROUTES,
-      ],
+      redirect: '/admin',
     },
     {
       path: '/admin',

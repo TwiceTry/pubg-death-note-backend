@@ -13,9 +13,18 @@ export default defineConfig({
       '@': resolve(rootDir, 'src'),
     },
   },
+  /**
+   * 输出到 `public/`（后端用 `useStaticAssets` 提供）。
+   *
+   * ⚠️ **不能开 `emptyOutDir`**：`public/` 里还有客户端产物 `public/n/`
+   * （client-uni 的 H5 构建输出），管理端一构建就把它整个删掉 ——
+   * 表现是「管理端正常、客户端 404」，排查很久才发现是构建产物被清了。
+   *
+   * 所以改成「构建前只清自己的产物」：见 package.json 的 prebuild。
+   */
   build: {
     outDir: resolve(rootDir, '../public'),
-    emptyOutDir: true,
+    emptyOutDir: false,
   },
   server: {
     port: 5173,

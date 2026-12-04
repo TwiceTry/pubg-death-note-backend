@@ -150,8 +150,14 @@ async function bootstrap() {
   //   /n/pages/...           客户端内部路由（history 模式刷新需要这条回退）
   //
   // `/m/` 是切换前的位置，保留 301 到 `/n/`，免得已经发出去的链接失效。
-  // 老 web 实现（`frontend/src/views/client`）不再被任何路由引用，
-  // 代码先留着方便回滚，随时可以删。
+  //
+  // 老 web 实现（`frontend/src/views/client` + `plugins/sniping`）**已删除**
+  // （2026-12-04，-8011 行）：它不再被任何路由引用，留着只会让人以为改那里有用。
+  // 回滚要看历史版本。
+  //
+  // ⚠️ 管理端构建（`frontend`）的输出目录是 `public/`，**不能开 `emptyOutDir`**
+  // —— 那会把本函数要用的 `public/n/`（client-uni 的 H5 产物）整个删掉，
+  // 表现为「管理端正常、客户端 404」。见 `frontend/vite.config.ts`。
   const clientIndex = join(publicPath, 'n', 'index.html');
   const sendClient = (_req: any, res: any) => res.sendFile(clientIndex);
 

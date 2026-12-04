@@ -1635,3 +1635,19 @@ seq 一次取一条。这套设计本身没问题，但**终态处理**原来只
 监控手段：`tools/mem-monitor.js` 每 5s 采样 `RSS / heapUsed·heapTotal / external / 库内进度`，
 写 `mem.log`（`*.log` 已忽略）；配合 `GET /pubg/api/memory`（返回堆、缓存、
 插件缓存）一起看。
+
+#### 两个前端的分工（2026-12-04 定稿）
+
+| 目录 | 产物 | 挂载点 | 说明 |
+|---|---|---|---|
+| `frontend/` | `public/{index.html,assets/}` | `/admin` | 唯一的 SPA，管理端 |
+| `client-uni/` | `public/n/` | `/n/…` | 客户端（uni-app，H5 + 头条小程序） |
+
+老 web 客户端（`frontend/src/views/client/` + `frontend/src/plugins/`）**已删除**
+（-8011 行）：它自 client-uni 上线后就不再被任何路由引用，留着只会误导。
+
+**构建陷阱**：管理端的 Vite 输出目录是 `public/`，曾经 `emptyOutDir: true` ——
+每构建一次管理端就把 `public/n/` 一起删掉，表现是「管理端正常、客户端 404」。
+现在 `emptyOutDir: false` + `prebuild` 只清自己的 `assets/` 与 `index.html`。
+
+**所以：改客户端一律去 `client-uni/`，`frontend/` 里没有客户端代码了。**
