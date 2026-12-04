@@ -33,6 +33,7 @@
 | **想加一个分析插件 / 改插件契约** | `plugins.md` + `plugin-contract.md` |
 | 数据库整体有多少表、怎么分域 | `database.md` |
 | 踩过哪些坑、有什么经验 | `lessons.md` |
+| **遥测读写（gzip→zstd）这条线还有什么活儿没干** | `telemetry-io-todo.md` |
 
 ---
 
@@ -47,6 +48,7 @@ docs/
 ├── lessons.md           可迁移的工程经验（换一个项目也成立）
 ├── plugins.md           插件教程：从 20 行骨架到检查清单（写新插件看这篇）
 ├── plugin-contract.md   插件契约：框架↔插件双向责任 + 现状对照
+├── telemetry-io-todo.md 遥测 IO 收尾任务清单（含决策记录与验收口径）
 │
 ├── client/              ── 客户端 ──
 │   ├── README.md            总览：5 个页面 / 18 个接口 / 业务链路

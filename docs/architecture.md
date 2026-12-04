@@ -1533,6 +1533,10 @@ libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`�
 （366ms）、分片+背压（372ms）实测都不降低最长停顿 —— 单条消息回调计时是 **0ms**，
 说明反序列化发生在 V8 **投递消息**阶段，JS 层看不到也切不开。
 
+- **回填已完成（2026-12-04）**：4717 场 8.6GB → 6.0GB（zstd level 3，省 30.4%）；
+  随后又全量重写一遍补上 XXH64 校验和（每文件 +4B）。`tools/backfill-telemetry-zstd.mjs`
+  与 `tools/rewrite-telemetry-checksum.mjs` 都是**一次性**工具，历史数据已转换完，
+  以后不再需要重跑（新写入的文件自带校验和）。
 要同时改善「单场耗时」和「p99」，只有一条路：**减少跨线程的数据量**
 （worker 内裁剪后回传 2~3MB 而不是 30MB）。那件事没做。
 

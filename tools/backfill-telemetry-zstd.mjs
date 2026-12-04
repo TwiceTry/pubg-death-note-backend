@@ -29,6 +29,13 @@ const LEVEL = 3;
 
 const argv = process.argv.slice(2);
 const apply = argv.includes('--apply');
+/**
+ * `--keep-source`：转换但不删原 `.gz`。
+ *
+ * 需要它的场景：演练/受限环境里删除操作有闸门（一次 500 个就要人工确认），
+ * 那就不如「先全量转出 .zst，再分批删源」，避免一半成功一半失败。
+ */
+const keepSource = argv.includes('--keep-source');
 const limitArg = argv.indexOf('--limit');
 const limit = limitArg >= 0 ? Number(argv[limitArg + 1]) : Infinity;
 
@@ -93,7 +100,7 @@ for (const gzPath of telemetryFiles(DATA)) {
       const tmp = `${zstPath}.tmp`;
       writeFileSync(tmp, packed);
       renameSync(tmp, zstPath); // 原子
-      unlinkSync(gzPath); // 只有校验通过才删原文件
+      if (!keepSource) unlinkSync(gzPath); // 只有校验通过才删原文件
     }
     n++;
     if (n % 200 === 0) {
