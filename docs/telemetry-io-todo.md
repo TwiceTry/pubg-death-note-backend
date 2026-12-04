@@ -27,7 +27,7 @@
 | 纠正"回传只阻塞 8ms / 降低 64 倍"的错误结论 | `parser.worker.ts` 头注释 + `docs/client/backend.md` + `docs/architecture-diagrams.md` / `68193c7` |
 | 基准脚本入库 | `tools/bench-telemetry-io.mjs` / `68193c7`、`ef47abb` |
 | 落盘换 zstd + 异步写（写盘 256→58ms、体积 -30%） | `src/telemetry/io.ts:148-172` / `c3ae817` |
-| 全量回填（4717 场、8.6GB → 6.0GB） | 脚本 `tools/backfill-telemetry-zstd.mjs`（**未提交，见 P0-3**） |
+| 全量回填（4717 场、8.6GB → 6.0GB） | 脚本 `tools/backfill-telemetry-zstd.mjs`（已提交，见 P0-3） |
 | worker 默认关闭 + 管理端开关 | `reader.service.ts:116`、`admin/settings.controller.ts` / `660fad9`、`34a4a2d` |
 | 定位"全量重建卡死"真凶是清空而非解析 | `a37affd` |
 

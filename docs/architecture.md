@@ -233,7 +233,7 @@ P2029: Parameter limits require this query to be split into multiple queries,
 #### 换库时要做的事
 
 1. `schema.prisma` 的 `provider` 改一行
-2. 重新生成 31 个迁移（DDL 方言不同）
+2. 重新生成全部迁移（当前 48 个；DDL 方言不同，不能直接搬）
 3. 处理 `contains` 的大小写语义（SQLite 不敏感 / PG 敏感）——
    昵称搜索是唯一受影响的地方
 4. `?` 占位符不用改：`rawQuery`/`rawExecute` 包装层已按 provider 自动转换
@@ -522,7 +522,7 @@ private readonly logger: DualOutputLoggerService,
 | **死亡笔记·写** | `death-note/generation/generation.service` | 生成编排（遍历比赛 → 分析 → 写笔记） |
 | | `death-note/generation/progress.service` | 断点续传 |
 | | `death-note/generation/record.service` | 玩家清单（`isGenerated` 标记） |
-| **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（web `/n/:nickname`；uni-app H5 `/m/` 并行） |
+| **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（uni-app H5，挂在 `/n/*`；`/m/*` 301 到 `/n/`） |
 
 **API Key 的两个来源**
 
@@ -564,7 +564,7 @@ admin/log-viewer.controller     /pubg/admin/logs/*  日志频道与读取（2 �
 > ⚠️ `AdminModule` 的 `controllers` 数组里 `TaskController` **必须排最后**。
 > 调整顺序会让 `GET /tasks/list` 落到 `:taskId` 分支（返回 500 而不是 404）。
 
-### 2.2 SnipingModule — 狙击分析（4 个服务 + core 3,265 行）
+### 2.2 SnipingModule — 狙击分析（4 个服务 + core 3,337 行）
 
 `sniping.service.ts` 原来是 2518 行的单文件（30 个 public 方法），现在拆成四个：
 
@@ -590,15 +590,16 @@ SnipingService（facade，controller 只认它）
 所以只能由 Ingest 独占，其他服务要用数据必须走方法调用。
 
 ```
-core/                 算法本体（8 文件 / 3,265 行）
-  online.ts      1,418 行   在线检测器：LLR 累积、档位判定、状态快照
+core/                 算法本体（9 文件 / 3,337 行）
+  online.ts      1,401 行   在线检测器：LLR 累积、档位判定、状态快照
   coalive.ts       541 行   共处时段计算（100 米内同场多久）
-  telemetry-stream 417 行   遥测流解析（从原始 JSON 提取信号）
+  telemetry-stream 424 行   遥测流解析（从原始 JSON 提取信号）
   types.ts         284 行   信号与状态类型
   sprt.ts          226 行   SPRT（序贯概率比检验）
   maxstat.ts       170 行   滑动窗口极值
   constants.ts     123 行   阈值、先验
   interfaces.ts     86 行   对外接口
+  p0.ts             82 行   零假设表 v2（`P0_MODEL_VERSION`，冻结、发版才重生成）
 ```
 
 **档位规则**（`online.ts`）：
@@ -636,17 +637,22 @@ normal  : 其余
 ### 2.3 AnalysisModule — 分析管线调度
 
 ```
-analysis.controller      /admin/analysis/*（队列查询、重试）
-analysis-runner.service  队列消费（MAX_ASYNC_CONCURRENCY = 2）
+analysis-runner.service  按「环节 × 场次」逐个执行，落库靠各插件自己
 analyzer.interface       分析器协议（每个分析器实现 run(ctx)）
-analyzers/sniping.analyzer.ts   目前唯一的分析器
+plugins/kills/           击杀事件（写 kill_events）
+plugins/roster/          玩家名册（写 users / user_matches / nickname_history）
+plugins/sniping/         狙击分析（写 sniper_* 全套）
+plugins.controller.ts    GET /plugins/client-tabs（客户端插件 tab）
 ```
 
-**职责**：一场比赛进来后，按「分析器 × 场次」拆成工作项排队，
-逐个执行、更新 suspects/evidence。
+**职责**：一场比赛进来后，按「环节 × 场次」逐个执行，更新各自领域的表。
 
-**为什么落库而不是纯内存队列**：进程重启后可以续跑，失败项能重试，
-而且能看到「卡在哪一场哪个分析器」。
+**没有独立的异步队列**：`analysis_jobs` 表与 `analysis.controller`（4 个接口）
+已在 2026-11 删除（详见 §「删掉异步分析队列」）——工作项队列现在由
+`task_items` 承担（见 §2.4），分析器只在任务的工作项里**同步跑完**。
+
+**加插件不用改框架**：注册进 `AnalysisModule` 即可，`/pipeline/stages`、
+`/plugins/client-tabs`、任务参数摘要都从插件自己的 `name` / `label` 派生。
 
 ### 2.4 TaskModule — 任务系统（两层 + 闸门）
 
@@ -873,7 +879,7 @@ sniping.service.rangeCache   时间段查询 60 秒缓存（status 与 board 共
 （`newMatches` / `processedMatches` / `successMatches` / `updatedMatches`），
 靠字段名判断容易漏判；而清空 16 条缓存是微秒级，多清一次的代价远小于漏清。
 
-`sniping_rebuild` 例外：它不改 Match/KillEvent/user_matches，只重算
+`pipeline_analyze` 的 `stages: ['sniping']` 例外：它不改 Match/KillEvent/user_matches，只重算
 suspects/evidence，所以不清 `deathnote:`，而是在重建开始时
 `this.sniping.clearRangeCache()` 清掉榜单缓存（重建期间不能返回旧榜单）。
 
@@ -1073,7 +1079,7 @@ ENV MALLOC_ARENA_MAX=2 \
 
 | 决策 | 代价 | 收益 |
 |---|---|---|
-| 响应格式统一在 Express 中间件 | 劫持 `res.json` 有点 hack | 54 个接口不用逐个改 |
+| 响应格式统一在 Express 中间件 | 劫持 `res.json` 有点 hack | 79 条路由不用逐个改 |
 | 证据表冗余 `targetId` | 多存 16 万次 | 按场聚合省 400ms（免 JOIN 14 万行） |
 | 状态快照写文件而不是库 | 文件与库可能不同步 | 20MB blob 不进 SQLite |
 | 同步跳过已完成的场次 | 判据复杂（两种模式） | 全量重跑从 2h44m 降到 43min |

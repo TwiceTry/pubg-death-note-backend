@@ -37,7 +37,8 @@ heartbeat   最后心跳，用于检测卡死
 result / error   JSON 字符串
 ```
 
-`type` 的**权威清单**是 `src/task/task.types.ts` 的 `TASK_TYPES`（7 种），
+`type` 的**权威清单**是 `src/task/task.types.ts` 的 `TASK_TYPES`（**8 种**，见
+`admin/api.md` 附录表；原来的 5 个 `reparse_*` / `sniping_rebuild` 已并入 `pipeline_analyze`），
 `createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
 写错在编译期就会报错。
 
@@ -62,12 +63,18 @@ result / error   JSON 字符串
 ### 2.3 `ScheduledTaskConfig`
 
 ```
-type           daily_incremental | nickname_refresh（unique）
-cron           标准 5 段
-scopeType      all | category                    ← 整体定义，不存具体名单
-scopeCategory  death_note | sniper_leveled | roster_all
+id            主键（**type 不再唯一**：同一类型可以配多条计划）
+type          daily_incremental | nickname_refresh | stage_run
+cron          标准 5 段
+scopeType     all | category                    ← 整体定义，不存具体名单
+scopeCategory death_note | sniper_leveled | roster_all
+stage         type=stage_run 时跑哪个插件（name）
+recentDays    type=stage_run 的时间窗（天），空 = 全部对局
 （已删除 scopeUsers —— 名单会腐化，改成按类别现查）
 ```
+
+> `type` 从 unique 改为主键 `id` 的原因：运营需要「同一类型多套计划」
+> （例如两个不同时间窗的增量），unique 会逼着改类型名来绕过。
 
 `scopeType` 的三层设计是为了「一次跑全部」和「只跑重点玩家」之间切换，
 `roster_all`（3310 个账号）全量巡检一轮要几小时，日常只用 `sniper_leveled`（7 个）。

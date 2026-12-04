@@ -105,7 +105,7 @@ running ──暂停──> running + paused=true ──继续──> running + 
 
 | 池 | 上限 | 谁在里面 | 依据 |
 |---|---:|---|---|
-| `cpu` | **1** | `reparse_all` / `reparse_user` / `reparse_kill_events` / `sniping_rebuild` | 全都卡在 `JSON.parse(30MB)`，两个同跑只会互相拖慢 |
+| `cpu` | **1** | `pipeline_analyze` / `death_note_*` | 全都卡在 `JSON.parse(30MB)` 或检测器计算，两个同跑只会互相拖慢 |
 | `db` | **1** | `sync_local_matches` | 写密集，SQLite 单写者，并发无收益 |
 | `io` | 3 | `nickname_refresh` | 主要在等 PUBG API，并发有实际收益 |
 
@@ -279,11 +279,16 @@ updateProgress(taskId, 42, { phase: '同步比赛文件', done: 1645, total: 391
 
 ```ts
 @ExecutableTask({
-  type: 'sniping_rebuild',        // TaskType，编译期受约束
+  type: 'pipeline_analyze',       // TaskType，编译期受约束
   async: true,                    // 立即返回，后台跑
-  buildResult: (r) => ({ success: true, message: `重建完成：${r.matches} 场`, ...r }),
+  buildResult: (r) => ({
+    success: true,
+    code: 'pipeline.done',        // 机器可读结果码（前端按语言拼文案）
+    params: { processed: r.processed, total: r.total },
+    message: `处理 ${r.processed} 场`,   // 只给日志 / 老前端
+  }),
 })
-async rebuildSniping(): Promise<...> { /* 业务代码 */ }
+async runPipeline(params: PipelineParams): Promise<...> { /* 业务代码 */ }
 ```
 
 装饰器负责：
@@ -326,6 +331,12 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 |---|---|---|
 | `daily_incremental` | `0 * * * *`（每小时整点） | 拉新比赛、解析、跑分析 |
 | `nickname_refresh` | `30 3 * * *`（每天 03:30） | 按 accountId 反查昵称，更新历史 |
+| `stage_run` | 自定 | 定期补跑某个分析环节（只补没分析过的场次，不清空重算） |
+
+`stage_run` 只能选「全局启用 + 声明了 `schedulable`」的插件 —— 没启用的跑了没意义，
+没声明 `schedulable` 的不能安全重复跑。这三类是 `SCHEDULABLE_TYPES`；**`type` 不再唯一**：
+主键是 `id`，同一类型可以配多条（例如两个不同时间窗的增量计划），
+配置里另有 `stage` 与 `recentDays` 两个字段。
 
 ### 4.3 作用范围（scopeType 两层）
 
@@ -432,45 +443,45 @@ private computeNextRun(cron: string, enabled: boolean): Date | null {
 另外 4114 个文件里有 410 场的参赛者不含任何「已建笔记」的玩家 ——
 它们入库了但永远不会有 userMatch，所以全局判据不能加 `userMatches: { some: {} }`。
 
-### 5.2 `reparse_match` / `reparse_user` / `reparse_all` — 重解析
+### 5.2 `pipeline_analyze` — 统一管线（取代 5 个旧类型）
 
-| 类型 | 范围 | 队列表 |
-|---|---|---|
-| `reparse_match` | 单场（遥测 → 击杀 + 分析） | ✗ 一次性 |
-| `reparse_user` | 某玩家全部对局 | ✓ |
-| `reparse_all` | 全部（全量重建） | ✓ |
-
-**为什么要重解析**：detector 算法改了、遥测文件补下来了、或者某场解析失败了。
-
-**「重解析全部」的场次从数据库取，不走 PUBG API** ——
-`players/{id}` 的 `matches` 关系只含最近 14 天，用它会让结果悄悄少掉 90%
-（实测库里有 3716 场，API 只给 300 多）。
-
-### 5.2.1 `reparse_kill_events` — 只重算击杀
+2026-11 起，「单场重解析 / 玩家重解析 / 全量重解析 / 只重算击杀 / 重建狙击分析」
+合并成**一个任务类型 + 三个维度**，全部通过 `Task.params` 表达：
 
 ```ts
-parseAndSaveKillEvents(matchId, events)   // 只做这一步
-// 不调 analyzeMatch
+{ scope: 'all' | 'user' | 'match',   // 范围（user 传 nickname，match 传 matchIds）
+  stages?: string[],                  // 只跑这些环节（省略 = 全部启用环节）
+  skip?: string[],                    // 排除这些环节
+  rebuild?: 'none' | 'analysis' | 'all' }
 ```
 
-用于「击杀判定逻辑改了（武器归属、队伍过滤、时间窗），但狙击算法没变」。
-分析是重活，没必要跟着重跑。
+| 旧类型 | 现在怎么写 |
+|---|---|
+| `reparse_match` | `{ scope: 'match', matchIds: [id], stages: ['kills','sniping'] }` |
+| `reparse_user` | `{ scope: 'user', nickname }` |
+| `reparse_all` | `{ scope: 'all' }` |
+| `reparse_kill_events` | `{ scope: …, stages: ['kills'] }` |
+| `sniping_rebuild` | `{ scope: …, stages: ['sniping'], rebuild: 'analysis' }` |
 
-**故意不更新 `analyzedAt`**：让管理端能通过「已解析 / 未解析」筛出
-「击杀变了但分析还没跟上」的场次。
+`rebuild` 三档（最容易搞错的地方）：
 
-### 5.3 `sniping_rebuild` — 重建狙击分析
+| 值 | 清什么 | 什么时候用 |
+|---|---|---|
+| `none`（默认） | 不清 | 增量：已分析的场次被快筛跳过 |
+| `analysis` | 清 evidence / suspects / 算法状态，**保留档位变更历史** | 算法改了要重算，但想留住时间线 |
+| `all` | 连档位变更历史一起清（并清 `sniper_ingested`） | 数据脏了、要完全从零 |
 
-不复用旧状态，从头跑 detector，重写 `sniper_suspects` / `sniper_match_evidence` /
-`sniper_suspect_state`。
+**「重解析全部」的场次从数据库取，不走 PUBG API** —— `players/{id}` 的 `matches`
+关系只含最近 14 天，用它会让结果悄悄少掉 90%（实测库里有 3,700+ 场，API 只给 300 多）。
 
-**代价**：3,900 场约 40 分钟，期间榜单数据在变。
+**只跑 `kills` 时故意不更新 `analyzed_at`**：让管理端能筛出「击杀变了但分析还没跟上」的场次。
 
----
+**代价**：全量重建 3,900 场约 55~60 分钟，期间客户端榜单在变。断点续跑见
+`POST /tasks/:id/continue`（`admin/api.md` 附录 A）。
 
 ## 6. 缓存现状
 
-管理端**大部分接口直查**，只有两个例外：
+管理端**大部分接口直查**，缓存只有这几处：
 
 | 接口 | 缓存 | 原因 |
 |---|---|---|
@@ -479,11 +490,14 @@ parseAndSaveKillEvents(matchId, events)   // 只做这一步
 | 任务列表 | 无 | 要看到实时进度 |
 | API 监控 | 无 | 内存数据本身就是实时的 |
 | **死亡笔记缓存** | 有（间接） | 管理端生成/更新后**主动失效** |
+| `/pubg/tasks/local-matches` | 60 秒进程内 | 按天聚合磁盘目录，扫一遍要几秒（`match-query.service.ts`） |
+| 客户端接口（按天/区间查询） | `SimpleCache` 16 条 / 32MB | 单条 1~4MB、算一次几秒；**可手动清**：`GET/DELETE /pubg/cache/client` |
 
 **管理端改动要失效客户端缓存**：`setTaskCompleted` 之后要清掉该玩家的
 `deathnote:*` 缓存，否则客户端看到的还是旧数据。
 
-这是管理端唯一需要关心缓存的地方。
+另外两条只读不管；第三条是运维会动的 —— 管理端「概览 → 常用操作 → 清理接口缓存」
+显示当前占用并支持一键清空。
 
 ---
 
@@ -491,11 +505,11 @@ parseAndSaveKillEvents(matchId, events)   // 只做这一步
 
 | 限制 | 影响 | 缓解 |
 |---|---|---|
-| 全局并发 3 | 同时点多个任务，前面的会被取消 | 页面提示「已有任务在跑」 |
-| 全量重解析约 2.7 小时 | 期间数据在变 | 一般只在深夜跑 |
+| 分池并发 cpu 1 / db 1 / io 3 | 同时点多个重任务，后来的**排队**（不是取消） | 任务页显示 `CPU 1/1 · 排队 N` |
+| 全量重建约 55~60 分钟 | 期间数据在变 | 一般只在深夜跑；可用 `continue` 断点续跑 |
 | `roster_all` 巡检数小时 | 只能分批 | 每 800 人一轮 |
 | 任务结果只存 JSON 字符串 | 不能按结果内容查询 | 只能按 type / status 筛 |
-| SQLite 单写者 | 并发写会触发 P1008 | 异步分析已串行化（并发 1） |
+| SQLite 单写者 | 并发写会触发 P1008 | `cpu`/`db` 池各限 1；重建开始时的一次性清空仍会锁几十秒（`architecture §8.5`） |
 
 ---
 

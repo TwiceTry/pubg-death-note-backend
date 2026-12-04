@@ -1,39 +1,46 @@
 # 客户端总览
 
-> 公开访问，无鉴权。入口是 `/m/`（H5，深链 `?n=昵称`）；老的 `/n/:nickname`
-> 由后端 302 到同一处，历史分享链接不失效。
-
-> **当前双轨**：线上跑的是 `frontend/` 里的 web 实现（本文的 `frontend.md` 描述它）；
-> uni-app 版（`client-core/` + `client-uni/`，H5 + 抖音/微信小程序）数据已通、
-> 排布还没对齐，进度见 **`port-checklist.md`**。
+> 公开访问，无鉴权。**只此一套实现**：`client-core/`（stores + api + i18n）+ `client-uni/`
+> （uni-app 页面，编译出 H5 与抖音/微信小程序）。
+>
+> 入口 `/n/`（H5，history 路由 base = `/n/`）：`/` 302 到 `/n/`，`/n/*` 回
+> `public/n/index.html`；旧位置 `/m/*` 保留 301 到 `/n/`，历史分享链接不失效。
+>
+> ⚠️ **2026-12 已删除老 web 实现**（`frontend/src/views/client` + `frontend/src/plugins`，
+> -8011 行）。本目录的 `frontend.md` 仍按那份实现写的，已整体**归档**（文首有横幅与对照表）；
+> 现役页面、组件、路由以下文与 `client-uni/` 代码为准。
+>
 > 分层、请求中间层（直连 / 云函数）见 **`miniapp.md`**。
 
 ---
 
-## 一、五个页面
+## 一、六个页面（uni-app）
 
-| 页面 | 路由 | 作用 |
+页面定义在 `client-uni/src/pages.json`，**无 tabBar、无分包**；H5 的地址形状由
+`client-uni/src/url-sync.ts` 双向翻译成老链接样式（`/n/<昵称>/sniping/ranking` 等）。
+
+| 页面（`pages.json`） | H5 地址 | 作用 |
 |---|---|---|
-| `DeathNoteView` | `/n/:nickname` | 死亡笔记：按天分组的对局 |
-| ↳ `VictimQueryView` | `/n/:nickname/victim` | **子页**·交手记录：我杀他 / 他杀我 |
-| `SnipingView` | `/n/:nickname/sniping` | 狙击分析（插件 tab）：逐局接触 |
-| ↳ 同组件 | `/n/:nickname/sniping/ranking` | **子页**·排行榜：按可疑度排序 |
-| `SnipingSuspectView` | `/n/:nickname/sniping/:suspect` | 单个嫌疑人的逐场证据 |
-| `ClientLayout` | — | 外壳：标签页、标题、分享链接 |
+| `pages/landing/landing` | `/n/` | 落地页：站点介绍 + 推荐玩家 |
+| `pages/index/index` | `/n/<昵称>` | 死亡笔记：日历 + 按天分组的对局 |
+| `pages/victim/victim` | `/n/<昵称>/victim` | 交手记录：我杀他 / 他杀我 |
+| `pages/sniping/sniping` | `/n/<昵称>/sniping` | 同场统计（按场逐局展开） |
+| `pages/sniping/ranking` | `/n/<昵称>/sniping/ranking` | 排行榜（档位页签 + 排序） |
+| `pages/sniping/suspect` | `/n/<昵称>/sniping/<嫌疑id>` | 单个嫌疑人的逐场证据 |
 
-> 带 ↳ 的是**子页**：不占 tab，入口是父页里的一条横幅，返回在标题右上角。
-> 路由上它们是独立 URL（刷新、分享链接、后退都落对地方）。
+> 小程序没有 URL：页面间靠 `uni.navigateTo` + `storage` 传昵称；
+> 标题用「保守口径」（对局记录 / 同场统计 / 同场排行 / 同场对象），见 `i18n.md`。
 
-详见 `frontend.md`。
+详见 `frontend.md`（现役部分）与 `miniapp.md`。
 
 ---
 
-## 二、20 个接口
+## 二、21 个接口
 
 | 分组 | 数量 | 说明 |
 |---|---:|---|
-| 死亡笔记 | 6 | 对局主数据、可用日期、狙击名单、双向击杀、游戏字典 |
-| 狙击分析 | 11 | 状态、榜单、嫌疑人详情、逐场证据、按场列表、单场分析、轻量 id、徽章、每日占比、档位变化、昵称搜索 |
+| 死亡笔记 | 7 | 对局主数据、可用日期、狙击名单、双向击杀、**交手记录名单（`opponents`）**、游戏字典 |
+| 狙击分析 | 13 | 状态、榜单、嫌疑人详情、逐场证据、按场列表、单场分析、轻量 id、徽章、每日占比、档位变化、昵称搜索、客户端 tab |
 | 系统 | 1 | 存活探测 |
 
 详见 `api.md`。

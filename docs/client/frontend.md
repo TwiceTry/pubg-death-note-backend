@@ -1,17 +1,29 @@
 # 客户端前端设计
 
-> **用词**：界面上统一叫「击败 / 阵亡 / 遭遇分析 / 互相击败 / 谁总和你遇上」，
-> 代码里仍是 `kills` / `deaths` / `sniping`。口径见 `client/README.md` 的用词表。
-> 本文较旧的段落若仍写「击杀 / 狙击」，只因为它描述的是已下线的 web 实现。
-
-> 5 个页面，公开访问（`/n/:nickname`、`/sniping/:nickname`、`/victim`）。
-> 管理端页面见 `admin/frontend.md`。
-> 接口见 `api.md`，后端链路见 `backend.md`。
-
-> ⚠️ 本文写的是 **`frontend/` 里的 web 实现**。
-> 同名的页面在 `client-uni/`（uni-app：H5 / 抖音 / 微信小程序）里也有一份，
-> 数据口径、store 与接口完全一致，只是容器与入口不同 ——
-> 见 `miniapp.md`。改页面口径时**两边都要看**。
+> ## ⚠️ 本文已归档（2026-12）
+>
+> 它描述的是**老的 web 实现**（`frontend/src/views/client` + `frontend/src/plugins`），
+> 那份代码**已删除**（-8011 行）。现役客户端只有一套：`client-core/` + `client-uni/`。
+>
+> **读本文时请遵守两条**：
+> 1. **结构与原则**（分层、状态归属、口径统一、时区/日期处理）仍然适用 —— 这些是设计决策，不随容器变
+> 2. **文件路径、组件名、路由、行数一律作废** —— 对照表在下面，实现看 `client-uni/src/`
+>
+> | 本文提到（已删除） | 现役（client-uni） |
+> |---|---|
+> | `views/client/ClientLayout.vue` | `components/MpShell.vue`（2 个 tab，无 tabBar） |
+> | `views/client/DeathNoteView.vue` | `pages/index/index.vue` |
+> | `views/client/VictimQueryView.vue` | `pages/victim/victim.vue` |
+> | `plugins/sniping/SnipingView.vue`（按场 + 榜单两种视图） | `pages/sniping/sniping.vue`（按场）+ `pages/sniping/ranking.vue`（榜单），**两个独立页面** |
+> | `plugins/sniping/SnipingSuspectView.vue` | `pages/sniping/suspect.vue` |
+> | `components/{DayCard,MatchCard,KillItem,StatsPanel}.vue` | `components/MpMatchCard.vue` / `MpMatchAnalysis.vue` / `MpSignalBadges.vue` … |
+> | `components/ui/App*`（9 个） | `components/Mp*`（小程序优先，样式内联为 scss） |
+> | vue-router 路由表 | `pages.json`（6 个页面）+ `url-sync.ts`（H5 地址 ↔ 页面） |
+> | `composables/*` | 无 `composables/` 目录，逻辑在 `url-sync.ts` / `page-title.ts` / `share.ts` / `fonts.ts` / `entry-path.ts` |
+> | `stores/{calendar,death-note}`（`frontend/src/stores`） | `client-core/src/stores/{calendar,death-note,session,i18n}`（calendar 两个实例：日历页与狙击页各一份） |
+>
+> 入口与挂载：`/n/`（H5 base 同上），产物 `public/n/`；`/m/*` 301 到 `/n/`。
+> ⚠️ 管理端构建（`frontend/`）**不能开 `emptyOutDir`**，否则会把 `public/n/` 清掉。
 
 ---
 

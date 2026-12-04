@@ -18,25 +18,28 @@
 
 ---
 
-## 二、九个页面
+## 二、十一个页面（+ 404）
 
-| 页面 | 作用 |
-|---|---|
-| `OverviewView` | KPI 概览（玩家数、对局数、分析覆盖） |
-| `DeathNoteManageView` | 玩家管理（生成 / 增量 / 删除） |
-| `PlayerDetailView` | 玩家对局详情（平铺表格 + 重解析） |
-| `DataSyncView` | 数据同步（本地扫描、重解析、重建） |
-| `RosterView` | 名册（3,310 个账号 + 昵称历史） |
-| `ScheduledTaskView` | 定时任务（cron、作用范围、下次执行） |
-| `TaskListView` | 任务列表（状态、进度、结果） |
-| `ApiMonitorView` | API Key 池 + 请求明细 + 端点统计 |
-| `LogViewerView` | 日志查看（4 个频道） |
+| 页面 | 路由 | 作用 |
+|---|---|---|
+| `OverviewView` | `/admin` | KPI 概览 + 最近任务 + 常用操作（含**清理接口缓存**） |
+| `DeathNoteManageView` | `/admin/players` | 玩家管理（新建 / 增量 / 同步 / 推荐位 / 删除） |
+| `PlayerDetailView` | `/admin/players/:nickname` | 玩家逐场详情（筛选、每场各环节产出、单场重解析） |
+| `RosterView` | `/admin/data/nicknames` | 名册（账号 + 昵称历史） |
+| `DataSyncView` | `/admin/data/matches` | 比赛入库与对账（**重跑分析** 统一管线 + **解析性能**开关） |
+| `SnipingDataView` | `/admin/data/sniping` | 狙击产出（嫌疑人、档位、证据） |
+| `ScheduledTaskView` | `/admin/scheduled` | 定时任务（cron、作用范围、下次执行） |
+| `PluginsView` | `/admin/plugins` | 插件管理（全局启停、逐插件清表） |
+| `TaskListView` | `/admin/tasks` | 任务列表（状态、进度、结果、暂停/取消） |
+| `ApiMonitorView` | `/admin/api` | API Key 池 + 请求明细 + 端点统计 |
+| `LogViewerView` | `/admin/logs` | 日志查看（4 个频道） |
+| `NotFoundView` | 其它 | 兜底 404 |
 
 详见 `frontend.md`。
 
 ---
 
-## 三、53 个接口
+## 三、57 个接口
 
 按 controller 分组（`pubg/tasks` 拆成了三个 controller，但路由前缀不变）：
 
@@ -104,8 +107,9 @@ HTTP 等不了几十分钟。
 ```
 admin/
 ├── README.md       ← 你在这里
-├── frontend.md     11 个页面的设计与交互
-├── api.md          53 个接口 + 枚举速查
-├── backend.md      任务状态机、定时任务、数据同步
-└── data.md         Task / ScheduledTaskConfig / ApiStats / ApiKey
+├── frontend.md     11 个页面的设计与交互（含设计令牌与组件）
+├── api.md          57 个接口 + 枚举速查 + 2026-12 新增的四组接口
+├── backend.md      任务状态机、定时任务、统一管线、缓存现状
+├── data.md         Task / TaskItem / ScheduledTaskConfig / ApiStats / ApiKey / AppSetting
+└── i18n.md         国际化：术语走后端、界面文案打包、迁移进度
 ```

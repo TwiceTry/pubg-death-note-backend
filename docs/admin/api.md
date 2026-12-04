@@ -396,8 +396,9 @@ POST /pubg/tasks/pipeline/plugins/:name/purge
 → { "plugin": "kills", "deleted": 7659 }
 ```
 
-删除该插件 `tables` 声明的所有行。前端要求**手打插件名**才允许提交
-（`kills` 的表有几十万行，点两下就没了）。
+删除该插件 `tables` 声明的所有行。前端是**二次确认框**：弹窗里列出将被清空的表名
+（由 `GET /tasks/pipeline/plugins` 的 `tables` 提供），点「确认」才提交 ——
+没有输入框（`kills` 的表有几十万行，必须有这一步拦截）。
 
 ### 1.12 首页推荐位（打星）
 
@@ -505,6 +506,8 @@ GET /pubg/tasks/list
 | `page` | query | number | 1 | 页码 |
 | `limit` | query | number | 20 | 每页条数 |
 | `status` | query | string | — | `pending` / `running` / `completed` / `failed` / `cancelled` |
+| `type` | query | string | — | 任务类型，**逗号分隔多个**（`pipeline_analyze,death_note_*`） |
+| `archived` | query | `1` | — | 是否包含已归档任务。归档 = 超出按类型保留量的历史任务，30 天后真删 |
 
 **响应**
 
@@ -590,13 +593,14 @@ GET /pubg/tasks/player/:nickname/matches
 |---|---|---|---|---|
 | `nickname` | path | string | — | 必填 |
 | `page` | query | number | 1 | 页码 |
-| `limit` | query | number | 50 | 每页条数 |
-| `filter` | query | string | `all` | `all` / `unparsed` / `no_sniper` / ... |
+| `limit` | query | number | **30** | 每页条数 |
+| `filter` | query | string | `all` | `all` / `no-analysis` / `no-sniping` / `no-kills` / `no-meta` |
 | `from` | query | string | — | 日期起 |
 | `to` | query | string | — | 日期止 |
 | `team` | query | string | — | `solo` / `duo` / `squad` |
 | `view` | query | string | — | `tpp` / `fpp` |
-| `onlyWin` | query | `1` | — | 只看吃鸡 |
+| `type` | query | string | — | 对局类型：`official` / `competitive` / `event` / `arcade` / `airoyale` / `tutorialatoz` / `custom` |
+| `wins` | query | `1` | — | 只看吃鸡（**参数名是 `wins`，不是 `onlyWin`**） |
 
 ### 1.23 进行中任务（任务中心）
 
@@ -1334,10 +1338,11 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 接口索引
 
-共 **42 个**，全部需要 `x-admin-token`（🔒）。
+共 **57 个**，全部需要 `x-admin-token`（🔒）。
 
-> 数量按 controller 统计：`pubg/tasks` 32（状态 13 + 触发 11 + 数据 8）、
-> `pubg/api` 7、`pubg/admin/logs` 2、`admin/scheduled` 4。
+> 数量按 controller 统计：`pubg/tasks` 37（状态 14 + 触发 13 + 数据 10）、
+> `pubg/api` 7、`pubg/admin/logs` 2、`admin/scheduled` 6、
+> `pubg/settings` 2、`pubg/cache` 2、`pubg/i18n` 1。
 >
 > 早先这里写「34 个」并漏了 7 条（`suspects`、`:taskId/pause`、`:taskId/resume`、
 > `types`、`pause-all`、`kill-events/reparse`、`player/:nickname/suspects`），
@@ -1442,25 +1447,27 @@ GET /pubg/admin/logs/read
 
 **权威清单是 `src/task/task.types.ts` 的 `TASK_TYPES`**，
 `createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
-写错在编译期就报错。共 11 种：
+写错在编译期就报错。共 **8 种**：
 
 | 值 | 中文名 | 说明 | 资源池 | 有队列 | 触发方 |
 |---|---|---|---|:-:|---|
 | `sync_local_matches` | 同步本地数据 | 磁盘文件入库（**不解析**） | `db` | ✓ | 管理端按钮 |
-| `reparse_kill_events` | 解析击杀事件 | 只重算 KillEvent（**不跑分析**） | `cpu` | ✓ | 管理端按钮 |
-| `reparse_match` | 单场重解析 | 单场（遥测 → 击杀 + 分析） | `cpu` | ✗ | 管理端按钮 |
-| `reparse_user` | 玩家重解析 | 某玩家全部对局 | `cpu` | ✓ | 管理端按钮 |
-| `reparse_all` | 重解析全部 | 全部（击杀 + 分析） | `cpu` | ✓ | 管理端按钮 |
-| `sniping_rebuild` | 重建狙击分析 | 清空证据后只重跑分析 | `cpu` | ✓ | 管理端按钮 |
+| `pipeline_analyze` | 重跑分析 | **统一管线**：范围 × 环节 × 重跑方式，见下 | `cpu` | ✓ | 管理端按钮 |
+| `daily_incremental_batch` | 定时增量（总） | cron 触发的聚合任务：给每个玩家建一条子任务，自己只写汇总 | `db` | ✗ | 定时任务 |
 | `nickname_refresh` | 昵称巡检 | 拉最新昵称 | `io` | ✓ | 定时任务 |
-| `death_note_generate` | 初次生成 | 为玩家生成死亡笔记 | `cpu` | ✓ | 管理端按钮 |
-| `death_note_force_generate` | 强制生成 | 忽略缓存重新生成 | `cpu` | ✓ | 管理端按钮 |
+| `death_note_generate` | 生成死亡笔记 | 为玩家生成笔记（首次最慢） | `cpu` | ✓ | 管理端按钮 |
+| `death_note_force_generate` | 重新生成 | 重新下载遥测再重算 | `cpu` | ✓ | 管理端按钮 |
 | `death_note_incremental_update` | 增量更新 | 只处理新对局 | `cpu` | ✓ | 定时任务（每小时） |
 | `death_note_resume` | 断点续传 | 接着上次中断的生成继续 | `cpu` | ✓ | 启动时自动 |
 
+> **`pipeline_analyze` 取代了原来的 5 个类型**（`reparse_match` / `reparse_user` /
+> `reparse_all` / `reparse_kill_events` / `sniping_rebuild`）。差异现在全在
+> `Task.params` 里：`{ scope, matchIds?, nickname?, stages?, skip?, rebuild }`。
+> 库里还留着这些旧类型的**历史任务**，前端 `api/task-types.ts` 用
+> `LEGACY_TASK_TYPE_LABELS` 兜底显示 —— 别当它们是现役类型。
+
 **资源池**决定并发（`cpu` 1 / `db` 1 / `io` 3，见 `admin/backend.md §2.3`），
-**有队列**表示进度可从 `task_items` 表统计、支持暂停与续跑。
-| `death_note_resume` | 续跑中断的生成 | 启动时自动 |
+**有队列**表示进度可从 `task_items` 统计、支持暂停与续跑（`POST /tasks/:id/continue`）。
 
 > 历史教训：这份表曾经写成 `rebuild_sniping` / `reparse_telemetry`
 > （前者顺序反了，后者根本不存在），还漏了 4 种。按那份表去查历史任务，一条都查不到。
@@ -1473,3 +1480,99 @@ GET /pubg/admin/logs/read
 | `match` | 拉取对局详情 |
 | `telemetry` | 拉取遥测文件 |
 | `season` | 赛季列表 |
+
+---
+
+## 附录 · 2026-12 新增的四组接口
+
+> 这四组是接口索引之外的补充说明（索引里已计入 57 个）。
+> 共同点：都在 **AdminModule** 里，但语义不属于「任务」——所以单独成节。
+
+### A. 续跑：`POST /pubg/tasks/:taskId/continue`
+
+把一条**已失败/被进程重启打断**的任务剩下的 `task_items` 接着跑完。
+
+```json
+POST /pubg/tasks/cmx8xi98q00006rh0tos5ej4b/continue
+→ { "success": true, "data": { "result": {
+      "code": "pipeline.continued",
+      "params": { "processed": 350, "skipped": 0, "failed": 0, "total": 400 },
+      "message": "续跑完成：本次处理 350 场（跳过 0、失败 0）" } } }
+```
+
+| 错误 | HTTP | code | 说明 |
+|---|---|---:|---|
+| 任务不存在 | 404 | `TASK_NOT_FOUND` | — |
+| 不可续跑 | 409 | `TASK_NOT_CONTINUABLE` | 已完成 / 没有 pending 项 / 不是 `pipeline_analyze` |
+
+三条硬约束（`PipelineService.continueTask`）：
+
+1. **不重建** —— `rebuild: all` 会先清空已有证据，续跑再清一次等于把算好的全扔掉
+2. **不入队** —— `enqueue()` 会 `deleteMany({taskId})`，一进来就把 pending 冲掉
+3. **只对 `pipeline_analyze`** —— 只有它有工作项队列
+
+启动时被标记为「服务重启，工作项中断」的那一条，会在续跑前被放回队列重跑一次；
+真正解析失败的场次（坏文件）不在此列，避免无限重试。
+
+> 与 `POST /pubg/tasks/:taskId/resume` 的区别：那个是**解除暂停**（任务还在跑，
+> 让消费循环继续取下一个）；`continue` 是**任务已终结、把剩下的队列接着跑**。
+
+### B. 运行期开关：`GET/PUT /pubg/settings/telemetry`
+
+控制遥测解析走不走 worker 线程，**改完立即生效、重启保留**（存 `app_settings`）。
+
+```json
+GET /pubg/settings/telemetry
+→ { "workerEnabled": false,
+    "pool": { "size": 0, "alive": 0, "idle": 0, "waiting": 0,
+              "inflight": 0, "crashes": 0, "maxOldMb": 256 },
+    "fallbacks": 0,
+    "settings": { "telemetry.worker.enabled": "0" } }
+
+PUT /pubg/settings/telemetry   { "workerEnabled": true, "by": "admin-ui" }
+→ { "ok": true, "workerEnabled": true, "pool": { … }, "fallbacks": 0 }
+```
+
+- `pool.size = 0` 表示 worker 未启用（默认）；打开后按需起池（第一次解析才 spawn）
+- `fallbacks` 一直涨 = worker 在失败、已降级到主线程
+- `crashes` 只统计**异常退出**；运营主动关闭导致的 `terminate` 不计入
+
+为什么做成运行期开关而不是 `.env`：这个取舍依赖机器（核数/磁盘/批量形状），
+写死默认值换台机器就可能错，改 `.env` 又要重启。实测结论见 `architecture.md §8.5`。
+
+### C. 客户端接口缓存：`GET/DELETE /pubg/cache/client`
+
+缓存的是死亡笔记的**按天 / 按区间查询结果**（单条 1~4MB，上限 16 条 / 32MB），
+任务跑完时按用户自动失效。
+
+```json
+GET /pubg/cache/client
+→ { "entries": 1, "bytes": 16864, "maxEntries": 16, "maxBytes": 33554432 }
+
+DELETE /pubg/cache/client
+→ { "cleared": 1, "clearedBytes": 16864,
+    "after": { "entries": 0, "bytes": 0, "maxEntries": 16, "maxBytes": 33554432 } }
+```
+
+不做「按 key 删」：key 里带时区/昵称/日期区间，让运维拼 key 只会拼错，全清最省事
+（代价是下一次查询回源，几秒）。
+
+### D. 领域术语表：`GET /pubg/i18n/terms?lang=zh-CN`
+
+任务名 / 环节名 / 档位名 / 任务状态的**权威定义**，前端按 `version` 缓存。
+
+```json
+{ "lang": "zh-CN", "version": "26b797af88c4",
+  "terms": {
+    "task":   { "pipeline_analyze": { "label": "重跑分析", "hint": "…" }, … },
+    "stage":  { "kills": { "label": "击杀事件" }, "sniping": {…}, "roster": {…} },
+    "status": { "running": { "label": "进行中" }, … },
+    "level":  { "alarm": { "label": "高度可疑" }, … } } }
+```
+
+- `task` 来自 `TASK_META`，`stage` 来自各插件的 `label`（**加插件不用改这里**）
+- `level` 只给名字，**解释性文字是界面文案**（前端 `i18n/zh-CN.ts` 的 `level.*.hint`）
+- `version` = 内容 sha1 前 12 位，前端变了才刷新缓存；接口挂了用内置 fallback
+
+配套：`tools/check-i18n-terms.mjs` 比对后端与前端兜底的键集合，缺键即失败。
+详见 `admin/i18n.md`。

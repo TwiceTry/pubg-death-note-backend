@@ -193,8 +193,12 @@ Transport                通路：http(fetch) / uni(uni.request) / cloud(云函�
 | — | 外壳顶部条**只在 H5 出现**：`← 首页`（回落地页，即原「换人」）与 `分享链接 ↗`；小程序顶上左右是平台胶囊/原生返回，不放任何自己的东西 |
 | `pages/index/index` | 死亡笔记：KPI + 快捷区间 + 月历 + 按天分组的对局（明细懒加载） |
 | `pages/victim/victim` | 交手记录：双向击杀对比 + 昵称/曾用名联想 |
-| `pages/sniping/sniping` | 狙击分析：可疑度榜单（档位筛选 / 累计或本段排序）+ 按场逐局展开 |
+| `pages/sniping/sniping` | 同场统计：**按场逐局**展开（`MpMatchAnalysis`），日期条选范围 |
+| `pages/sniping/ranking` | 同场排行：档位页签（全部/高度/中度/轻度）+ 排序下拉 + 榜单行 |
 | `pages/sniping/suspect` | 嫌疑人详情：三个迹象 + 击杀往来 + 逐场证据（可跳回该场分析） |
+
+> 榜单与「按场」是**两个独立页面**（不是同组件的两种视图）；`/sniping/matches`
+> 这种旧地址由 `url-sync.ts` 重写到 `sniping`。
 
 ---
 

@@ -1,13 +1,14 @@
 # 文档索引
 
-> 这个项目有两端：**客户端**（`/n/昵称`；老链接 `/n/昵称` 原样可用，公开）
-> 和 **管理端**（`/admin/*`，需 token）。两端的页面、接口、业务逻辑、数据
-> 职责差别很大，所以文档按端分开。
+> 这个项目有两端：**客户端**（`/n/<昵称>`，公开）和 **管理端**（`/admin/*`，需 token）。
+> 两端的页面、接口、业务逻辑、数据职责差别很大，所以文档按端分开。
 >
-> **客户端目前是双轨过渡**：正在线上的是 `frontend/` 里的 web 实现（`/n/:nickname`）；
-> uni-app 版（`client-core/` + `client-uni/`，`/m/`）数据已通，但**页面排布还没 1:1 对齐**，
-> 对齐清单见 `client/port-checklist.md`，全部打勾后才替换并删除老实现。
-> 管理端是独立的 Vue SPA（同一个 `frontend/` 构建，`/admin/*`）。
+> **客户端只有一套实现**：`client-core/`（stores/api/i18n）+ `client-uni/`（uni-app，
+> 编译出 H5 与抖音/微信小程序）。H5 产物在 `public/n/`，由后端挂在 `/n/*`；
+> 老 web 实现（`frontend/src/views/client` + `frontend/src/plugins`）**已于 2026-12 删除**。
+>
+> **管理端**是独立的 Vue SPA（`frontend/` 构建到 `public/`，挂在 `/admin/*`）。
+> ⚠️ 构建管理端**不能开 `emptyOutDir`**，否则会把客户端的 `public/n/` 一起删掉。
 
 ---
 
@@ -19,8 +20,8 @@
 | **想直接看图**（进程 / 任务队列 / 数据流 / ER） | `architecture-diagrams.md` |
 | 时区怎么处理（最容易出错的地方） | `conventions.md §3` + `architecture.md §1.4` |
 | 接口的鉴权 / 响应格式 / 分页规则 | `conventions.md` |
-| 客户端某个页面怎么做 | `client/frontend.md` |
-| **uni-app 端的 1:1 移植进度 / 还差什么** | `client/port-checklist.md` |
+| 客户端某个页面怎么做（现役实现在 `client-uni/`；该文档已归档，文首有对照表） | `client/frontend.md` |
+| 客户端从 web 迁到 uni-app 的验收清单（历史过程） | `client/port-checklist.md` |
 | **界面文案怎么国际化（中文/英文/小程序过审版）** | `client/i18n.md` |
 | **客户端怎么同时跑小程序和 Web、请求怎么在"直连/云函数"之间切换** | `client/miniapp.md` |
 | 客户端某个接口返回什么 | `client/api.md` |
@@ -29,7 +30,7 @@
 | 管理端某个页面怎么做 | `admin/frontend.md` |
 | 管理端某个接口返回什么 | `admin/api.md` |
 | 任务状态机 / 定时任务 / 数据同步怎么跑 | `admin/backend.md` |
-| `Task` / `ScheduledTaskConfig` / `ApiStats` 长什么样 | `admin/data.md` |
+| `Task` / `TaskItem` / `ScheduledTaskConfig` / `ApiStats` / `AppSetting` 长什么样 | `admin/data.md` |
 | **想加一个分析插件 / 改插件契约** | `plugins.md` + `plugin-contract.md` |
 | 数据库整体有多少表、怎么分域 | `database.md` |
 | 踩过哪些坑、有什么经验 | `lessons.md` |

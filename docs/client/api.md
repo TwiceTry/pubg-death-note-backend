@@ -694,9 +694,11 @@ GET /
 
 ## 附录 A · 接口索引
 
-## 附录 A · 接口索引
+共 **21 个**，全部公开（🔓）。
 
-共 18 个，全部公开（🔓）。
+> 2026-12 补齐：`GET /death-note/nickname/:nickname/opponents`（交手记录页的
+> 昵称/曾用名联想就靠它）、`GET /plugins/client-tabs`（客户端插件 tab）、
+> `GET /sniping/nickname/:nickname/find`（昵称搜索）。
 
 > 管理端的 42 个接口见 `admin/api.md` 的附录。
 

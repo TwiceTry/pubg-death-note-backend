@@ -4,7 +4,7 @@
 > 各端的表细节见 `client/data.md`（对局/死亡笔记/狙击域）和
 > `admin/data.md`（任务调度/监控域）。
 >
-> SQLite + Prisma。22 张表，按业务域分 5 组。
+> SQLite + Prisma。**24 张表**，按业务域分 6 组（多出的第 6 组是「系统设置」）。
 > 字段级注释在 `prisma/schema.prisma` 里（本文件不重复抄写），
 > 这里说明**结构关系、设计取舍、查询路径**，以及踩过的坑。
 
@@ -92,7 +92,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 
 | 表 | 量级 | 索引 | 说明 |
 |---|---:|---:|---|
-| `sniper_suspect_state` | ~30 万 | 3 | 算法运行状态，每人一行（JSON）。**最大的表** |
+| `sniper_suspect_state` | ~30 万 | 0（复合主键） | 算法运行状态，每人一行（JSON）。**最大的表** |
 | `sniper_match_evidence` | ~19 万 | 4 | 逐场证据 |
 | `nickname_history` | ~17 万 | 2 | id × 昵称的历史（`roster` 插件维护）。**只是历史** —— 当前昵称在 `users.nickname` |
 | `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
@@ -102,8 +102,8 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `user_matches` | ~3.9 千 | 3 | 玩家 × 对局 |
 | `sniper_transitions` | ~2 千 | 1 | 等级变更流水（点时间语义，含当时的昵称） |
 | `nickname_check_state` | ~600 | 2 | 巡检进度 |
-| `tasks` | ~600 | 4 | 异步任务（一次点击 = 一行） |
-| `task_items` | 动态 | 2 | 任务工作项队列（一条 = 一场比赛/一个玩家），跑完即删或按任务清理 |
+| `tasks` | ~600 | 5 | 异步任务（一次点击 = 一行） |
+| `task_items` | 动态 | 1 | 任务工作项队列（一条 = 一场比赛/一个玩家）。取消的任务会把剩余项收尾成 `skipped` |
 | `death_note_generations` | 个位数 | 1 | 玩家清单 |
 | `sniper_detector_stats` | 个位数 | 1 | 每目标一行的全局计数 |
 | `api_keys` | 0–N | 1 | 管理端添加的 PUBG API Key |
@@ -112,7 +112,9 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 >
 > **别把精确行数抄进文档** —— 这张表原来写的是 2026-11-19 的快照，
 > 两周后 `sniper_suspect_state` 就从 14.9 万涨到 29 万，整张表都错了。
-| 其余 7 张 | 0–41 | — | 配置 / 日志 / 空表 |
+| `app_settings` | 个位数 | 0（主键） | 运行期开关（`key` → 字符串值），如 `telemetry.worker.enabled` |
+| `pipeline_default` | 个位数 | 0（主键） | 分析环节的全局默认开关 |
+| 其余 6 张 | 0–41 | — | 配置 / 日志 / 空表 |
 
 ---
 
@@ -133,13 +135,19 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 │  SniperTarget ──┬── SniperSuspect           │
 │                 │      └── SniperMatchEvidence
 │                 ├── SniperTransition        │
-│                 └── SniperIngestRun         │
+│                 ├── SniperIngestRun (ingested，幂等集合)
+│                 ├── SniperSuspectState (算法状态，30 万行)
+│                 └── SniperDetectorStats     │
 └─────────────────────────────────────────────┘
 ┌─ 任务调度域 ────────────────────────────────┐
-│  Task · ScheduledTaskConfig                 │
+│  Task ── TaskItem（工作项队列）              │
+│  ScheduledTaskConfig · PipelineDefault      │
 └─────────────────────────────────────────────┘
 ┌─ 监控域 ────────────────────────────────────┐
-│  ApiStats · Season                          │
+│  ApiStats · ApiKey · Season                 │
+└─────────────────────────────────────────────┘
+┌─ 系统设置域 ────────────────────────────────┐
+│  AppSetting（运行期开关，key/value）          │
 └─────────────────────────────────────────────┘
 ```
 
@@ -152,7 +160,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | 1 | **时间戳全存 UTC 整数** | 前端要自己转时区 | 跨端一致；SQL 里 `date(x/1000,'unixepoch')` 直接分天 |
 | 2 | **`evidence.targetId` 冗余** | 多一列存 16 万次 | 按场聚合省 400ms（免 JOIN 14 万行） |
 | 3 | **`processedMatches` 单独存** | 与 stateBlob 可能不同步 | 接口省 2.8 秒（免 gunzip 20 MB） |
-| 4 | **`isCurrent` 标志位** | 改昵称要维护两行一致性 | 名册页从 1.1 秒 → 13 ms |
+| 4 | **当前昵称只存 `users.nickname`**，`nickname_history` 只留历史（2026-12 去掉 `isCurrent`） | 名册页要 JOIN 一次历史表 | 只保留一份真相；改昵称不必维护「两行一致性」 |
 | 5 | **`NicknameCheckState` 独立表** | 多一张表 | 避免给 13 万行历史表加冗余列 |
 | 6 | **`KillEvent` 唯一约束** | 写入变慢 | 同步可任意重跑（幂等） |
 | 8 | **明细不单独存快照** | 查询要 JOIN | `KillEvent` 已经是最细粒度，再存一份纯冗余 |
@@ -208,27 +216,27 @@ cp prisma/dev.db prisma/dev.db.bak-$(date +%Y%m%d-%H%M%S)
 ### 9.2 数据完整性检查
 
 ```sql
--- ① 每个 pubgId 应恰好一行 isCurrent=1（当前 0 个不符）
-SELECT pubgId, SUM(isCurrent) c FROM nickname_history
-GROUP BY pubgId HAVING c <> 1;
+-- ⚠️ 表名/列名都是 snake_case（2026-12 改过一轮，旧 SQL 照抄会直接报错）
 
--- ①b current 指向的应是 lastSeenAt 最新的那个昵称（当前 0 个不符）
+-- ① 当前昵称在 users 上，history 只留历史：两边不应该出现「有历史但没有 users 行」
 SELECT COUNT(*) FROM nickname_history h
-WHERE h.isCurrent = 1
-  AND h.lastSeenAt < (SELECT MAX(h2.lastSeenAt) FROM nickname_history h2 WHERE h2.pubgId = h.pubgId);
+WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.pubg_id = h.pubg_id);
 
--- ② 有 Match 但没有 user_match（只解析未关联玩家，正常但要知道）
-SELECT COUNT(*) FROM "Match" m
+-- ② 有对局但没有 user_matches（只解析过、没关联玩家，正常但要知道）
+SELECT COUNT(*) FROM matches m
 WHERE NOT EXISTS (SELECT 1 FROM user_matches um WHERE um.match_id = m.id);
--- 当前 456 / 4007
 
--- ③ evidence 的冗余 targetId 是否都回填了
-SELECT COUNT(*) FROM sniper_match_evidence WHERE targetId = 0;
--- 当前 0（已全部回填）
+-- ③ evidence 的冗余 target_id 是否都回填了
+SELECT COUNT(*) FROM sniper_match_evidence WHERE target_id = 0;
 
 -- ④ 未解析的对局（增量任务的工作量）
-SELECT COUNT(*) FROM user_matches WHERE analyzedAt IS NULL;
--- 当前 0
+SELECT COUNT(*) FROM user_matches WHERE analyzed_at IS NULL;
+
+-- ⑤ 队列里不该有孤儿：已终结的任务不该还有 pending 工作项
+SELECT COUNT(*) FROM task_items i
+JOIN tasks t ON t.id = i.task_id
+WHERE i.status = 'pending' AND t.status IN ('completed', 'cancelled');
+-- 期望 0（取消的任务由 cancelTask 收尾成 skipped）
 ```
 
 ### 9.3 全量重建流程
