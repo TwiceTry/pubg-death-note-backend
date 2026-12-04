@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { PerformanceObserver } from 'node:perf_hooks';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..');
@@ -84,13 +85,53 @@ if (!isMainThread && workerData?.__bench) {
 
     // t5 由「主线程收到消息」的时刻回填不了，所以这里只发内部分段；
     // 序列化耗时由主线程用「端到端 − 内部分段」反推（见 runWorker）。
-    parentPort.postMessage({
-      id,
-      ok: true,
-      events,
-      bytes: raw.length,
-      inner: { read: p.t1 - p.t0, decomp: p.t2 - p.t1, str: p.t3 - p.t2, parse: p.t4 - p.t3 },
-    });
+    const inner = {
+      read: p.t1 - p.t0,
+      decomp: p.t2 - p.t1,
+      str: p.t3 - p.t2,
+      parse: p.t4 - p.t3,
+    };
+
+    // chunked 变体：把一次 30MB 的整块克隆拆成多条消息。
+    // 每个 postMessage 之间的空档，主线程可以跑定时器 / 处理 HTTP。
+    if (mode.startsWith('chunkack')) {
+      const size = Number(workerData.chunkSize ?? 5000);
+      const send = (payload) =>
+        new Promise((resolve) => {
+          const onAck = (m) => {
+            if (m && m.ack === payloadSeq) {
+              parentPort.off('message', onAck);
+              resolve();
+            }
+          };
+          parentPort.on('message', onAck);
+          parentPort.postMessage(payload);
+        });
+      let payloadSeq = 0;
+      for (let i = 0; i < events.length; i += size) {
+        payloadSeq = i / size + 1;
+        await send({ id, chunk: events.slice(i, i + size), bytes: raw.length, inner, seq: payloadSeq });
+      }
+      payloadSeq = -1;
+      await send({ id, chunk: null, bytes: raw.length, inner, done: true, seq: -1 });
+      return;
+    }
+
+    if (mode.startsWith('chunk')) {
+      const size = Number(workerData.chunkSize ?? 5000);
+      for (let i = 0; i < events.length; i += size) {
+        parentPort.postMessage({
+          id,
+          chunk: events.slice(i, i + size),
+          bytes: raw.length,
+          inner,
+        });
+      }
+      parentPort.postMessage({ id, chunk: null, bytes: raw.length, inner, done: true });
+      return;
+    }
+
+    parentPort.postMessage({ id, ok: true, events, bytes: raw.length, inner });
   });
   // 让 worker 常驻等消息
 } else {
@@ -148,6 +189,25 @@ if (!isMainThread && workerData?.__bench) {
     });
   };
 
+  /** GC 观测：很多人把「主线程卡住」归给 JSON.parse，其实是 GC */
+  function startGcSampler() {
+    const entries = [];
+    const obs = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) entries.push(e.duration);
+    });
+    obs.observe({ entryTypes: ['gc'] });
+    return {
+      stop() {
+        obs.disconnect();
+        return {
+          gcCount: entries.length,
+          gcTotalMs: Math.round(sum(entries)),
+          gcMaxMs: Math.round(Math.max(0, ...entries)),
+        };
+      },
+    };
+  }
+
   /** 主线程阻塞采样：4ms 定时器的迟到量 ≈ 事件循环被占用时间 */
   function startLagSampler() {
     const samples = [];
@@ -203,10 +263,37 @@ if (!isMainThread && workerData?.__bench) {
     let id = 0;
     const waiters = new Map();
 
+    const buffers = new Map(); // id → 已收到的分片
+    let maxHandlerMs = 0;
     w.on('message', (msg) => {
+      const handlerStart = now();
+      try {
       const arrived = now();
       const w0 = waiters.get(msg.id);
       if (!w0) return;
+
+      // chunked：先把分片攒起来，收齐（done）再结算
+      if ('chunk' in msg) {
+        if (msg.chunk) {
+          if (!buffers.has(msg.id)) buffers.set(msg.id, []);
+          buffers.get(msg.id).push(msg.chunk);
+          // 背压：告诉 worker 可以发下一片了（worker 侧按 seq 匹配）
+          w.postMessage({ ack: msg.seq });
+          return;
+        }
+        const chunkList = buffers.get(msg.id) ?? [];
+        buffers.delete(msg.id);
+        waiters.delete(msg.id);
+        const events = [];
+        for (const c of chunkList) for (const e of c) events.push(e);
+        const cloneMs = arrived - w0.sentAt - sum(Object.values(msg.inner));
+        deser.push(cloneMs);
+        inner.push(msg.inner);
+        per.push(arrived - w0.sentAt);
+        w0.resolve(events);
+        return;
+      }
+
       waiters.delete(msg.id);
       // 端到端 − 内部分段 = 序列化(worker 内) + IPC + 反序列化(主线程)
       const cloneMs = arrived - w0.sentAt - sum(Object.values(msg.inner));
@@ -214,6 +301,9 @@ if (!isMainThread && workerData?.__bench) {
       inner.push(msg.inner);
       per.push(arrived - w0.sentAt);
       w0.resolve(msg.events);
+      } finally {
+        maxHandlerMs = Math.max(maxHandlerMs, now() - handlerStart);
+      }
     });
 
     for (const f of files) {
@@ -227,10 +317,10 @@ if (!isMainThread && workerData?.__bench) {
       if (!Array.isArray(events)) throw new Error(`bad events for ${f}`);
     }
     await w.terminate();
-    return { per, inner, ser, deser };
+    return { per, inner, ser, deser, maxHandlerMs, handlerCount: per.length };
   }
 
-  function summarize(variant, label, res, lag) {
+  function summarize(variant, label, res, lag, gc = {}) {
     const n = res.per.length;
     const total = sum(res.per);
     const inner = res.inner
@@ -253,6 +343,10 @@ if (!isMainThread && workerData?.__bench) {
       blockedMs: lag.blockedMs,
       maxStallMs: lag.maxStallMs,
       peakRssMb: peakRssMb(),
+      maxHandlerMs: res.maxHandlerMs ? Math.round(res.maxHandlerMs) : null,
+      gcCount: gc.gcCount ?? 0,
+      gcTotalMs: gc.gcTotalMs ?? 0,
+      gcMaxMs: gc.gcMaxMs ?? 0,
     };
   }
 
@@ -271,11 +365,13 @@ if (!isMainThread && workerData?.__bench) {
 
     const useZstd = variant.includes('zstd');
     const lag = startLagSampler();
+    const gcSampler = startGcSampler();
     const t0 = now();
     const res = variant.startsWith('main-')
       ? runMain(files, useZstd)
       : await runWorker(files, variant.replace('worker-', ''));
     const lagRes = lag.stop();
+    const gcRes = gcSampler.stop();
     // 主线程同步变体：整个循环是一段连续阻塞，4ms 定时器根本得不到执行，
     // 采样值必然是 0 —— 此时「阻塞总量 = 墙钟总量」才是真话。
     if (variant.startsWith('main-')) {
@@ -285,7 +381,7 @@ if (!isMainThread && workerData?.__bench) {
       lagRes.note = '整段同步，阻塞=墙钟';
     }
     const label = `${variant}（${files.length} 场，${Math.round((now() - t0) / 1000)}s）`;
-    return summarize(variant, label, res, lagRes);
+    return summarize(variant, label, res, lagRes, gcRes);
   }
 
   const all = [
@@ -295,6 +391,9 @@ if (!isMainThread && workerData?.__bench) {
     'main-zstd',
     'worker-zstd',
     'worker-zstd-sync',
+    'worker-gzip-sync-chunk',
+    'worker-gzip-sync-chunkack',
+    'worker-zstd-sync-chunk',
   ];
   const list = variantArg === 'all' ? all : [variantArg];
 
@@ -305,8 +404,8 @@ if (!isMainThread && workerData?.__bench) {
     console.log(JSON.stringify(results, null, 2));
   } else {
     console.log(`\n遥测读取/解析基准（样本：${gzFiles.length} 个 .gz，固定取每个日期目录前几个）\n`);
-    console.log('| 变体 | 墙钟/场 | 主线程阻塞总量 | 最长单次停顿 | 克隆开销/场 | 峰值 RSS |');
-    console.log('|---|---:|---:|---:|---:|---:|');
+    console.log('| 变体 | 墙钟/场 | 主线程阻塞总量 | 最长单次停顿 | GC 总量/最长 | 克隆开销/场 | 峰值 RSS |');
+    console.log('|---|---:|---:|---:|---:|---:|---:|');
     for (const r of results) {
       if (r.skipped) {
         console.log(`| ${r.variant} | — | — | — | — | — (${r.skipped}) |`);
@@ -314,7 +413,16 @@ if (!isMainThread && workerData?.__bench) {
       }
       console.log(
         `| ${r.variant} | ${r.perMatchMs}ms | ${r.blockedMs}ms | ${r.maxStallMs}ms | ` +
+          `${r.gcTotalMs}/${r.gcMaxMs}ms | ` +
           `${r.cloneMs ?? '—'}${r.cloneMs ? 'ms' : ''} | ${r.peakRssMb}MB |`,
+      );
+    }
+    for (const r of results) {
+      if (r.skipped) continue;
+      console.log(
+        `  ${r.variant}: 单条消息回调最长 ${r.maxHandlerMs ?? '—'}ms` +
+          ` | GC ${r.gcTotalMs}ms（最长 ${r.gcMaxMs}ms）` +
+          (r.cloneMs ? ` | 克隆合计 ${r.cloneMs}ms` : ''),
       );
     }
     const w = results.find((r) => r.variant === 'worker-gzip');
