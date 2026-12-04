@@ -20,7 +20,25 @@ const arg = (n, d) => {
 };
 const seconds = Number(arg('seconds', 30));
 const gapMs = Number(arg('gap', 10));
-const target = `http://localhost:3000${arg('path', '/api/v1/death-note/featured')}`;
+/**
+ * 可以给多个 `--path`，脚本会**轮转**着打，每个路径单独统计。
+ *
+ * 为什么必须多个：`/death-note/featured` 是缓存命中 5ms 的轻接口，拿它当代表
+ * 会把问题盖住 —— 真正贵的是聚合查询（榜单、日历、对局列表）。
+ */
+const paths = [];
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--path') paths.push(argv[i + 1]);
+}
+if (!paths.length) {
+  paths.push(
+    '/api/v1/death-note/featured',
+    '/api/v1/death-note/nickname/andySOSOS/available-dates',
+    '/api/v1/sniping/nickname/andySOSOS/board?level=all',
+  );
+}
+const adminToken = process.env.PROBE_TOKEN ?? '';
+const targets = paths.map((p) => `http://localhost:3000${p}`);
 const asJson = argv.includes('--json');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,40 +48,52 @@ const pct = (arr, p) => {
   return s[Math.min(s.length - 1, Math.floor((s.length * p) / 100))];
 };
 
-const samples = [];
+const samplesByPath = new Map(targets.map((t) => [t, []]));
 const t0 = Date.now();
-let errors = 0;
+let i = 0;
 
 while (Date.now() - t0 < seconds * 1000) {
+  const target = targets[i++ % targets.length];
   const a = Number(process.hrtime.bigint()) / 1e6;
   try {
-    const res = await fetch(target);
+    const res = await fetch(target, {
+      headers: adminToken ? { 'x-admin-token': adminToken } : undefined,
+    });
     await res.arrayBuffer(); // 读干净，别把 body 挂着
-    if (!res.ok) errors += 1;
   } catch {
-    errors += 1;
+    /* 记在延迟里：慢/失败都是体验 */
   }
-  samples.push(Number(process.hrtime.bigint()) / 1e6 - a);
+  samplesByPath.get(target).push(Number(process.hrtime.bigint()) / 1e6 - a);
   if (gapMs) await sleep(gapMs);
 }
 
-const out = {
-  target,
-  seconds,
+const summarize = (target, samples) => ({
+  path: target.replace('http://localhost:3000', ''),
   n: samples.length,
-  errors,
   p50: Math.round(pct(samples, 50)),
   p90: Math.round(pct(samples, 90)),
   p99: Math.round(pct(samples, 99)),
   max: Math.round(Math.max(0, ...samples)),
   mean: Math.round(samples.reduce((a, b) => a + b, 0) / Math.max(1, samples.length)),
-  over100ms: samples.filter((x) => x > 100).length,
   over300ms: samples.filter((x) => x > 300).length,
+});
+
+const out = {
+  seconds,
+  gapMs,
+  rows: [...samplesByPath.entries()].map(([t, v]) => summarize(t, v)),
 };
 
-if (asJson) console.log(JSON.stringify(out));
-else
-  console.log(
-    `请求 ${out.n} 次（${seconds}s，间隔 ${gapMs}ms）| p50 ${out.p50}ms · p90 ${out.p90}ms · ` +
-      `p99 ${out.p99}ms · max ${out.max}ms | >100ms ${out.over100ms} 次 · >300ms ${out.over300ms} 次 | 失败 ${out.errors}`,
-  );
+if (asJson) {
+  console.log(JSON.stringify(out));
+} else {
+  console.log(`
+${seconds}s，每 ${gapMs}ms 一次，${targets.length} 个接口轮转：`);
+  console.log('| 接口 | 次数 | p50 | p90 | p99 | max | >300ms |');
+  console.log('|---|---:|---:|---:|---:|---:|---:|');
+  for (const r of out.rows) {
+    console.log(
+      `| ${r.path} | ${r.n} | ${r.p50}ms | ${r.p90}ms | **${r.p99}ms** | ${r.max}ms | ${r.over300ms} |`,
+    );
+  }
+}

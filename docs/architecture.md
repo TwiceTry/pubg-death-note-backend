@@ -1500,14 +1500,34 @@ libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`�
 `v8.serialize`+`deserialize` 360~420ms、端到端减内部分段 338~419ms 三路互证），
 比主线程读+解压+parse 还长，还多一次 IPC。
 
-**② HTTP 延迟**（`tools/latency-probe.mjs`，批量解析同时每 10ms 打 `/featured`，40s）
+**② HTTP 延迟**（`tools/latency-probe.mjs`）
 
-| 配置 | 请求数 | p50 | p90 | p99 | max | >300ms |
-|---|---:|---:|---:|---:|---:|---:|
-| worker 开 | 1872 | 4ms | 8ms | **265ms** | 438ms | 13 |
-| worker 关（默认） | 2110 / 2112 / 2208 | 5ms | 9~10ms | **20 / 29 / 52ms** | 336~410ms | 4~8 |
+⚠️ 这一项最初测错过一次：只打了 `/featured`（缓存命中 5ms 的轻接口）+ 只跑 roster。
+换成「多接口轮转 + 全 stage 重负载（40 场 kills+sniping+roster）」后是完全不同的画面：
 
-**p99 差一个数量级**（265 vs 20~52），同窗口内还能多服务约 13% 的请求。
+| 接口 | 配置 | n | p50 | p90 | p99 | max | >300ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `/death-note/featured` | worker 关 | 550 | 4ms | 5ms | **440ms** | 508ms | 12 |
+| `/death-note/featured` | worker 开 | 374 | 5ms | 25ms | 414ms | 682ms | 7 |
+| `/…/available-dates` | worker 关 | 550 | 3ms | 6ms | 391ms | 526ms | 10 |
+| `/…/available-dates` | worker 开 | 374 | 6ms | 29ms | **474ms** | 574ms | 9 |
+| `/sniping/…/board?level=all` | worker 关 | 550 | 24ms | 37ms | 482ms | 618ms | 17 |
+| `/sniping/…/board?level=all` | worker 开 | 373 | 35ms | 62ms | **524ms** | 671ms | 23 |
+
+结论要改口径：
+
+- **重负载下两种模式都很差**（p99 390~520ms）—— 因为单场主线程占用 270~400ms 是硬成本，
+  开不开 worker 都逃不掉
+- **worker 开更差**：同一 45s 窗口只服务了 374 次请求（关掉是 550 次，**-32%**），
+  因为任务窗口长 2.3 倍、单位时间内的阻塞更多；p99 也在 2/3 个接口上更差
+- 轻负载（只跑 roster、只打 `/featured`）时关掉 worker 明显更好（p99 265→20~52ms），
+  这只能说明「轻负载时不值得开 worker」，**不代表重负载下 p99 就好**
+
+**真正能降 p99 的只有「把单场那 270~400ms 的连续占用切开或削薄」**：
+① 主线程流式解析（逐元素 parse，每 N 个让出事件循环）；
+② worker 内裁剪后回传 2~3MB；
+③ 批量任务限流（每场之间 sleep，把 CPU 占用压到 50%，任务时长翻倍）。
+这三条都没做。
 
 **③ 形状优势没兑现**：worker 唯一声称的好处是「阻塞点集中」，但分片回传
 （366ms）、分片+背压（372ms）实测都不降低最长停顿 —— 单条消息回调计时是 **0ms**，
