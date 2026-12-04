@@ -2,27 +2,25 @@
   <AdPage>
     <AdPageHead
       eyebrow="Data"
-      title="比赛"
-      sub="把 game-data 目录里的原始 JSON 灌进数据库，并在这里对账"
+      :title="t('data.title')"
+      :sub="t('data.sub')"
     >
       <template #actions>
-        <AdButton size="sm" @click="loadLocal">刷新</AdButton>
+        <AdButton size="sm" @click="loadLocal">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
 
     <div class="top">
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
-      <AdCard eyebrow="Sync" title="同步本地比赛数据">
+      <AdCard eyebrow="Sync" :title="t('data.sync.title')">
         <p class="desc">
-          <b>入库 + 自动接力解析。</b>读取 game-data 目录，把 Match / UserMatch
-          写进数据库；有新增场次时会自动接一个「重跑分析」任务（击杀 + 狙击），
-          已解析过的场次会被跳过。
+          <b>{{ t('data.sync.descLead') }}</b>{{ t('data.sync.descRest') }}
         </p>
         <div class="row">
           <AdButton variant="primary" :disabled="syncRunning" @click="doSync">
-            {{ syncRunning ? '同步中…' : '开始同步' }}
+            {{ syncRunning ? t('data.sync.running') : t('data.sync.start') }}
           </AdButton>
-          <span class="ad-hint">读取整个目录；已入库的场次会跳过</span>
+          <span class="ad-hint">{{ t('data.sync.hint') }}</span>
         </div>
 
         <!-- 进度：阶段 + 数量 + 取消。切到别的页面时，进度条在左下角继续可见 -->
@@ -39,21 +37,21 @@
       </AdCard>
 
       <!-- 重跑分析：范围 × 分析环节 × 重跑方式 -->
-      <AdCard eyebrow="Analysis" title="重跑分析">
+      <AdCard eyebrow="Analysis" :title="terms.taskLabel('pipeline_analyze')">
         <p class="desc">
-          入库之后按需重跑。<b>击杀事件</b>是所有分析的地基 ——
-          只勾「狙击分析」时后端会自动把击杀一起跑。
+          {{ t('data.analysis.descLead') }}
+          {{ t('data.analysis.descRest') }}
         </p>
 
         <div class="field">
-          <span class="field__label">范围</span>
+          <span class="field__label">{{ t('data.field.scope') }}</span>
           <div class="scope-fixed">
-            全部场次（单个玩家 / 单场请到对应的玩家页操作）
+            {{ t('data.field.scopeAll') }}
           </div>
         </div>
 
         <div class="field">
-          <span class="field__label">分析环节</span>
+          <span class="field__label">{{ t('data.field.stages') }}</span>
           <div class="stages">
             <label
               v-for="st in stages"
@@ -69,15 +67,15 @@
               />
               <span class="stage__name">{{ stageLabel(st.name) }}</span>
               <span v-if="st.requires?.length" class="stage__dep">
-                依赖 {{ st.requires.map(stageLabel).join(' / ') }}
+                {{ t('data.field.depends', { stages: st.requires.map(stageLabel).join(' / ') }) }}
               </span>
             </label>
-            <p v-if="!stages.length" class="stage__empty">加载中…</p>
+            <p v-if="!stages.length" class="stage__empty">{{ t('common.loading') }}</p>
           </div>
         </div>
 
         <div class="field">
-          <span class="field__label">重跑方式</span>
+          <span class="field__label">{{ t('data.field.mode') }}</span>
           <div class="seg">
             <button
               v-for="opt in rebuildOptions"
@@ -102,7 +100,7 @@
             :disabled="reparseRunning || !canRunPipeline"
             @click="doRunPipeline"
           >
-            {{ reparseRunning ? '执行中…' : '开始重跑' }}
+            {{ reparseRunning ? t('data.rebuild.running') : t('data.rebuild.start') }}
           </AdButton>
         </div>
 
@@ -119,15 +117,13 @@
       </AdCard>
 
       <!-- 解析性能：走不走 worker 线程（运行期开关，立即生效） -->
-      <AdCard eyebrow="Performance" title="解析性能">
+      <AdCard eyebrow="Performance" :title="t('data.perf.title')">
         <p class="desc">
-          遥测解析（读文件 → 解压 → <code>JSON.parse</code>）有两条路径，各有代价：
-          <b>主线程直读</b>每场占住事件循环约 270ms；<b>worker 线程</b>不占主线程，
-          但把 30MB 事件对象传回来要 300~450ms。
+          {{ t('data.perf.desc') }}
         </p>
 
         <div class="field">
-          <span class="field__label">解析线程</span>
+          <span class="field__label">{{ t('data.perf.thread') }}</span>
           <label class="perf-switch">
             <input
               type="checkbox"
@@ -136,65 +132,62 @@
               @change="toggleWorker(($event.target as HTMLInputElement).checked)"
             />
             <span>
-              {{ telemetry?.workerEnabled ? '走 worker 线程' : '主线程直读（默认）' }}
+              {{ telemetry?.workerEnabled ? t('data.perf.workerOn') : t('data.perf.workerOff') }}
             </span>
           </label>
         </div>
 
         <p class="perf-hint">
-          实测（本机 2 核）：单场耗时 273ms（直读）vs 697ms（worker）；全量重建那种重负载下，
-          批量跑着时接口 p99 直读 390~480ms、worker 414~524ms —— 两种都堵，worker 还更差。
-          默认关闭；只有「必须让主线程完全空出来」时才值得开。
+          {{ t('data.perf.hint') }}
         </p>
 
         <div v-if="telemetry" class="perf-stats">
-          <span>池：{{ telemetry.pool.size }} 并发 · 存活 {{ telemetry.pool.alive }} · 排队 {{ telemetry.pool.waiting }}</span>
-          <span>崩溃 {{ telemetry.pool.crashes }} · 降级主线程 {{ telemetry.fallbacks }}</span>
+          <span>{{ t('data.perf.pool', { size: telemetry.pool.size, alive: telemetry.pool.alive, waiting: telemetry.pool.waiting }) }}</span>
+          <span>{{ t('data.perf.crash', { crashes: telemetry.pool.crashes, fallbacks: telemetry.fallbacks }) }}</span>
         </div>
       </AdCard>
     </div>
 
     <!-- 本地比赛文件：按天列出，和数据库对账 -->
-    <AdCard title="本地比赛数据" eyebrow="Local" :body-padding="false">
+    <AdCard :title="t('data.local.title')" eyebrow="Local" :body-padding="false">
       <template #actions>
         <span v-if="local" class="ad-hint">
-          {{ local.totalDates }} 天 · {{ local.totalFiles.toLocaleString() }} 场
-          · 已入库 {{ local.totalInDb.toLocaleString() }}
+          {{ t('data.local.summary', { days: local.totalDates, files: local.totalFiles.toLocaleString(), inDb: local.totalInDb.toLocaleString() }) }}
         </span>
       </template>
 
       <!-- 概览：先让人知道「有多少、多大、覆盖多久、有没有异常」 -->
       <div v-if="local" class="stats">
-        <AdStat label="天数" :value="local.totalDates" />
+        <AdStat :label="t('data.stat.days')" :value="local.totalDates" />
         <AdStat
-          label="比赛"
+          :label="t('data.stat.matches')"
           :value="local.totalFiles.toLocaleString()"
-          hint="本地文件数"
+          :hint="t('data.stat.matchesHint')"
         />
-        <AdStat label="磁盘占用" :value="fmtSize(local.totalBytes || 0)" />
+        <AdStat :label="t('data.stat.disk')" :value="fmtSize(local.totalBytes || 0)" />
         <AdStat
-          label="覆盖区间"
+          :label="t('data.stat.range')"
           :value="local.range ? local.range.from : '—'"
-          :hint="local.range ? `至 ${local.range.to}` : ''"
+          :hint="local.range ? t('data.stat.rangeTo', { to: local.range.to }) : ''"
         />
         <AdStat
-          label="缺入库"
+          :label="t('data.stat.missingDb')"
           :value="local.missingDb ?? 0"
           :tone="local.missingDb ? 'danger' : 'ok'"
-          hint="天"
+          :hint="t('data.stat.daysUnit')"
         />
         <AdStat
-          label="缺遥测"
+          :label="t('data.stat.missingTelemetry')"
           :value="local.missingTelemetry ?? 0"
           :tone="local.missingTelemetry ? 'danger' : 'ok'"
-          hint="天"
+          :hint="t('data.stat.daysUnit')"
         />
       </div>
 
       <!-- 筛选 -->
       <div v-if="local" class="dimbar">
         <label class="field">
-          <span class="field__label">日期</span>
+          <span class="field__label">{{ t('data.filter.date') }}</span>
           <input v-model="dayFrom" type="date" />
           <span class="ad-sep">→</span>
           <input v-model="dayTo" type="date" />
@@ -202,13 +195,13 @@
 
         <label class="switch">
           <input v-model="onlyIssue" type="checkbox" />
-          <span>只看有缺失的天</span>
+          <span>{{ t('data.filter.onlyIssue') }}</span>
         </label>
 
         <input
           v-model="dayKeyword"
           class="day-search"
-          placeholder="搜索日期（如 2026-11）"
+          :placeholder="t('data.filter.searchPlaceholder')"
         />
 
         <AdButton
@@ -217,12 +210,12 @@
           variant="ghost"
           @click="resetDayFilter"
         >
-          清空
+          {{ t('data.filter.reset') }}
         </AdButton>
 
         <span class="ad-toolbar__spacer" />
         <span class="ad-hint"
-          >显示 {{ filteredDays.length }} / {{ local.items.length }} 天</span
+          >{{ t('data.filter.count', { shown: filteredDays.length, total: local.items.length }) }}</span>
         >
       </div>
 
@@ -243,8 +236,8 @@
               expanded === d.date ? '▾' : '▸'
             }}</span>
             <span class="day mono">{{ d.date }}</span>
-            <span class="cnt">{{ d.matchFiles }} 场</span>
-            <span class="tel">遥测 {{ d.telemetryFiles }}</span>
+            <span class="cnt">{{ t('data.day.matches', { n: d.matchFiles }) }}</span>
+            <span class="tel">{{ t('data.day.telemetry', { n: d.telemetryFiles }) }}</span>
             <span class="size mono">{{
               fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0))
             }}</span>
@@ -252,17 +245,17 @@
             <AdTag :tone="d.inDb >= d.matchFiles ? 'ok' : 'bad'">
               {{
                 d.inDb >= d.matchFiles
-                  ? '已入库'
-                  : `缺 ${d.matchFiles - d.inDb}`
+                  ? t('data.day.inDb')
+                  : t('data.day.missing', { n: d.matchFiles - d.inDb })
               }}
             </AdTag>
           </div>
 
           <!-- 展开：这一天的每场比赛 -->
           <div v-if="expanded === d.date" class="day-detail">
-            <div v-if="dayLoading" class="dd-hint">读取中…</div>
+            <div v-if="dayLoading" class="dd-hint">{{ t('data.day.reading') }}</div>
             <div v-else-if="!dayFiles.length" class="dd-hint">
-              这一天没有比赛文件
+              {{ t('data.day.empty') }}
             </div>
             <template v-else>
               <div v-for="f in dayFiles" :key="f.matchId" class="file-row">
@@ -272,10 +265,10 @@
                 <span class="when mono">{{ localTime(f.playedAt) }}</span>
                 <span class="map">{{ mapZh(f.mapName) }}</span>
                 <span class="mode">{{ modeZh(f.gameMode) }}</span>
-                <span class="players mono">{{ f.playerCount }} 人</span>
+                <span class="players mono">{{ t('data.file.players', { n: f.playerCount }) }}</span>
                 <span class="ad-toolbar__spacer" />
                 <AdTag :tone="f.inDb ? 'ok' : 'bad'">{{
-                  f.inDb ? '入库' : '未入库'
+                  f.inDb ? t('data.file.inDb') : t('data.file.notInDb')
                 }}</AdTag>
               </div>
             </template>
@@ -301,6 +294,8 @@ import { confirmDialog } from '@/composables/useConfirm';
 import { toast } from '@/composables/useAdminToast';
 import { conflictHint, errorText } from '@/api/errors';
 import { useI18nStore } from '@/stores/i18n';
+import { t } from '@/i18n';
+import { useTermsStore } from '@/stores/terms';
 import {
   syncLocalMatches,
   runPipeline,
@@ -344,21 +339,21 @@ const {
  * 原来这里什么都不做：同步跑完，页面上的「已入库 3902」还是同步前的数字
  * （后端有 60 秒缓存），用户会以为同步没生效，然后再点一次。
  */
-watch(syncFinal, (t) => {
-  if (!t) return;
-  if (t.status === 'completed') {
-    toast.ok(formatTaskResult(t));
+watch(syncFinal, (task) => {
+  if (!task) return;
+  if (task.status === 'completed') {
+    toast.ok(formatTaskResult(task));
     void loadLocal();
-  } else if (t.status === 'cancelled') {
-    toast.info('同步已取消，已写入的数据保留');
+  } else if (task.status === 'cancelled') {
+    toast.info(t('data.toast.syncCancelled'));
     void loadLocal();
   }
 });
 
-watch(reparseFinal, (t) => {
-  if (!t) return;
-  if (t.status === 'completed') toast.ok(formatTaskResult(t));
-  else if (t.status === 'cancelled') toast.info('重跑已取消');
+watch(reparseFinal, (task) => {
+  if (!task) return;
+  if (task.status === 'completed') toast.ok(formatTaskResult(task));
+  else if (task.status === 'cancelled') toast.info(t('data.toast.rebuildCancelled'));
 });
 
 // ---------- 本地文件筛选 ----------
@@ -405,6 +400,8 @@ function fmtSize(bytes: number): string {
 }
 
 const i18n = useI18nStore();
+/** 任务名走术语表（后端定义）：「重跑分析」不再前端写死 */
+const terms = useTermsStore();
 /** 管线控制台 */
 const stages = ref<PipelineStage[]>([]);
 const pipelineStages = ref<string[]>([]);
@@ -413,18 +410,18 @@ const pipelineRebuild = ref<'none' | 'analysis' | 'all'>('none');
 const rebuildOptions = [
   {
     value: 'none' as const,
-    label: '增量',
-    hint: '跳过已分析过的场次，只补新的。跑得最快。',
+    label: t('data.mode.incr'),
+    hint: t('data.mode.incrHint'),
   },
   {
     value: 'analysis' as const,
-    label: '重算',
-    hint: '先清空证据与嫌疑人再重算，**保留**档位变更历史。改了算法用这个。',
+    label: t('data.mode.analysis'),
+    hint: t('data.mode.analysisHint'),
   },
   {
     value: 'all' as const,
-    label: '重建',
-    hint: '连档位变更历史一起清空，完全从零开始。',
+    label: t('data.mode.all'),
+    hint: t('data.mode.allHint'),
   },
 ];
 
@@ -489,41 +486,46 @@ async function doRunPipeline() {
   }
 
   const clearLine = preview
-    ? `⚠️ 将清空 ${preview.willClear.evidence.toLocaleString()} 条证据` +
-      ` / ${preview.willClear.suspects.toLocaleString()} 个嫌疑人` +
-      `（${preview.targets.length} 个分析目标）`
+    ? t('data.confirm.clearEvidence', {
+        evidence: preview.willClear.evidence.toLocaleString(),
+        suspects: preview.willClear.suspects.toLocaleString(),
+        targets: preview.targets.length,
+      })
     : danger
-      ? '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。'
+      ? t('data.confirm.warnEmpty')
       : '';
 
   const ok = await confirmDialog({
-    title: '执行解析管线？',
+    title: t('data.confirm.title'),
     message: [
-      `范围：全部场次`,
-      `阶段：${stageText}`,
-      `模式：${mode?.label ?? ''}`,
+      t('data.confirm.range'),
+      t('data.confirm.stages', { stages: stageText }),
+      t('data.confirm.mode', { mode: mode?.label ?? '' }),
       '',
       clearLine,
       preview?.willKeep.transitions
-        ? `   保留 ${preview.willKeep.transitions.toLocaleString()} 条档位变更历史`
+        ? t('data.confirm.keepTransitions', { n: preview.willKeep.transitions.toLocaleString() })
         : '',
       preview
-        ? `预计处理 ${preview.matchCount.toLocaleString()} 场，约 ${Math.max(1, Math.ceil(preview.estimatedSeconds / 60))} 分钟`
+        ? t('data.confirm.estimate', {
+            n: preview.matchCount.toLocaleString(),
+            minutes: Math.max(1, Math.ceil(preview.estimatedSeconds / 60)),
+          })
         : '',
-      '纯本地重算，不消耗 API。',
+      t('data.confirm.noApi'),
     ]
       .filter(Boolean)
       .join('\n'),
-    confirmText: '开始执行',
+    confirmText: t('data.confirm.ok'),
     danger,
   });
   if (!ok) return;
 
   try {
     const data = await runPipeline(params);
-    if (!data.taskId) throw new Error(data.message || '创建任务失败');
+    if (!data.taskId) throw new Error(data.message || t('data.toast.createFailed'));
     reparseStart(data.taskId);
-    toast.info('管线任务已创建，进度在左下角');
+    toast.info(t('data.toast.created'));
   } catch (e) {
     reportCreateError(e);
   }
@@ -619,7 +621,7 @@ async function toggleWorker(on: boolean) {
   try {
     const res = await setTelemetryWorker(on);
     telemetry.value = res;
-    toast.ok(on ? '已切到 worker 线程（立即生效）' : '已切回主线程直读（立即生效）');
+    toast.ok(on ? t('data.perf.switchedOn') : t('data.perf.switchedOff'));
   } catch (e) {
     toast.bad(errorText(e));
     await loadTelemetry(); // 回滚显示
@@ -648,8 +650,8 @@ async function doSync() {
     if (!data.taskId) throw new Error(data.message || '创建任务失败');
     syncStart(data.taskId);
     toast.info(
-      '同步任务已创建，进度在左下角',
-      '入库完成后会自动接力解析；也可以在这里手动重跑',
+      t('data.toast.syncCreated'),
+      t('data.toast.syncCreatedSub'),
     );
   } catch (e) {
     reportCreateError(e);
