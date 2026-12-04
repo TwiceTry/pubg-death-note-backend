@@ -291,7 +291,7 @@ matchId, playedAt
 targetSec    100 米内共处秒数
 medianDist   全场采样距离中位数（不是共处时段的距离）
 damage, kill, dropOverlap, top1, joint
-p0Top1       零假设下的先验概率
+p0Top1       零假设下的先验概率（按「邻居数 × 对局模式」查表，写入时即固定）
 dropBaseRate 落点重合的基础概率
 unique(suspectId, matchId)
 ```

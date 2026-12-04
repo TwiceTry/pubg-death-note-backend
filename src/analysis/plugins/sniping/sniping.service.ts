@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { P0_MODEL_VERSION } from './core/p0';
 import { TimeUtil } from '../../../common/time.util';
 import { SnipingMatchViewService } from './sniping-match-view.service';
 import { SnipingQueryService } from './sniping-query.service';
@@ -54,6 +55,9 @@ export class SnipingService {
     private readonly query: SnipingQueryService,
     private readonly ingest: SnipingIngestService,
   ) {
+    // 零假设表版本：排障/对比实验时能一眼看出跑的是哪一版（NOTES §61）
+    this.logger.log(`[狙击] 零假设表 ${P0_MODEL_VERSION}`);
+
     // 每 60s 清理一次空闲缓存。为什么必须做：
     // 增量任务跑完 27 场后 RSS 从 158MB 涨到 1281MB，其中 249MB 是检测器持有的
     // 算法状态（解压后 238MB JSON），另 870MB 是 V8 已回收但未归还 OS 的堆。
@@ -387,6 +391,7 @@ export class SnipingService {
     matchId: string;
     telemetryEvents: unknown[];
     playedAt: number | null;
+    matchType?: string;
   }): Promise<IngestResult> {
     return this.ingest.ingestMatch(params);
   }
@@ -401,6 +406,7 @@ export class SnipingService {
     telemetryEvents: unknown[];
     playedAt: number | null;
     targets: Array<{ userId: string; nickname: string }>;
+    matchType?: string;
   }): Promise<Map<string, IngestResult>> {
     return this.ingest.ingestMatchMulti(params);
   }

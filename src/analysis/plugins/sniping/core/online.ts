@@ -23,6 +23,8 @@ import { SNIPING, VERDICT_RULES } from './constants';
 import { SprtConfig, boundaries, llrPerContact, llrPerMiss } from './sprt';
 import { computeCoAliveSpec } from './coalive';
 import type { SpecSig } from './coalive';
+import { p0Joint, p0Top1 } from './p0';
+import type { P0Mode } from './p0';
 
 /**
  * Poisson-二项分布尾概率 P(X >= k)，其中第 i 次试验成功概率为 ps[i]。
@@ -79,40 +81,16 @@ export interface MatchContact {
 }
 
 /** 每个嫌疑人的累积状态（可直接持久化） */
-/**
- * 经验零假设表：P(信号 | 普通玩家)，按"当场邻居数"分箱。
- *
- * 为什么不能直接用 1/邻居数：
- *   实测负类里 P(top1) 与 1/N 的关系是 U 形，且整体过散约 1.9 倍。
- *   邻居少的对局（2~40 人）里 P(top1) 高达 9~12%，而 1/N 只给 3~5%，
- *   用 1/N 会在这类对局里系统性夸大证据（见 NOTES §15）。
- *
- * 数据来源：人工标注之外的 63,651 条 (嫌疑人,对局) 记录（2026-06-20~09-14）。
- * 两个值分别是 P(top1) 与 P(top1 且 伤害>=50)。
- */
-const EMPIRICAL_P0: Array<[number, number, number, number]> = [
-  // [nbMin, nbMax, pTop1, pJoint] —— 单排口径实测（2026-06-20~09-14，5.3 万条负类行）
-  [0, 30, 0.1389, 0.0125],
-  [30, 40, 0.1939, 0.0063],
-  [40, 45, 0.0403, 0.0054],
-  [45, 50, 0.0385, 0.0047],
-  [50, 55, 0.033, 0.0047],
-  [55, 60, 0.0296, 0.0045],
-  [60, 70, 0.0384, 0.005],
-  [70, Number.MAX_SAFE_INTEGER, 0.0606, 0.002],
-];
-
-/** 当场邻居数为 nb 时，普通玩家命中 top1 的概率 */
-export function p0Top1(nb: number): number {
-  for (const [lo, hi, pt] of EMPIRICAL_P0) if (nb >= lo && nb < hi) return pt;
-  return 0.04;
-}
-
-/** 当场邻居数为 nb 时，普通玩家命中"top1 且伤害>=50"的概率 */
-export function p0Joint(nb: number): number {
-  for (const [lo, hi, , pj] of EMPIRICAL_P0) if (nb >= lo && nb < hi) return pj;
-  return 0.004;
-}
+// 零假设表已迁到 ./p0.ts：按「邻居数 × 对局模式」分箱，并向组均值 → 全局收缩。
+// 这里只做 re-export，保持 `from './core/online'` 的旧导入路径可用。
+export {
+  P0_GLOBAL,
+  P0_MODEL_VERSION,
+  p0Joint,
+  p0ModeOf,
+  p0Top1,
+} from './p0';
+export type { P0Mode } from './p0';
 
 /**
  * 单一嫌疑分数：P(θ > 基线)，θ = 他"每场把目标当成全场最关注对象"的真实概率。
@@ -831,6 +809,11 @@ export class OnlineDetector {
       spec?: Map<string, SpecSig>;
       contacts?: Map<string, MatchContact>;
     },
+    /**
+     * 对局模式：决定用哪一组零假设（NOTES §50）。
+     * 缺省 official —— 与"老数据 / 未透传"时的行为一致。
+     */
+    mode: P0Mode = 'official',
   ): OnlineEvent[] {
     const s = this.state;
 
@@ -1055,7 +1038,7 @@ export class OnlineDetector {
         st.nearOthersSec += sig.othersSec;
         st.specMatches += 1;
         // 经验零假设（按邻居数分箱），而非 1/N —— 见 EMPIRICAL_P0 的注释
-        st.pList.push(p0Top1(sig.neighbours));
+        st.pList.push(p0Top1(sig.neighbours, mode));
         if (!st.dropPList) st.dropPList = [];
         st.dropPList.push(dropRate);
         if (!st.dropHitList) st.dropHitList = [];
@@ -1080,7 +1063,7 @@ export class OnlineDetector {
         {
           const dmgToTarget = c?.damageToTarget ?? 0;
           const jointHit = sig.top1 && dmgToTarget >= s.joint.dmgMin;
-          const pJoint = p0Joint(sig.neighbours);
+          const pJoint = p0Joint(sig.neighbours, mode);
           st.jointMatches += 1;
           st.jointPList.push(pJoint);
           if (jointHit) st.jointCount += 1;

@@ -330,6 +330,8 @@ export class SnipingAnalyzer implements MatchAnalyzer {
         matchId: ctx.matchId,
         telemetryEvents: ctx.telemetryEvents,
         playedAt: ctx.playedAt,
+        // 竞技与常规匹配用不同的零假设组（NOTES §50）
+        matchType: type,
         targets,
       });
     } catch (e) {
