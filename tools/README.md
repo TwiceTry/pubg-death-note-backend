@@ -1,0 +1,75 @@
+# tools/ 索引
+
+> 项目 **0 个 jest 用例**（`find src -name '*.spec.ts'` 为空），可复跑的检查都在这儿：
+> **退出码非 0 即失败**。改完代码想知道"有没有弄坏"，先看这张表。
+>
+> 2026-12-04 清理过一次：删掉 14 个一次性脚本（研究评估 / 已删接口的冒烟 / 一次性对照 /
+> 已被任务系统取代的 CLI），研究类脚本统一留在 `research/sniping/tools/`。
+
+---
+
+## 一、检查类（改代码后跑）
+
+| 脚本 | 查什么 | 什么时候跑 |
+|---|---|---|
+| `check-telemetry-io.mjs` | 遥测三态可读（zst/gz/明文）× 同步与异步一致、写入→读回、校验和、截断与多帧必须抛错 | 动 `src/telemetry/**` 之后 |
+| `check-i18n-terms.mjs` | 后端术语表与前端兜底的**键集合**是否一致；`--strict` 另查视图里的硬编码术语 | 加任务类型 / 插件 / 改文案之后 |
+| `check-timestamps.mjs` | 时间戳列的类型审计（整数 vs 日期串、时区口径） | 加表 / 改时间字段之后 |
+| `test-api-contract.mjs` | 接口契约：分页夹紧、非法参数、返回结构（含 `limit=99999`、`page=0` 这类边界） | 改 controller / 分页逻辑之后 |
+| `healthcheck.mjs` | 服务健康：进程、DB、缓存、任务积压 | 部署后 / 排查"服务是不是活着" |
+
+## 二、性能与延迟（改性能相关的东西前后各跑一次）
+
+| 脚本 | 测什么 | 备注 |
+|---|---|---|
+| `bench-telemetry-io.mjs` | 单场解析耗时、主线程阻塞、GC、克隆开销；`--variant` 可对比 worker 开/关、分片、zstd 与 gzip | 基线：主线程 zstd ≈250ms/场、RSS ≈440MB（24 场 / 2 核） |
+| `bench-client-api.mjs` | 客户端接口冷启动 / 命中缓存 / 并发三种状态 | 改缓存或查询之后 |
+| `latency-probe.mjs` | 接口 p50/p90/p99（可多路径轮转），回答"重活跑着的时候接口多慢" | 与 `heavy-probe` 配合做对照组 |
+| `heavy-probe.mjs` | 重任务期间**接口 + 页面**同时采样（同进程） | 全量重建期间量前端响应 |
+| `user-sim.mjs` | 页面级结果：能否拿到 HTML、能否渲染、有没有 4xx/5xx/超时 | 比 `latency-probe` 更接近"用户能不能进" |
+| `cold-start.sh` | 客户端接口冷态 vs 热态（需先重启，缓存全在内存） | 改缓存策略之后 |
+| `mem-monitor.js` | 每 5 秒采 RSS / heap / external / 缓存 / 进度，写 `mem.log` | 跑重任务时开着 |
+| `stats.mjs` | 代码规模（文件数 / 行数，按目录） | 写文档要报数字时 |
+
+## 三、浏览器（截图 / 视觉验证）
+
+`probe-calendar.mjs` 检查客户端日历四个导航键"是否切日期 + 是否真拉数据"。
+
+跑之前要装 chromium 依赖（解包在 `~/.cache/chrome-libs`，原因见 `docs/architecture.md`）：
+
+```bash
+LD_LIBRARY_PATH=~/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu \
+  node tools/probe-calendar.mjs
+```
+
+## 四、算法回归
+
+| 脚本 | 用途 |
+|---|---|
+| `golden-sniping.cjs` | **黄金样本**：锁定一批场次的证据 / 档位，重建前后逐项对比。`sniping` 是累积算法（档位由 LLR 跨场累积），状态被切散或累加顺序变了会**静默漂移** —— `tsc` 过、接口 200、数字已经不对。改分析器 / 拆分服务必跑 |
+| `backfill-telemetry-zstd.mjs` | 一次性：gz → zst 回填（自带解压回读 + sha256 校验，`--keep-source` 只转不删） |
+| `rewrite-telemetry-checksum.mjs` | 一次性：历史文件补 XXH64（`--dry-run` / `--limit N`，sha 不一致就不覆盖） |
+| `migrate-archive-date-to-utc.mjs` | 一次性：把 `game-data` 下的文件按 UTC 日期重新归档 |
+
+> 后三个都**已经执行完**（2026-12-04），脚本留着是为了留证据与可复现，
+> **不要在生产数据上重跑**。口径见 `docs/telemetry-io.md`。
+
+## 五、内存排查（四个脚本分工不同）
+
+| 脚本 | 产出 | 何时用 |
+|---|---|---|
+| `heap-live.js` | 每 30 秒强制 GC，记录存活堆与进度的**斜率** | 先确认"是否真泄漏"（+1MB/场 那种） |
+| `mem-monitor.js` | 时间序列（RSS / heap / external / 缓存 / 任务） | 长时间跑任务时看趋势 |
+| `heap-sample.js` | 采样剖析：**分配点 → 存活字节**，几 MB，带调用栈 | 知道泄漏后找"谁分配的" |
+| `heap-snapshot.js` + `heap-top.js` | 完整堆转储 + 按构造名聚合 Top N（可对比两份） | 采样看不出结构、要知道"是什么对象" |
+
+## 六、已删除（别再加回来）
+
+| 曾有的脚本 | 为什么删 |
+|---|---|
+| `tmp-{confound-phase,fix-eval,overdispersion,phase-encounters,ranked-pool,recalibrate-p0}.js` | 零假设表 v2 的**评估**脚本，结论已固化进 `p0.ts`（`p0v2-2026-12` 冻结）。研究侧口径在 `research/sniping/NOTES.md` §50–§55，重生成表用 `research/sniping/tools/gen-p0-table.js` |
+| `api-smoke.mjs` | 用例里还写着 `reparse/all`、`rebuild-sniping` 等**已删除的接口**，跑起来必然一片红；接口检查交给 `test-api-contract.mjs` |
+| `check-api-docs.mjs` | 校验 `docs/api.md`，而该文件已拆成 `docs/client/api.md` + `docs/admin/api.md` |
+| `verify-user-match.mjs` | 一次性对照"改造前的动态 SQL 实现"，旧实现已删 |
+| `daily-report.js` / `refresh-nicknames.js` / `sync-game-data.js` | 功能已被任务系统取代：`nickname_refresh` 任务 / `sync_local_matches` 任务 / 管理端按钮 |
+| `shot-timeline.js` / `shot-sort.js` | 一次性 UI 截图（滚动条那次），产物是 `/tmp/*.png` |

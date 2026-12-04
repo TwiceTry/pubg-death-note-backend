@@ -1483,9 +1483,9 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 # 一次性（不需要 root）：把缺的 deb 解到 ~/.cache/chrome-libs/root
 cd ~/.cache/chrome-libs && for f in debs/*.deb; do dpkg-deb -x "$f" root; done
 
-# 每次跑截图
+# 每次跑需要浏览器的脚本（例：模拟用户把两端页面都点一遍）
 LD_LIBRARY_PATH=~/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu \
-  node tools/shot-sort.js
+  node tools/user-sim.mjs --rounds 2
 ```
 
 缺的库（Ubuntu 24.04，noble 的 t64 命名）：`libasound2t64 libatk1.0-0t64

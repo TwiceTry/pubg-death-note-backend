@@ -34,6 +34,7 @@
 | **想加一个分析插件 / 改插件契约** | `plugins.md` + `plugin-contract.md` |
 | 数据库整体有多少表、怎么分域 | `database.md` |
 | 踩过哪些坑、有什么经验 | `lessons.md` |
+| **`tools/` 里哪个脚本干什么、改完代码该跑哪个** | `../tools/README.md` |
 | **遥测文件存成什么格式、怎么读、哪些方案已试过不行** | `telemetry-io.md` |
 
 ---
