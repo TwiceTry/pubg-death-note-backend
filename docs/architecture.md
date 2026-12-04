@@ -453,7 +453,7 @@ new Date()         → GMT+0000
 
 ```
 api-client/   外部世界的接口          调 PUBG 官方 API，不认识业务
-telemetry/    原始数据的入口          读 .json.gz → worker 解压 → 事件流
+telemetry/    原始数据的入口          读 .json.zst/.gz → worker 解压 → 事件流
 user/         玩家是谁                昵称 / ID / 改名历史
 match/        这场比赛发生了什么      Match / KillEvent / userMatch / 赛季
 sniping/      谁可能是挂              4 个服务 + core 算法
@@ -688,7 +688,10 @@ scopeType 两层（`all` / `category`），都是运行时现查的集合。
 ② PUBG 官方 API    /shards/<region>/matches/<id>
    └─ 死亡笔记生成时拉取 → 写 Match / KillEvent + 跑分析
 
-③ 遥测文件         game-data/telemetry-data/<matchId>.json.gz（约 1.9MB/场）
+③ 遥测文件         game-data/telemetry-data/<matchId>.json.zst（约 1.6MB/场）
+                   2026-12 从 gzip 换成 zstd：写盘 256→58ms、体积再小 30%
+                   （4700 场 8.6GB → 5.9GB）。读取按魔数三态识别，
+                   历史 .json.gz / 明文 .json 都还能读，不需要全量转换。
    └─ 解压后 30MB / 5 万事件，由 worker 线程解析，供击杀与分析使用
 
 「入库」和「解析」是**两件独立的事**：
@@ -1382,6 +1385,13 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 
 因为没开 `strict`，所以 `catch (e) { e.message }` 一直在靠隐式 `any` 工作。
 如果哪天开 `strict`，会一次性爆出 18 处 —— TS 7 只是提前把这件事暴露了。
+
+### 8.4.1 两个诊断/基准工具
+
+| 工具 | 用途 |
+|---|---|
+| `tools/bench-telemetry-io.mjs` | 遥测读取/解析基准。6 个变体（主线程/worker × gzip/zstd × 同步/异步解压），量墙钟、主线程阻塞总量、最长单次停顿、结构化克隆开销、峰值 RSS。**代码里那些「实测 xxx ms」注释应该能用它复现** |
+| `tools/backfill-telemetry-zstd.mjs` | 历史 `.json.gz` → `.json.zst`（默认 dry-run，`--apply` 才落盘；解压-重压-回读 sha256 校验通过才删原文件） |
 
 ### 8.5 解析任务的内存构成（2026-12 实测，结论：暂不改）
 

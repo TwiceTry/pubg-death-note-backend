@@ -111,9 +111,9 @@ export class MatchPathService {
    * @returns 文件路径，不存在返回 null
    */
   findMatchFile(baseDir: string, fileName: string): string | null {
-    // 遥测压缩后是 <matchId>.json.gz；比赛元数据仍是 <matchId>.json。
-    // 两种后缀都找，兼容历史明文文件。
-    const names = [fileName, `${fileName}.gz`];
+    // 遥测压缩后是 <matchId>.json.zst（2026-12 起）或 .json.gz（更早）；
+    // 比赛元数据仍是 <matchId>.json。三种后缀都找，兼容历史文件。
+    const names = [fileName, `${fileName}.zst`, `${fileName}.gz`];
 
     for (const n of names) {
       const directPath = path.join(baseDir, n);
@@ -309,7 +309,7 @@ export class MatchPathService {
       raw,
       stored,
       path: writtenPath,
-    } = writeTelemetryFile(paths.telemetryFilePath, telemetryEvents);
+    } = await writeTelemetryFile(paths.telemetryFilePath, telemetryEvents);
     this.logger.debug(
       `遥测已压缩落盘 ${writtenPath}: ${(raw / 1048576).toFixed(1)}MB → ${(stored / 1048576).toFixed(1)}MB（${((stored / Math.max(raw, 1)) * 100).toFixed(1)}%）`,
     );
