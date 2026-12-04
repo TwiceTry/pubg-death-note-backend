@@ -823,3 +823,17 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 | 任务列表 | `admin/TaskListView.vue` | 555 | tasks/list |
 | API 监控 | `admin/ApiMonitorView.vue` | 406 | api/keys / stats / requests |
 | 日志查看 | `admin/LogViewerView.vue` | 329 | logs/channels / read |
+
+### 日历四个导航键的语义（2026-12-04 修正）
+
+| 键 | 行为 | 是否拉数据 |
+|---|---|---|
+| `‹` `›` | 切「选中日期」±1 天 | **是**（发 `select-date`） |
+| `«` `»`（月视图） | 只翻月份，选中日期不动 | 否 |
+| `«` `»`（周视图） | 翻一周，**同时把选中日期挪到同一星期几** | **是** |
+
+修之前 `‹`/`›` 只调 store 的 `navigatePrev/Next`：地址栏 `?date=` 变了、日历高亮也变了，
+但**没有任何请求** —— 页面还显示原来那天的 KPI 和对局，像「按钮有反应、内容不对」。
+现在组件在导航后统一发 `select-date`，交给页面走它自己的 `onSelectDate`（记日期 + 拉数据）。
+
+验证脚本：`tools/probe-calendar.mjs`（逐键记录 地址栏 / KPI / 请求）。

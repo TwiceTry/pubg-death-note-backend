@@ -1,8 +1,8 @@
 <template>
   <view class="calendar-section" :class="`scope-${scope}`">
     <view class="calendar-header">
-      <view class="cal-nav" @click="cal.navigatePrevCycle()">«</view>
-      <view class="cal-nav" @click="cal.navigatePrev()">‹</view>
+      <view class="cal-nav" @click="onCycle(-1)">«</view>
+      <view class="cal-nav" @click="onStep(-1)">‹</view>
 
       <view
         class="calendar-range-btn"
@@ -29,8 +29,8 @@
         }}</text>
       </text>
 
-      <view class="cal-nav" @click="cal.navigateNext()">›</view>
-      <view class="cal-nav" @click="cal.navigateNextCycle()">»</view>
+      <view class="cal-nav" @click="onStep(1)">›</view>
+      <view class="cal-nav" @click="onCycle(1)">»</view>
     </view>
 
     <!-- 周视图 -->
@@ -216,6 +216,32 @@ function dayClass(dateStr: string, isToday: boolean) {
     // 吃鸡点只在死亡笔记页出现（狙击页看的是占比，不需要第二个含义）
     'win-day': props.scope === 'deathnote' && props.winDates.includes(dateStr),
   };
+}
+
+/**
+ * ‹ / ›：切「选中日期」。
+ *
+ * 之前只调 `cal.navigatePrev()/navigateNext()` —— 选中日期和地址栏的 `?date=`
+ * 都变了，但**没有任何数据请求**：页面还显示原来那天的 KPI 与对局，只有日历
+ * 高亮跟着动。看起来像「按钮有反应，但内容不对」。
+ *
+ * 这里补发 `select-date`，交给页面统一走它自己的处理（= 记日期 + 拉数据）。
+ */
+function onStep(dir: -1 | 1) {
+  if (dir < 0) cal.navigatePrev();
+  else cal.navigateNext();
+  if (cal.selectedDate) emit('select-date', cal.selectedDate);
+}
+
+/**
+ * « / »：翻一个周期。月视图只挪视图、不动数据；周视图下 `navigate*Cycle`
+ * 会把选中日期一起挪（见 store 注释），这里同样要发事件去拉数据。
+ */
+function onCycle(dir: -1 | 1) {
+  if (dir < 0) cal.navigatePrevCycle();
+  else cal.navigateNextCycle();
+  // 月视图下 selectedDate 没变，发事件也不会造成多余请求（页面里 setDate 幂等）
+  if (!cal.expanded && cal.selectedDate) emit('select-date', cal.selectedDate);
 }
 
 function onDayClick(dateStr: string) {

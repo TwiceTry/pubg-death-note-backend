@@ -139,3 +139,4 @@ prisma/dev.db*
 prisma/*.db*
 # 一次性产物输出目录（研究扫描的 CSV 曾误提交过）
 /out/
+mon.out

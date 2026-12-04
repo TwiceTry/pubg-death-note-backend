@@ -96,11 +96,25 @@ function calendarSetup() {
     isRangeMode.value = false;
   }
 
+  /**
+   * « / » —— 翻一个周期（月视图 = 一个月，周视图 = 一周）。
+   *
+   * 月视图只挪视图不动选中：用户在看 11 月的格子，选中的 12-04 仍然有效。
+   * 周视图下必须**同时挪选中**，否则视图跳到上一周、高亮却留在看不见的那周，
+   * 看起来像「按钮点了没反应」。
+   */
   function navigatePrevCycle() {
     ensureViewDate();
     const d = new Date(viewDate.value!);
-    if (expanded.value) d.setMonth(d.getMonth() - 1);
-    else d.setDate(d.getDate() - 7);
+    if (expanded.value) {
+      d.setMonth(d.getMonth() - 1);
+    } else {
+      d.setDate(d.getDate() - 7);
+      selectedDate.value = toYmd(d);
+      selectedRange.value = { start: null, end: null };
+      hasSelectedRange.value = false;
+      isRangeMode.value = false;
+    }
     viewDate.value = d;
     currentDate.value = new Date(d);
   }
@@ -108,8 +122,15 @@ function calendarSetup() {
   function navigateNextCycle() {
     ensureViewDate();
     const d = new Date(viewDate.value!);
-    if (expanded.value) d.setMonth(d.getMonth() + 1);
-    else d.setDate(d.getDate() + 7);
+    if (expanded.value) {
+      d.setMonth(d.getMonth() + 1);
+    } else {
+      d.setDate(d.getDate() + 7);
+      selectedDate.value = toYmd(d);
+      selectedRange.value = { start: null, end: null };
+      hasSelectedRange.value = false;
+      isRangeMode.value = false;
+    }
     viewDate.value = d;
     currentDate.value = new Date(d);
   }
