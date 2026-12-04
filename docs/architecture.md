@@ -1484,27 +1484,37 @@ libatk-bridge2.0-0t64 libatspi2.0-0t64 libgbm1 libdrm2 libxcomposite1 libxdamage
 libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`。
 补完 `ldd <chrome> | grep 'not found'` 为空、`--version` 能打印即可。
 
-#### HTTP 延迟实测：worker 两头都不占优（2026-12-04）
+#### worker 默认已关闭（2026-12-04）
 
-阻塞只是机制，用户感知的是响应时间。用 `tools/latency-probe.mjs` 在批量解析的同时
-持续打 `/death-note/featured`（40 秒、每 10ms 一次）：
+`TELEMETRY_WORKERS` 不设置 = **不启用 worker**，走主线程直读；要开回来用
+`TELEMETRY_WORKERS=1`。理由是三组实测：
 
-| 配置 | p50 | p90 | **p99** | max | >300ms 次数 | 单场耗时 |
+**① 单场耗时**（`tools/bench-telemetry-io.mjs`，同 8 场）
+
+| | 墙钟/场 | 主线程阻塞/场 |
+|---|---:|---:|
+| 主线程直读 | **273ms** | 273ms（整段同步） |
+| worker（同步解压） | 697ms | ~307ms |
+
+跨线程回传 30MB / 4.8 万个事件对象要 300~450ms（`structuredClone` 316~445ms、
+`v8.serialize`+`deserialize` 360~420ms、端到端减内部分段 338~419ms 三路互证），
+比主线程读+解压+parse 还长，还多一次 IPC。
+
+**② HTTP 延迟**（`tools/latency-probe.mjs`，批量解析同时每 10ms 打 `/featured`，40s）
+
+| 配置 | 请求数 | p50 | p90 | p99 | max | >300ms |
 |---|---:|---:|---:|---:|---:|---:|
-| worker 开（默认） | 4ms | 9ms | **305ms** | 456ms | 20 / 1749 | 697ms |
-| worker 关（`TELEMETRY_WORKERS=0`） | 4ms | 7ms | **252ms** | 424ms | 11 / 1989 | 273ms |
+| worker 开 | 1872 | 4ms | 8ms | **265ms** | 438ms | 13 |
+| worker 关（默认） | 2110 / 2112 / 2208 | 5ms | 9~10ms | **20 / 29 / 52ms** | 336~410ms | 4~8 |
 
-两次都是「同一批 20 场、只跑 roster」的真实链路。结论：
+**p99 差一个数量级**（265 vs 20~52），同窗口内还能多服务约 13% 的请求。
 
-- **尾延迟**：关掉 worker 更好（p99 305 → 252ms），因为 worker 那 300ms 的跨线程传输
-  不比主线程直读 273ms 的同步段短，而后者至少不额外占一次 IPC
-- **总时长**：关掉 worker 快 2.3 倍
-- 也就是说 worker 现在**两头都不占优**；它唯一的作用是「把阻塞点集中到一次投递里」，
-  而这个形状优势在 p99 上并没有兑现
+**③ 形状优势没兑现**：worker 唯一声称的好处是「阻塞点集中」，但分片回传
+（366ms）、分片+背压（372ms）实测都不降低最长停顿 —— 单条消息回调计时是 **0ms**，
+说明反序列化发生在 V8 **投递消息**阶段，JS 层看不到也切不开。
 
-要真正同时改善这两个指标，只有**减少单场跨线程/单线程的数据量**（worker 内裁剪后回传
-2–3MB，而不是 30MB）。在那之前，`TELEMETRY_WORKERS=0` 是更实在的选择（也是一个
-worker 出问题时的止血开关）。
+要同时改善「单场耗时」和「p99」，只有一条路：**减少跨线程的数据量**
+（worker 内裁剪后回传 2~3MB 而不是 30MB）。那件事没做。
 
 #### 暂缓项（配置级改动，随时可做）
 

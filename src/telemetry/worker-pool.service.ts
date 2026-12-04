@@ -71,7 +71,22 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   constructor() {
     const cpusCount = cpus().length;
     const configured = Number(process.env.TELEMETRY_WORKERS ?? 0);
-    const auto = Math.max(1, Math.min(2, cpusCount - 1));
+    /**
+     * **默认 0 = 不启用 worker**（2026-12-04 起）。
+     *
+     * 实测（`tools/bench-telemetry-io.mjs` + `tools/latency-probe.mjs`）：
+     *
+     * | | 单场 | HTTP p99（批量跑的时候） |
+     * |---|---:|---:|
+     * | worker 开 | 697ms | 305ms |
+     * | worker 关（主线程直读） | **273ms** | **252ms** |
+     *
+     * 跨线程回传 30MB / 4.8 万个事件对象要 300~450ms，比主线程读+解压+parse 的 273ms
+     * 还长，还多一次 IPC —— worker 两头都不占优。要开回来：`TELEMETRY_WORKERS=1`。
+     *
+     * 真要同时改善两个指标，得让 worker 只回传裁剪后的数据（2~3MB），那是另一件事。
+     */
+    const auto = 0;
 
     // ## 显式指定时尊重调用方，但**不要对带分析的任务调大**
     //
@@ -103,10 +118,17 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
 
     this.timeoutMs = Number(process.env.TELEMETRY_WORKER_TIMEOUT_MS ?? 120_000);
 
-    this.logger.log(
-      `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms，` +
-        `堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB`,
-    );
+    if (this.size === 0) {
+      this.logger.log(
+        `遥测解析：worker 已禁用（默认），改走主线程直读 —— ` +
+          `实测比 worker 快 2.3 倍、HTTP p99 也更好；要恢复 worker 用 TELEMETRY_WORKERS=1`,
+      );
+    } else {
+      this.logger.log(
+        `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms，` +
+          `堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB`,
+      );
+    }
   }
 
   /** 给监控/日志用 */
@@ -139,6 +161,12 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
    */
   async parse(filePath: string): Promise<unknown[]> {
     if (this.destroying) throw new Error('worker 池正在关闭');
+    // size=0 时 `waiting` 队列永远没人消费，直接抛比挂死好排查
+    if (this.size === 0) {
+      throw new Error(
+        'worker 已禁用（TELEMETRY_WORKERS 未设置或为 0）：请用 TelemetryReaderService.read()（主线程直读）',
+      );
+    }
 
     // ① 有现成空闲的，直接用
     const ready = this.idle.pop();

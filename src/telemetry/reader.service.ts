@@ -113,7 +113,8 @@ export class TelemetryReaderService {
      * `tools/bench-telemetry-io.mjs`）。夜间批量任务没人访问时，直读的总时长更短。
      * 另外 worker 自身出问题时，这个开关也是最快的止血手段。
      */
-    if (process.env.TELEMETRY_WORKERS === '0') {
+    // 池大小为 0 = 未启用 worker（默认）。`TELEMETRY_WORKERS=1` 才走 worker。
+    if (this.pool.stats.size === 0) {
       const events = await readTelemetryFileAsync(target);
       return { events, via: 'main', ms: Date.now() - started };
     }
