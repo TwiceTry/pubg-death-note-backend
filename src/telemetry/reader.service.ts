@@ -105,6 +105,19 @@ export class TelemetryReaderService {
     const target = resolveTelemetryFile(filePath) ?? filePath;
     const started = Date.now();
 
+    /**
+     * 应急/对照开关：`TELEMETRY_WORKERS=0` → 完全不走 worker，直接主线程异步读。
+     *
+     * 存在的理由：worker 的收益一直是「阻塞形状」而不是「吞吐」——实测 worker 全链路
+     * 比主线程直读慢 2.3 倍（见 `docs/architecture.md` §8.5 与
+     * `tools/bench-telemetry-io.mjs`）。夜间批量任务没人访问时，直读的总时长更短。
+     * 另外 worker 自身出问题时，这个开关也是最快的止血手段。
+     */
+    if (process.env.TELEMETRY_WORKERS === '0') {
+      const events = await readTelemetryFileAsync(target);
+      return { events, via: 'main', ms: Date.now() - started };
+    }
+
     try {
       const events = await this.pool.parse(target);
       return { events, via: 'worker', ms: Date.now() - started };

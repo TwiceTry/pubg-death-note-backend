@@ -1484,6 +1484,28 @@ libatk-bridge2.0-0t64 libatspi2.0-0t64 libgbm1 libdrm2 libxcomposite1 libxdamage
 libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`。
 补完 `ldd <chrome> | grep 'not found'` 为空、`--version` 能打印即可。
 
+#### HTTP 延迟实测：worker 两头都不占优（2026-12-04）
+
+阻塞只是机制，用户感知的是响应时间。用 `tools/latency-probe.mjs` 在批量解析的同时
+持续打 `/death-note/featured`（40 秒、每 10ms 一次）：
+
+| 配置 | p50 | p90 | **p99** | max | >300ms 次数 | 单场耗时 |
+|---|---:|---:|---:|---:|---:|---:|
+| worker 开（默认） | 4ms | 9ms | **305ms** | 456ms | 20 / 1749 | 697ms |
+| worker 关（`TELEMETRY_WORKERS=0`） | 4ms | 7ms | **252ms** | 424ms | 11 / 1989 | 273ms |
+
+两次都是「同一批 20 场、只跑 roster」的真实链路。结论：
+
+- **尾延迟**：关掉 worker 更好（p99 305 → 252ms），因为 worker 那 300ms 的跨线程传输
+  不比主线程直读 273ms 的同步段短，而后者至少不额外占一次 IPC
+- **总时长**：关掉 worker 快 2.3 倍
+- 也就是说 worker 现在**两头都不占优**；它唯一的作用是「把阻塞点集中到一次投递里」，
+  而这个形状优势在 p99 上并没有兑现
+
+要真正同时改善这两个指标，只有**减少单场跨线程/单线程的数据量**（worker 内裁剪后回传
+2–3MB，而不是 30MB）。在那之前，`TELEMETRY_WORKERS=0` 是更实在的选择（也是一个
+worker 出问题时的止血开关）。
+
 #### 暂缓项（配置级改动，随时可做）
 
 | 项 | 做法 | 结果（2026-12-03 已落地） |
