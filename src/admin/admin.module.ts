@@ -11,6 +11,8 @@ import { MatchModule } from '../match/match.module';
 import { DeathNoteGenerationModule } from '../death-note/generation/generation.module';
 import { TaskController } from './task.controller';
 import { SettingsController } from './settings.controller';
+import { I18nTermsController } from '../i18n/i18n-terms.controller';
+import { I18nTermsService } from '../i18n/i18n-terms.service';
 import { CacheAdminController } from './cache.controller';
 import { TaskActionController } from './task-action.controller';
 import { TaskDataController } from './task-data.controller';
@@ -58,7 +60,13 @@ import { TaskDataController } from './task-data.controller';
   // 会匹配任何单段路径。所以它必须排在所有含静态单段路由的 controller 之后 ——
   // 现在单段路由都在 TaskController 内部（靠源码顺序保证），
   // 另外两个 controller 只挂多段路径，放前面即可。
+  /**
+   * 术语表服务。放在这里而不是单独的 i18n 模块：它只被这一个 controller 用，
+   * 而 `AnalysisRunnerService`（环节名来源）由 `AnalysisModule` 导出、已在 imports 里。
+   */
+  providers: [I18nTermsService],
   controllers: [
+    I18nTermsController,
     SettingsController,
     CacheAdminController,
     TaskActionController,

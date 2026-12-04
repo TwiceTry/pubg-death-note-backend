@@ -26,6 +26,7 @@ import { confirmDialog } from '@/composables/useConfirm';
 import { toast } from '@/composables/useAdminToast';
 import { errorText } from '@/api/errors';
 import { useFormat } from '@/composables/useFormat';
+import { t } from '@/i18n';
 import type { Task } from '@/api/types';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -132,9 +133,9 @@ onUnmounted(() => {
 
 <template>
   <AdPage>
-    <AdPageHead eyebrow="Overview" title="概览">
+    <AdPageHead eyebrow="Overview" :title="t('overview.title')">
       <template #actions>
-        <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
+        <AdButton size="sm" :loading="loading" @click="reload">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
 
@@ -167,7 +168,7 @@ onUnmounted(() => {
 
     <div class="cols">
       <!-- 最近任务 -->
-      <AdCard title="最近任务" eyebrow="Tasks" :body-padding="false">
+      <AdCard :title="t('overview.recent.title')" eyebrow="Tasks" :body-padding="false">
         <template #actions>
           <router-link to="/admin/tasks" class="ad-link">全部</router-link>
         </template>
@@ -198,32 +199,32 @@ onUnmounted(() => {
 
       <div class="side">
         <!-- 常用操作 -->
-        <AdCard title="常用操作" eyebrow="Actions" :body-padding="false">
+        <AdCard :title="t('overview.actions.title')" eyebrow="Actions" :body-padding="false">
           <ul class="links">
             <li>
               <router-link to="/admin/players">
-                <span>新建玩家</span>
-                <span class="ad-hint">输入昵称建档</span>
+                <span>{{ t('overview.action.newPlayer') }}</span>
+                <span class="ad-hint">{{ t('overview.action.newPlayerHint') }}</span>
               </router-link>
             </li>
             <li>
               <router-link to="/admin/data">
-                <span>同步本地数据</span>
-                <span class="ad-hint">game-data 灌库</span>
+                <span>{{ t('overview.action.sync') }}</span>
+                <span class="ad-hint">{{ t('overview.action.syncHint') }}</span>
               </router-link>
             </li>
             <li>
               <router-link to="/admin/logs">
-                <span>查看日志</span>
-                <span class="ad-hint">task / api / sync</span>
+                <span>{{ t('overview.action.logs') }}</span>
+                <span class="ad-hint">{{ t('overview.action.logsHint') }}</span>
               </router-link>
             </li>
             <li>
               <!-- 客户端接口缓存：只在任务跑完时自动失效，运维需要「立刻看到真结果」时手动清 -->
               <button class="link-btn" :disabled="cacheBusy" @click="clearCache">
-                <span>清理接口缓存</span>
+                <span>{{ t('overview.action.clearCache') }}</span>
                 <span class="ad-hint">
-                  {{ cacheBusy ? '清理中…' : cacheText }}
+                  {{ cacheBusy ? t('overview.action.cacheBusy') : cacheText }}
                 </span>
               </button>
             </li>

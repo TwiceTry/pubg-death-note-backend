@@ -48,8 +48,28 @@ export const LEGACY_TASK_TYPE_LABELS: Record<string, string> = {
   sniping_rebuild: '重建狙击分析',
 }
 
-/** type → 中文名（未知类型原样返回，便于发现漏登记的新类型） */
+/**
+ * 运行时覆盖表（由 `stores/terms.ts` 从后端术语表灌进来）。
+ *
+ * 为什么要有这一层而不是让 `taskTypeLabel` 直接读 store：
+ * toast / 确认框 / 轮询文案都是**同步上下文**，那里拿不到异步的接口结果；
+ * 而 store 又依赖 `api/admin` —— 直接互相 import 会成环。所以用这个纯模块变量
+ * 做「单向注入」：store 写入、`taskTypeLabel` 读取。
+ */
+let runtimeLabels: Record<string, string> | null = null
+
+/** 由术语表 store 调用；传空对象等于退回本地表 */
+export function applyRuntimeTaskLabels(labels: Record<string, string> | null): void {
+  runtimeLabels = labels && Object.keys(labels).length ? labels : null
+}
+
+/** type → 中文名（未知/未登记的类型原样返回，便于发现漏登记） */
 export function taskTypeLabel(type?: string | null): string {
   if (!type) return '-'
-  return TASK_TYPE_LABELS[type] ?? LEGACY_TASK_TYPE_LABELS[type] ?? type
+  return (
+    runtimeLabels?.[type] ??
+    TASK_TYPE_LABELS[type] ??
+    LEGACY_TASK_TYPE_LABELS[type] ??
+    type
+  )
 }

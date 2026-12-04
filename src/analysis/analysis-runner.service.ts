@@ -398,6 +398,15 @@ export class AnalysisRunnerService implements OnModuleInit {
   }
 
   /**
+   * 只读暴露分析器清单（术语表要用 `name` + `label`）。
+   *
+   * 不返回实例本身的可变引用：调用方只需要读名字，别让它有机会动注册表。
+   */
+  listAnalyzers(): ReadonlyArray<{ name: string; label: string }> {
+    return this.analyzers.map((a) => ({ name: a.name, label: a.label }));
+  }
+
+  /**
    * 调某个插件的 `summarize()`。
    *
    * 返回 null 表示「这个插件没实现」，调用方据此跳过（列显示「—」）。

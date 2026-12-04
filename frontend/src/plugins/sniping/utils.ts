@@ -1,4 +1,6 @@
 import type { SnipingSuspect } from '@/api/sniping';
+import { t } from '@/i18n';
+import { useTermsStore } from '@/stores/terms';
 
 /**
  * 狙击分析的「翻译层」：把内部统计量转成玩家能读懂的话。
@@ -7,32 +9,19 @@ import type { SnipingSuspect } from '@/api/sniping';
  * 这里统一转换，页面只负责排版。
  */
 
-/** 档位 → 中文名 */
+/**
+ * 档位 → 中文名。
+ *
+ * 名字的**定义方是后端**（`level` 由它算出），所以走术语表；
+ * 术语表未加载时用它内置的兜底（同一份文案，不会出现两套）。
+ */
 export function levelLabel(level: string): string {
-  switch (level) {
-    case 'alarm':
-      return '高度可疑';
-    case 'watch':
-      return '中度可疑';
-    case 'prelim':
-      return '轻度可疑';
-    default:
-      return '正常';
-  }
+  return useTermsStore().levelLabel(level)
 }
 
 /** 档位 → 一句话解释（点开问号时显示） */
 export function levelHint(level: string): string {
-  switch (level) {
-    case 'alarm':
-      return '行为模式高度疑似长期跟踪：同场多、贴得久、反复同点';
-    case 'watch':
-      return '有较强的重复接触或反复击杀，需要留意';
-    case 'prelim':
-      return '只有一次同点证据，强度较弱，可能只是巧合';
-    default:
-      return '没有明显异常';
-  }
+  return t(`level.${level}.hint`)
 }
 
 /** 档位 → 颜色（与榜单色点一致） */

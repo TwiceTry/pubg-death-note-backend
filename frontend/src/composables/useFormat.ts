@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { taskTypeLabel } from '@/api/task-types'
+import { applyRuntimeTaskLabels, taskTypeLabel } from '@/api/task-types'
 import { fetchTaskTypes } from '@/api/admin'
 import { useI18nStore } from '@/stores/i18n'
 
@@ -24,6 +24,8 @@ function ensureTaskTypeLabels(): Promise<void> {
     try {
       const d = await fetchTaskTypes()
       taskTypeLabels.value = Object.fromEntries(d.types.map((t) => [t.type, t.label]))
+      // 顺手灌进运行时表：toast / 确认框这些同步上下文也就拿到中文名了
+      applyRuntimeTaskLabels(taskTypeLabels.value)
     } catch {
       // 拉不到就一直用原始 type，不阻断页面
       taskTypeLoading = null
@@ -70,7 +72,7 @@ export function useFormat() {
     // 懒加载：第一次调用时发起请求，拿到后 `taskTypeLabels` 变化会触发重渲染。
     // **首帧用本地表兜底**：不用等接口，也不会闪一下 `pipeline_analyze`。
     if (!taskTypeLabels.value) void ensureTaskTypeLabels()
-    return taskTypeLabels.value?.[type] ?? taskTypeLabel(type)
+    return taskTypeLabel(type)
   }
 
   /**

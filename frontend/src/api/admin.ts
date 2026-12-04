@@ -166,6 +166,26 @@ export async function clearClientCache(): Promise<{ cleared: number; clearedByte
   return pick(await res.json())
 }
 
+// ==================== 领域术语表 ====================
+
+/** 术语表结构（与 `i18n/terms-fallback.ts` 同形） */
+export interface TermsPayload {
+  lang: string
+  version: string
+  terms: {
+    task: Record<string, { label: string; hint?: string }>
+    stage: Record<string, { label: string }>
+    status: Record<string, { label: string }>
+    level: Record<string, { label: string; hint?: string }>
+  }
+}
+
+/** 拉领域术语表（任务名 / 环节名 / 档位名 / 任务状态）—— 后端是定义方 */
+export async function fetchTerms(): Promise<TermsPayload> {
+  const res = await apiFetch('/i18n/terms')
+  return pick(await res.json())
+}
+
 // ==================== 运行期开关（解析性能） ====================
 
 export interface TelemetryPoolStats {
