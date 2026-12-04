@@ -2,8 +2,14 @@
   <AdPage>
     <AdPageHead
       eyebrow="Players"
-      title="玩家"
-      :sub="`共 ${store.deathNoteRecords.length} 个玩家 · 已生成 ${statusFilters[1].count} · 未生成 ${statusFilters[2].count}`"
+      :title="t('players.title')"
+      :sub="
+        t('players.sub', {
+          total: store.deathNoteRecords.length,
+          done: statusFilters[1].count,
+          pending: statusFilters[2].count,
+        })
+      "
     >
       <template #actions>
         <AdButton
@@ -11,7 +17,7 @@
           :disabled="store.loading"
           @click="store.loadDeathNoteRecords()"
         >
-          刷新
+          {{ t('common.refresh') }}
         </AdButton>
       </template>
     </AdPageHead>
@@ -20,15 +26,15 @@
     <div v-if="running" class="run">
       <AdProgress :percent="progress" tone="night" show-label />
       <span class="ad-hint">{{ progressText }}</span>
-      <AdButton size="sm" variant="ghost" @click="cancelTask">取消</AdButton>
+      <AdButton size="sm" variant="ghost" @click="cancelTask">{{ t('common.cancel') }}</AdButton>
     </div>
 
     <!-- 新建：一个输入框 + 一个按钮，不需要标题（动作自明） -->
-    <AdCard eyebrow="New" title="新建玩家">
+    <AdCard eyebrow="New" :title="t('players.new.title')">
       <div class="new-row">
         <input
           v-model="nickname"
-          placeholder="输入 PUBG 昵称"
+          :placeholder="t('players.new.placeholder')"
           @keyup.enter="doInit"
         />
         <AdButton
@@ -36,26 +42,25 @@
           :disabled="!nickname.trim() || running"
           @click="doInit"
         >
-          {{ running ? '处理中…' : '新建' }}
+          {{ running ? t('players.new.running') : t('players.new.submit') }}
         </AdButton>
       </div>
       <p class="ad-hint new-hint">
-        新建只建档，不调用 PUBG
-        API。数据用行内「同步」从本地文件入库，用「增量」从 API 补齐。
+        {{ t('players.new.desc') }}
       </p>
     </AdCard>
 
-    <AdCard title="玩家列表" eyebrow="Records" :body-padding="false">
+    <AdCard :title="t('players.list.title')" eyebrow="Records" :body-padding="false">
       <template #actions>
-        <input v-model="q.search" class="search" placeholder="搜索昵称" />
+        <input v-model="q.search" class="search" :placeholder="t('players.search')" />
         <AdButton
           v-if="selected.length"
           size="sm"
           :disabled="running"
-          title="扫描整个 game-data 目录，把这 N 个玩家在其中的对局入库（已入库的跳过）"
+          :title="t('players.syncSelectedTip', { n: selected.length })"
           @click="syncSelected"
         >
-          同步选中 {{ selected.length }}
+          {{ t('players.syncSelected', { n: selected.length }) }}
         </AdButton>
       </template>
 
@@ -63,17 +68,16 @@
         <AdFilterTabs v-model="q.status" :items="statusFilters" />
         <span class="ad-toolbar__spacer" />
         <span class="ad-hint">
-          显示 {{ filteredRecords.length }} /
-          {{ store.deathNoteRecords.length }}
+          {{ t('players.showing', { shown: filteredRecords.length, total: store.deathNoteRecords.length }) }}
         </span>
       </div>
 
       <AdEmpty
         v-if="!store.deathNoteRecords.length"
-        text="还没有玩家"
-        hint="在上面输入昵称新建"
+        :text="t('players.empty')"
+        :hint="t('players.emptyHint')"
       />
-      <AdEmpty v-else-if="!filteredRecords.length" text="没有符合条件的玩家" />
+      <AdEmpty v-else-if="!filteredRecords.length" :text="t('players.emptyFiltered')" />
 
       <AdTable v-else :empty="false">
         <template #head>
@@ -87,14 +91,14 @@
                 @change="toggleAll"
               />
             </th>
-            <th>昵称</th>
-            <th>状态</th>
-            <th>最近任务</th>
-            <th>进度</th>
-            <th>定时增量</th>
-            <th>更新时间</th>
-            <th style="text-align: center">首页推荐</th>
-            <th class="op-th" style="text-align: right">操作</th>
+            <th>{{ t('players.col.nickname') }}</th>
+            <th>{{ t('players.col.status') }}</th>
+            <th>{{ t('players.col.latestTask') }}</th>
+            <th>{{ t('players.col.progress') }}</th>
+            <th>{{ t('players.col.daily') }}</th>
+            <th>{{ t('players.col.updatedAt') }}</th>
+            <th style="text-align: center">{{ t('players.col.featured') }}</th>
+            <th class="op-th" style="text-align: right">{{ t('players.col.ops') }}</th>
           </tr>
         </template>
         <template v-for="record in filteredRecords" :key="record.nickname">
@@ -122,13 +126,13 @@
                 target="_blank"
                 rel="noopener"
                 class="ext"
-                title="打开玩家主页"
+                :title="t('players.openHome')"
                 >↗</a
               >
             </td>
             <td>
               <AdTag :tone="record.isGenerated ? 'ok' : 'warn'" dot>
-                {{ record.isGenerated ? '已生成' : '生成中' }}
+                {{ record.isGenerated ? t('players.state.generated') : t('players.state.generating') }}
               </AdTag>
             </td>
             <td class="dim">{{ formatTaskType(record.latestTaskType) }}</td>
@@ -141,12 +145,12 @@
             </td>
             <td>
               <AdTag :tone="record.dailyIncrementalEnabled ? 'ok' : 'muted'">
-                {{ record.dailyIncrementalEnabled ? '启用' : '禁用' }}
+                {{ record.dailyIncrementalEnabled ? t('players.state.enabled') : t('players.state.disabled') }}
               </AdTag>
             </td>
             <td
               class="mono dim"
-              :title="'首次：' + formatDateTime(record.firstRequestTime)"
+              :title="t('players.firstAt', { time: formatDateTime(record.firstRequestTime) })"
             >
               {{
                 record.lastUpdateTime
@@ -160,13 +164,13 @@
                 :class="{ on: record.featured }"
                 :title="
                   record.featured
-                    ? '已挂在客户端落地页（/n/）的推荐位，点击取消'
-                    : '挂到客户端落地页（/n/）的推荐位'
+                    ? t('players.featured.onTip')
+                    : t('players.featured.offTip')
                 "
                 :disabled="featuring === record.nickname"
                 @click="toggleFeatured(record)"
               >
-                {{ record.featured ? '★ 推荐中' : '☆ 推荐' }}
+                {{ record.featured ? t('players.featured.on') : t('players.featured.off') }}
               </button>
             </td>
             <td>
@@ -177,34 +181,34 @@
                   :disabled="busy === record.nickname"
                   @click="rowIncremental(record.nickname)"
                 >
-                  增量
+                  {{ t('players.action.incremental') }}
                 </AdButton>
                 <AdButton
                   size="sm"
                   variant="ghost"
                   :disabled="busy === record.nickname"
-                  title="扫描整个 game-data 目录，把这个玩家在其中的对局入库（已入库的跳过，不调 API）"
+                  :title="t('players.action.syncTip')"
                   @click="rowSyncLocal(record)"
                 >
-                  同步
+                  {{ t('players.action.sync') }}
                 </AdButton>
                 <AdButton
                   size="sm"
                   variant="ghost"
                   :disabled="busy === record.nickname"
-                  title="这个玩家跑哪些分析插件"
+                  :title="t('players.action.pluginsTip')"
                   @click="togglePluginPanel(record)"
                 >
-                  {{ pluginRow === record.nickname ? '收起' : '插件' }}
+                  {{ pluginRow === record.nickname ? t('players.action.pluginsClose') : t('players.action.plugins') }}
                 </AdButton>
                 <AdButton
                   size="sm"
                   variant="ghost"
                   :href="`/n/${encodeURIComponent(record.nickname)}`"
                   target="_blank"
-                  title="在新标签页打开用户端死亡笔记"
+                  :title="t('players.action.previewTip')"
                 >
-                  预览
+                  {{ t('players.action.preview') }}
                 </AdButton>
                 <AdButton
                   size="sm"
@@ -212,20 +216,19 @@
                   :disabled="busy === record.nickname"
                   @click="rowDelete(record.nickname)"
                 >
-                  删除
+                  {{ t('players.action.delete') }}
                 </AdButton>
               </div>
             </td>
           </tr>
 
           <!--
-            这个玩家的插件开关（点「插件」展开）。
-            只列全局启用的插件 —— 全局关掉的在这里加不回来（服务端也会过滤）。
+            {{ t('players.plugins.title') }} / {{ t('players.plugins.hint') }}
           -->
           <tr v-if="pluginRow === record.nickname" class="plugin-row">
             <td colspan="9">
               <div class="plugin-panel">
-                <span class="ad-eyebrow">这个玩家跑哪些插件</span>
+                <span class="ad-eyebrow">{{ t('players.plugins.title') }}</span>
                 <div class="plugin-panel__list">
                   <label
                     v-for="st in pluginStages"
@@ -240,7 +243,7 @@
                       type="checkbox"
                       :checked="st.core || !pluginDisabled.includes(st.name)"
                       :disabled="pluginSaving || st.core"
-                      :title="st.core ? '核心能力，不可关闭' : undefined"
+                      :title="st.core ? t('players.plugins.core') : undefined"
                       @change="
                         togglePlayerPlugin(
                           st.name,
@@ -251,11 +254,11 @@
                     <span>{{ st.label }}</span>
                   </label>
                   <span v-if="!pluginStages.length" class="ad-hint">
-                    加载中…
+                    {{ t('common.loading') }}
                   </span>
                 </div>
                 <p class="ad-hint">
-                  关掉之后不再产生新的分析数据，历史数据保留。
+                  {{ t('players.plugins.offHint') }}
                 </p>
               </div>
             </td>
@@ -264,8 +267,8 @@
       </AdTable>
 
       <template #foot>
-        <span>选中后可批量同步本地数据（不消耗 API 额度）</span>
-        <span v-if="selected.length">已选 {{ selected.length }}</span>
+        <span>{{ t('players.foot.batchHint') }}</span>
+        <span v-if="selected.length">{{ t('players.foot.selected', { n: selected.length }) }}</span>
       </template>
     </AdCard>
   </AdPage>
@@ -274,6 +277,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { useAdminStore } from '@/stores/admin';
+import { t } from '@/i18n';
+import { useTermsStore } from '@/stores/terms';
 import { useTaskPolling } from '@/composables/useTaskPolling';
 import { useFormat } from '@/composables/useFormat';
 import {
@@ -304,6 +309,8 @@ import { conflictHint, errorText } from '@/api/errors';
 import type { Task } from '@/api/types';
 
 const store = useAdminStore();
+/** 任务名走术语表（后端定义） */
+const terms = useTermsStore();
 
 // ==================== 玩家级插件开关 ====================
 //
@@ -348,7 +355,7 @@ async function toggleFeatured(record: DeathNoteRecord) {
   try {
     await setPlayerFeatured(record.nickname, next);
     record.featured = next;
-    toast.ok(next ? '已加入首页推荐' : '已从首页推荐移除');
+    toast.ok(next ? t('players.toast.featuredOn') : t('players.toast.featuredOff'));
   } catch (e) {
     toast.bad(errorText(e));
   } finally {
@@ -365,7 +372,7 @@ async function togglePlayerPlugin(name: string, on: boolean) {
   try {
     const d = await setPlayerStages(pluginRow.value, next);
     pluginDisabled.value = d.disabledStages ?? next;
-    toast.ok(on ? '已启用' : '已停用');
+    toast.ok(on ? t('players.toast.enabled') : t('players.toast.disabled'));
   } catch (e) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
   } finally {
@@ -395,13 +402,13 @@ const q = useQueryFilters({ search: '', status: 'all' });
  * 原来增量跑完页面还是旧数据（列表只在 onMounted 取一次），
  * 用户会以为没生效、再点一次，于是撞上「已有任务在进行中」。
  */
-watch(finalTask, (t: Task | null) => {
-  if (!t) return;
-  if (t.status === 'completed') {
-    toast.ok(formatTaskResult(t));
+watch(finalTask, (task: Task | null) => {
+  if (!task) return;
+  if (task.status === 'completed') {
+    toast.ok(formatTaskResult(task));
     void store.loadDeathNoteRecords();
-  } else if (t.status === 'cancelled') {
-    toast.info('任务已取消');
+  } else if (task.status === 'cancelled') {
+    toast.info(t('players.toast.cancelled'));
     void store.loadDeathNoteRecords();
   }
 });
@@ -412,7 +419,7 @@ const busy = ref('');
 
 function validateNickname(): boolean {
   if (!nickname.value.trim()) {
-    error.value = '请输入玩家昵称';
+    error.value = t('players.toast.needNickname');
     return false;
   }
   return true;
@@ -430,18 +437,18 @@ const statusFilters = computed(() => {
     (r) => r.latestTaskType && r.latestTaskProgress === 0 && !r.isGenerated,
   ).length;
   return [
-    { key: 'all', label: '全部', count: all.length },
+    { key: 'all', label: t('players.filter.all'), count: all.length },
     {
       key: 'generated',
-      label: '已生成',
+      label: t('players.filter.generated'),
       count: all.filter((r) => r.isGenerated).length,
     },
     {
       key: 'pending',
-      label: '未生成',
+      label: t('players.filter.pending'),
       count: all.filter((r) => !r.isGenerated).length,
     },
-    { key: 'error', label: '有异常', count: errCount },
+    { key: 'error', label: t('players.filter.error'), count: errCount },
   ];
 });
 
@@ -482,9 +489,9 @@ async function syncLocal(userIds: string[], label: string) {
   if (running.value || !userIds.length) return;
   try {
     const r = await syncLocalMatchesForUsers(userIds);
-    if (!r.taskId) throw new Error(r.message || '创建任务失败');
+    if (!r.taskId) throw new Error(r.message || t('players.toast.createFailed'));
     start(r.taskId);
-    toast.info(`${label}：本地同步已开始`, '进度在左下角，切页也不会丢');
+    toast.info(t('players.toast.syncStarted', { label }), t('players.toast.syncStartedSub'));
     selected.value = [];
   } catch (e) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
@@ -503,7 +510,7 @@ async function doInit() {
   if (!validateNickname()) return;
   try {
     const r = await initDeathNotePlayer(nickname.value.trim());
-    toast.ok(r.message || `已新建「${nickname.value.trim()}」`);
+    toast.ok(r.message || t('players.toast.created', { name: nickname.value.trim() }));
     nickname.value = '';
     await store.loadDeathNoteRecords();
   } catch (e) {
@@ -518,9 +525,9 @@ async function runFor(name: string, action: () => Promise<any>, label: string) {
   busy.value = name;
   try {
     const data = await action();
-    if (!data.taskId) throw new Error(data.message || '创建任务失败');
+    if (!data.taskId) throw new Error(data.message || t('players.toast.createFailed'));
     start(data.taskId);
-    toast.info(`${name}：${label}已开始`);
+    toast.info(t('players.toast.started', { name, label }));
   } catch (e) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
   } finally {
@@ -529,16 +536,19 @@ async function runFor(name: string, action: () => Promise<any>, label: string) {
 }
 
 function rowIncremental(name: string) {
-  runFor(name, () => incrementalUpdate(name), '增量更新');
+  runFor(
+    name,
+    () => incrementalUpdate(name),
+    // 任务名走术语表（后端定义），别再写死「增量更新」
+    terms.taskLabel('death_note_incremental_update'),
+  );
 }
 
 async function rowDelete(name: string) {
   const ok = await confirmDialog({
-    title: `删除「${name}」的死亡笔记？`,
-    message:
-      '· 删除生成记录与参赛关联\n' +
-      '· 比赛数据与狙击分析数据保留（重新生成时复用）\n\n此操作不可撤销。',
-    confirmText: '删除',
+    title: t('players.delete.title', { name }),
+    message: t('players.delete.body'),
+    confirmText: t('players.delete.confirm'),
     danger: true,
   });
   if (!ok) return;
@@ -546,7 +556,7 @@ async function rowDelete(name: string) {
   try {
     await deleteDeathNote(name);
     await store.loadDeathNoteRecords();
-    toast.ok(`已删除 ${name}`);
+    toast.ok(t('players.toast.deleted', { name }));
   } catch (e) {
     toast.bad(errorText(e));
   } finally {
