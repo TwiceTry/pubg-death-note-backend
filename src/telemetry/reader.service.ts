@@ -37,8 +37,8 @@ export interface TelemetryReadResult {
  *
  * | 方法 | 行为 | 用在哪 |
  * |---|---|---|
- * | `read()` | worker 优先，失败降级主线程 | **业务默认** |
- * | `readStrict()` | 只走 worker，失败抛异常 | 排查「为什么这么慢」 |
+ * | `read()` | **主线程直读（默认）**；开关打开时才走 worker，worker 失败再降级 | **业务默认** |
+ * | `readStrict()` | 只走 worker，失败抛异常（worker 关闭时直接抛） | 排查「为什么这么慢」 |
  * | `readStream()` | 批量读取 + 预取，保持输入顺序 | 几千场的批处理 |
  *
  * ## 为什么 `readStream` 重要
@@ -98,7 +98,8 @@ export class TelemetryReaderService {
   /**
    * 读取遥测（**业务默认入口**）。
    *
-   * worker 优先；worker 不可用或解析失败时降级到主线程，保证功能不中断。
+   * **默认主线程直读**；只有运行期开关打开（`telemetry.worker.enabled`）时才走 worker，
+   * worker 不可用或解析失败再降级回主线程，保证功能不中断。
    * 降级会记 warn 并累加计数 —— 「偶尔卡一下」必须有迹可循。
    */
   async read(filePath: string): Promise<TelemetryReadResult> {

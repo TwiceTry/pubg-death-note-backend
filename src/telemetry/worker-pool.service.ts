@@ -8,6 +8,16 @@ import { RuntimeSettingService } from '../system/runtime-setting.service';
 /**
  * 遥测解析 worker 池。
  *
+ * ## 默认关闭（保留观察期至 2027-01-04）
+ *
+ * 实测（`architecture §8.5`）：全量重建时 worker 开 / 关的接口 p50 是 82ms vs 201ms、
+ * 页面中位 595ms vs 986ms，但任务总时长 57 分钟 vs 35 分钟。也就是说它是
+ * 「页面跟手 vs 任务更快」的取舍，没有一边倒的答案，所以做成运行期开关
+ * （管理端「数据 → 比赛 → 解析性能」），**默认关闭**。
+ *
+ * 到期复盘：若届时仍无人开启，删掉这一整套 worker（约 600 行 + 池/降级逻辑）。
+ * 详见 `docs/telemetry-io-todo.md` 的决策记录。
+ *
  * 把「读文件 + 解压 + JSON.parse」这三步同步 CPU 操作挪到独立线程，
  * 主线程只等服务结果。
  *

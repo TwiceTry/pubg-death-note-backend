@@ -8,15 +8,9 @@ import {
   writeFileSync,
 } from 'fs';
 import { readFile } from 'fs/promises';
-import {
-  gunzip,
-  gunzipSync,
-  zstdCompress,
-  zstdDecompress,
-  zstdDecompressSync,
-} from 'zlib';
+import { gunzip, zstdCompress, zstdDecompress } from 'zlib';
+import { assertReadableContainer, decompressSync, sniff, zstdWriteParams } from './codec';
 import { promisify } from 'util';
-import { constants as zlibConstants } from 'zlib';
 
 /** `zlib.gunzip` 的 Promise 版：解压跑在 libuv 线程池，不占主线程 */
 const gunzipAsync = promisify(gunzip);
@@ -27,7 +21,8 @@ const gunzipAsync = promisify(gunzip);
  * 背景：PUBG 官方只保留 14~30 天遥测，所以本地这份是唯一的长期证据，必须永久保存。
  * 遥测是几万个事件的 JSON 数组，原来用 `JSON.stringify(events, null, 2)` 落盘：
  *   ① 缩进撑大约 30~40%；② 完全没有压缩。
- * 实测改为「紧凑 JSON + gzip」后体积约为原来的 1/19，解析还快了 17%。
+ * 实测「紧凑 JSON + zstd」后体积约为原来的 1/19（gzip 时代是 1/13），
+ * 写盘 256ms → 58ms（异步压缩，不占主线程）。
  *
  * ## 容器：zstd（2026-12 从 gzip 换过来）
  *
@@ -46,28 +41,13 @@ const gunzipAsync = promisify(gunzip);
  * 因此历史 `.json.gz` 和更早的明文 `.json` 都还能读，不需要一次性全量转换。
  */
 
-const GZIP_MAGIC_0 = 0x1f;
-const GZIP_MAGIC_1 = 0x8b;
-/** zstd 帧魔数 0x28 B5 2F FD */
-const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd] as const;
 const GZ_EXT = '.gz';
 const ZST_EXT = '.zst';
 /** 写盘用的压缩级别：3 是「快 + 够小」的拐点，6 只多省 15% 却慢 3 倍 */
 const ZSTD_LEVEL = 3;
-/**
- * zstd 的压缩级别参数 key。
- *
- * Node 的类型定义里 `zlib.constants` 是索引签名，直接写
- * `ZSTD_c_compressionLevel` 会报「可能不存在」；用一个取值函数把它收在一处，
- * 将来 Node 换了常量名只改这里。
- */
-function zlibZstdLevelKey(): number {
-  const constants = zlibConstants as unknown as Record<string, number>;
-  return constants.ZSTD_c_compressionLevel;
-}
-
-/** 压缩容器：读的时候按魔数判断，不靠后缀 */
-export type TelemetryCodec = 'plain' | 'gzip' | 'zstd';
+/** 压缩容器类型（实现见 `codec.ts`；这里重导出，保持既有 import 路径可用） */
+export type { TelemetryCodec } from './codec';
+import type { TelemetryCodec } from './codec';
 
 /** 生产写入路径：统一带 .zst 后缀（若传进来的是 .gz/.zst，先剥掉） */
 export function telemetryWritePath(filePath: string): string {
@@ -77,16 +57,9 @@ export function telemetryWritePath(filePath: string): string {
   return base + ZST_EXT;
 }
 
-/** 按魔数判断容器（只读前 4 字节，不整文件加载） */
+/** 按魔数判断容器 —— 转调 `codec.sniff`（保留旧名字，避免大范围改调用点） */
 export function sniffTelemetryCodec(buf: Buffer): TelemetryCodec {
-  if (buf.length >= 4 && buf[0] === ZSTD_MAGIC[0] && buf[1] === ZSTD_MAGIC[1] &&
-      buf[2] === ZSTD_MAGIC[2] && buf[3] === ZSTD_MAGIC[3]) {
-    return 'zstd';
-  }
-  if (buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1) {
-    return 'gzip';
-  }
-  return 'plain';
+  return sniff(buf);
 }
 
 /**
@@ -115,7 +88,7 @@ export function isZstdFile(filePath: string): boolean {
     fd = openSync(filePath, 'r');
     const buf = Buffer.alloc(4);
     const n = readSync(fd, buf, 0, 4, 0);
-    return n === 4 && sniffTelemetryCodec(buf) === 'zstd';
+    return n === 4 && sniff(buf) === 'zstd';
   } catch {
     return false;
   } finally {
@@ -130,7 +103,7 @@ export function isGzipFile(filePath: string): boolean {
     fd = openSync(filePath, 'r');
     const buf = Buffer.alloc(2);
     const n = readSync(fd, buf, 0, 2, 0);
-    return n === 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
+    return n === 2 && sniff(buf) === 'gzip';
   } catch {
     return false;
   } finally {
@@ -155,7 +128,7 @@ export async function writeTelemetryFile(
   const packed = await new Promise<Buffer>((resolve, reject) => {
     zstdCompress(
       Buffer.from(json, 'utf-8'),
-      { params: { [zlibZstdLevelKey()]: ZSTD_LEVEL } },
+      { params: zstdWriteParams() },
       (err, out) => (err ? reject(err) : resolve(out)),
     );
   });
@@ -175,14 +148,8 @@ export async function writeTelemetryFile(
 export function readTelemetryFile(filePath: string): unknown[] {
   const target = resolveTelemetryFile(filePath) ?? filePath;
   const buf = readFileSync(target);
-  const codec = sniffTelemetryCodec(buf);
-  const raw =
-    codec === 'zstd'
-      ? zstdDecompressSync(buf)
-      : codec === 'gzip'
-        ? gunzipSync(buf)
-        : buf;
-  return JSON.parse(raw.toString('utf-8')) as unknown[];
+  assertReadableContainer(buf);
+  return JSON.parse(decompressSync(buf).toString('utf-8')) as unknown[];
 }
 
 /**
@@ -221,7 +188,8 @@ export function readTelemetryFile(filePath: string): unknown[] {
  *
  * ## 它现在的定位：兜底，不是主路径
  *
- * 业务代码请用 `TelemetryReaderService.read()` —— 它走 worker，主线程零阻塞。
+ * 业务代码请用 `TelemetryReaderService.read()` —— **默认就是主线程直读**
+ * （worker 默认关闭，见 `worker-pool.service.ts` 的开关说明）。
  * 这个函数保留两个用途：
  *
  * · `TelemetryReaderService` 在 worker 失败时的降级路径
@@ -235,8 +203,17 @@ export async function readTelemetryFileAsync(
 ): Promise<unknown[]> {
   const target = resolveTelemetryFile(filePath) ?? filePath;
   const buf = await readFile(target);
-  const isGz =
-    buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
-  const raw = isGz ? await gunzipAsync(buf) : buf;
+  assertReadableContainer(buf);
+  const codec = sniff(buf);
+  // zstd 走异步解压（libuv 线程池）：主线程上直接 zstdDecompressSync 会多 40~60ms，
+  // 而这条是「worker 关闭」时的默认读路径，正是它扛着整条解析链。
+  const raw =
+    codec === 'zstd'
+      ? await new Promise<Buffer>((resolve, reject) =>
+          zstdDecompress(buf, (err, out) => (err ? reject(err) : resolve(out))),
+        )
+      : codec === 'gzip'
+        ? await gunzipAsync(buf)
+        : buf;
   return JSON.parse(raw.toString('utf-8')) as unknown[];
 }

@@ -10,7 +10,7 @@
 // 只支持 PUBG 遥测的实际形态（顶层是对象数组），不追求通用 JSON 解析能力。
 
 import { closeSync, createReadStream, openSync, readSync } from 'fs';
-import { createGunzip } from 'zlib';
+import { gzipStream, sniff, zstdStream } from '../../../../telemetry/codec';
 import { ISnipingTelemetryEvent } from './interfaces';
 import { MatchSignals, PosSample } from './types';
 
@@ -25,16 +25,21 @@ export function isBotId(accountId: string | null | undefined): boolean {
  * @param filePath 遥测文件路径
  * @param signal   用于任务取消
  */
-/** 文件是否为 gzip（只读前 2 字节） */
-function isGzipFile(filePath: string): boolean {
+/**
+ * 读文件头的魔数判断容器（只读前 4 字节）。
+ *
+ * 判据统一走 `telemetry/codec.ts` —— 原来这里只认 gzip（`1f 8b`），
+ * 而 2026-12 之后盘上全是 zstd，传入 `.zst` 会把二进制直接喂给状态机。
+ */
+function sniffFile(filePath: string): 'plain' | 'gzip' | 'zstd' {
   let fd: number | null = null;
   try {
     fd = openSync(filePath, 'r');
-    const buf = Buffer.alloc(2);
-    const n = readSync(fd, buf, 0, 2, 0);
-    return n === 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+    const buf = Buffer.alloc(4);
+    const n = readSync(fd, buf, 0, 4, 0);
+    return sniff(n > 0 ? buf.subarray(0, n) : Buffer.alloc(0));
   } catch {
-    return false;
+    return 'plain';
   } finally {
     if (fd !== null) closeSync(fd);
   }
@@ -44,10 +49,12 @@ export async function* streamJsonArray(
   filePath: string,
   signal?: AbortSignal,
 ): AsyncGenerator<ISnipingTelemetryEvent> {
-  // 遥测以「紧凑 JSON + gzip」保存（体积约 1/8）。明文历史文件同样可读。
+  // 遥测以「紧凑 JSON + zstd」保存（2026-12 起；更早是 gzip，再早是明文），
+  // 三种都按魔数识别 —— 明文历史文件同样可读。
+  const codec = sniffFile(filePath);
   const raw = createReadStream(filePath, { highWaterMark: 1 << 20 });
   const stream = (
-    isGzipFile(filePath) ? raw.pipe(createGunzip()) : raw
+    codec === 'zstd' ? raw.pipe(zstdStream()) : codec === 'gzip' ? raw.pipe(gzipStream()) : raw
   ).setEncoding('utf8');
 
   let buffer = '';

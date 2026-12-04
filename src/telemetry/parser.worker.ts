@@ -1,6 +1,6 @@
 import { parentPort } from 'worker_threads';
 import { readFile } from 'fs/promises';
-import { gunzipSync, zstdDecompressSync } from 'zlib';
+import { assertReadableContainer, decompressSync } from './codec';
 
 /**
  * 遥测解析 worker。
@@ -94,11 +94,6 @@ interface ParseFailure {
 }
 
 
-const GZIP_MAGIC_0 = 0x1f;
-const GZIP_MAGIC_1 = 0x8b;
-/** zstd 帧魔数 0x28 B5 2F FD（2026-12 起遥测用 zstd 落盘） */
-const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd] as const;
-
 if (!parentPort) {
   throw new Error('telemetry-parser.worker 必须作为 worker_thread 运行');
 }
@@ -124,25 +119,9 @@ port.on('message', async (req: ParseRequest) => {
 
     // 按魔数判断是否需要解压（和解压前的实现保持一致：
     // 历史遗留的明文 .json 仍然可读）
-    const isZstd =
-      buf.length >= 4 &&
-      buf[0] === ZSTD_MAGIC[0] &&
-      buf[1] === ZSTD_MAGIC[1] &&
-      buf[2] === ZSTD_MAGIC[2] &&
-      buf[3] === ZSTD_MAGIC[3];
-    const isGz =
-      buf.length >= 2 && buf[0] === GZIP_MAGIC_0 && buf[1] === GZIP_MAGIC_1;
-    /**
-     * 这里用**同步**解压。
-     *
-     * 异步 `zlib.gunzip` 走 libuv 线程池、内部是 chunked 实现，实测比同步慢一倍
-     * （同一份 30MB：异步 120~143ms vs 同步 53~81ms）。而 worker 线程里没有别的
-     * 事情可以跟它重叠 —— 异步只多两次线程池往返。
-     *
-     * 前提：一个 worker 同时只处理一个请求（`TelemetryWorkerPool` 的 pool 语义就是
-     * 这样，`pending` 每个 worker 至多一条），所以同步阻塞它自己是安全的。
-     */
-    const raw = isZstd ? zstdDecompressSync(buf) : isGz ? gunzipSync(buf) : buf;
+    /** 容器判定统一走 codec（zstd / gzip / 明文三态，按魔数不看后缀） */
+    assertReadableContainer(buf);
+    const raw = decompressSync(buf);
     tick('t2');
 
     const text = raw.toString('utf-8');
