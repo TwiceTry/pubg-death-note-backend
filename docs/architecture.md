@@ -1591,6 +1591,40 @@ libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`�
 预步骤；另外 `busy_timeout` 也可以从 30s 调到 5~8s，让读请求快速失败/重试，
 而不是把页面钉住半分钟。
 
+#### 工作项队列的收尾与续跑（2026-12-04）
+
+队列在 `task_items` 表（`(task_id, status, seq)` 索引），消费由 `TaskRunner.drain()` 严格按
+seq 一次取一条。这套设计本身没问题，但**终态处理**原来只改了任务行，工作项没人管：
+
+| 情况 | 旧行为 | 现在 |
+|---|---|---|
+| **取消**（用户点取消） | 任务 `cancelled`，剩下的工作项永远 `pending` | 立刻把这些 pending 标成 `skipped`（`skipPendingItems`，父/子任务都做） |
+| **中断**（进程重启） | 任务 `failed`，`running` 那条标 `failed`，pending 保留 | 不变 —— pending 是**续跑凭据**，别动 |
+| 历史遗留 | 实测 7,484 条永久 pending（两次被取消的重建） | 启动时补一次账（`skipPendingItemsForClosedTasks`，幂等） |
+
+`POST /api/v1/pubg/tasks/:taskId/continue` 接着跑剩下的 pending：
+
+```
+读 task.params → 把「因中断而失败」的项放回队列 → drain 剩余 → 写回结果
+```
+
+三条硬约束（写在 `PipelineService.continueTask` 注释里）：
+
+1. **不重建**：`rebuild: all` 会先清空证据，续跑再清一次等于把已算好的全扔掉
+2. **不入队**：`enqueue()` 会 `deleteMany({taskId})`，一进来就把 pending 冲掉
+3. **只对 `pipeline_analyze`**：只有它有工作项队列，别的任务没有「断点」可言
+
+实测（400 场、`kill -9` 于 13%）：
+
+```
+崩溃后   done 50 / pending 349 / running 1
+重启后   任务 failed，pending 349 保留，running → failed("服务重启，工作项中断")
+续跑     放回 1 个中断项 → 处理 350 场、0 失败 → done 400、pending 0
+```
+
+顺带修：进入 `running` / 完成任务时清 `error` —— 否则续跑成功的任务会同时挂着
+上次中断的错误，列表里显示成「完成但报错」。
+
 #### 暂缓项（配置级改动，随时可做）
 
 | 项 | 做法 | 结果（2026-12-03 已落地） |

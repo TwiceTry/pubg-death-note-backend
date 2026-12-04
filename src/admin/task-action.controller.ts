@@ -538,6 +538,32 @@ export class TaskActionController {
     return this.successResponse({ ...result, nickname });
   }
 
+  /**
+   * 续跑：接着消费这条任务剩下的 pending 工作项。
+   *
+   * POST /api/v1/pubg/tasks/:taskId/continue
+   *
+   * 与 `:taskId/resume` 的区别：那个是「解除暂停、让还在跑的循环继续取下一个」，
+   * 这个是「任务已经 failed / 进程重启中断了，把剩下的队列接着跑完」。
+   */
+  @Post(':taskId/continue')
+  @HttpCode(HttpStatus.OK)
+  async continueTask(
+    @Param('taskId') taskId: string,
+  ): Promise<Record<string, any>> {
+    try {
+      const result = await this.pipeline.continueTask(taskId);
+      return this.successResponse({ result }, '已开始续跑剩余工作项');
+    } catch (e) {
+      this.fail(
+        HttpStatus.CONFLICT,
+        'TASK_NOT_CONTINUABLE',
+        (e as Error)?.message ?? String(e),
+        { taskId },
+      );
+    }
+  }
+
   @Post('sync-local-matches')
   async createSyncLocalMatchesTask(
     @Body() body?: { userIds?: string[] },

@@ -464,86 +464,11 @@ export class PipelineService {
       matchIds.map((matchId) => ({ key: matchId })),
     );
 
-    let processed = 0;
-    let failed = 0;
-    let skipped = 0;
-    let sinceFlush = 0;
-
-    // 只有「跑分析 + 不重建」时才值得做跳过快筛。
-    // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
-    // 只有真会跑 sniping 才需要「都分析过了吗」的快筛 ——
-    // 只跑 kills 时跳过反而会让击杀不更新。
-    //
-    // 「贵」由插件声明的 `costPerMatch` 判断：
-    //   kills 0.1s < 0.2 → 不快筛（快筛会让击杀漏更新）
-    //   sniping 0.45s ≥ 0.2 → 快筛（跳过已分析过的场次，省 430ms/场解压）
-    const canFastSkip =
-      rebuild === 'none' &&
-      effectiveStages.some((n) => this.stageCost(n) >= COSTLY_STAGE_SECONDS);
-
-    await this.taskRunner.drain(taskId, async (item) => {
-      try {
-        // ⚡ 先做一次廉价检查（<1ms），命中就**不读遥测**。
-        // 不做这一步的话，跳过一场仍要解压 30MB（实测 430ms）。
-        if (canFastSkip && (await this.isFullyIngested(item.key))) {
-          skipped++;
-          return { status: 'skipped' as const };
-        }
-
-        const data = await this.ingest.getMatchOriginalData(item.key);
-        if (data.telemetryEvents?.length) {
-          await this.ingest.finalizeMatchProcessing(item.key, data, {
-            only: effectiveStages.length ? effectiveStages : undefined,
-            skip: params.skip,
-            markAnalyzed,
-          });
-        }
-        processed++;
-        sinceFlush++;
-
-        // 每 50 场落盘一次进度，并释放 detector + 强制 GC。
-        //
-        // **不加这段内存会一路涨**：实测 1,100 场把 RSS 顶到 2.3GB，
-        // 而机器只有 5.9GB（swap 已吃 2GB）。原因是每场的遥测（30MB）
-        // 和中间对象把 V8 堆撑大后不会自己缩回来。
-        //
-        // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
-        if (sinceFlush % 20 === 0) {
-          // 对**所有插件**调生命周期钩子（不再 import 具体插件）
-          await this.analysisRunner.flushAllStates();
-          this.analysisRunner.releaseAllResources();
-          const mu = process.memoryUsage();
-          const mb = (x: number) => Math.round(x / 1024 / 1024);
-          this.logger.log(
-            `[管线] ${processed} 场（跳过 ${skipped}）GC 后 ` +
-              `RSS ${mb(mu.rss)}MB / heap ${mb(mu.heapUsed)}MB/${mb(mu.heapTotal)}MB / ` +
-              `external ${mb(mu.external)}MB / arrayBuffers ${mb(mu.arrayBuffers)}MB`,
-          );
-        }
-
-        return { status: 'done' as const };
-      } catch (e) {
-        failed++;
-        this.logger.warn(
-          `[管线] ${item.key} 失败：${(e as Error)?.message ?? e}`,
-        );
-        return { status: 'failed' as const };
-      }
-    });
-
-    return {
-      success: failed === 0,
-      message:
-        `管线完成：处理 ${processed} 场` +
-        (skipped ? `，跳过 ${skipped} 场（已分析过）` : '') +
-        (failed ? `，失败 ${failed} 场` : ''),
-      scope: params.scope,
-      stages: params.stages ?? [],
+    return this.drainQueue(taskId, params, {
       totalMatches: matchIds.length,
-      processedMatches: processed,
-      skippedMatches: skipped,
-      failedMatches: failed,
-    };
+      effectiveStages,
+      markAnalyzed,
+    });
   }
 
   /**
@@ -642,6 +567,224 @@ export class PipelineService {
       (a, b) => a.match.playedAt.getTime() - b.match.playedAt.getTime(),
     );
     return rows.map((r) => r.matchId);
+  }
+
+  /**
+   * 消费工作项队列，返回汇总。
+   *
+   * 从 `run()` 里抽出来是为了**续跑**：`continueTask()` 不重新入队、不重新清空，
+   * 直接对「已存在的 pending 行」跑同一套循环 —— 两处必须完全一致，否则
+   * 「正常跑」和「续跑」的统计口径会不一样。
+   */
+  private async drainQueue(
+    taskId: string,
+    params: PipelineParams,
+    ctx: {
+      totalMatches: number;
+      effectiveStages: string[];
+      markAnalyzed: boolean;
+    },
+  ): Promise<{
+    success: boolean;
+    message: string;
+    scope: PipelineScope;
+    stages: string[];
+    totalMatches: number;
+    processedMatches: number;
+    skippedMatches: number;
+    failedMatches: number;
+  }> {
+    let processed = 0;
+    let failed = 0;
+    let skipped = 0;
+    let sinceFlush = 0;
+
+    // 只有「跑分析 + 不重建」时才值得做跳过快筛。
+    // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
+    // 只有真会跑 sniping 才需要「都分析过了吗」的快筛 ——
+    // 只跑 kills 时跳过反而会让击杀不更新。
+    //
+    // 「贵」由插件声明的 `costPerMatch` 判断：
+    //   kills 0.1s < 0.2 → 不快筛（快筛会让击杀漏更新）
+    //   sniping 0.45s ≥ 0.2 → 快筛（跳过已分析过的场次，省 430ms/场解压）
+    const canFastSkip =
+      (params.rebuild ?? 'none') === 'none' &&
+      ctx.effectiveStages.some(
+        (n) => this.stageCost(n) >= COSTLY_STAGE_SECONDS,
+      );
+
+    await this.taskRunner.drain(taskId, async (item) => {
+      try {
+        // ⚡ 先做一次廉价检查（<1ms），命中就**不读遥测**。
+        // 不做这一步的话，跳过一场仍要解压 30MB（实测 430ms）。
+        if (canFastSkip && (await this.isFullyIngested(item.key))) {
+          skipped++;
+          return { status: 'skipped' as const };
+        }
+
+        const data = await this.ingest.getMatchOriginalData(item.key);
+        if (data.telemetryEvents?.length) {
+          await this.ingest.finalizeMatchProcessing(item.key, data, {
+            only: ctx.effectiveStages.length ? ctx.effectiveStages : undefined,
+            skip: params.skip,
+            markAnalyzed: ctx.markAnalyzed,
+          });
+        }
+        processed++;
+        sinceFlush++;
+
+        // 每 50 场落盘一次进度，并释放 detector + 强制 GC。
+        //
+        // **不加这段内存会一路涨**：实测 1,100 场把 RSS 顶到 2.3GB，
+        // 而机器只有 5.9GB（swap 已吃 2GB）。原因是每场的遥测（30MB）
+        // 和中间对象把 V8 堆撑大后不会自己缩回来。
+        //
+        // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
+        if (sinceFlush % 20 === 0) {
+          // 对**所有插件**调生命周期钩子（不再 import 具体插件）
+          await this.analysisRunner.flushAllStates();
+          this.analysisRunner.releaseAllResources();
+          const mu = process.memoryUsage();
+          const mb = (x: number) => Math.round(x / 1024 / 1024);
+          this.logger.log(
+            `[管线] ${processed} 场（跳过 ${skipped}）GC 后 ` +
+              `RSS ${mb(mu.rss)}MB / heap ${mb(mu.heapUsed)}MB/${mb(mu.heapTotal)}MB / ` +
+              `external ${mb(mu.external)}MB / arrayBuffers ${mb(mu.arrayBuffers)}MB`,
+          );
+        }
+
+        return { status: 'done' as const };
+      } catch (e) {
+        failed++;
+        this.logger.warn(
+          `[管线] ${item.key} 失败：${(e as Error)?.message ?? e}`,
+        );
+        return { status: 'failed' as const };
+      }
+    });
+
+    return {
+      success: failed === 0,
+      message:
+        `管线完成：处理 ${processed} 场` +
+        (skipped ? `，跳过 ${skipped} 场（已分析过）` : '') +
+        (failed ? `，失败 ${failed} 场` : ''),
+      scope: params.scope,
+      stages: params.stages ?? [],
+      totalMatches: ctx.totalMatches,
+      processedMatches: processed,
+      skippedMatches: skipped,
+      failedMatches: failed,
+    };
+  }
+
+  /**
+   * 续跑：接着消费这个任务**剩下的 pending 工作项**。
+   *
+   * 典型场景：进程重启把一条全量重建打断 —— `failInterruptedTasks` 把任务标成
+   * failed、把 running 项标成 failed，但 pending 全部保留。重新 `run()` 是新建任务
+   * （新 id、新队列），几千场要重头扫；这里直接复用原队列，从断点继续。
+   *
+   * ## 三条硬约束
+   *
+   * 1. **不重建**：`rebuild: all` 会先清空已有证据 —— 续跑再清一次等于把已经算好的
+   *    全扔掉，还会再撞一次几十秒的写锁。所以续跑一律按 `rebuild: 'none'` 跑。
+   * 2. **不入队**：`enqueue()` 会 `deleteMany({taskId})`，一进来就把 pending 冲掉。
+   * 3. **类型限定**：只有 `pipeline_analyze` 有工作项队列，别的任务没有「断点」可言。
+   */
+  async continueTask(taskId: string): Promise<{
+    success: boolean;
+    message: string;
+    scope: PipelineScope;
+    stages: string[];
+    totalMatches: number;
+    processedMatches: number;
+    skippedMatches: number;
+    failedMatches: number;
+  }> {
+    const task = await this.prisma.client.task.findUnique({
+      where: { id: taskId },
+      select: { id: true, type: true, status: true, params: true },
+    });
+    if (!task) throw new Error('任务不存在');
+    if (task.type !== 'pipeline_analyze') {
+      throw new Error(`只有管线任务支持续跑（当前类型 ${task.type}）`);
+    }
+    if (task.status === 'completed') {
+      throw new Error('任务已完成，没有可续跑的工作项');
+    }
+    if (!task.params) {
+      throw new Error('任务没有记录参数（可能是旧版本创建），无法续跑');
+    }
+
+    const parsed = JSON.parse(task.params) as PipelineParams;
+    // 续跑绝不重建、不重新入队
+    const params: PipelineParams = { ...parsed, rebuild: 'none' };
+
+    /**
+     * 先把「因进程中断而失败」的那一条放回队列。
+     *
+     * 崩溃那一刻正在跑的工作项会被 `failInterruptedTasks` 标成 failed（错误信息含
+     * 「中断」）—— 它其实**没跑完**，续跑时应该重来一次。而真正解析失败的场次
+     * （坏文件）错误信息不同，不在此列，避免无限重试。
+     */
+    const revived = await this.prisma.client.taskItem.updateMany({
+      where: {
+        taskId,
+        status: 'failed',
+        OR: [{ error: { contains: '中断' } }, { error: { contains: '进程' } }],
+      },
+      data: {
+        status: 'pending',
+        error: null,
+        startedAt: null,
+        finishedAt: null,
+      },
+    });
+    if (revived.count > 0) {
+      this.logger.log(`[管线] 续跑前把 ${revived.count} 个中断的工作项放回队列`);
+    }
+
+    const stats = await this.taskRunner.stats(taskId);
+    if (stats.pending === 0) {
+      throw new Error(
+        `没有可续跑的工作项（已完成 ${stats.done}、跳过 ${stats.skipped}、失败 ${stats.failed}）`,
+      );
+    }
+
+    const { stages: effectiveStages, markAnalyzed } =
+      await this.resolveStages(params);
+
+    this.logger.log(
+      `[管线] 续跑任务 ${taskId}：剩余 ${stats.pending} 场 ` +
+        `（已完成 ${stats.done} / 跳过 ${stats.skipped} / 失败 ${stats.failed}，共 ${stats.total}）`,
+    );
+
+    let out:
+      | Awaited<ReturnType<PipelineService['drainQueue']>>
+      | undefined;
+    await this.taskService.executeWithContext(taskId, async () => {
+      out = await this.drainQueue(taskId, params, {
+        totalMatches: stats.total,
+        effectiveStages,
+        markAnalyzed,
+      });
+      return {
+        success: out.failedMatches === 0,
+        message:
+          `续跑完成：本次处理 ${out.processedMatches} 场` +
+          `（跳过 ${out.skippedMatches}、失败 ${out.failedMatches}）`,
+        scope: out.scope,
+        stages: out.stages,
+        totalMatches: out.totalMatches,
+        processedMatches: out.processedMatches,
+        skippedMatches: out.skippedMatches,
+        failedMatches: out.failedMatches,
+      };
+    });
+
+    if (!out) throw new Error('续跑没有产生结果（执行被中断？）');
+    return out;
   }
 
   /** 清空分析结果（不动击杀事件） */

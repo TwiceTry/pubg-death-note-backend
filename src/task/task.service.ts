@@ -6,6 +6,7 @@ import { safeJsonParse } from '../common/safe-json';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TASK } from '../constants';
 import { taskProgress, TaskProgressDetail } from './task-progress.registry';
+import { runWithTaskContext, type TaskContext } from './task.decorator';
 
 export enum TaskStatus {
   PENDING = 'pending',
@@ -151,8 +152,16 @@ export class TaskService {
       updateData.error = error;
     }
 
-    if (status === TaskStatus.RUNNING && !updateData.startedAt) {
-      updateData.startedAt = new Date();
+    if (status === TaskStatus.RUNNING) {
+      if (!updateData.startedAt) updateData.startedAt = new Date();
+      /**
+       * 清掉上一轮的终态痕迹。
+       *
+       * 续跑会复用同一个任务记录：不清的话，一条「已完成 100%」的任务会同时挂着
+       * 上次中断时的 `error: 服务重启，任务被中断` —— 列表里显示成「完成但报错」。
+       */
+      updateData.error = null;
+      updateData.completedAt = null;
     }
 
     if (
@@ -612,6 +621,22 @@ export class TaskService {
       data: { status: TaskStatus.CANCELLED, completedAt: new Date() },
     });
     taskProgress.clear(taskId);
+
+    /**
+     * 取消 = 用户明确不要了，剩下的工作项**不会有谁来消费**（消费循环随
+     * AbortError 退出），所以在这里一次性收尾成 `skipped`。
+     *
+     * 不做这一步的后果是实测过的：两次被取消的全量重建留下了 7,484 条
+     * 永久 pending —— 永远不执行、也没人清，`task_items` 里全是幽灵。
+     *
+     * 与「失败」区别对待：失败（尤其是进程重启造成的中断）**保留 pending**，
+     * 那是续跑的凭据（`POST /tasks/:id/continue`）。
+     */
+    await this.skipPendingItems(taskId, '任务已取消，工作项未执行');
+    for (const c of children) {
+      await this.skipPendingItems(c.id, '父任务已取消，工作项未执行');
+    }
+
     this.logger.task(`Task ${taskId} cancelled by admin request`);
 
     // 父任务被取消后，它的父也要刷新（多层）
@@ -631,6 +656,85 @@ export class TaskService {
       select: { status: true },
     });
     return (task?.status as TaskStatus | null) ?? null;
+  }
+
+  /**
+   * 把任务剩下的 `pending` 工作项收尾成 `skipped`。
+   *
+   * 只在「这些工作项确定不会被执行」时调用：取消、以及启动时清理已取消任务的残留。
+   * **失败的不要调** —— 失败任务的 pending 是续跑凭据。
+   */
+  async skipPendingItems(taskId: string, reason: string): Promise<number> {
+    const r = await this.prisma.client.taskItem.updateMany({
+      where: { taskId, status: 'pending' },
+      data: { status: 'skipped', error: reason, finishedAt: new Date() },
+    });
+    if (r.count > 0) {
+      this.logger.log(`任务 ${taskId}：${r.count} 个工作项标为跳过（${reason}）`);
+    }
+    return r.count;
+  }
+
+  /**
+   * 一次性补账：把**已取消**任务遗留的 pending 工作项收尾成 skipped。
+   *
+   * 只用于启动时兜底（旧版本取消时不收尾，实测留下 7,484 条）。幂等：
+   * 之后再调用没有 pending 可改，返回 0。
+   */
+  async skipPendingItemsForClosedTasks(): Promise<number> {
+    const rows = await this.prisma.client.task.findMany({
+      where: { status: TaskStatus.CANCELLED },
+      select: { id: true },
+    });
+    let total = 0;
+    for (const r of rows) {
+      total += await this.skipPendingItems(r.id, '任务已取消，工作项未执行');
+    }
+    return total;
+  }
+
+  /**
+   * 在一个新上下文里执行「已存在的任务」（不创建任务记录）。
+   *
+   * 给续跑用：`executeTask` 负责状态流转与结果落库，但取消轮询与
+   * AsyncLocalStorage 上下文原来只在装饰器里搭。这里把那段补齐，
+   * 让 `pipeline.continueTask()` 内部的 `drain()` 能正常响应取消、上报进度。
+   */
+  async executeWithContext(
+    taskId: string,
+    fn: () => Promise<TaskResult>,
+  ): Promise<void> {
+    const abortController = new AbortController();
+    const timer = setInterval(() => {
+      this.isTaskCancelled(taskId)
+        .then((cancelled) => {
+          if (cancelled) {
+            abortController.abort('Task was cancelled');
+            clearInterval(timer);
+          }
+        })
+        .catch(() => undefined);
+    }, 1000);
+    timer.unref?.();
+
+    const context: TaskContext = {
+      taskId,
+      updateProgress: async (progress, detail) => {
+        await this.updateProgress(taskId, progress, detail);
+      },
+      signal: abortController.signal,
+      checkCancelled: () => {
+        if (abortController.signal.aborted) {
+          throw new DOMException('Task was cancelled', 'AbortError');
+        }
+      },
+    };
+
+    try {
+      await runWithTaskContext(context, () => this.executeTask(taskId, fn));
+    } finally {
+      clearInterval(timer);
+    }
   }
 
   /**
@@ -836,6 +940,7 @@ export class TaskService {
           status: TaskStatus.COMPLETED,
           progress: 100,
           completedAt: new Date(),
+          error: null,
           result: JSON.stringify(result),
         },
       });

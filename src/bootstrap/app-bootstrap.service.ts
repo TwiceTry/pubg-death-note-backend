@@ -21,6 +21,14 @@ export class AppBootstrapService implements OnModuleInit {
   async onModuleInit() {
     // 顺序很重要：先把上次残留的 running 标掉，再谈别的
     await this.failInterruptedTasks();
+    // 旧版本「取消任务」不收尾工作项，这里补一次（幂等，之后 cancelTask 自己会做）
+    const skipped = await this.taskService.skipPendingItemsForClosedTasks();
+    if (skipped > 0) {
+      this.logger.log(
+        `清理已取消任务遗留的工作项：${skipped} 条标为跳过`,
+        'Bootstrap',
+      );
+    }
     await this.cleanupStaleTasks();
     await this.purgeOldTasks();
     await this.resumeIncompleteTasks();

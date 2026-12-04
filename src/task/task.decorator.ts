@@ -186,6 +186,21 @@ export function getCurrentTaskContext(): TaskContext | undefined {
   return taskContextStorage.getStore();
 }
 
+/**
+ * 在一个**新建的任务上下文**里执行函数。
+ *
+ * 装饰器路径会自己 `taskContextStorage.run(...)`；但「续跑」不受装饰器管辖
+ * （任务记录已经存在，只是接着消费剩下的工作项），得自己把上下文搭起来 ——
+ * 否则 `drain()` 里的取消检查与进度汇报全是空转（`getCurrentTaskContext()` 为
+ * undefined，`?.` 一兜就静默跳过）。
+ */
+export function runWithTaskContext<T>(
+  context: TaskContext,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return taskContextStorage.run(context, fn);
+}
+
 // ============================================================
 // 装饰器实现
 // ============================================================
