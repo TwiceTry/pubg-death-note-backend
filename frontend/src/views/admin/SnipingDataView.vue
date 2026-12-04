@@ -112,6 +112,8 @@
  * 列出来只会把真正要看的几百个人淹掉 —— 这和客户端榜单的判断一致。
  */
 import { computed, onMounted, ref, watch } from 'vue';
+import { t } from '@/i18n';
+import { useTermsStore } from '@/stores/terms';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -133,21 +135,24 @@ const level = ref('all');
 const loading = ref(false);
 const error = ref('');
 
-const levelTabs = [
-  { key: 'all', label: '全部可疑' },
-  { key: 'alarm', label: '高度可疑' },
-  { key: 'watch', label: '观察' },
-  { key: 'prelim', label: '初步' },
-];
+/**
+ * 档位页签。名字来自术语表 —— 这一页原来自己写「观察 / 初步」，
+ * 和榜单页的「中度可疑 / 轻度可疑」不是一套词，同一个档位两个叫法。
+ */
+const terms = useTermsStore();
+const levelTabs = computed(() => [
+  { key: 'all', label: t('sniping.levelAll') },
+  { key: 'alarm', label: terms.levelLabel('alarm') },
+  { key: 'watch', label: terms.levelLabel('watch') },
+  { key: 'prelim', label: terms.levelLabel('prelim') },
+]);
 
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(total.value / pageSize.value)),
 );
 
 function levelLabel(lv: string): string {
-  return (
-    { alarm: '高度可疑', watch: '观察', prelim: '初步' }[lv as 'alarm'] ?? lv
-  );
+  return terms.levelLabel(lv);
 }
 
 function toneOf(lv: string): 'bad' | 'warn' | 'info' | 'muted' {

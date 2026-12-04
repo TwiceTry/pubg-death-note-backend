@@ -2,14 +2,14 @@
   <AdPage>
     <AdPageHead
       eyebrow="Tools"
-      title="定时任务"
-      sub="增量更新与昵称巡检的执行计划；cron 用等宽字体，星号才不会被误看成方块"
+      :title="t('sched.title')"
+      :sub="t('sched.sub')"
     >
       <template #actions>
         <AdButton size="sm" variant="primary" @click="startCreate">
-          新建
+          {{ t('sched.new') }}
         </AdButton>
-        <AdButton size="sm" :loading="loading" @click="load">刷新</AdButton>
+        <AdButton size="sm" :loading="loading" @click="load">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
 
@@ -27,7 +27,7 @@
     -->
     <AdCard v-if="stages.length">
       <div class="plugins">
-        <span class="ad-eyebrow">分析插件</span>
+        <span class="ad-eyebrow">{{ t('sched.plugins') }}</span>
         <span class="plugins__tags">
           <AdTag
             v-for="st in stages"
@@ -37,7 +37,7 @@
             {{ st.label }}
           </AdTag>
         </span>
-        <router-link to="/admin/plugins" class="ad-link">管理 →</router-link>
+        <router-link to="/admin/plugins" class="ad-link">{{ t('sched.pluginsManage') }}</router-link>
       </div>
     </AdCard>
 
@@ -47,13 +47,13 @@
       <AdTable>
         <template #head>
           <tr>
-            <th style="width: 280px">任务</th>
-            <th style="width: 190px">执行计划</th>
-            <th style="width: 190px">作用范围</th>
-            <th style="width: 108px">上次执行</th>
-            <th style="width: 108px">下次执行</th>
-            <th style="width: 96px">状态</th>
-            <th style="text-align: right; width: 176px">操作</th>
+            <th style="width: 280px">{{ t('sched.col.task') }}</th>
+            <th style="width: 190px">{{ t('sched.col.cron') }}</th>
+            <th style="width: 190px">{{ t('sched.col.scope') }}</th>
+            <th style="width: 108px">{{ t('sched.col.lastRun') }}</th>
+            <th style="width: 108px">{{ t('sched.col.nextRun') }}</th>
+            <th style="width: 96px">{{ t('sched.col.status') }}</th>
+            <th style="text-align: right; width: 176px">{{ t('sched.col.ops') }}</th>
           </tr>
         </template>
 
@@ -67,7 +67,7 @@
           <td colspan="7">
             <div class="edit-form">
               <div class="field">
-                <span class="ad-eyebrow">任务类型</span>
+                <span class="ad-eyebrow">{{ t('sched.type') }}</span>
                 <div class="radios">
                   <label class="radio">
                     <input
@@ -75,7 +75,9 @@
                       type="radio"
                       value="daily_incremental"
                     />
-                    <span>增量更新 —— 拉新比赛并解析</span>
+                    <span>
+                      {{ terms.taskLabel('death_note_incremental_update') }} —— {{ t('sched.type.incrDesc') }}
+                    </span>
                   </label>
                   <label class="radio">
                     <input
@@ -83,7 +85,9 @@
                       type="radio"
                       value="nickname_refresh"
                     />
-                    <span>昵称巡检 —— 反查当前昵称</span>
+                    <span>
+                      {{ terms.taskLabel('nickname_refresh') }} —— {{ t('sched.type.nickDesc') }}
+                    </span>
                   </label>
                   <label class="radio">
                     <input
@@ -91,7 +95,7 @@
                       type="radio"
                       value="stage_run"
                     />
-                    <span>跑插件 —— 定期补跑某个分析阶段</span>
+                    <span>{{ t('sched.type.stageDesc') }}</span>
                   </label>
                 </div>
               </div>
@@ -122,7 +126,7 @@
                     </span>
                   </label>
                   <span v-if="!schedulableStages.length" class="ad-hint">
-                    没有可定时执行的插件（需要在「插件」页启用）
+                    {{ t('sched.emptyPlugins') }}
                   </span>
                 </div>
                 <p class="ad-hint">
@@ -153,16 +157,16 @@
               </div>
 
               <div class="field">
-                <span class="ad-eyebrow">名称（可选）</span>
+                <span class="ad-eyebrow">{{ t('sched.field.name') }}</span>
                 <input
                   v-model="draft.name"
                   class="input"
-                  placeholder="留空则显示「类型 + 作用范围」"
+                  :placeholder="t('sched.field.namePlaceholder')"
                 />
               </div>
 
               <div class="field">
-                <span class="ad-eyebrow">Cron 表达式</span>
+                <span class="ad-eyebrow">{{ t('sched.field.cron') }}</span>
                 <div class="cron-line">
                   <input
                     v-model="draft.cron"
@@ -188,11 +192,11 @@
                 v-if="draft.type !== 'stage_run' || isUserStage"
                 class="field"
               >
-                <span class="ad-eyebrow">作用范围</span>
+                <span class="ad-eyebrow">{{ t('sched.field.scope') }}</span>
                 <div class="radios">
                   <label class="radio">
                     <input v-model="draft.scopeType" type="radio" value="all" />
-                    <span>全部</span>
+                    <span>{{ t('sched.scope.all') }}</span>
                   </label>
                   <label class="radio">
                     <input
@@ -200,7 +204,7 @@
                       type="radio"
                       value="category"
                     />
-                    <span>按类别</span>
+                    <span>{{ t('sched.scope.byCategory') }}</span>
                   </label>
                 </div>
 
@@ -218,7 +222,7 @@
                     />
                     <span class="cat-name">{{ cat.label }}</span>
                     <span class="cat-size mono">
-                      {{ (categories[cat.key] ?? 0).toLocaleString() }} 人
+                      {{ t('sched.scope.people', { n: (categories[cat.key] ?? 0).toLocaleString() }) }}
                     </span>
                     <span class="cat-hint">{{ cat.hint }}</span>
                   </label>
@@ -231,9 +235,9 @@
 
               <div class="edit-actions">
                 <AdButton variant="primary" :loading="saving" @click="save()">
-                  创建
+                  {{ t('sched.action.create') }}
                 </AdButton>
-                <AdButton @click="editing = ''">取消</AdButton>
+                <AdButton @click="editing = ''">{{ t('sched.action.cancel') }}</AdButton>
               </div>
             </div>
           </td>
@@ -261,20 +265,20 @@
               <div class="t-scope">{{ scopeLabel(c) }}</div>
               <!-- 人数由后端现算：类别是动态集合，今天 530 明天可能 540 -->
               <span v-if="c.scopeCount > 0" class="t-desc">
-                当前 {{ c.scopeCount.toLocaleString() }} 人
+                {{ t('sched.scope.current', { n: c.scopeCount.toLocaleString() }) }}
               </span>
               <span v-else class="t-desc">—</span>
             </td>
             <td class="mono dim">
-              {{ c.lastRun ? shortTs(c.lastRun) : '从未' }}
+              {{ c.lastRun ? shortTs(c.lastRun) : t('sched.never') }}
             </td>
             <td class="mono dim">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
             <td>
               <div class="tags">
                 <AdTag :tone="c.enabled ? 'ok' : 'muted'" dot>
-                  {{ c.enabled ? '启用' : '停用' }}
+                  {{ c.enabled ? t('sched.state.enabled') : t('sched.state.disabled') }}
                 </AdTag>
-                <AdTag v-if="c.running" tone="live" dot>运行中</AdTag>
+                <AdTag v-if="c.running" tone="live" dot>{{ t('sched.state.running') }}</AdTag>
               </div>
             </td>
             <!--
@@ -286,7 +290,7 @@
             <td>
               <div class="ops">
                 <AdButton size="sm" @click="toggleEdit(c)">
-                  {{ editing === c.id ? '收起' : '配置' }}
+                  {{ editing === c.id ? t('sched.action.collapse') : t('sched.action.configure') }}
                 </AdButton>
                 <AdButton
                   size="sm"
@@ -294,10 +298,10 @@
                   :disabled="c.running"
                   @click="runNow(c)"
                 >
-                  执行
+                  {{ t('sched.action.run') }}
                 </AdButton>
                 <AdButton size="sm" @click="toggleEnabled(c)">
-                  {{ c.enabled ? '停用' : '启用' }}
+                  {{ c.enabled ? t('sched.action.disable') : t('sched.action.enable') }}
                 </AdButton>
               </div>
             </td>
@@ -308,16 +312,16 @@
             <td colspan="7">
               <div class="edit-form">
                 <div class="field">
-                  <span class="ad-eyebrow">名称（可选）</span>
+                  <span class="ad-eyebrow">{{ t('sched.field.name') }}</span>
                   <input
                     v-model="draft.name"
                     class="input"
-                    placeholder="留空则显示「类型 + 作用范围」"
+                    :placeholder="t('sched.field.namePlaceholder')"
                   />
                 </div>
 
                 <div class="field">
-                  <span class="ad-eyebrow">Cron 表达式</span>
+                  <span class="ad-eyebrow">{{ t('sched.field.cron') }}</span>
                   <div class="cron-line">
                     <input
                       v-model="draft.cron"
@@ -340,7 +344,7 @@
                 </div>
 
                 <div class="field">
-                  <span class="ad-eyebrow">作用范围</span>
+                  <span class="ad-eyebrow">{{ t('sched.field.scope') }}</span>
                   <div class="radios">
                     <label class="radio">
                       <input
@@ -348,7 +352,7 @@
                         type="radio"
                         value="all"
                       />
-                      <span>全部（{{ users.length }} 人）</span>
+                      <span>{{ t('sched.scope.allCount', { n: users.length }) }}</span>
                     </label>
                     <label class="radio">
                       <input
@@ -396,7 +400,7 @@
 
                 <div class="edit-actions">
                   <AdButton variant="primary" :loading="saving" @click="save()">
-                    保存
+                    {{ t('sched.action.save') }}
                   </AdButton>
                   <AdButton @click="editing = ''">取消</AdButton>
                   <!--
@@ -404,7 +408,7 @@
                   -->
                   <span class="edit-actions__spacer" />
                   <AdButton variant="danger" @click="remove(c)">
-                    删除这条
+                    {{ t('sched.action.deleteThis') }}
                   </AdButton>
                 </div>
               </div>
@@ -427,6 +431,8 @@ import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import { toast } from '@/composables/useAdminToast';
+import { t } from '@/i18n';
+import { useTermsStore } from '@/stores/terms';
 import { confirmDialog } from '@/composables/useConfirm';
 import { conflictHint, errorText } from '@/api/errors';
 import {
@@ -442,6 +448,9 @@ import {
 } from '@/api/admin';
 
 const configs = ref<ScheduledTaskConfig[]>([]);
+
+/** 任务名走术语表（后端定义） */
+const terms = useTermsStore();
 const users = ref<ScheduledUser[]>([]);
 const loading = ref(false);
 const saving = ref(false);
@@ -506,12 +515,18 @@ const presets = [
   { label: '每天 03:00', cron: '0 3 * * *' },
 ];
 
-const TYPE_LABEL: Record<string, string> = {
-  daily_incremental: '增量更新',
-  nickname_refresh: '昵称巡检',
-  // 跑某个分析插件（补漏）。名字后面会跟具体插件名，见 displayName()
-  stage_run: '跑插件',
-};
+/**
+ * 定时配置的类型名。
+ *
+ * `nickname_refresh` 是**任务类型**（任务列表里那个），名字必须和术语表一致 ——
+ * 否则「定时任务」页写「昵称巡检」、任务列表写别的，同一个东西两个名字。
+ * 另外两个是定时配置独有的概念（`daily_incremental` 是一次批量、`stage_run` 是一次补跑），
+ * 不属于任务类型，走界面文案。
+ */
+function typeLabel(type: string): string {
+  if (type === 'nickname_refresh') return terms.taskLabel('nickname_refresh');
+  return t(`sched.typeName.${type}`);
+}
 
 /**
  * 可以做阶段任务的插件：全局启用 + 声明了 schedulable。
@@ -553,17 +568,14 @@ function labelOf(name: string | null | undefined) {
 /** 列表里这一行叫什么 */
 function displayName(c: ScheduledTaskConfig) {
   if (c.name) return c.name;
-  if (c.type === 'stage_run') return `跑插件：${labelOf(c.stage)}`;
+  if (c.type === 'stage_run') return t('sched.typeName.stageRun', { stage: labelOf(c.stage) });
   return typeLabel(c.type);
 }
 const TYPE_DESC: Record<string, string> = {
-  daily_incremental: '拉取新比赛并做解析与分析',
-  nickname_refresh: '向官方接口核对昵称，写回当前昵称（并留一条改名前后的历史）',
+  daily_incremental: t('sched.typeDesc.daily'),
+  nickname_refresh: t('sched.typeDesc.nick'),
 };
 
-function typeLabel(t: string) {
-  return TYPE_LABEL[t] || t;
-}
 function typeDesc(t: string) {
   return TYPE_DESC[t] || '';
 }
