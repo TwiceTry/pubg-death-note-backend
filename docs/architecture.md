@@ -1623,6 +1623,11 @@ seq 一次取一条。这套设计本身没问题，但**终态处理**原来只
 2. **不入队**：`enqueue()` 会 `deleteMany({taskId})`，一进来就把 pending 冲掉
 3. **只对 `pipeline_analyze`**：只有它有工作项队列，别的任务没有「断点」可言
 
+**接口响应与落库必须是同一份 result**：`continueTask` 早期版本返回的是 `drainQueue()` 的
+原始结果（`code: 'pipeline.done'`），而落库的是外面包了一层的 `pipeline.continued` ——
+于是接口说「管线完成：处理 44 场」、任务列表（读库）说「续跑完成…」，同一件事两句话。
+现在两者共用同一个 `summary` 对象。
+
 实测（400 场、`kill -9` 于 13%）：
 
 ```

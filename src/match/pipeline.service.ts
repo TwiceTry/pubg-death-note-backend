@@ -772,16 +772,35 @@ export class PipelineService {
         `（已完成 ${stats.done} / 跳过 ${stats.skipped} / 失败 ${stats.failed}，共 ${stats.total}）`,
     );
 
-    let out:
-      | Awaited<ReturnType<PipelineService['drainQueue']>>
+    /**
+     * ⚠️ `summary` 必须**就是**写进 `tasks.result` 的那一份。
+     *
+     * 之前这里返回的是 `drainQueue()` 的原始结果（`code: 'pipeline.done'`），
+     * 而落库的是外面包了一层的 `pipeline.continued` —— 于是接口响应说
+     * 「管线完成：处理 44 场」，任务列表（读库）说「续跑完成…」，同一件事两句话。
+     */
+    let summary:
+      | {
+          success: boolean;
+          code: string;
+          params: Record<string, number>;
+          message: string;
+          scope: PipelineScope;
+          stages: string[];
+          totalMatches: number;
+          processedMatches: number;
+          skippedMatches: number;
+          failedMatches: number;
+        }
       | undefined;
+
     await this.taskService.executeWithContext(taskId, async () => {
-      out = await this.drainQueue(taskId, params, {
+      const out = await this.drainQueue(taskId, params, {
         totalMatches: stats.total,
         effectiveStages,
         markAnalyzed,
       });
-      return {
+      summary = {
         success: out.failedMatches === 0,
         code: 'pipeline.continued',
         params: {
@@ -800,10 +819,11 @@ export class PipelineService {
         skippedMatches: out.skippedMatches,
         failedMatches: out.failedMatches,
       };
+      return summary;
     });
 
-    if (!out) throw new Error('续跑没有产生结果（执行被中断？）');
-    return out;
+    if (!summary) throw new Error('续跑没有产生结果（执行被中断？）');
+    return summary;
   }
 
   /** 清空分析结果（不动击杀事件） */
