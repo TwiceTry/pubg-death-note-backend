@@ -564,3 +564,24 @@ fetchSuspects({ level, page, limit })   → /pubg/tasks/suspects
 
 清的是**死亡笔记查询结果**（按天/按区间，单条 1~4MB，上限 16 条 / 32MB）。
 日常只在「任务跑完」时按用户自动失效；手动清的场景是「换算法/修数据后要立刻看到真结果」。
+
+### 任务名：唯一来源（2026-12-04）
+
+原来同一个任务在三处叫三个名字，而且两处还带着**已经废弃的类型名**：
+
+| 位置 | `sync_local_matches` | `death_note_generate` | 是否含废弃类型 |
+|---|---|---|---|
+| 后端 `TASK_META.label`（任务列表用） | 同步本地对局 | 初次生成 | 否 |
+| `api/errors.ts` 的 `TYPE_LABEL`（toast / 冲突提示） | 同步本地数据 | 生成死亡笔记 | **是**（`reparse_all` / `sniping_rebuild` …） |
+| 页面文案 | 同步本地数据 | 生成 / 已生成 | — |
+
+现在统一到**后端 `src/task/task.meta.ts` 的 `label`**：
+
+- `frontend/src/api/task-types.ts` 是浏览器侧的镜像（`TASK_TYPE_LABELS` + `taskTypeLabel()`），
+  另有 `LEGACY_TASK_TYPE_LABELS` 兜住历史类型（旧任务记录不该显示成 `reparse_all`）
+- `api/errors.ts` 删掉自己的表，只 re-export —— toast / 确认框 / 活动条 / 轮询文案全走这一份
+- `useFormat.formatTaskType()` 首帧用本地表兜底（不再闪一下英文 key），接口返回后覆盖
+- 两处 label 按界面用词调整：`sync_local_matches` → 同步本地数据、`death_note_generate` → 生成死亡笔记
+
+改名字要动两处：`src/task/task.meta.ts` + `frontend/src/api/task-types.ts`。
+验证：任务列表 / 概览「最近任务」/ 活动条上出现的中文名应完全一致。

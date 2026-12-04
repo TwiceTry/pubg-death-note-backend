@@ -41,7 +41,9 @@ export interface TaskMeta {
 
 export const TASK_META: Record<TaskType, TaskMeta> = {
   sync_local_matches: {
-    label: '同步本地对局',
+    // 界面（数据页卡片 / 概览快捷操作 / 玩家页提示）一直叫「同步本地数据」，
+    // 任务列表原来叫「同步本地对局」—— 同一个动作两个名字，统一成前者。
+    label: '同步本地数据',
     hint: '扫描服务器上的对局文件，把新场次入库（不做分析）',
     resource: 'db',
   },
@@ -64,7 +66,8 @@ export const TASK_META: Record<TaskType, TaskMeta> = {
   },
 
   death_note_generate: {
-    label: '初次生成',
+    // 「初次生成」脱离上下文难懂，界面说的是「生成死亡笔记」
+    label: '生成死亡笔记',
     hint: '下载全部对局并生成笔记（首次最慢）',
     resource: 'cpu',
   },

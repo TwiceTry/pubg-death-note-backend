@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { taskTypeLabel } from '@/api/task-types'
 import { fetchTaskTypes } from '@/api/admin'
 import { useI18nStore } from '@/stores/i18n'
 
@@ -67,9 +68,9 @@ export function useFormat() {
 
   function formatTaskType(type: string): string {
     // 懒加载：第一次调用时发起请求，拿到后 `taskTypeLabels` 变化会触发重渲染。
-    // 首帧会显示原始 type（如 pipeline_analyze），几百毫秒后变成中文名。
+    // **首帧用本地表兜底**：不用等接口，也不会闪一下 `pipeline_analyze`。
     if (!taskTypeLabels.value) void ensureTaskTypeLabels()
-    return taskTypeLabels.value?.[type] ?? type ?? '-'
+    return taskTypeLabels.value?.[type] ?? taskTypeLabel(type)
   }
 
   /**

@@ -43,22 +43,14 @@ export function errorText(e: unknown): string {
  * 主标题保留后端原文（便于排障），括号里补上「是谁在跑、跑到哪」——
  * 否则用户看到「该玩家已有任务在进行中」会去反复点按钮。
  */
-const TYPE_LABEL: Record<string, string> = {
-  sync_local_matches: '同步本地数据',
-  reparse_match: '单场重解析',
-  reparse_user: '玩家重解析',
-  reparse_all: '全量重解析',
-  sniping_rebuild: '重建狙击分析',
-  nickname_refresh: '昵称巡检',
-  death_note_generate: '生成死亡笔记',
-  death_note_force_generate: '强制重生成',
-  death_note_incremental_update: '增量更新',
-  death_note_resume: '续跑生成',
-}
-
-export function taskTypeLabel(type: string): string {
-  return TYPE_LABEL[type] || type
-}
+/**
+ * 任务名统一到 `api/task-types.ts`（唯一来源）。
+ *
+ * 这里保留同名的 re-export：`errors.ts` 是「错误 → 人话」的入口，
+ * toast / 确认框里要写任务名，调用方从这儿拿最顺手。
+ */
+import { taskTypeLabel } from './task-types'
+export { taskTypeLabel }
 
 export function conflictHint(e: unknown): string | null {
   if (!(e instanceof ApiError)) return null
