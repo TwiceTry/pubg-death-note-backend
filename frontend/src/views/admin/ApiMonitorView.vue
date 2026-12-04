@@ -1,40 +1,40 @@
 <template>
   <AdPage>
-    <AdPageHead eyebrow="Tools" title="PUBG API">
+    <AdPageHead eyebrow="Tools" :title="t('api.pubgApi')">
       <template #sub>
         <b :class="available > 0 ? 'ok' : 'bad'">{{ available }} / {{ total }}</b>
-        个 Key 可用
+        {{ t('api.keysAvailable') }}
         <span class="ad-sep">·</span>
-        每个 {{ quotaPerMinute }} 次/分钟
+        {{ t('api.quotaPerMinute', { n: quotaPerMinute }) }}
         <span class="ad-sep">·</span>
-        明细只存内存（最近 {{ bufferCapacity }} 条），归档在 logs/api-*.log
+        {{ t('api.bufferNote', { n: bufferCapacity }) }}
       </template>
       <template #actions>
-        <AdButton :loading="loading" @click="loadAll">{{ loading ? '刷新中' : '刷新' }}</AdButton>
+        <AdButton :loading="loading" @click="loadAll">{{ loading ? t('api.refreshing') : t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
 
-    <AdCard title="Key 状态" eyebrow="Keys">
+    <AdCard :title="t('api.keysTitle')" eyebrow="Keys">
       <template #actions>
-        <span class="ad-hint">配额按最近 60 秒滑窗计算 · 5 秒自动刷新</span>
+        <span class="ad-hint">{{ t('api.keysHint') }}</span>
       </template>
 
       <!-- 添加 key：折叠式，不占常驻空间（日常只是看状态） -->
       <div class="key-add">
         <AdButton size="sm" @click="showAddForm = !showAddForm">
-          {{ showAddForm ? '取消' : '+ 添加 API Key' }}
+          {{ showAddForm ? t('api.addKeyCancel') : t('api.addKey') }}
         </AdButton>
 
         <div v-if="showAddForm" class="key-form">
           <input
             v-model="newToken"
             class="key-input"
-            placeholder="粘贴 PUBG API Key（eyJ 开头的 JWT）"
+            :placeholder="t('api.keyPlaceholder')"
             spellcheck="false"
           />
-          <input v-model="newLabel" class="key-input key-input--sm" placeholder="备注（可选）" />
+          <input v-model="newLabel" class="key-input key-input--sm" :placeholder="t('api.labelPlaceholder')" />
           <AdButton size="sm" variant="primary" :disabled="adding" @click="submitKey">
-            {{ adding ? '添加中…' : '确认添加' }}
+            {{ adding ? t('api.adding') : t('api.addConfirm') }}
           </AdButton>
         </div>
 
@@ -52,17 +52,17 @@
             <span class="kc-name">{{ k.label || `#${k.index}` }}</span>
             <span class="kc-token mono" :title="k.masked">{{ k.masked }}</span>
             <!-- env 的 key 由部署配置决定，标出来免得用户以为能删 -->
-            <AdTag v-if="k.source === 'env'" tone="info">环境变量</AdTag>
-            <AdTag v-if="k.disabled" tone="bad">已禁用</AdTag>
+            <AdTag v-if="k.source === 'env'" tone="info">{{ t('api.source.env') }}</AdTag>
+            <AdTag v-if="k.disabled" tone="bad">{{ t('api.disabled') }}</AdTag>
             <AdTag v-else-if="k.cooldownMs > 0" tone="warn" dot>
-              冷却 {{ Math.ceil(k.cooldownMs / 1000) }}s
+              {{ t('api.cooldown', { n: Math.ceil(k.cooldownMs / 1000) }) }}
             </AdTag>
-            <AdTag v-else tone="ok" dot>可用</AdTag>
+            <AdTag v-else tone="ok" dot>{{ t('api.available') }}</AdTag>
 
             <span class="ad-toolbar__spacer" />
             <span class="kc-actions">
               <AdButton v-if="k.keyId" size="sm" variant="ghost" @click="toggleKey(k)">
-                {{ k.disabled ? '启用' : '停用' }}
+                {{ k.disabled ? t('api.enable') : t('api.disable') }}
               </AdButton>
               <AdButton
                 v-if="k.source === 'manual' && k.keyId"
@@ -70,7 +70,7 @@
                 variant="danger"
                 @click="removeKey(k)"
               >
-                删除
+                {{ t('api.delete') }}
               </AdButton>
             </span>
           </header>
@@ -83,17 +83,17 @@
           </div>
 
           <div class="kc-stats">
-            <span>成功 <b>{{ k.stats.ok }}</b></span>
-            <span>失败 <b>{{ k.stats.fail }}</b></span>
+            <span>{{ t('api.stat.ok') }} <b>{{ k.stats.ok }}</b></span>
+            <span>{{ t('api.stat.fail') }} <b>{{ k.stats.fail }}</b></span>
             <span :class="{ alarm: k.stats.limited > 0 }">429 <b>{{ k.stats.limited }}</b></span>
             <span v-if="k.stats.authFail > 0" class="alarm">
-              鉴权失败 <b>{{ k.stats.authFail }}</b>
+              {{ t('api.stat.authFail') }} <b>{{ k.stats.authFail }}</b>
             </span>
             <span class="ad-toolbar__spacer" />
             <span v-if="k.stats.lastUsedAt" class="ad-hint">
-              上次使用 {{ timeOf(k.stats.lastUsedAt) }}
+              {{ t('api.stat.lastUsed', { time: timeOf(k.stats.lastUsedAt) }) }}
             </span>
-            <span v-else class="ad-hint">尚未使用</span>
+            <span v-else class="ad-hint">{{ t('api.stat.neverUsed') }}</span>
           </div>
 
           <p v-if="k.stats.lastError" class="kc-err mono" :title="k.stats.lastError">
@@ -101,15 +101,15 @@
           </p>
         </article>
 
-        <div v-if="!keys.length" class="empty">没有配置 API Key</div>
+        <div v-if="!keys.length" class="empty">{{ t('api.emptyKeys') }}</div>
       </div>
     </AdCard>
 
-    <AdCard title="端点累计" eyebrow="Endpoints" :body-padding="false">
+    <AdCard :title="t('api.endpointsTitle')" eyebrow="Endpoints" :body-padding="false">
       <template #actions>
-        <span class="ad-hint">每 30 秒批量落库，重启后保留</span>
+        <span class="ad-hint">{{ t('api.endpointsHint') }}</span>
       </template>
-      <AdTable :columns="statColumns" :empty="!stats.length" empty-text="还没有请求">
+      <AdTable :columns="statColumns" :empty="!stats.length" :empty-text="t('api.requestsEmpty')">
         <tr v-for="s in stats" :key="s.endpoint">
           <td class="mono">{{ s.endpoint }}</td>
           <td class="num">{{ s.totalRequests }}</td>
@@ -121,7 +121,7 @@
       </AdTable>
     </AdCard>
 
-    <AdCard title="最近请求" eyebrow="Requests" :body-padding="false">
+    <AdCard :title="t('api.recentTitle')" eyebrow="Requests" :body-padding="false">
       <template #actions>
         <AdFilterTabs
           :model-value="reqFilter"
@@ -150,14 +150,15 @@
       </AdTable>
 
       <template #foot>
-        <span>缓冲 {{ bufferSize }} / {{ bufferCapacity }} 条 · 约 {{ fmtBytes(bufferMemory) }}</span>
-        <span>重启后明细清空，长期归档见 logs/api-*.log</span>
+        <span>{{ t('api.buffer', { size: bufferSize, cap: bufferCapacity, bytes: fmtBytes(bufferMemory) }) }}</span>
+        <span>{{ t('api.bufferTip') }}</span>
       </template>
     </AdCard>
   </AdPage>
 </template>
 
 <script setup lang="ts">
+import { t } from '@/i18n';
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   addApiKey,
@@ -193,7 +194,7 @@ async function submitKey() {
   addError.value = ''
   const token = newToken.value.trim()
   if (!token) {
-    addError.value = '请粘贴 API Key'
+    addError.value = t('api.toast.needKey')
     return
   }
   adding.value = true
@@ -203,7 +204,7 @@ async function submitKey() {
     newLabel.value = ''
     showAddForm.value = false
     await loadKeys()
-    toast.ok('已添加，立即生效')
+    toast.ok(t('api.toast.added'))
   } catch (e) {
     addError.value = errorText(e)
   } finally {
@@ -219,7 +220,7 @@ async function toggleKey(k: ApiKeySnapshot) {
     await updateApiKey(id, k.disabled)
     await loadKeys()
     // 停用保留统计：明确说一句，免得用户以为删了
-    toast.ok(k.disabled ? '已启用' : '已停用（统计保留，可随时启用）')
+    toast.ok(k.disabled ? t('api.toast.enabled') : t('api.toast.disabled'))
   } catch (e) {
     toast.bad(errorText(e))
   }
@@ -230,18 +231,17 @@ async function removeKey(k: ApiKeySnapshot) {
   const id = Number(k.keyId.split(':')[1])
   if (!Number.isFinite(id)) return
   const ok = await confirmDialog({
-    title: `删除 Key「${k.label || k.masked}」？`,
+    title: t('api.delete.title', { name: k.label || k.masked }),
     message:
-      '删除会连同这个 key 的累计统计一起丢掉。\n' +
-      '如果你只是想让它暂时不参与轮询，用「停用」——统计会保留。',
-    confirmText: '删除',
+      t('api.delete.body'),
+    confirmText: t('api.delete.confirm'),
     danger: true,
   })
   if (!ok) return
   try {
     await deleteApiKey(id)
     await loadKeys()
-    toast.ok('已删除')
+    toast.ok(t('api.toast.deleted'))
   } catch (e) {
     toast.bad(errorText(e))
   }
@@ -256,28 +256,28 @@ const loading = ref(false)
 
 const reqFilter = ref('all')
 const reqFilters = [
-  { key: 'all', label: '全部' },
-  { key: 'failed', label: '失败' },
-  { key: 'match', label: '对局' },
-  { key: 'player', label: '玩家' },
-  { key: 'telemetry', label: '遥测' },
+  { key: 'all', label: t('api.filter.all') },
+  { key: 'failed', label: t('api.filter.failed') },
+  { key: 'match', label: t('api.filter.match') },
+  { key: 'player', label: t('api.filter.player') },
+  { key: 'telemetry', label: t('api.filter.telemetry') },
 ]
 
 const statColumns = [
   { key: 'endpoint', label: '端点' },
-  { key: 'total', label: '请求', align: 'right' as const, width: '92px' },
-  { key: 'ok', label: '成功', align: 'right' as const, width: '92px' },
-  { key: 'fail', label: '失败', align: 'right' as const, width: '92px' },
+  { key: 'total', label: t('api.col.total'), align: 'right' as const, width: '92px' },
+  { key: 'ok', label: t('api.col.ok'), align: 'right' as const, width: '92px' },
+  { key: 'fail', label: t('api.col.fail'), align: 'right' as const, width: '92px' },
   { key: 'limited', label: '429', align: 'right' as const, width: '80px' },
-  { key: 'avg', label: '平均耗时', align: 'right' as const, width: '110px' },
+  { key: 'avg', label: t('api.col.avg'), align: 'right' as const, width: '110px' },
 ]
 
 const reqColumns = [
-  { key: 'time', label: '时间', width: '96px' },
-  { key: 'endpoint', label: '端点', width: '110px' },
+  { key: 'time', label: t('api.col.time'), width: '96px' },
+  { key: 'endpoint', label: t('api.col.endpoint'), width: '110px' },
   { key: 'key', label: 'Key', width: '150px' },
-  { key: 'cost', label: '耗时', align: 'right' as const, width: '90px' },
-  { key: 'result', label: '结果', width: '76px' },
+  { key: 'cost', label: t('api.col.cost'), align: 'right' as const, width: '90px' },
+  { key: 'result', label: t('api.col.result'), width: '76px' },
   { key: 'url', label: 'URL' },
 ]
 
