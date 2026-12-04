@@ -1456,6 +1456,24 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 **剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
 都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
 
+#### 无头浏览器依赖（截图 / 视觉验证）
+
+`/tmp` 里的库会被系统清理，所以 chromium 的依赖解包在**用户目录**：
+
+```bash
+# 一次性（不需要 root）：把缺的 deb 解到 ~/.cache/chrome-libs/root
+cd ~/.cache/chrome-libs && for f in debs/*.deb; do dpkg-deb -x "$f" root; done
+
+# 每次跑截图
+LD_LIBRARY_PATH=~/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu \
+  node tools/shot-sort.js
+```
+
+缺的库（Ubuntu 24.04，noble 的 t64 命名）：`libasound2t64 libatk1.0-0t64
+libatk-bridge2.0-0t64 libatspi2.0-0t64 libgbm1 libdrm2 libxcomposite1 libxdamage1
+libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`。
+补完 `ldd <chrome> | grep 'not found'` 为空、`--version` 能打印即可。
+
 #### 暂缓项（配置级改动，随时可做）
 
 | 项 | 做法 | 结果（2026-12-03 已落地） |
