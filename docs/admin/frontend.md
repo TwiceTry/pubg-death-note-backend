@@ -544,3 +544,13 @@ fetchSuspects({ level, page, limit })   → /pubg/tasks/suspects
   整页暗色会让密集表格的对比度失控（Sentry 自己也是两套画布分工，不混用）。
 - 没有移动端专门布局：侧边栏在 1100px 以下收窄到 200px，表格横向滚动；
   这端是桌面运维工具，不为手机做取舍。
+
+### 数据 → 比赛：解析性能（运行期开关）
+
+卡片里一个勾选框切换「遥测解析走不走 worker 线程」，勾完立即生效、重启保留。
+
+- 状态来自 `GET /pubg/settings/telemetry`（含 worker 池的 size/alive/waiting、
+  崩溃次数、降级主线程次数）
+- 切换调 `PUT /pubg/settings/telemetry`，成功后会弹 toast 并刷新池状态
+- 默认关闭：实测本机单场 273ms（直读）vs 697ms（worker），重负载下 worker 的
+  接口 p99 反而更差（详见 `../architecture.md` §8.5）

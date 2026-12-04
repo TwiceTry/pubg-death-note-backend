@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { envSchema } from './config/env.validation';
 import { PrismaModule } from './prisma/prisma.module';
+import { SystemModule } from './system/system.module';
 import { DeathNoteModule } from './death-note/query/query.module';
 import { AdminModule } from './admin/admin.module';
 import { UserModule } from './user/user.module';
@@ -25,6 +26,7 @@ import { AppBootstrapService } from './bootstrap/app-bootstrap.service';
     }),
     PrismaModule,
     LoggerModule,
+    SystemModule,
     TimeModule,
     TaskModule,
     DeathNoteModule,

@@ -1536,6 +1536,18 @@ libxfixes3 libxrandr2 libxi6 libxrender1 libxtst6 libnss3 libnspr4 libcups2t64`�
 要同时改善「单场耗时」和「p99」，只有一条路：**减少跨线程的数据量**
 （worker 内裁剪后回传 2~3MB 而不是 30MB）。那件事没做。
 
+**④ 运行期开关（管理端可切换，不用重启）**
+
+管理端「数据 → 比赛」页有一张 **解析性能** 卡片，勾选框直接切换
+`telemetry.worker.enabled`：
+
+- 存 `app_settings` 表（`RuntimeSettingService`，全表进内存、读零 IO）
+- 改完**立即生效**：关闭 → 杀掉空闲 worker、拒绝排队（正在跑的那场跑完就回收）；
+  打开 → 按需起池（第一次解析才 spawn）
+- 启动时读库决定状态；`.env` 的 `TELEMETRY_WORKERS` 只用来指定并发度（1~8）
+- 接口：`GET/PUT /pubg/settings/telemetry`
+- 主动回收与异常退出分开计数（`retiring` 标记），否则「我们自己关的」会被误报成崩溃
+
 #### 暂缓项（配置级改动，随时可做）
 
 | 项 | 做法 | 结果（2026-12-03 已落地） |

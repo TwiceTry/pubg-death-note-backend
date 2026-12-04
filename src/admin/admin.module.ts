@@ -10,6 +10,7 @@ import { DeathNoteRecordModule } from '../death-note/generation/record.module';
 import { MatchModule } from '../match/match.module';
 import { DeathNoteGenerationModule } from '../death-note/generation/generation.module';
 import { TaskController } from './task.controller';
+import { SettingsController } from './settings.controller';
 import { TaskActionController } from './task-action.controller';
 import { TaskDataController } from './task-data.controller';
 
@@ -57,6 +58,7 @@ import { TaskDataController } from './task-data.controller';
   // 现在单段路由都在 TaskController 内部（靠源码顺序保证），
   // 另外两个 controller 只挂多段路径，放前面即可。
   controllers: [
+    SettingsController,
     TaskActionController,
     TaskDataController,
     TaskController,

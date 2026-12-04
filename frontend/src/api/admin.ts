@@ -147,6 +147,41 @@ export async function setGlobalPause(paused: boolean): Promise<{ globalPaused: b
   return pick(await res.json())
 }
 
+// ==================== 运行期开关（解析性能） ====================
+
+export interface TelemetryPoolStats {
+  size: number
+  alive: number
+  idle: number
+  waiting: number
+  inflight: number
+  crashes: number
+  maxOldMb: number
+}
+
+export interface TelemetrySetting {
+  workerEnabled: boolean
+  pool: TelemetryPoolStats
+  /** 降级到主线程的次数（启用 worker 后一直涨 = worker 在失败） */
+  fallbacks: number
+  settings: Record<string, string>
+}
+
+/** 遥测解析当前配置：要不要走 worker 线程 */
+export async function fetchTelemetrySetting(): Promise<TelemetrySetting> {
+  const res = await apiFetch('/settings/telemetry')
+  return pick(await res.json())
+}
+
+/** 切换「走不走 worker」—— 立即生效，重启后保留 */
+export async function setTelemetryWorker(workerEnabled: boolean): Promise<TelemetrySetting & { ok: boolean }> {
+  const res = await apiFetch('/settings/telemetry', {
+    method: 'PUT',
+    body: JSON.stringify({ workerEnabled, by: 'admin-ui' }),
+  })
+  return pick(await res.json())
+}
+
 // ==================== 概览 ====================
 
 /** 一个档位的两个数：判定记录数 vs 不同账号数（唯一键是 target+suspect，会重复计数） */

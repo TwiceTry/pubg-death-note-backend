@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Worker } from 'worker_threads';
 import { cpus } from 'os';
 import { existsSync } from 'fs';
 import * as path from 'path';
+import { RuntimeSettingService } from '../system/runtime-setting.service';
 
 /**
  * 遥测解析 worker 池。
@@ -37,10 +38,11 @@ import * as path from 'path';
  * 否则「偶尔卡一下」会变得难以定位。
  */
 @Injectable()
-export class TelemetryWorkerPool implements OnModuleDestroy {
+export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
   private readonly logger = new Logger(TelemetryWorkerPool.name);
 
-  private readonly size: number;
+  /** 当前并发度；0 = 不启用 worker（运行期可改，所以不是 readonly） */
+  private size: number;
   private readonly timeoutMs: number;
 
   /** 存活的所有 worker */
@@ -49,6 +51,13 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   private idle: Worker[] = [];
   /** worker 异常退出计数（堆超限 / 崩溃） */
   private crashes = 0;
+  /**
+   * 正在被主动回收的 worker。
+   *
+   * 运行期关闭开关 / 池收缩时会 `terminate()`，那也是 `exit` 事件 —— 不加这层标记
+   * 就会被算进 `crashes`，把「我们自己关的」误报成「worker 崩了」。
+   */
+  private readonly retiring = new Set<Worker>();
   /** 池满时排队等 worker 的请求 */
   private waiting: Array<{
     filePath: string;
@@ -68,9 +77,14 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   private seq = 0;
   private destroying = false;
 
-  constructor() {
-    const cpusCount = cpus().length;
+  /** env 显式指定的并发度（0 = 未指定）。运行期开关打开时按它或 1 起池 */
+  private readonly envWorkers: number;
+  private readonly cpusCount = cpus().length;
+
+  constructor(private readonly runtime: RuntimeSettingService) {
+    const cpusCount = this.cpusCount;
     const configured = Number(process.env.TELEMETRY_WORKERS ?? 0);
+    this.envWorkers = configured > 0 ? Math.max(1, Math.min(configured, 8)) : 0;
     /**
      * **默认 0 = 不启用 worker**（2026-12-04 起）。
      *
@@ -118,15 +132,62 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
 
     this.timeoutMs = Number(process.env.TELEMETRY_WORKER_TIMEOUT_MS ?? 120_000);
 
+    this.logState();
+  }
+
+  /**
+   * 启动时按**运行期开关**决定要不要起 worker。
+   *
+   * 优先级：库里的 `telemetry.worker.enabled`（管理端可改）> 默认关闭。
+   * `.env` 的 `TELEMETRY_WORKERS` 只用于指定并发度，不再决定开关。
+   */
+  async onModuleInit(): Promise<void> {
+    const on = this.runtime.getBool('telemetry.worker.enabled', false);
+    this.applyEnabled(on, 'startup');
+  }
+
+  /** 当前是否启用 worker（reader 用它决定走哪条读路径） */
+  get enabled(): boolean {
+    return this.size > 0;
+  }
+
+  /**
+   * 运行期开关（管理端 PUT /pubg/settings/telemetry）。
+   *
+   * 打开：按 env 指定值或 1 起池，**worker 仍按需创建**（首次 parse 时才 spawn）。
+   * 关闭：size 归零，杀掉空闲 worker、拒绝排队请求；正在跑的 worker 会把手上的
+   * 那场跑完，release 时因为 size=0 被回收。
+   */
+  applyEnabled(on: boolean, by = 'runtime'): void {
+    if (on) {
+      if (this.size === 0) {
+        this.size = this.envWorkers || Math.min(2, Math.max(1, this.cpusCount - 1));
+      }
+    } else {
+      this.size = 0;
+      for (const w of this.idle) {
+        this.retiring.add(w);
+        w.terminate().catch(() => undefined);
+      }
+      this.idle = [];
+      for (const waiter of this.waiting) {
+        waiter.reject(new Error('worker 已被关闭（运行期开关）'));
+      }
+      this.waiting = [];
+    }
+    this.logState(by);
+  }
+
+  private logState(by = ''): void {
     if (this.size === 0) {
       this.logger.log(
-        `遥测解析：worker 已禁用（默认），改走主线程直读 —— ` +
-          `实测比 worker 快 2.3 倍、HTTP p99 也更好；要恢复 worker 用 TELEMETRY_WORKERS=1`,
+        `遥测解析：worker 关闭${by ? `（${by}）` : ''} → 走主线程直读` +
+          `（管理端「数据」页可切换）`,
       );
     } else {
       this.logger.log(
-        `遥测解析 worker 池：并发 ${this.size}（CPU ${cpusCount} 核），单场上限 ${this.timeoutMs}ms，` +
-          `堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB`,
+        `遥测解析 worker 池：并发 ${this.size}（CPU ${this.cpusCount} 核）${by ? `（${by}）` : ''}，` +
+          `单场上限 ${this.timeoutMs}ms，堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB`,
       );
     }
   }
@@ -278,7 +339,9 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
 
     worker.on('exit', (code) => {
       // 异常退出（含 ERR_WORKER_OUT_OF_MEMORY）计数，供监控判断上限是否过紧
-      if (!this.destroying) {
+      if (this.retiring.has(worker)) {
+        this.retiring.delete(worker);
+      } else if (!this.destroying) {
         this.crashes += 1;
         this.logger.warn(
           `[worker 池] 解析 worker 异常退出（第 ${this.crashes} 次），堆上限 ` +
@@ -322,6 +385,13 @@ export class TelemetryWorkerPool implements OnModuleDestroy {
   /** 归还 worker：优先直接交给排队者，否则放回空闲表 */
   private release(worker: Worker): void {
     if (this.destroying || !this.workers.has(worker)) return;
+
+    // 运行期被关掉了：手上的活干完就回收，不再复用
+    if (this.size === 0) {
+      this.retiring.add(worker);
+      worker.terminate().catch(() => undefined);
+      return;
+    }
 
     const next = this.waiting.shift();
     if (next) {

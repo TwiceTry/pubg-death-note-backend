@@ -688,3 +688,16 @@ model TaskItem {
   @@index([taskId, status, seq])
   @@map("task_items")
 }
+
+/// 运行期开关（管理端可改、立即生效、重启保留）。
+///
+/// 只放「改了要马上起作用、但又不适合放进任务参数」的东西 —— 第一个是
+/// `telemetry.worker.enabled`（遥测解析走不走 worker 线程）。不放敏感配置，
+/// 那些仍走 .env。
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
+}

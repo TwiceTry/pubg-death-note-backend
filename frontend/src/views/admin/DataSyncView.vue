@@ -117,6 +117,41 @@
         </div>
         <p v-else-if="reparseError" class="result bad">{{ reparseError }}</p>
       </AdCard>
+
+      <!-- 解析性能：走不走 worker 线程（运行期开关，立即生效） -->
+      <AdCard eyebrow="Performance" title="解析性能">
+        <p class="desc">
+          遥测解析（读文件 → 解压 → <code>JSON.parse</code>）有两条路径，各有代价：
+          <b>主线程直读</b>每场占住事件循环约 270ms；<b>worker 线程</b>不占主线程，
+          但把 30MB 事件对象传回来要 300~450ms。
+        </p>
+
+        <div class="field">
+          <span class="field__label">解析线程</span>
+          <label class="perf-switch">
+            <input
+              type="checkbox"
+              :checked="!!telemetry?.workerEnabled"
+              :disabled="workerBusy"
+              @change="toggleWorker(($event.target as HTMLInputElement).checked)"
+            />
+            <span>
+              {{ telemetry?.workerEnabled ? '走 worker 线程' : '主线程直读（默认）' }}
+            </span>
+          </label>
+        </div>
+
+        <p class="perf-hint">
+          实测（本机 2 核）：单场耗时 273ms（直读）vs 697ms（worker）；全量重建那种重负载下，
+          批量跑着时接口 p99 直读 390~480ms、worker 414~524ms —— 两种都堵，worker 还更差。
+          默认关闭；只有「必须让主线程完全空出来」时才值得开。
+        </p>
+
+        <div v-if="telemetry" class="perf-stats">
+          <span>池：{{ telemetry.pool.size }} 并发 · 存活 {{ telemetry.pool.alive }} · 排队 {{ telemetry.pool.waiting }}</span>
+          <span>崩溃 {{ telemetry.pool.crashes }} · 降级主线程 {{ telemetry.fallbacks }}</span>
+        </div>
+      </AdCard>
     </div>
 
     <!-- 本地比赛文件：按天列出，和数据库对账 -->
@@ -273,6 +308,9 @@ import {
   fetchPipelinePreview,
   fetchLocalMatches,
   fetchLocalMatchDetail,
+  fetchTelemetrySetting,
+  setTelemetryWorker,
+  type TelemetrySetting,
   type LocalMatchDay,
   type LocalMatchFile,
   type PipelineStage,
@@ -564,9 +602,36 @@ async function loadLocal() {
     local.value = null;
   }
 }
+/** 运行期开关：遥测解析走不走 worker */
+const telemetry = ref<TelemetrySetting | null>(null);
+const workerBusy = ref(false);
+
+async function loadTelemetry() {
+  try {
+    telemetry.value = await fetchTelemetrySetting();
+  } catch {
+    /* 拿不到就不显示统计，不阻塞页面 */
+  }
+}
+
+async function toggleWorker(on: boolean) {
+  workerBusy.value = true;
+  try {
+    const res = await setTelemetryWorker(on);
+    telemetry.value = res;
+    toast.ok(on ? '已切到 worker 线程（立即生效）' : '已切回主线程直读（立即生效）');
+  } catch (e) {
+    toast.bad(errorText(e));
+    await loadTelemetry(); // 回滚显示
+  } finally {
+    workerBusy.value = false;
+  }
+}
+
 onMounted(() => {
   loadLocal();
   loadStages();
+  loadTelemetry();
 });
 
 /** 创建任务失败的统一处理：错误码能翻译成「下一步」就一起显示 */
@@ -593,6 +658,40 @@ async function doSync() {
 </script>
 
 <style scoped>
+/* ---------- 解析性能（运行期开关） ---------- */
+.perf-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.perf-switch input {
+  width: 16px;
+  height: 16px;
+  accent-color: #ffa500;
+  cursor: pointer;
+}
+
+.perf-hint {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.75;
+  color: #888;
+}
+
+.perf-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #ececec;
+  font-size: 12px;
+  color: #888;
+  font-variant-numeric: tabular-nums;
+}
 /* ---------- 管线控制台 ---------- */
 .field {
   display: flex;
