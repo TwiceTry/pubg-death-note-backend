@@ -2,14 +2,14 @@
   <AdPage>
     <AdPageHead eyebrow="Players / Matches" :title="nickname">
       <template #sub>
-        <router-link to="/admin/players" class="back">← 玩家</router-link>
+        <router-link to="/admin/players" class="back">{{ t('player.back') }}</router-link>
         <template v-if="meta">
           <span class="ad-sep">·</span>
-          {{ meta.total.toLocaleString() }} 场
+          {{ t('player.matches', { n: meta.total.toLocaleString() }) }}
           <span class="ad-sep">·</span>
-          笔记
+          {{ t('player.noteLabel') }}
           <b :class="meta.isGenerated ? 'on' : 'off'">
-            {{ meta.isGenerated ? '已生成' : '未生成' }}
+            {{ meta.isGenerated ? t('player.note.done') : t('player.note.todo') }}
           </b>
         </template>
       </template>
@@ -19,21 +19,21 @@
           :href="`/n/${encodeURIComponent(nickname)}`"
           target="_blank"
         >
-          用户端 ↗
+          {{ t('player.openClient') }}
         </AdButton>
         <AdButton
           size="sm"
           :disabled="rebuilding || !meta?.hasSnipingTarget"
           :title="
             meta?.hasSnipingTarget
-              ? '清空这个玩家的狙击分析结果后逐场重算'
-              : '这个玩家还没有狙击分析目标，先跑一次全量'
+              ? t('player.rebuild.tipOk')
+              : t('player.rebuild.tipNoTarget')
           "
           @click="rebuildAll"
         >
-          {{ rebuilding ? '已提交' : '重算全部对局' }}
+          {{ rebuilding ? t('player.rebuild.submitted') : t('player.rebuild.submit') }}
         </AdButton>
-        <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
+        <AdButton size="sm" :loading="loading" @click="reload">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
 
@@ -46,108 +46,108 @@
           @update:model-value="setFilter"
         />
         <span class="ad-hint legend">
-          「无证据」可能是这局真没人靠近，也可能没解析 — 点重解析可确认
+          {{ t('player.filter.noEvidenceHint') }}
         </span>
       </template>
 
       <!-- 二级筛选：日期 / 队伍 / 视角 / 类型，每项显示该玩家总共多少场 -->
       <div class="dimbar">
         <label class="field">
-          <span class="field__label">日期</span>
+          <span class="field__label">{{ t('player.dim.date') }}</span>
           <input v-model="q.from" type="date" @change="applyDim" />
           <span class="ad-sep">→</span>
           <input v-model="q.to" type="date" @change="applyDim" />
         </label>
 
         <label class="field">
-          <span class="field__label">队伍</span>
+          <span class="field__label">{{ t('player.dim.team') }}</span>
           <select v-model="q.team" @change="applyDim">
-            <option value="">全部 {{ sumOf(facets.team) }}</option>
-            <option value="solo">单排 {{ facets.team.solo || 0 }}</option>
-            <option value="duo">双排 {{ facets.team.duo || 0 }}</option>
-            <option value="squad">四排 {{ facets.team.squad || 0 }}</option>
+            <option value="">{{ t('player.dim.all', { n: sumOf(facets.team) }) }}</option>
+            <option value="solo">{{ t('player.team.solo', { n: facets.team.solo || 0 }) }}</option>
+            <option value="duo">{{ t('player.team.duo', { n: facets.team.duo || 0 }) }}</option>
+            <option value="squad">{{ t('player.team.squad', { n: facets.team.squad || 0 }) }}</option>
             <option v-if="facets.team.other" value="other">
-              其他 {{ facets.team.other }}
+              {{ t('player.team.other', { n: facets.team.other }) }}
             </option>
           </select>
         </label>
 
         <label class="field">
-          <span class="field__label">视角</span>
+          <span class="field__label">{{ t('player.dim.view') }}</span>
           <select v-model="q.view" @change="applyDim">
-            <option value="">全部 {{ sumOf(facets.view) }}</option>
+            <option value="">{{ t('player.dim.all', { n: sumOf(facets.view) }) }}</option>
             <option value="tpp">TPP {{ facets.view.tpp || 0 }}</option>
             <option value="fpp">FPP {{ facets.view.fpp || 0 }}</option>
           </select>
         </label>
 
         <label class="field">
-          <span class="field__label">类型</span>
+          <span class="field__label">{{ t('player.dim.type') }}</span>
           <select v-model="q.type" @change="applyDim">
-            <option value="">全部 {{ sumOf(facets.type) }}</option>
+            <option value="">{{ t('player.dim.all', { n: sumOf(facets.type) }) }}</option>
             <option value="official">
-              普通 {{ facets.type.official || 0 }}
+              {{ t('player.type.official', { n: facets.type.official || 0 }) }}
             </option>
             <option v-if="facets.type.competitive" value="competitive">
-              竞技 {{ facets.type.competitive }}
+              {{ t('player.type.competitive', { n: facets.type.competitive }) }}
             </option>
             <option v-if="facets.type.event" value="event">
-              活动 {{ facets.type.event }}
+              {{ t('player.type.event', { n: facets.type.event }) }}
             </option>
             <option v-if="facets.type.arcade" value="arcade">
-              街机 {{ facets.type.arcade }}
+              {{ t('player.type.arcade', { n: facets.type.arcade }) }}
             </option>
             <option v-if="facets.type.airoyale" value="airoyale">
-              人机 {{ facets.type.airoyale }}
+              {{ t('player.type.airoyale', { n: facets.type.airoyale }) }}
             </option>
             <option v-if="facets.type.tutorialatoz" value="tutorialatoz">
-              训练 {{ facets.type.tutorialatoz }}
+              {{ t('player.type.tutorialatoz', { n: facets.type.tutorialatoz }) }}
             </option>
             <option v-if="facets.type.custom" value="custom">
-              自定义 {{ facets.type.custom }}
+              {{ t('player.type.custom', { n: facets.type.custom }) }}
             </option>
           </select>
         </label>
 
         <label class="switch">
           <input v-model="onlyWins" type="checkbox" @change="applyDim" />
-          <span>只看吃鸡</span>
+          <span>{{ t('player.onlyWin') }}</span>
           <span class="ad-muted mono">{{ facets.wins }}</span>
         </label>
 
         <span class="ad-toolbar__spacer" />
-        <span v-if="hasDim" class="ad-hint">{{ meta?.total ?? 0 }} 场符合</span>
+        <span v-if="hasDim" class="ad-hint">{{ t('player.matched', { n: meta?.total ?? 0 }) }}</span>
         <AdButton v-if="hasDim" size="sm" variant="ghost" @click="resetDim"
-          >清空筛选</AdButton
+          >{{ t('player.resetDim') }}</AdButton
         >
       </div>
 
       <AdBanner v-if="loadError" tone="error" class="list-err">
         {{ loadError }}
         <template #action>
-          <AdButton size="sm" @click="reload">重试</AdButton>
+          <AdButton size="sm" @click="reload">{{ t('player.retry') }}</AdButton>
         </template>
       </AdBanner>
 
       <AdEmpty v-if="loading && !rows.length" state="loading" />
       <AdEmpty
         v-else-if="!rows.length && !loadError"
-        :text="hasDim ? '没有符合筛选的对局' : '这个玩家还没有对局记录'"
+        :text="hasDim ? t('player.emptyFiltered') : t('player.emptyAll')"
         :hint="
           hasDim
-            ? '放宽日期或取消维度筛选'
-            : '去「玩家」页执行一次增量更新或同步本地数据'
+            ? t('player.emptyFilteredHint')
+            : t('player.emptyAllHint')
         "
       />
 
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 106px">时间</th>
-            <th>地图 / 模式</th>
-            <th class="num" style="width: 78px; text-align: right">排名</th>
-            <th class="num" style="width: 84px; text-align: right">我 K/D</th>
-            <th class="mod" style="width: 84px; text-align: center">元数据</th>
+            <th style="width: 106px">{{ t('player.col.time') }}</th>
+            <th>{{ t('player.col.mapMode') }}</th>
+            <th class="num" style="width: 78px; text-align: right">{{ t('player.col.rank') }}</th>
+            <th class="num" style="width: 84px; text-align: right">{{ t('player.col.kd') }}</th>
+            <th class="mod" style="width: 84px; text-align: center">{{ t('player.col.meta') }}</th>
             <!--
               分析列：按注册的 stage 动态生成。
               加一个 analyzer，这里自动多一列 —— 不再需要改这个模板。
@@ -160,7 +160,7 @@
             >
               {{ st.label }}
             </th>
-            <th class="op-th" style="text-align: right">操作</th>
+            <th class="op-th" style="text-align: right">{{ t('player.col.ops') }}</th>
           </tr>
         </template>
 
@@ -181,7 +181,7 @@
             </AdTag>
           </td>
           <td class="num">
-            <span v-if="r.won" class="win">第 1</span>
+            <span v-if="r.won" class="win">{{ t('player.win') }}</span>
             <span v-else-if="r.ranking != null">{{ r.ranking }}</span>
             <span v-else class="ad-muted">—</span>
           </td>
@@ -210,15 +210,15 @@
                 tone="muted"
                 :title="stageSkipNote(r, st) || ''"
               >
-                不适用
+                {{ t('player.na') }}
               </AdTag>
               <!-- 整场都没跑过管线：所有 stage 列都显示同一个提示 -->
               <AdTag
                 v-else-if="!r.analyzedAt"
                 tone="warn"
-                title="这场没有跑过分析管线"
+                :title="t('player.unparsedTip')"
               >
-                未解析
+                {{ t('player.unparsed') }}
               </AdTag>
               <template v-else>
                 <span
@@ -229,7 +229,7 @@
                   {{ cellText(r, st) }}
                 </span>
                 <span v-if="(cellOf(r, st.name)?.alert ?? 0) > 0" class="alarm">
-                  高危 {{ cellOf(r, st.name)?.alert }}
+                  {{ t('player.alert', { n: cellOf(r, st.name)?.alert ?? 0 }) }}
                 </span>
               </template>
             </td>
@@ -240,10 +240,10 @@
               size="sm"
               variant="ghost"
               :disabled="reparsing === r.matchId"
-              title="重新解析这一场（击杀 → 分析）"
+              :title="t('player.reparseTip')"
               @click="rowReparse(r.matchId)"
             >
-              {{ reparsing === r.matchId ? '…' : '重解析' }}
+              {{ reparsing === r.matchId ? '…' : t('player.reparse') }}
             </AdButton>
           </td>
         </tr>
@@ -251,18 +251,17 @@
 
       <template #foot>
         <span
-          >第 {{ page }} / {{ totalPages }} 页 · 共
-          {{ meta?.total.toLocaleString() ?? '—' }} 场</span
+          >{{ t('player.pager', { page, pages: totalPages, total: meta?.total.toLocaleString() ?? '—' }) }}</span
         >
         <span class="pager">
           <AdButton size="sm" :disabled="page <= 1" @click="changePage(-1)"
-            >上一页</AdButton
+            >{{ t('player.prev') }}</AdButton
           >
           <AdButton
             size="sm"
             :disabled="page >= totalPages"
             @click="changePage(1)"
-            >下一页</AdButton
+            >{{ t('player.next') }}</AdButton
           >
         </span>
       </template>
@@ -271,6 +270,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/i18n';
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AdPage from '@/components/admin/ui/AdPage.vue';
@@ -400,26 +400,32 @@ async function rebuildAll() {
   }
 
   const ok = await confirmDialog({
-    title: `重算「${nickname.value}」的全部对局？`,
+    title: t('player.confirm.title', { name: nickname.value }),
     message: [
-      '只清空这个玩家的分析结果（证据 / 嫌疑人 / 算法状态），保留档位变更历史。',
+      t('player.confirm.intro'),
       '',
       preview
-        ? `· 将清空 ${preview.willClear.evidence.toLocaleString()} 条证据 / ${preview.willClear.suspects.toLocaleString()} 个嫌疑人`
-        : `· 共 ${meta.value?.total?.toLocaleString() ?? '?'} 场`,
+        ? t('player.confirm.clear', {
+            evidence: preview.willClear.evidence.toLocaleString(),
+            suspects: preview.willClear.suspects.toLocaleString(),
+          })
+        : t('player.confirm.total', { n: meta.value?.total?.toLocaleString() ?? '?' }),
       preview?.willKeep.transitions
-        ? `· 保留 ${preview.willKeep.transitions.toLocaleString()} 条档位变更历史`
+        ? t('player.confirm.keep', { n: preview.willKeep.transitions.toLocaleString() })
         : '',
       preview
-        ? `· 预计处理 ${preview.matchCount.toLocaleString()} 场，约 ${Math.max(1, Math.ceil(preview.estimatedSeconds / 60))} 分钟`
+        ? t('player.confirm.estimate', {
+            n: preview.matchCount.toLocaleString(),
+            minutes: Math.max(1, Math.ceil(preview.estimatedSeconds / 60)),
+          })
         : '',
-      '· 纯本地重算，不消耗 API',
-      '· 期间这个玩家的狙击分析页没有数据',
-      '· 进度在「任务」页查看',
+      t('player.confirm.local'),
+      t('player.confirm.blank'),
+      t('player.confirm.where'),
     ]
       .filter(Boolean)
       .join('\n'),
-    confirmText: '开始重算',
+    confirmText: t('player.confirm.ok'),
     danger: true,
   });
   if (!ok) return;
@@ -427,8 +433,8 @@ async function rebuildAll() {
   rebuilding.value = true;
   try {
     const r = await runPipeline(params);
-    if (!r.taskId) throw new Error('创建任务失败');
-    toast.info('重算任务已创建', '进度在「任务」页查看');
+    if (!r.taskId) throw new Error(t('player.toast.createFailed'));
+    toast.info(t('player.toast.created'), t('player.toast.whereToWatch'));
   } catch (e) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
   } finally {
@@ -437,14 +443,14 @@ async function rebuildAll() {
 }
 
 const filters = [
-  { key: 'all', label: '全部' },
+  { key: 'all', label: t('player.filter.all') },
   // 两个概念要分开：
   //   未解析   → analyzedAt 为空，这场压根没跑过管线（需要重跑）
   //   无证据   → 跑过，但这局没人靠近（正常）
-  { key: 'no-analysis', label: '未解析' },
-  { key: 'no-sniping', label: '无狙击证据' },
-  { key: 'no-kills', label: '无击杀记录' },
-  { key: 'no-meta', label: '无比赛元数据' },
+  { key: 'no-analysis', label: t('player.filter.noAnalysis') },
+  { key: 'no-sniping', label: t('player.filter.noSniping') },
+  { key: 'no-kills', label: t('player.filter.noKills') },
+  { key: 'no-meta', label: t('player.filter.noMeta') },
 ];
 
 /** 页签计数：未解析的场次最需要处理，直接标在页签上 */
@@ -463,12 +469,12 @@ const meta = ref<{
 
 /** 对局类型标签：只在非 official 时显示 */
 const TYPE_TAGS: Record<string, { text: string; cls: string }> = {
-  competitive: { text: '竞技', cls: 'competitive' },
-  event: { text: '活动', cls: 'event' },
-  arcade: { text: '街机', cls: 'arcade' },
-  airoyale: { text: '人机', cls: 'muted' },
-  tutorialatoz: { text: '训练', cls: 'muted' },
-  custom: { text: '自定义', cls: 'muted' },
+  competitive: { text: t('player.type.competitive', { n: '' }).trim(), cls: 'competitive' },
+  event: { text: t('player.type.event', { n: '' }).trim(), cls: 'event' },
+  arcade: { text: t('player.type.arcade', { n: '' }).trim(), cls: 'arcade' },
+  airoyale: { text: t('player.type.airoyale', { n: '' }).trim(), cls: 'muted' },
+  tutorialatoz: { text: t('player.type.tutorialatoz', { n: '' }).trim(), cls: 'muted' },
+  custom: { text: t('player.type.custom', { n: '' }).trim(), cls: 'muted' },
 };
 
 /** 玩法类型 → 标签语气（AdTag 的 6 档） */
@@ -492,7 +498,7 @@ function typeTagOf(r: PlayerMatchRow) {
 }
 
 function mapName(v: string | null) {
-  if (!v) return '未知地图';
+  if (!v) return t('player.unknownMap');
   // 中文名统一来自后端下发的 game-data-i18n.json
   return i18n.maps[v] || v;
 }
@@ -541,11 +547,13 @@ function cellText(r: PlayerMatchRow, st: PipelineStage) {
 
 function cellTitle(r: PlayerMatchRow, st: PipelineStage) {
   const c = cellOf(r, st.name);
-  if (!c?.ran) return `这一场没有产生「${st.label}」结果`;
+  if (!c?.ran) return t('player.stage.none', { stage: st.label });
   const parts = (c.detail ?? [])
     .filter((d) => d.n > 0)
     .map((d) => `${d.label} ${d.n}`);
-  return parts.length ? `${c.count} 条：${parts.join(' · ')}` : `${c.count} 条`;
+  return parts.length
+    ? t('player.stage.count', { n: c.count, detail: parts.join(' · ') })
+    : t('player.stage.countOnly', { n: c.count });
 }
 
 /**
@@ -563,7 +571,7 @@ function stageSkipNote(r: PlayerMatchRow, st: PipelineStage): string | null {
 
   return st.skipReason
     ? `${st.label}：${st.skipReason}`
-    : `${st.label} 在此模式下不适用`;
+    : t('player.stage.skip', { stage: st.label });
 }
 
 async function reload() {
