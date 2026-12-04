@@ -45,7 +45,7 @@ flowchart TB
     B1 --> HTTP
     B2 --> HTTP
     EL -.->|"postMessage<br/>主线程不阻塞"| W1
-    W1 -.->|"回传事件（阻塞 8ms）"| EL
+    W1 -.->|"回传事件（主线程阻塞 ~300–450ms）"| EL
     W1 --> FS
 
     EL --> DB[("dev.db<br/>SQLite + WAL")]
@@ -59,9 +59,11 @@ flowchart TB
   任何同步操作都会让彼此卡住
 · **worker 线程**只干「读文件 + 解压 + `JSON.parse`」这件 CPU 重活
 
-把解析挪出去之后，主线程的阻塞从 **611ms 降到 10ms**（总时长只多 6%）。
-关键在于 `postMessage` 的序列化在 worker 侧完成，主线程只做反序列化 ——
-比 `JSON.parse` 解析文本快 40 倍。
+**别被「阻塞 8ms」骗了**（旧图的说法，2026-12 重测已纠正）：搬进 worker 之后，
+主线程的阻塞**总量基本没变**（274 vs 289ms/场），只是从「读盘/解压/parse 多段连续阻塞」
+变成「每场一次 300~450ms 的结构化克隆长停顿」；而全链路比主线程直读慢 2.6 倍。
+worker 的价值是「阻塞点集中、可预期，且读盘/解压/解析不占主线程」，
+不是「消除阻塞」。测法见 `tools/bench-telemetry-io.mjs`。
 
 数据访问仍走 Prisma 7 + better-sqlite3 adapter（**同步 API**，查询期间占住主线程），
 这是为了换查询速度（相比 Prisma 5 的 Rust 引擎快 1.2~4.2×）。
@@ -336,7 +338,7 @@ flowchart TD
     ZIP --> FS[("game-data/{date}/<br/>matchId.json.gz")]
 
     FS -->|"postMessage"| WK["worker 线程<br/>readFile → gunzip → JSON.parse"]
-    WK -->|"回传事件数组<br/>主线程只阻塞 8ms"| FIN["finalizeMatchProcessing<br/>唯一入口，保证顺序"]
+    WK -->|"回传事件数组<br/>主线程阻塞 ~300–450ms（克隆）"| FIN["finalizeMatchProcessing<br/>唯一入口，保证顺序"]
 
     FIN --> K["parseAndSaveKillEvents"]
     FIN --> A["analyzeMatch"]
@@ -444,9 +446,11 @@ SniperTarget（被分析的目标 = 生成死亡笔记的玩家）
 
 见[图 1](#1-部署与进程)。任何任务里的同步重活都会阻塞页面请求。
 
-现状：`JSON.parse` 已经挪进 worker 线程（见[图 1](#1-部署与进程)），
-主线程不再被它阻塞 —— 实测单场 1006ms 里最长阻塞 **10ms**，累计 45ms（4.5%）。
-把 30MB 数组传回主线程的结构化克隆也是分片进行的，不阻塞。
+现状：`JSON.parse` 已经挪进 worker 线程（见[图 1](#1-部署与进程)），主线程不再被它阻塞。
+但**回传那一步是阻塞的**：30MB / 4.8 万个事件对象的结构化克隆实测 **300~450ms/场**
+（`structuredClone` 316~445ms、`v8.serialize+deserialize` 360~420ms、
+端到端减内部分段 388~419ms，三路互证）。阻塞总量与主线程直读基本持平
+（274 vs 289ms/场），只是形状变成「每场一次长停顿」。
 
 **剩下的同步重活搬不动**：分析管线（`computeCoAliveSpec` 32ms + detector 更新）
 和 SQLite 写入。前者依赖跨场累积的 detector 状态（238MB），搬进 worker
