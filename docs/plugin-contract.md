@@ -33,8 +33,8 @@
 | 管理端插件页条目 | 自动（读 `all()`） | `PluginsView` | ✅ |
 | 定时任务下拉 | `schedulable: true` | `ScheduledTaskView` | ✅ |
 | 「产出表」展示 | `tables: string[]`（**SQL 表名**） | 插件页 + 数据页总览 | ✅ |
-| **插件页「总览」卡片**（每插件必有） | 自动（`tables` + 覆盖 + 最近任务） | `GET /pubg/plugins/:name/overview` → 插件页每张卡片 | ✅ |
-| **「按用户查看」切换器** | `outputScope: 'target'` + 返回 `targets[].metrics` | 同上，就地切换、不跳页 | ✅ |
+| **数据页首屏「总览」**（每插件必有） | 自动（`tables` + 覆盖 + 最近任务） | `GET /pubg/plugins/:name/overview` → `<AdPluginOverview name="x" />` | ✅ |
+| **数据页「按用户查看」** | `outputScope: 'target'` + 返回 `targets[].metrics` | 同上；选中的人同时驱动页面明细 | ✅ |
 | 「清空数据」按钮 | `purge(): Promise<number>` | 插件页 + `POST /pipeline/plugins/:name/purge` | ✅ |
 | 全局 / 玩家级开关 | `enabled` + `core` | 两处，减法模型 | ✅ |
 
@@ -313,39 +313,90 @@ rebuild 前后对比           evidence 计数
 **边界**：框架读插件表**只用于驱动/观测**，不做业务判定。一旦出现
 「if (sniper_suspects.level === 'alarm') 就怎样」，那就是业务逻辑漏到框架里了。
 
-### 3.5.1 插件总览：管理端「每插件一张卡片」的规范
+### 3.5.1 数据页规范：总览 + 按用户（管理端）
 
-**每个插件都自动有一块总览**，渲染在插件页（`/admin/plugins`）该插件卡片里，
-以及数据页首屏。数据全部来自同一个接口，插件不需要写任何前端代码：
+**插件页（`/admin/plugins`）只管两件事**：开关、清空数据。它不展示任何产出统计 ——
+运维看数据去「数据」菜单，配插件去「插件」页，两个意图不要混在一屏。
+
+**每个插件的「数据页」**（`/admin/data/*`）必须按下面三层组织，且**总览部分是固定的**：
+
+```
+① 总览      ← 框架统一提供，插件不用写前端
+② 按用户    ← 仅 outputScope === 'target' 的插件
+③ 明细      ← 页面自己的内容（榜单 / 表格），可选择性地被 ② 过滤
+```
+
+#### ① 总览（所有插件必有，字段固定）
+
+数据只来自一个接口，字段是**契约的一部分**，不要自己另开一个：
 
 ```ts
 GET /pubg/plugins/:name/overview
-  ├─ tables[]          插件声明的 tables 各有多少行（-1 = 表不存在）
-  ├─ coverage          user_matches 的 analyzed / total
-  └─ lastTask          最近一条跑过这个 stage 的 pipeline 任务
+
+analyzedMatches   已分析场次（user_matches.analyzed_at 非空）
+coverage          分析覆盖（analyzed / total / ratio）
+lastTask          最近一条「跑过这个 stage」的 pipeline 任务（status + completedAt）
+tables[]          `tables` 声明里每张表的行数；**-1 = 表不存在**
 ```
 
-所以**插件必须做对的两件事**：
-
-| 要求 | 做错的后果 |
+| 规则 | 说明 |
 |---|---|
-| `tables` 写 **SQL 表名**（`kill_events`，不是 `KillEvent`） | 总览卡片上显示「表不存在」——那是「代码和库不一致」的信号，不该被当成「还没跑」 |
-| 想按用户看就声明 `outputScope: 'target'` | 不声明就没有切换器；声明了但算不出 `targets` 则切换器是空的 |
+| 前端只用 `<AdPluginOverview name="xxx" />` 一行 | 组件在 `components/admin/AdPluginOverview.vue`，页面不要自己拼 KPI |
+| `tables` 必须是 SQL 表名 | 写成 `KillEvent` 会显示「表不存在」——那是代码与库不一致的信号 |
+| 表不存在（`-1`）≠ 0 行 | 前者是要修的 bug，后者只是「还没跑」 |
 
-按用户那块，插件自己决定**说哪些数**（`metrics`），框架只负责摆成卡片：
+#### ② 按用户（`outputScope === 'target'` 才有）
 
 ```ts
-metrics: [
-  { key: 'matches', label: '对局',   value: 3925 },
-  { key: 'alarm',   label: '高度可疑', value: 38 },
-  …
-]
+readonly outputScope?: 'global' | 'target'   // 默认 global
 ```
 
-`key` 要稳定（前端可能按 key 取数，比如数据页的 KPI 取 `alarm/watch/prelim`），
-`label` 是给人看的。**没有统一的指标清单** —— 狙击说判定/档位/证据，
-击杀说他击杀/他被杀/涉及场次，硬套公共字段只会逼出大量空值。
+- `global`：产出没有「谁的」之分（名册 `nickname_history`）→ 页面不出切换器
+- `target`：能回答「这个数属于哪个死亡笔记用户」→ 总览里多一排
+  `[汇总] [昵称…]`，选中后就地显示该用户指标（**不跳页**）
 
+插件自己决定说哪些数（`metrics`），框架只负责摆卡片：
+
+```ts
+targets: [{ userId, nickname, hasNote, metrics: [
+  { key: 'matches', label: '对局',     value: 3925 },
+  { key: 'alarm',   label: '高度可疑', value: 38 },  …
+]}]
+```
+
+`key` 稳定（前端可能按 key 取数）、`label` 给人看，**没有统一指标清单**
+——狙击说判定/档位/证据，击杀说他击杀/他被杀/涉及场次。
+
+#### ③ 页面状态：选中的人要能驱动明细
+
+`AdPluginOverview` 是**受控**的：
+
+```vue
+<AdPluginOverview
+  name="sniping"
+  :user="targetKey"
+  @update:user="(v: string) => (targetKey = v)"
+/>
+<!-- 下面的明细读同一个 targetKey -->
+```
+
+页面必须接住 `update:user`（不接就是「点了没反应」）。这样总览里的指标
+和明细里的名单永远是同一个人的，不会出现「上面显示 A、下面列着全部」。
+
+#### 加一个新插件的数据页
+
+```ts
+// 后端：声明产出表 + 是否按用户分片
+readonly tables = ['kill_events'];
+readonly outputScope = 'target' as const;
+```
+
+```vue
+<!-- 前端：一行 -->
+<AdPluginOverview name="kills" />
+```
+
+不写前端也能有总览和按用户切换 —— 这是这条规范存在的意义。
 ### 3.5.1.1 `outputScope`：产出是「全场一份」还是「按用户分片」
 
 管理端每个插件数据页的首屏都是**总览**（表行数 / 覆盖场次 / 最近一次跑），

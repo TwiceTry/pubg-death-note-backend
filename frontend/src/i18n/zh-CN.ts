@@ -268,6 +268,7 @@ export const zhCN = {
   'players.featured.offTip': '挂到客户端落地页（/n/）的推荐位',
   'players.featured.on': '★ 推荐中',
   'players.featured.off': '☆ 推荐',
+  'players.action.detail': '详情',
   'players.action.incremental': '增量',
   'players.action.sync': '同步',
   'players.action.syncTip': '扫描整个 game-data 目录，把这个玩家在其中的对局入库（已入库的跳过，不调 API）',
@@ -481,6 +482,8 @@ export const zhCN = {
   'api.delete.confirm': '删除',
 
   // ---------- 插件数据页 · 狙击（总览 + 按用户） ----------
+  'sdata.subSimple': '按档位看全库，或选一个分析对象看他的名单',
+  'sdata.user.filtered': '只看 {name} 的判定',
   'sdata.title': '狙击',
   'sdata.sub': '{targets} 个分析对象 · 已分析 {analyzed} / {total} 场',
   'sdata.stat.suspects': '判定数',
@@ -535,6 +538,18 @@ export const zhCN = {
   'rdata.stat.lastTask': '最近一次名册',
   'rdata.stat.never': '从未',
   'rdata.stat.neverHint': '还没跑过这个插件',
+
+  // ---------- 插件数据页 · 通用总览（AdPluginOverview） ----------
+  'pov.title': '{name} 总览',
+  'pov.analyzedMatches': '已分析场次',
+  'pov.coverage': '分析覆盖',
+  'pov.never': '从未',
+  'pov.neverHint': '还没跑过',
+  'pov.tableMissing': '表不存在',
+  'pov.byUser': '按用户查看',
+  'pov.allUsers': '汇总',
+  'pov.noNote': '（未生成笔记）',
+  'pov.pickUser': '选一个死亡笔记用户，看他在这个插件下的产出。',
 
   // ---------- 活动条 ----------
   'activity.running': '{n} 个任务进行中',

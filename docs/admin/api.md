@@ -1582,8 +1582,9 @@ DELETE /pubg/cache/client
 
 ### E. 插件总览：`GET /pubg/plugins/:name/overview`
 
-管理端**插件页**（`/admin/plugins`）每张插件卡片上的总览，以及数据页首屏，
-都吃这一个接口 —— 插件只要在代码里注册，卡片自动就有，前端不用改。
+管理端**数据页**（`/admin/data/*`）首屏的总览吃这一个接口 ——
+插件只要在代码里注册，页面上挂一行 `<AdPluginOverview name="x" />` 就有，前端不用改。
+插件页（`/admin/plugins`）**不用**这个接口（它只管开关与清空）。
 
 ```json
 {

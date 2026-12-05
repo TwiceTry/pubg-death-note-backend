@@ -11,85 +11,17 @@
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
     <!--
-      首屏：插件总览。
+      首屏：插件总览（共用组件，规范见 docs/plugin-contract.md §3.5.1）。
 
-      原来这一页一上来就是一张明细表，页头只有一句「N 条判定 · 覆盖 N 个账号」——
-      看不出「覆盖了多少场、最近一次跑是什么时候、有没有哪个玩家的数据是空的」，
-      而这些正是「要不要重跑」的依据。总览放在明细之前，先回答「这个插件现在什么状态」。
+      `v-model:user` 把「选中的分析对象」交给下面那张明细表用 —— 总览里的指标
+      和明细里的名单永远是同一个人的，不会出现「上面显示 A、下面列着全部」。
     -->
-    <div v-if="overview" class="ov">
-      <AdStat
-        :label="t('sdata.stat.suspects')"
-        :value="(suspectTotals.alarm + suspectTotals.watch + suspectTotals.prelim).toLocaleString()"
-        :hint="t('sdata.stat.suspectsHint')"
-      />
-      <AdStat
-        :label="terms.levelLabel('alarm')"
-        :value="suspectTotals.alarm.toLocaleString()"
-        tone="danger"
-      />
-      <AdStat
-        :label="terms.levelLabel('watch')"
-        :value="suspectTotals.watch.toLocaleString()"
-      />
-      <AdStat
-        :label="terms.levelLabel('prelim')"
-        :value="suspectTotals.prelim.toLocaleString()"
-      />
-      <AdStat
-        :label="t('sdata.stat.coverage')"
-        :value="`${overview.coverage.analyzedMatches.toLocaleString()} / ${overview.coverage.totalMatches.toLocaleString()}`"
-        :hint="t('sdata.stat.coverageHint', { pct: Math.round(overview.coverage.ratio * 100) })"
-        :tone="overview.coverage.ratio >= 1 ? 'ok' : 'live'"
-      />
-      <AdStat
-        :label="t('sdata.stat.lastTask')"
-        :value="overview.lastTask ? statusLabelOf(overview.lastTask.status) : t('sdata.stat.never')"
-        :hint="overview.lastTask ? fmt(overview.lastTask.completedAt) : t('sdata.stat.neverHint')"
-      />
-    </div>
-
-    <!-- 表行数：排查时要知道「哪张表还没数据」（0 行和「表没了」分开显示） -->
-    <AdCard v-if="overview" :title="t('sdata.tables.title')" class="tables-card">
-      <div class="tables">
-        <span
-          v-for="tb in overview.tables"
-          :key="tb.table"
-          class="tables__item"
-          :class="{ 'tables__item--bad': tb.rows < 0, 'tables__item--zero': tb.rows === 0 }"
-        >
-          <span class="tables__name mono">{{ tb.table }}</span>
-          <span class="tables__rows mono">{{ tb.rows < 0 ? t('sdata.tables.missing') : tb.rows.toLocaleString() }}</span>
-        </span>
-      </div>
-    </AdCard>
-
-    <!--
-      按用户查看：只有 outputScope === 'target' 的插件才有。
-
-      数据本来就是按 target 隔离的（唯一键 (targetId, suspectUserId)），
-      所以「看某个玩家的名单」= 给同一个查询加一个 target 条件。
-    -->
-    <AdCard v-if="targets.length" :body-padding="false">
-      <template #head>
-        <div class="ad-toolbar">
-          <span class="ad-eyebrow">{{ t('sdata.byUser') }}</span>
-          <AdFilterTabs v-model="targetKey" :items="targetTabs" />
-          <span class="ad-toolbar__spacer" />
-          <span v-if="currentTarget" class="ad-hint">
-            {{ t('sdata.user.matches', { n: metricOf(currentTarget, 'matches').toLocaleString() }) }}
-            · {{ t('sdata.user.processed', { n: metricOf(currentTarget, 'processed').toLocaleString() }) }}
-            · {{ t('sdata.user.evidence', { n: metricOf(currentTarget, 'evidence').toLocaleString() }) }}
-          </span>
-        </div>
-      </template>
-
-      <div class="body-pad">
-        <p class="ad-hint">
-          {{ currentTarget ? t('sdata.user.hint') : t('sdata.allUsersHint') }}
-        </p>
-      </div>
-    </AdCard>
+    <AdPluginOverview
+      ref="ovRef"
+      name="sniping"
+      :user="targetKey"
+      @update:user="(v: string) => (targetKey = v)"
+    />
 
     <AdCard :body-padding="false">
       <template #head>
@@ -117,7 +49,7 @@
             <th style="width: 26%">{{ t('sdata.col.suspect') }}</th>
             <th style="width: 10%">{{ t('sdata.col.level') }}</th>
             <th style="width: 11%; text-align: right">{{ t('sdata.col.llr') }}</th>
-            <th v-if="!currentTarget" style="width: 20%">{{ t('sdata.col.target') }}</th>
+            <th v-if="!targetKey" style="width: 20%">{{ t('sdata.col.target') }}</th>
             <th style="width: 9%; text-align: right">{{ t('sdata.col.matches') }}</th>
             <th style="width: 9%; text-align: right">{{ t('sdata.col.kills') }}</th>
             <th style="width: 15%">{{ t('sdata.col.lastSeen') }}</th>
@@ -138,7 +70,7 @@
             <AdTag :tone="toneOf(r.level)">{{ levelLabel(r.level) }}</AdTag>
           </td>
           <td class="num">{{ Math.round(r.llr || 0) }}</td>
-          <td v-if="!currentTarget">
+          <td v-if="!targetKey">
             <router-link
               :to="`/admin/players/${encodeURIComponent(r.targetNickname)}`"
               class="target"
@@ -156,7 +88,7 @@
       <template #foot>
         <span>
           {{ t('sdata.sortNote') }}
-          {{ currentTarget ? t('sdata.sortNoteOne') : '' }}
+          {{ targetKey ? t('sdata.sortNoteOne') : '' }}
         </span>
         <span class="pager">
           <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)">
@@ -202,16 +134,10 @@ import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
-import AdStat from '@/components/admin/ui/AdStat.vue';
+import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
-import {
-  fetchPluginOverview,
-  fetchSuspects,
-  type PluginOverview,
-  type PluginTargetStat,
-  type SuspectRow,
-} from '@/api/admin';
+import { fetchSuspects, type SuspectRow } from '@/api/admin';
 import { errorText } from '@/api/errors';
 
 const terms = useTermsStore();
@@ -225,54 +151,17 @@ const level = ref('all');
 const loading = ref(false);
 const error = ref('');
 
-const overview = ref<PluginOverview | null>(null);
-/** `''` = 全部用户；否则是该 target 的昵称 */
+/**
+ * 当前选中的分析对象（`''` = 全部）。
+ *
+ * 状态放在页面这一层而不是组件里：总览（`AdPluginOverview`）和明细表
+ * 都要读它，`v-model:user` 让两边永远同步。
+ */
 const targetKey = ref('');
+/** 总览组件的 reload（页头「刷新」要连它一起刷） */
+const ovRef = ref<{ reload: () => Promise<void> } | null>(null);
 
-const targets = computed<PluginTargetStat[]>(() => overview.value?.targets ?? []);
-const currentTarget = computed<PluginTargetStat | null>(
-  () => targets.value.find((x) => x.nickname === targetKey.value) ?? null,
-);
-
-/** 从 metrics 里按 key 取数（插件自己决定给哪些，前端只按 key 取） */
-function metricOf(x: PluginTargetStat | null | undefined, key: string): number {
-  const m = x?.metrics?.find((i) => i.key === key);
-  const v = Number(m?.value ?? 0);
-  return Number.isFinite(v) ? v : 0;
-}
-
-/** 全库口径的档位总数（按用户时改用该用户那份） */
-const suspectTotals = computed(() => {
-  const t0 = currentTarget.value;
-  const sum = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
-  const src = t0 ? [t0] : targets.value;
-  for (const x of src) {
-    sum.alarm += metricOf(x, 'alarm');
-    sum.watch += metricOf(x, 'watch');
-    sum.prelim += metricOf(x, 'prelim');
-    sum.normal += metricOf(x, 'normal');
-  }
-  return sum;
-});
-
-const subText = computed(() => {
-  const o = overview.value;
-  if (!o) return '';
-  return t('sdata.sub', {
-    targets: targets.value.length,
-    analyzed: o.coverage.analyzedMatches.toLocaleString(),
-    total: o.coverage.totalMatches.toLocaleString(),
-  });
-});
-
-const targetTabs = computed(() => [
-  { key: '', label: t('sdata.allUsers') },
-  ...targets.value.map((x) => ({
-    key: x.nickname,
-    // 没生成笔记的对象在客户端看不到，标一下免得运维以为「数据丢了」
-    label: x.hasNote ? x.nickname : `${x.nickname}${t('sdata.noNoteSuffix')}`,
-  })),
-]);
+const subText = computed(() => t('sdata.subSimple'));
 
 const levelTabs = computed(() => [
   { key: 'all', label: t('sniping.levelAll') },
@@ -286,20 +175,16 @@ const totalPages = computed(() =>
 );
 
 const emptyText = computed(() =>
-  currentTarget.value
-    ? t('sdata.emptyUser', { name: currentTarget.value.nickname })
+  targetKey.value
+    ? t('sdata.emptyUser', { name: targetKey.value })
     : t('sdata.empty'),
 );
 const emptyHint = computed(() =>
-  currentTarget.value ? t('sdata.emptyUserHint') : t('sdata.emptyHint'),
+  targetKey.value ? t('sdata.emptyUserHint') : t('sdata.emptyHint'),
 );
 
 function levelLabel(lv: string): string {
   return terms.levelLabel(lv);
-}
-
-function statusLabelOf(status: string): string {
-  return terms.statusLabel(status);
 }
 
 function toneOf(lv: string): 'bad' | 'warn' | 'info' | 'muted' {
@@ -314,15 +199,6 @@ function fmt(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
-
-async function loadOverview(): Promise<void> {
-  try {
-    overview.value = await fetchPluginOverview('sniping');
-  } catch (e) {
-    // 总览挂了不该让明细也打不开：明细是主内容
-    error.value = errorText(e);
-  }
 }
 
 async function reload(): Promise<void> {
@@ -347,7 +223,7 @@ async function reload(): Promise<void> {
 
 /** 刷新 = 总览 + 明细一起（总览里的行数、最近任务会变） */
 async function reloadAll(): Promise<void> {
-  await Promise.all([loadOverview(), reload()]);
+  await Promise.all([ovRef.value?.reload(), reload()]);
 }
 
 function go(p: number): void {
@@ -365,8 +241,7 @@ watch(targetKey, () => {
   void reload();
 });
 
-onMounted(async () => {
-  await loadOverview();
+onMounted(() => {
   void reload();
 });
 </script>

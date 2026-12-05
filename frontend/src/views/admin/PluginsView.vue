@@ -118,66 +118,6 @@
                   t
                 }}</code>
               </p>
-
-              <!--
-                这个插件自己的总览（每个插件都有，卡片形式）。
-
-                规范在 docs/plugin-contract.md：数据来自
-                `GET /pubg/plugins/:name/overview` —— 框架统一提供
-                「产出表行数 / 分析覆盖 / 最近一次跑」，插件可以额外声明按用户分片。
-                加新插件时这里不用改，卡片自动多一张。
-              -->
-              <div v-if="ovOf(st.name)" class="ov">
-                <div class="ov__kpis">
-                  <div class="ovkpi">
-                    <b>{{ (ovOf(st.name)!.coverage.analyzedMatches).toLocaleString() }}</b>
-                    <span>已分析场次</span>
-                  </div>
-                  <div class="ovkpi">
-                    <b>{{ pct(ovOf(st.name)!.coverage.ratio) }}</b>
-                    <span>分析覆盖</span>
-                  </div>
-                  <div class="ovkpi">
-                    <b>{{ ovOf(st.name)!.lastTask ? statusText(ovOf(st.name)!.lastTask!.status) : '从未' }}</b>
-                    <span>{{ ovOf(st.name)!.lastTask ? fmt(ovOf(st.name)!.lastTask!.completedAt) : '还没跑过' }}</span>
-                  </div>
-                  <div
-                    v-for="tb in ovOf(st.name)!.tables"
-                    :key="tb.table"
-                    class="ovkpi"
-                    :class="{ 'ovkpi--bad': tb.rows < 0, 'ovkpi--zero': tb.rows === 0 }"
-                  >
-                    <b>{{ tb.rows < 0 ? '表不存在' : tb.rows.toLocaleString() }}</b>
-                    <span class="mono">{{ tb.table }}</span>
-                  </div>
-                </div>
-
-                <!-- 按用户查看：只有 outputScope === 'target' 的插件有；切换不跳页 -->
-                <div v-if="ovOf(st.name)!.outputScope === 'target'" class="ov__users">
-                  <div class="ov__users-head">
-                    <span class="ad-eyebrow">按用户查看</span>
-                    <AdFilterTabs
-                      :model-value="userPick[st.name] ?? ''"
-                      :items="userTabs(st.name)"
-                      @update:model-value="(v: string) => (userPick[st.name] = v)"
-                    />
-                  </div>
-                  <div v-if="pickedTarget(st.name)" class="ov__kpis ov__kpis--user">
-                    <div
-                      v-for="m in pickedTarget(st.name)!.metrics"
-                      :key="m.key"
-                      class="ovkpi ovkpi--user"
-                      :title="m.hint"
-                    >
-                      <b>{{ m.value }}</b>
-                      <span>{{ m.label }}</span>
-                    </div>
-                  </div>
-                  <p v-else class="ov__hint">
-                    选一个死亡笔记用户，看他在这个插件下的产出（不跳页）。
-                  </p>
-                </div>
-              </div>
             </div>
 
             <div class="plugin__stat">
@@ -227,89 +167,20 @@ import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
-import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import { toast } from '@/composables/useAdminToast';
 import { confirmDialog } from '@/composables/useConfirm';
 import { errorText } from '@/api/errors';
 import {
   fetchPipelineConfig,
-  fetchPluginOverview,
   purgePluginData,
   setPipelineConfig,
   type PipelineStage,
-  type PluginOverview,
-  type PluginTargetStat,
 } from '@/api/admin';
-import { useTermsStore } from '@/stores/terms';
 
 const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
 const stages = ref<PipelineStage[]>([]);
-const terms = useTermsStore();
-
-/**
- * 每个插件的总览（`GET /pubg/plugins/:name/overview`）。
- *
- * 三个插件 = 三个请求，进页面时并发拉一次；拉不到就只是不显示卡片，
- * 不影响开关与清空这些主操作。
- */
-const overviews = ref<Record<string, PluginOverview>>({});
-/** 每个插件当前选中的用户昵称（`''` = 汇总） */
-const userPick = ref<Record<string, string>>({});
-
-function ovOf(name: string): PluginOverview | null {
-  return overviews.value[name] ?? null;
-}
-
-function pct(ratio: number): string {
-  return `${Math.round(ratio * 100)}%`;
-}
-
-function statusText(status: string): string {
-  return terms.statusLabel(status);
-}
-
-function fmt(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
-
-function userTabs(name: string): Array<{ key: string; label: string }> {
-  const ts = ovOf(name)?.targets ?? [];
-  return [
-    { key: '', label: '汇总' },
-    ...ts.map((x) => ({
-      key: x.nickname,
-      // 没生成笔记的对象客户端看不到，标一下免得运维以为数据丢了
-      label: x.hasNote ? x.nickname : `${x.nickname}（未生成笔记）`,
-    })),
-  ];
-}
-
-function pickedTarget(name: string): PluginTargetStat | null {
-  const want = userPick.value[name] ?? '';
-  if (!want) return null;
-  return (ovOf(name)?.targets ?? []).find((x) => x.nickname === want) ?? null;
-}
-
-/** 并发拉所有插件的总览（失败静默：卡片不显示，页面照常用） */
-async function loadOverviews(names: string[]): Promise<void> {
-  const pairs = await Promise.all(
-    names.map(async (n) => {
-      try {
-        return [n, await fetchPluginOverview(n)] as const;
-      } catch {
-        return [n, null] as const;
-      }
-    }),
-  );
-  const next: Record<string, PluginOverview> = {};
-  for (const [n, o] of pairs) if (o) next[n] = o;
-  overviews.value = next;
-}
 
 /**
  * 分两组渲染。
@@ -409,8 +280,6 @@ async function load() {
     stages.value = d.stages ?? [];
     enabledStages.value = d.enabledStages ?? [];
     disabledBy.value = d.disabledBy ?? {};
-    // 总览与开关并行拉：两者互不依赖，串行会白等一个 RTT
-    void loadOverviews(stages.value.map((x) => x.name));
   } catch (e) {
     error.value = errorText(e);
   } finally {
@@ -648,81 +517,5 @@ onMounted(() => {
 .plugin__stat.zero b {
   color: var(--ink-3);
   font-weight: var(--w-regular, 400);
-}
-
-/* ---------- 插件总览（卡片） ---------- */
-.ov {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--hairline);
-}
-
-.ov__kpis {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* 小卡片而不是纯数字：插件页一屏有好几个插件，卡片能把「这是谁的数」框住 */
-.ovkpi {
-  min-width: 88px;
-  padding: 6px 10px;
-  border: 1px solid var(--hairline);
-  border-radius: 6px;
-  background: var(--surface-2, #fafafa);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ovkpi b {
-  font-size: 15px;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.ovkpi span {
-  font-size: 11px;
-  color: var(--ink-3, #888);
-  white-space: nowrap;
-}
-
-/* 表不存在 > 0 行：前者是「代码与库不一致」，后者只是「还没跑」 */
-.ovkpi--zero b {
-  color: var(--ink-3, #999);
-}
-
-.ovkpi--bad {
-  border-color: #e0b4ae;
-}
-
-.ovkpi--bad b {
-  color: #c0392b;
-}
-
-.ov__users {
-  margin-top: 12px;
-}
-
-.ov__users-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.ov__kpis--user {
-  margin-top: 8px;
-}
-
-.ovkpi--user {
-  background: transparent;
-  border-style: dotted;
-}
-
-.ov__hint {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--ink-3, #888);
 }
 </style>

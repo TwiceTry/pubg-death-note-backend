@@ -10,6 +10,19 @@
       </template>
     </AdPageHead>
 
+    <!--
+      击杀事件插件总览：这一页是「比赛数据」的入口，而击杀就是从这里解析出来的
+      （`kill_events`）。放在动作卡之前 —— 先看「已经产出什么」，再决定要不要再跑。
+
+      kills 声明了 `outputScope: 'target'`，所以能按用户看：
+      「这个玩家杀过谁 / 被谁杀 / 涉及多少场」，就是一条 SQL 的事。
+    -->
+    <AdPluginOverview
+      name="kills"
+      :user="killsUser"
+      @update:user="(v: string) => (killsUser = v)"
+    />
+
     <div class="top">
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
       <AdCard eyebrow="Sync" :title="t('data.sync.title')">
@@ -289,6 +302,7 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdStat from '@/components/admin/ui/AdStat.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdProgress from '@/components/admin/ui/AdProgress.vue';
+import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import { useTaskPolling, formatTaskResult } from '@/composables/useTaskPolling';
 import { confirmDialog } from '@/composables/useConfirm';
 import { toast } from '@/composables/useAdminToast';
@@ -312,6 +326,14 @@ import {
   type PipelineParams,
   type PipelinePreview,
 } from '@/api/admin';
+
+/**
+ * 击杀事件总览里选中的用户（`''` = 汇总）。
+ *
+ * 组件是受控的（`v-model:user`）：页面必须接住这个状态，否则点页签没反应 ——
+ * 组件只负责渲染，选谁由页面决定。
+ */
+const killsUser = ref('');
 
 const {
   progress: syncProgress,

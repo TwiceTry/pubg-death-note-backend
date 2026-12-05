@@ -112,16 +112,11 @@
               />
             </td>
             <td>
-              <router-link
-                :to="{
-                  name: 'admin-player-detail',
-                  params: { nickname: record.nickname },
-                }"
-                class="nickname"
-              >
-                {{ record.nickname }}
-              </router-link>
-
+              <!--
+                昵称不再是链接：点名字跳转容易误触（这一列是扫描用的，不是导航用的）。
+                进详情改由操作列的「详情」按钮，意图更明确。
+              -->
+              <span class="nickname">{{ record.nickname }}</span>
             </td>
             <td>
               <AdTag :tone="record.isGenerated ? 'ok' : 'warn'" dot>
@@ -168,6 +163,16 @@
             </td>
             <td>
               <div class="ops">
+                <AdButton
+                  size="sm"
+                  variant="ghost"
+                  :to="{
+                    name: 'admin-player-detail',
+                    params: { nickname: record.nickname },
+                  }"
+                >
+                  {{ t('players.action.detail') }}
+                </AdButton>
                 <AdButton
                   size="sm"
                   variant="ghost"
