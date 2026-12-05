@@ -103,6 +103,21 @@ docker compose logs -f
 
 **还是单镜像、单容器、一条命令** —— 迁移在容器启动时自动执行，和以前一样。
 
+> ⚠️ **全新环境（`./data` 是空的）要先建库**：迁移链目前不能从零重放（缺
+> `task_items` 建表步骤），直接 `up` 会挂在 `20261202180000_naming_snake_case`。
+>
+> ```bash
+> # 1) 建表（直接按 schema，不经过历史迁移）
+> docker compose run --rm --entrypoint npx pubg-death-note prisma db push
+> # 2) 标记为已应用
+> docker compose run --rm --entrypoint node pubg-death-note tools/baseline-migrations.mjs --apply
+> # 3) 再 up
+> docker compose up -d
+> ```
+>
+> 已有数据的库、只是没有 `_prisma_migrations` 的，只跑第 2 步。详见
+> `docs/database.md §6.1`。
+
 唯一变的是迁移不再调 `prisma` CLI（那棵树 279MB，`@prisma/client` 的 optional peer 会把它
 算成生产依赖，而 CLI 又砍不动：它 import 时就 require `@prisma/studio-core` /
 `@prisma/dev`）。现在由 `tools/migrate-deploy.mjs` 直接驱动 **schema-engine 二进制**

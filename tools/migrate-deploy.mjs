@@ -189,6 +189,22 @@ async function main() {
     if (detail?.message) console.error(`[migrate] 原因：${detail.message}`);
     if (detail?.meta) console.error(`[migrate] 附加：${JSON.stringify(detail.meta)}`);
     if (!detail?.message) console.error(`[migrate] 原始：${JSON.stringify(detail)}`);
+
+    // 三种最常见的死法，直接把下一步贴出来，省得对着一行引擎错误发懵
+    const msg = String(detail?.message ?? '');
+    if (/found failed migrations|failed to apply/i.test(msg)) {
+      console.error(
+        '\n[migrate] 下一步：这个库里有一条失败的迁移记录，之后的启动都会被它卡住。\n' +
+          '  · 库是新建的/可以丢 → 删掉库文件重来（rm data/dev.db*）\n' +
+          '  · 库里有数据 → 从备份恢复后跑 tools/baseline-migrations.mjs --apply\n' +
+          '    详见 docs/database.md §6.1',
+      );
+    } else if (/schema is not empty|P3005/i.test(msg)) {
+      console.error(
+        '\n[migrate] 下一步：这个库有表但没有 `_prisma_migrations` 记录（`db push` 建的）。\n' +
+          '  跑一次基线化即可：node tools/baseline-migrations.mjs --apply',
+      );
+    }
     finish(1);
     return;
   }

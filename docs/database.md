@@ -413,5 +413,41 @@ require `@prisma/studio-core` / `@prisma/dev`，见 architecture.md §4.7），�
 | `NicknameCheckState` 只覆盖 178 / 138,850 个 id | 巡检只能逐步覆盖 | 设计如此（轮转） |
 | `DeathNoteProgress.processedMatches` 是 JSON 字符串 | 无法用 SQL 查「某场是否处理过」 | 只用于进程内断点续传，不外查 |
 | `Match.dataPath` 指向的文件可能已被清理 | 重解析会失败 | 依赖 `game-data` 目录不删 |
-| 本地 `prisma/dev.db` 里**没有 `_prisma_migrations` 表** | 对这份库跑迁移会报 `P3005 The database schema is not empty`（真 CLI 一样） | 2026-12-05 发现：说明它不是靠 migrate 建的（早期大概是 `db push`）。线上库要自己确认有这张表，否则启动迁移会失败 |
-| **迁移链不能在空库上重放** | 全新环境跑 `migrate deploy` 会在 `20261202180000_naming_snake_case` 处失败：`no such table: task_items`（2026-12-05 实测，空库 + 本地 CLI 同样复现，与容器无关） | 现状如此：现有库是历史增量过来的，新环境得先有基线库（或用备份恢复）再 deploy |
+| ~~迁移链不能在空库上重放~~ | ~~全新环境跑迁移必挂在 `20261202180000_naming_snake_case`：`no such table: task_items`；长跑会直接卡死容器启动~~ | **已修**（2026-12-05）：48 个历史迁移 squash 成基线 `20261205000000_baseline`（`prisma migrate diff --from-empty` 的产物），归档在 `prisma/migrations-archive/`。空库一次建好 |
+| 老库（`db push` 建的）没有 `_prisma_migrations` | 直接启动会报 `P3005 The database schema is not empty` | 一次性基线化：`node tools/baseline-migrations.mjs --apply`。见 §6.1 |
+
+### 6.1 建库 / 迁移：新环境与老库
+
+**迁移链已经 squash 成一条基线**（2026-12-05）：`prisma/migrations/` 下只剩
+`20261205000000_baseline`，它的 `migration.sql` 是
+`prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` 的输出
+（24 张表 + 30 个索引）。被压掉的 48 个历史迁移在 `prisma/migrations-archive/`，
+**不再执行，也别挪回来**（会和基线重复建表）。
+
+| 场景 | 怎么做 |
+|---|---|
+| **新环境**（`./data` 是空的） | 什么都不用做：`docker compose up -d`，启动迁移自动建好 24 张表 |
+| **老库**（有数据、没 `_prisma_migrations`） | 一次性基线化，然后正常启动 |
+
+```bash
+# 老库基线化（不动数据）：先看会写什么，再 --apply
+docker compose run --rm --entrypoint node pubg-death-note tools/baseline-migrations.mjs
+docker compose run --rm --entrypoint node pubg-death-note tools/baseline-migrations.mjs --apply
+docker compose up -d
+```
+
+之后启动迁移是 no-op，**新增的迁移照常增量应用**（已实测：基线化后加一条迁移，
+它被正常应用、原有数据一行不丢）。
+
+脚本会先校验「schema 里的表名 ⊆ 库里的表名」，不一致就拒绝（防止把版本差异
+掩盖掉）。它**只比表名不比列**，所以老库最好先人工确认一次没漂移：
+
+```bash
+# 在装了 devDependencies 的机器上，对着服务器那份库跑；输出为空 = 结构一致
+npx prisma migrate diff --from-url file:./data/dev.db \
+  --to-schema prisma/schema.prisma --script
+```
+
+> 为什么要压基线：原链条里**没有任何迁移 `CREATE` 过 `task_items`**
+> （只有 `20261202180000_naming_snake_case` 里 `ALTER` 它），那张表是当年
+> `db push` 塞进现网库的 —— 于是链条在空库上根本跑不通，两头都起不来。

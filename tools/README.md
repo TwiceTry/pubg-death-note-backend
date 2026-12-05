@@ -79,4 +79,5 @@ LD_LIBRARY_PATH=~/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu \
 | 脚本 | 用途 |
 |---|---|
 | `migrate-deploy.mjs` | 容器启动时跑的迁移（= `prisma migrate deploy` 的等价物，**不需要 prisma CLI**）：把迁移目录读成结构体，走 stdio JSON-RPC 发给 `@prisma/engines` 里的 schema-engine 二进制。`npm run migrate:deploy`。⚠️ 升级 Prisma 大版本后拿库副本跑一次，输出应与真 CLI 一致，见 `docs/architecture.md` §4.7 |
+| `baseline-migrations.mjs` | 给「表结构已是最新、但没有 `_prisma_migrations` 记录」的老库做基线化（现网/开发库都是 `db push` 建的）。默认 dry-run，`--apply` 才写；会先校验 schema 里的表名都在库里，否则拒绝。老库上线前跑一次，之后迁移照常增量。见 `docs/database.md §6.1` |
 | `prune-prod-deps.mjs` | 从 `package-lock.json` 算「运行期可达」的包，删掉 `node_modules` 里其余部分（Dockerfile 的 `prod-deps` 层用 `--apply`）。起因是 `@prisma/client` 对 prisma CLI 有 optional peer，`npm prune --omit=dev` / `--omit=peer` 都拦不住，整棵 CLI 树 279MB 会被当成生产依赖。默认 dry-run，`--apply` 才删（**在开发机上跑完要 `npm ci` 重装**）。详见 `docs/architecture.md` §4.7 |
