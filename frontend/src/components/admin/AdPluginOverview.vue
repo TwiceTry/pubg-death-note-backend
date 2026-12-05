@@ -38,40 +38,20 @@
 
     <template v-else-if="overview">
       <!--
-        一块位置，两种内容 —— 选「汇总」是全场次口径，选某个人就整块换成他的数。
-        不做「上半全库 + 下半某人」两排：同一个人两个数，读的人会以为是两个指标。
+        一块位置，两种内容 —— 但**同一组指标**（同 key、同顺序、同含义），
+        只是口径不同：选「汇总」是全部场次，选某个人是他的。
+        这样切换时卡片不增不减，位置不跳。
       -->
       <div class="pov__kpis">
-        <template v-if="picked">
-          <div
-            v-for="m in picked.metrics"
-            :key="m.key"
-            class="povkpi"
-            :title="m.hint"
-          >
-            <b>{{ m.value }}</b>
-            <span>{{ m.label }}</span>
-          </div>
-        </template>
-
-        <template v-else>
-          <div class="povkpi">
-            <b>{{ overview.coverage.analyzedMatches.toLocaleString() }}</b>
-            <span>{{ t('pov.analyzedMatches') }}</span>
-          </div>
-          <div class="povkpi">
-            <b>{{ Math.round(overview.coverage.ratio * 100) }}%</b>
-            <span>{{ t('pov.coverage') }}</span>
-          </div>
-          <div class="povkpi">
-            <b>{{ overview.lastTask ? statusLabel(overview.lastTask.status) : t('pov.never') }}</b>
-            <span>{{
-              overview.lastTask
-                ? fmt(overview.lastTask.completedAt)
-                : t('pov.neverHint')
-            }}</span>
-          </div>
-        </template>
+        <div
+          v-for="m in shownStats"
+          :key="m.key"
+          class="povkpi"
+          :title="m.hint"
+        >
+          <b>{{ m.value }}</b>
+          <span>{{ labelOf(m) }}</span>
+        </div>
       </div>
 
       <!--
@@ -131,6 +111,7 @@ import { toast } from '@/composables/useAdminToast';
 import {
   fetchPluginOverview,
   reanalyzePlugin,
+  type PluginMetric,
   type PluginOverview,
   type PluginTargetStat,
 } from '@/api/admin';
@@ -173,21 +154,34 @@ const userTabs = computed(() => {
   ];
 });
 
+/** 当前要展示的指标：汇总口径 or 某人的（**同一组 key**） */
+const shownStats = computed(() => {
+  if (picked.value) return picked.value.stats;
+  return overview.value?.stats ?? [];
+});
+
+/**
+ * 指标文案的优先级：
+ *
+ * 1. 插件自己给的 `label`（插件专属指标）
+ * 2. 档位 key → 术语表（`alarm/watch/prelim/normal` 是后端定义的档位名）
+ * 3. 通用 key → 界面文案 `pov.metric.<key>`
+ *
+ * 这样「已分析场次 / 分析覆盖」这类**跨插件相同**的指标只写一次文案，
+ * 不会三个插件各写一遍中文。
+ */
+function labelOf(m: PluginMetric): string {
+  if (m.label) return m.label;
+  if (['alarm', 'watch', 'prelim', 'normal'].includes(m.key)) {
+    return terms.levelLabel(m.key);
+  }
+  return t(`pov.metric.${m.key}`);
+}
+
 const picked = computed<PluginTargetStat | null>(() => {
   if (!props.user) return null;
   return (overview.value?.targets ?? []).find((x) => x.nickname === props.user) ?? null;
 });
-
-function statusLabel(status: string): string {
-  return terms.statusLabel(status);
-}
-
-function fmt(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
 
 const submitting = ref(false);
 

@@ -213,7 +213,11 @@ export interface PluginTargetStat {
   userId: string
   nickname: string
   hasNote: boolean
-  metrics: PluginMetric[]
+  /**
+   * 与 `overview.stats` **同一组 key / 同一顺序 / 同一含义**，只是口径不同。
+   * 这样切换用户时卡片不增不减、位置不变。
+   */
+  stats: PluginMetric[]
 }
 
 export interface PluginOverview {
@@ -226,6 +230,8 @@ export interface PluginOverview {
   costPerMatch?: number
   /** global 全场一份 / target 按死亡笔记用户分片 */
   outputScope: 'global' | 'target'
+  /** 汇总口径的指标（管理端视角）；与 targets[].stats 同 key */
+  stats: PluginMetric[]
   tables: PluginTableStat[]
   coverage: { totalMatches: number; analyzedMatches: number; ratio: number }
   lastTask: {

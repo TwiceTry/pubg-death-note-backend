@@ -5,55 +5,52 @@ import { StagePrefService } from './stage-pref.service';
 /**
  * 插件总览：管理端「插件数据页」首屏要的那一块。
  *
- * ## 为什么要有它
+ * ## 一、这是**管理端视角**，不是客户端视角
  *
- * 之前每个插件数据页都是「一上来就一张明细表」—— 狙击那页顶部只有一句
- * 「N 条判定 · 覆盖 N 个账号」。看不出：这个插件到底覆盖了多少场、最近一次跑是什么时候、
- * 有没有哪个玩家的数据是空的。而这些恰恰是「要不要重跑」的判断依据。
+ * 客户端（`/n/<昵称>/sniping`）回答「谁在盯我」——那是玩家关心的事。
+ * 这里回答的是运维关心的事：**这个插件产出了多少、覆盖了多少、最近跑过没、
+ * 哪张表是空的**。两边的指标不要互相抄，抄了就会出现「这个数为谁服务」说不清。
  *
- * 所以统一成：**首屏先给总览（这个插件产出了什么、覆盖多少、最近跑过没），
- * 再往下才是明细**；`outputScope === 'target'` 的插件再加一层「按用户看」。
+ * ## 二、汇总与按用户，用**同一组指标**
  *
- * ## 哪些是通用的、哪些是插件专属
+ * `stats` 与 `targets[].stats` 的 `key` / 顺序 / 含义完全一致，只是口径不同
+ * （全部场次 vs 某个人）。这样切换用户时卡片不增不减、位置不变 ——
+ * 之前汇总 3 个、切到用户变 7 个，整块跳一下，读的人以为换了张表。
+ *
+ * ## 三、哪些是通用的、哪些是插件专属
  *
  * | 字段 | 来源 |
  * |---|---|
- * | `tables[].rows` | 插件自己声明的 `tables`（它写哪些表，它清楚） |
- * | `coverage` | `user_matches.analyzed_at`（全场次口径，和插件无关） |
- * | `lastTask` | 最近一条 `pipeline_analyze` 且参数里含这个 stage |
- * | `targets` | **只有 `outputScope === 'target'`**，且目前只有 sniping 实现 |
- *
- * 最后一条是刻意的例外：`sniper_*` 的表结构（targetId 分片）没法用通用 SQL 表达，
- * 硬做「任意插件按用户统计」会写出一堆猜表名的代码。等第二个 target 级插件出现，
- * 再把这段抽成插件自己实现的钩子。
+ * | `stats` / `targets[].stats` | 插件自己算（见 `pluginMetrics()`） |
+ * | `tables[].rows` | 插件声明的 `tables`（它写哪些表，它清楚） |
+ * | `coverage` / `lastTask` | 框架口径，与插件无关 |
  */
-export interface PluginTableStat {
-  table: string;
-  rows: number;
-}
-
 export interface PluginMetric {
-  /** 稳定 key（前端按 key 取数，别用中文当 key） */
+  /**
+   * 稳定 key。前端按 key 找文案：`pov.metric.<key>`；
+   * `alarm/watch/prelim/normal` 走术语表（档位名由后端定义）。
+   */
   key: string;
-  label: string;
+  /** 兜底文案（插件专属指标才有；通用 key 让前端查词表） */
+  label?: string;
   value: string | number;
   hint?: string;
 }
 
-/**
- * 一个「死亡笔记用户」在这个插件下的产出摘要。
- *
- * 形状是**通用**的（`metrics` 由插件自己给），因为每个插件能说的数不一样：
- * 狙击说「判定 2,486 / 高危 38 / 证据 179,162」，击杀说「击杀 275 / 阵亡 310 / 涉及 812 场」。
- * 硬套同一组字段只会逼出大量空值。
- */
+export interface PluginTableStat {
+  table: string;
+  /** -1 = 表不存在（0 行和「表没了」是两件事） */
+  rows: number;
+}
+
 export interface PluginTargetStat {
-  /** pubg accountId（和 `users.pubg_id` 一致，前端拿它跳玩家详情） */
+  /** pubg accountId */
   userId: string;
   nickname: string;
   /** 有没有生成过死亡笔记（没有的话客户端看不到这一页） */
   hasNote: boolean;
-  metrics: PluginMetric[];
+  /** 与 `overview.stats` 同 key、同顺序、同含义 */
+  stats: PluginMetric[];
 }
 
 export interface PluginOverview {
@@ -65,6 +62,8 @@ export interface PluginOverview {
   schedulable: boolean;
   costPerMatch?: number;
   outputScope: 'global' | 'target';
+  /** 汇总口径的指标（管理端视角） */
+  stats: PluginMetric[];
   tables: PluginTableStat[];
   coverage: { totalMatches: number; analyzedMatches: number; ratio: number };
   lastTask: {
@@ -85,7 +84,7 @@ export class PluginOverviewService {
     private readonly stagePref: StagePrefService,
   ) {}
 
-  /** `GET /pubg/plugins/:name/overview`；插件不存在时抛 404（controller 转） */
+  /** `GET /pubg/plugins/:name/overview`；插件不存在时抛（controller 转 404） */
   async overview(name: string): Promise<PluginOverview> {
     const stage = this.stagePref.all().find((s) => s.name === name);
     if (!stage) {
@@ -103,7 +102,7 @@ export class PluginOverviewService {
       this.lastTaskOfStage(name),
     ]);
 
-    const base: PluginOverview = {
+    const base = {
       name: stage.name,
       label: stage.label,
       description: stage.description,
@@ -117,9 +116,264 @@ export class PluginOverviewService {
       lastTask,
     };
 
-    if (outputScope !== 'target') return base;
-    return { ...base, targets: await this.targetStats(stage.name) };
+    if (outputScope !== 'target') {
+      return { ...base, stats: await this.globalStats(stage.name, coverage) };
+    }
+
+    const { aggregate, targets } = await this.targetStats(name, coverage);
+    return { ...base, stats: aggregate, targets };
   }
+
+  // ─────────────────────────────────────────────
+  // 指标：三个插件各一份，汇总与按用户共用同一组 key
+  // ─────────────────────────────────────────────
+
+  /** 全局插件（名册）：只有一套口径 */
+  private async globalStats(
+    name: string,
+    coverage: PluginOverview['coverage'],
+  ): Promise<PluginMetric[]> {
+    if (name === 'roster') {
+      const [accounts, nicknames, last] = await Promise.all([
+        this.prisma.rawQuery<Array<{ c: number }>>(
+          'SELECT COUNT(DISTINCT pubg_id) AS c FROM nickname_history',
+        ),
+        this.prisma.rawQuery<Array<{ c: number }>>(
+          'SELECT COUNT(*) AS c FROM nickname_history',
+        ),
+        this.prisma.client.nicknameHistory.findFirst({
+          orderBy: { lastSeenAt: 'desc' },
+          select: { lastSeenAt: true },
+        }),
+      ]);
+      return [
+        { key: 'accounts', value: Number(accounts?.[0]?.c ?? 0) },
+        { key: 'nicknames', value: Number(nicknames?.[0]?.c ?? 0) },
+        { key: 'analyzed', value: coverage.analyzedMatches },
+        {
+          key: 'lastSeen',
+          value: last?.lastSeenAt ? isoDay(last.lastSeenAt) : '—',
+        },
+      ];
+    }
+    return [
+      { key: 'analyzed', value: coverage.analyzedMatches },
+      { key: 'coverage', value: pct(coverage.ratio) },
+    ];
+  }
+
+  /**
+   * target 级插件的「汇总 + 每人一份」。
+   *
+   * 两边共用同一组 key：`analyzed` / `coverage` / 插件专属… —— 切用户时卡片不变。
+   */
+  private async targetStats(
+    name: string,
+    coverage: PluginOverview['coverage'],
+  ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
+    if (name === 'sniping') return this.snipingStats(coverage);
+    if (name === 'kills') return this.killStats(coverage);
+    return { aggregate: [], targets: [] };
+  }
+
+  /** 狙击：判定数 / 证据 / 覆盖 + 三档 */
+  private async snipingStats(
+    coverage: PluginOverview['coverage'],
+  ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
+    const [targets, byLevel, evidenceBy, ingestedBy, analyzedBy, totalBy, notes] =
+      await Promise.all([
+        this.prisma.client.sniperTarget.findMany({
+          select: { id: true, userId: true, nickname: true, lastIngestAt: true },
+          orderBy: { id: 'asc' },
+        }),
+        this.prisma.client.sniperSuspect.groupBy({
+          by: ['targetId', 'level'],
+          _count: { _all: true },
+        }),
+        this.prisma.client.sniperMatchEvidence.groupBy({
+          by: ['targetId'],
+          _count: { _all: true },
+        }),
+        this.prisma.client.sniperIngested.groupBy({
+          by: ['targetId'],
+          _count: { _all: true },
+        }),
+        this.prisma.client.userMatch.groupBy({
+          by: ['userId'],
+          where: { analyzedAt: { not: null } },
+          _count: { _all: true },
+        }),
+        this.prisma.client.userMatch.groupBy({
+          by: ['userId'],
+          _count: { _all: true },
+        }),
+        this.noteUsers(),
+      ]);
+
+    const levelMap = new Map<number, Record<string, number>>();
+    for (const r of byLevel as any[]) {
+      const m = levelMap.get(r.targetId) ?? {};
+      m[r.level] = r._count._all;
+      levelMap.set(r.targetId, m);
+    }
+    const evidenceMap = new Map<number, number>(
+      (evidenceBy as any[]).map((r) => [r.targetId, r._count._all]),
+    );
+    const analyzedMap = new Map<string, number>(
+      (analyzedBy as any[]).map((r) => [r.userId, r._count._all]),
+    );
+    const totalMap = new Map<string, number>(
+      (totalBy as any[]).map((r) => [r.userId, r._count._all]),
+    );
+
+    const rows = (targets as any[]).map((t) => {
+      const lv = levelMap.get(t.id) ?? {};
+      const head = (lv.alarm ?? 0) + (lv.watch ?? 0) + (lv.prelim ?? 0);
+      const analyzed = analyzedMap.get(t.userId) ?? 0;
+      const total = totalMap.get(t.userId) ?? 0;
+      return {
+        t,
+        lv,
+        head,
+        evidence: evidenceMap.get(t.id) ?? 0,
+        analyzed,
+        ratio: total > 0 ? analyzed / total : 0,
+      };
+    });
+
+    const sum = rows.reduce(
+      (a, r) => ({
+        head: a.head + r.head,
+        evidence: a.evidence + r.evidence,
+        alarm: a.alarm + (r.lv.alarm ?? 0),
+        watch: a.watch + (r.lv.watch ?? 0),
+        prelim: a.prelim + (r.lv.prelim ?? 0),
+      }),
+      { head: 0, evidence: 0, alarm: 0, watch: 0, prelim: 0 },
+    );
+
+    /** 汇总与按用户**同一组 key**（顺序也一致），只是值不同 */
+    const shape = (
+      head: number,
+      alarm: number,
+      watch: number,
+      prelim: number,
+      evidence: number,
+      analyzed: number,
+      coverageRatio: number,
+      lastIngestAt: Date | null,
+    ): PluginMetric[] => [
+      { key: 'analyzed', value: analyzed },
+      { key: 'coverage', value: pct(coverageRatio) },
+      { key: 'suspects', value: head },
+      { key: 'alarm', value: alarm },
+      { key: 'watch', value: watch },
+      { key: 'prelim', value: prelim },
+      { key: 'evidence', value: evidence },
+      { key: 'lastIngest', value: lastIngestAt ? isoDay(lastIngestAt) : '—' },
+    ];
+
+    const oldest = rows.reduce<Date | null>((acc, r) => {
+      const d = r.t.lastIngestAt as Date | null;
+      if (!d) return acc;
+      return !acc || d > acc ? d : acc;
+    }, null);
+
+    return {
+      aggregate: shape(
+        sum.head,
+        sum.alarm,
+        sum.watch,
+        sum.prelim,
+        sum.evidence,
+        coverage.analyzedMatches,
+        coverage.ratio,
+        oldest,
+      ),
+      targets: rows.map((r) => ({
+        userId: r.t.userId,
+        nickname: r.t.nickname,
+        hasNote: notes.has(r.t.userId),
+        stats: shape(
+          r.head,
+          r.lv.alarm ?? 0,
+          r.lv.watch ?? 0,
+          r.lv.prelim ?? 0,
+          r.evidence,
+          r.analyzed,
+          r.ratio,
+          r.t.lastIngestAt as Date | null,
+        ),
+      })),
+    };
+  }
+
+  /** 击杀：事件数 / 涉及场次 / 覆盖 */
+  private async killStats(
+    coverage: PluginOverview['coverage'],
+  ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
+    const rows = await this.prisma.rawQuery<
+      Array<{ uid: string; k: number; d: number; m: number }>
+    >(
+      `SELECT uid, SUM(k) AS k, SUM(d) AS d, COUNT(DISTINCT mid) AS m FROM (
+         SELECT killer_id AS uid, 1 AS k, 0 AS d, match_id AS mid FROM kill_events
+         UNION ALL
+         SELECT victim_id AS uid, 0 AS k, 1 AS d, match_id AS mid FROM kill_events
+       ) GROUP BY uid`,
+    );
+    const byUser = new Map(rows.map((r) => [r.uid, r]));
+
+    const [users, totals, analyzedBy] = await Promise.all([
+      this.prisma.client.user.findMany({
+        where: { generations: { some: { isGenerated: true } } },
+        select: { pubgId: true, nickname: true },
+        orderBy: { nickname: 'asc' },
+      }),
+      this.prisma.rawQuery<Array<{ e: number; m: number }>>(
+        `SELECT COUNT(*) AS e, COUNT(DISTINCT match_id) AS m FROM kill_events`,
+      ),
+      this.prisma.client.userMatch.groupBy({
+        by: ['userId'],
+        where: { analyzedAt: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    const analyzedMap = new Map<string, number>(
+      (analyzedBy as any[]).map((r) => [r.userId, r._count._all]),
+    );
+
+    const shape = (
+      events: number,
+      matches: number,
+      analyzed: number,
+    ): PluginMetric[] => [
+      { key: 'events', value: events },
+      { key: 'matches', value: matches },
+      { key: 'analyzed', value: analyzed },
+    ];
+
+    return {
+      aggregate: shape(
+        Number(totals?.[0]?.e ?? 0),
+        Number(totals?.[0]?.m ?? 0),
+        coverage.analyzedMatches,
+      ),
+      targets: users.map((u) => {
+        const r = byUser.get(u.pubgId);
+        const events = Number(r?.k ?? 0) + Number(r?.d ?? 0);
+        return {
+          userId: u.pubgId,
+          nickname: u.nickname,
+          hasNote: true,
+          stats: shape(events, Number(r?.m ?? 0), analyzedMap.get(u.pubgId) ?? 0),
+        };
+      }),
+    };
+  }
+
+  // ─────────────────────────────────────────────
+  // 框架口径（与插件无关）
+  // ─────────────────────────────────────────────
 
   /**
    * 插件声明的表各有多少行。
@@ -132,14 +386,11 @@ export class PluginOverviewService {
     const out: PluginTableStat[] = [];
     for (const raw of names) {
       const table = toSqlTableName(raw);
-      // 表名只可能来自代码里的插件声明，但拼进 SQL 前仍要挡一下
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
         out.push({ table: raw, rows: -1 });
         continue;
       }
       try {
-        // 走 PrismaService.rawQuery：它自己适配占位符（换库时 `?` → `$n`），
-        // 出错时也会把 SQL 片段带进错误信息（直接调 $queryRawUnsafe 只有 N/A）
         const rows = await this.prisma.rawQuery<Array<{ c: number }>>(
           `SELECT COUNT(*) AS c FROM "${table}"`,
         );
@@ -151,13 +402,11 @@ export class PluginOverviewService {
     return out;
   }
 
-  /** 覆盖：库里一共多少场、其中多少场跑过分析（与插件无关的口径） */
+  /** 覆盖：库里一共多少场、其中多少场跑过分析 */
   private async coverage(): Promise<PluginOverview['coverage']> {
     const [total, analyzed] = await Promise.all([
       this.prisma.client.userMatch.count(),
-      this.prisma.client.userMatch.count({
-        where: { analyzedAt: { not: null } },
-      }),
+      this.prisma.client.userMatch.count({ where: { analyzedAt: { not: null } } }),
     ]);
     return {
       totalMatches: total,
@@ -166,12 +415,7 @@ export class PluginOverviewService {
     };
   }
 
-  /**
-   * 最近一条「跑过这个 stage」的管线任务。
-   *
-   * `params` 是 JSON 字符串，SQL 里没法可靠地按 stage 过滤，所以取最近 50 条
-   * `pipeline_analyze` 逐条看参数（`stages` 缺省 = 全部环节，也算命中）。
-   */
+  /** 最近一条「跑过这个 stage」的管线任务（取最近 50 条按参数筛） */
   private async lastTaskOfStage(
     name: string,
   ): Promise<PluginOverview['lastTask']> {
@@ -218,138 +462,6 @@ export class PluginOverviewService {
     return null;
   }
 
-  /**
-   * 按死亡笔记用户分片统计 —— **唯一的插件专属分支**。
-   *
-   * 每个插件能说的数不一样，所以这里按名字分派、各自返回一组 `metrics`。
-   * 等第三个 target 级插件出现，就把它改成插件自己实现的钩子（`targetStats?()`），
-   * 框架只负责拼装。
-   */
-  private async targetStats(name: string): Promise<PluginTargetStat[]> {
-    if (name === 'sniping') return this.snipingTargets();
-    if (name === 'kills') return this.killTargets();
-    return [];
-  }
-
-  /** 狙击：每个 target 的判定/档位/证据/进度 */
-  private async snipingTargets(): Promise<PluginTargetStat[]> {
-    const [targets, byLevel, evidenceBy, ingestedBy, matchesBy, notes] =
-      await Promise.all([
-        this.prisma.client.sniperTarget.findMany({
-          select: { id: true, userId: true, nickname: true, lastIngestAt: true },
-          orderBy: { id: 'asc' },
-        }),
-        this.prisma.client.sniperSuspect.groupBy({
-          by: ['targetId', 'level'],
-          _count: { _all: true },
-        }),
-        this.prisma.client.sniperMatchEvidence.groupBy({
-          by: ['targetId'],
-          _count: { _all: true },
-        }),
-        this.prisma.client.sniperIngested.groupBy({
-          by: ['targetId'],
-          _count: { _all: true },
-        }),
-        this.prisma.client.userMatch.groupBy({
-          by: ['userId'],
-          _count: { _all: true },
-        }),
-        this.noteUsers(),
-      ]);
-
-    const levelMap = new Map<number, Record<string, number>>();
-    for (const r of byLevel as any[]) {
-      const m = levelMap.get(r.targetId) ?? {};
-      m[r.level] = r._count._all;
-      levelMap.set(r.targetId, m);
-    }
-    const countMap = (rows: any[]) =>
-      new Map<number, number>(rows.map((r) => [r.targetId, r._count._all]));
-    const evidence = countMap(evidenceBy as any[]);
-    const ingested = countMap(ingestedBy as any[]);
-    const matchCount = new Map<string, number>(
-      (matchesBy as any[]).map((r) => [r.userId, r._count._all]),
-    );
-
-    return (targets as any[]).map((t) => {
-      const lv = levelMap.get(t.id) ?? {};
-      const alarm = lv.alarm ?? 0;
-      const watch = lv.watch ?? 0;
-      const prelim = lv.prelim ?? 0;
-      return {
-        userId: t.userId,
-        nickname: t.nickname,
-        hasNote: notes.has(t.userId),
-        /**
-         * 指标口径要写清楚，否则会和总览的「已分析场次」撞车：
-         *
-         * - `matches`    他的对局总数（`user_matches`）
-         * - `ingested`   其中**狙击真的跑过**的场次（`sniper_ingested`，会比上面少：
-         *                遥测缺失/模式跳过的场次不算）
-         * - 三档分开列，不再给「判定数」—— 那是 38+87+2361 的和，和三档重复
-         */
-        metrics: [
-          { key: 'matches', label: '对局', value: matchCount.get(t.userId) ?? 0 },
-          {
-            key: 'ingested',
-            label: '跑过狙击',
-            value: ingested.get(t.id) ?? 0,
-            hint: '对局里实际跑过狙击分析的场次（遥测缺失/模式跳过的不算）',
-          },
-          { key: 'alarm', label: '高度可疑', value: alarm },
-          { key: 'watch', label: '中度可疑', value: watch },
-          { key: 'prelim', label: '轻度可疑', value: prelim },
-          { key: 'evidence', label: '证据', value: evidence.get(t.id) ?? 0 },
-          {
-            key: 'lastIngestAt',
-            label: '最近入库',
-            value: t.lastIngestAt ? isoDay(t.lastIngestAt) : '—',
-          },
-        ],
-      };
-    });
-  }
-
-  /**
-   * 击杀：每个死亡笔记用户「杀过谁 / 被谁杀 / 涉及多少场」。
-   *
-   * 数据在 `kill_events`（`killer_id` / `victim_id` / `match_id`），一条 SQL 聚合两遍
-   * （作为凶手 + 作为受害者），6~7 千行，几十毫秒。
-   */
-  private async killTargets(): Promise<PluginTargetStat[]> {
-    const rows = await this.prisma.rawQuery<
-      Array<{ uid: string; k: number; d: number; m: number }>
-    >(
-      `SELECT uid, SUM(k) AS k, SUM(d) AS d, COUNT(DISTINCT mid) AS m FROM (
-         SELECT killer_id AS uid, 1 AS k, 0 AS d, match_id AS mid FROM kill_events
-         UNION ALL
-         SELECT victim_id AS uid, 0 AS k, 1 AS d, match_id AS mid FROM kill_events
-       ) GROUP BY uid`,
-    );
-    const byUser = new Map(rows.map((r) => [r.uid, r]));
-
-    const users = await this.prisma.client.user.findMany({
-      where: { generations: { some: { isGenerated: true } } },
-      select: { pubgId: true, nickname: true },
-      orderBy: { nickname: 'asc' },
-    });
-
-    return users.map((u) => {
-      const r = byUser.get(u.pubgId);
-      return {
-        userId: u.pubgId,
-        nickname: u.nickname,
-        hasNote: true,
-        metrics: [
-          { key: 'kills', label: '他击杀', value: Number(r?.k ?? 0) },
-          { key: 'deaths', label: '他被杀', value: Number(r?.d ?? 0) },
-          { key: 'matches', label: '涉及场次', value: Number(r?.m ?? 0) },
-        ],
-      };
-    });
-  }
-
   /** 已生成死亡笔记的 userId 集合 */
   private async noteUsers(): Promise<Set<string>> {
     const rows = await this.prisma.client.deathNoteGeneration.findMany({
@@ -369,7 +481,12 @@ function toSqlTableName(name: string): string {
     .toLowerCase();
 }
 
-/** ISO → `MM-DD HH:mm`（页面上只显示到分钟，年放在 title 里） */
+/** 0.9917 → `99%` */
+function pct(ratio: number): string {
+  return `${Math.round(ratio * 100)}%`;
+}
+
+/** ISO → `MM-DD HH:mm` */
 function isoDay(d: Date): string {
   return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
 }
