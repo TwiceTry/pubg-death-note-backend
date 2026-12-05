@@ -424,26 +424,33 @@ require `@prisma/studio-core` / `@prisma/dev`，见 architecture.md §4.7），�
 （24 张表 + 30 个索引）。被压掉的 48 个历史迁移在 `prisma/migrations-archive/`，
 **不再执行，也别挪回来**（会和基线重复建表）。
 
-| 场景 | 怎么做 |
+两种环境**都是 `docker compose up -d` 一条命令**，没有额外步骤：
+
+| 场景 | 启动时发生什么 |
 |---|---|
-| **新环境**（`./data` 是空的） | 什么都不用做：`docker compose up -d`，启动迁移自动建好 24 张表 |
-| **老库**（有数据、没 `_prisma_migrations`） | 一次性基线化，然后正常启动 |
+| **新环境**（`./data` 是空的） | 应用基线迁移，建出 24 张表 |
+| **老库**（有表有数据、没有 `_prisma_migrations`） | 检测到 `P3005` → 自动基线化（把现有迁移标记为已应用）→ 重试 → 变成 no-op |
+| 已基线的库 | 只应用**新增**的迁移 |
+
+自动基线化只在一个前提下发生：**库结构和 schema 对得上**（表名 + 列名都比）。
+对不上就拒绝并列出缺什么 —— 那种情况说明库是旧版本代码建的，
+把它标成「已是最新」会把差异掩盖成静默故障。
 
 ```bash
-# 老库基线化（不动数据）：先看会写什么，再 --apply
+# 关掉自动基线化（想手动控制时）
+AUTO_BASELINE=0
+
+# 手动看一眼会写什么（dry-run，不写）；排查库和 schema 差在哪也用它
 docker compose run --rm --entrypoint node pubg-death-note tools/baseline-migrations.mjs
-docker compose run --rm --entrypoint node pubg-death-note tools/baseline-migrations.mjs --apply
-docker compose up -d
 ```
 
-之后启动迁移是 no-op，**新增的迁移照常增量应用**（已实测：基线化后加一条迁移，
-它被正常应用、原有数据一行不丢）。
+**有未完成/失败的迁移记录时不会自动修**（那必须人工判断：恢复备份，或删库重来）——
+日志会直接说清楚。
 
-脚本会先校验「schema 里的表名 ⊆ 库里的表名」，不一致就拒绝（防止把版本差异
-掩盖掉）。它**只比表名不比列**，所以老库最好先人工确认一次没漂移：
+想先确认老库没漂移（在装了 devDependencies 的机器上，对着服务器那份库跑，
+输出为空 = 结构一致）：
 
 ```bash
-# 在装了 devDependencies 的机器上，对着服务器那份库跑；输出为空 = 结构一致
 npx prisma migrate diff --from-url file:./data/dev.db \
   --to-schema prisma/schema.prisma --script
 ```

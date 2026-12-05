@@ -1120,6 +1120,9 @@ Prisma CLI 依赖树漏进了运行镜像**：
    CLI 内部也只是把迁移目录读成结构体、走 stdio JSON-RPC 发给它）。
    **仍然是单镜像、单容器、启动时自动迁移**，`CMD` 是
    `sh -c "node tools/migrate-deploy.mjs && exec node dist/main"`。
+   这个脚本还会处理「老库有表但没有 `_prisma_migrations`」的情况：检测到 `P3005`
+   就自动基线化（表名+列名都比对得上才写）后重试，所以 `docker compose up -d`
+   对新环境、老库都是同一条命令。见 database.md §6.1。
 2. **删 `@prisma/client/runtime/query_compiler_*`（-65MB）**：Prisma 7 的 runtime 目录
    里留着 6 种数据库的 wasm 查询编译器（每种 `.js`+`.mjs` 两份）。生成的 client 用的是
    `.prisma/client/` 下自己那份（`index.js` 里 `require('./query_compiler_fast_bg...')`），

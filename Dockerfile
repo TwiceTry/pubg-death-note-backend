@@ -153,6 +153,7 @@ COPY --from=builder   /app/node_modules/@prisma/engines/schema-engine-* ./engine
 # 迁移脚本：启动时先跑 migrate-deploy；老库上线前跑一次 baseline-migrations
 COPY --from=builder   /app/tools/migrate-deploy.mjs   ./tools/
 COPY --from=builder   /app/tools/baseline-migrations.mjs ./tools/
+COPY --from=builder   /app/tools/lib       ./tools/lib
 COPY --from=frontend  /app/public      ./public
 # 客户端 H5 挂在 /n/（管理端是 / 的那份 index.html）
 COPY --from=client    /app/public/n    ./public/n
