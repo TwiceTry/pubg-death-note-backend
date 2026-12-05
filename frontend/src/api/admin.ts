@@ -194,16 +194,26 @@ export interface PluginTableStat {
   rows: number
 }
 
+/** 一个指标（插件自己决定说哪些数，前端只负责摆成卡片） */
+export interface PluginMetric {
+  key: string
+  label: string
+  value: string | number
+  hint?: string
+}
+
+/**
+ * 一个「死亡笔记用户」在这个插件下的产出摘要。
+ *
+ * 形状是通用的（`metrics` 由插件给）：狙击说「判定/高危/证据」，击杀说
+ * 「他击杀/他被杀/涉及场次」。硬套一组公共字段只会逼出大量空值。
+ */
 export interface PluginTargetStat {
-  targetId: number
+  /** pubg accountId */
   userId: string
   nickname: string
   hasNote: boolean
-  matches: number
-  processed: number
-  suspects: { alarm: number; watch: number; prelim: number; normal: number }
-  evidence: number
-  lastIngestAt: string | null
+  metrics: PluginMetric[]
 }
 
 export interface PluginOverview {

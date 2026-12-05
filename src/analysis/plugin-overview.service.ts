@@ -32,20 +32,28 @@ export interface PluginTableStat {
   rows: number;
 }
 
+export interface PluginMetric {
+  /** 稳定 key（前端按 key 取数，别用中文当 key） */
+  key: string;
+  label: string;
+  value: string | number;
+  hint?: string;
+}
+
+/**
+ * 一个「死亡笔记用户」在这个插件下的产出摘要。
+ *
+ * 形状是**通用**的（`metrics` 由插件自己给），因为每个插件能说的数不一样：
+ * 狙击说「判定 2,486 / 高危 38 / 证据 179,162」，击杀说「击杀 275 / 阵亡 310 / 涉及 812 场」。
+ * 硬套同一组字段只会逼出大量空值。
+ */
 export interface PluginTargetStat {
-  /** `sniper_targets.id`（内部主键；不是 pubg accountId） */
-  targetId: number;
+  /** pubg accountId（和 `users.pubg_id` 一致，前端拿它跳玩家详情） */
   userId: string;
   nickname: string;
-  /** 这个玩家有没有生成过死亡笔记（没有的话客户端看不到这一页） */
+  /** 有没有生成过死亡笔记（没有的话客户端看不到这一页） */
   hasNote: boolean;
-  /** 他的对局总数 */
-  matches: number;
-  /** 已分析场次（`sniper_ingested`） */
-  processed: number;
-  suspects: { alarm: number; watch: number; prelim: number; normal: number };
-  evidence: number;
-  lastIngestAt: string | null;
+  metrics: PluginMetric[];
 }
 
 export interface PluginOverview {
@@ -110,7 +118,7 @@ export class PluginOverviewService {
     };
 
     if (outputScope !== 'target') return base;
-    return { ...base, targets: await this.targetStats() };
+    return { ...base, targets: await this.targetStats(stage.name) };
   }
 
   /**
@@ -211,20 +219,24 @@ export class PluginOverviewService {
   }
 
   /**
-   * 按死亡笔记用户（target）分片统计。
+   * 按死亡笔记用户分片统计 —— **唯一的插件专属分支**。
    *
-   * 五个 groupBy 一次拿全，避免 N 个玩家 × M 张表的循环查询。
+   * 每个插件能说的数不一样，所以这里按名字分派、各自返回一组 `metrics`。
+   * 等第三个 target 级插件出现，就把它改成插件自己实现的钩子（`targetStats?()`），
+   * 框架只负责拼装。
    */
-  private async targetStats(): Promise<PluginTargetStat[]> {
+  private async targetStats(name: string): Promise<PluginTargetStat[]> {
+    if (name === 'sniping') return this.snipingTargets();
+    if (name === 'kills') return this.killTargets();
+    return [];
+  }
+
+  /** 狙击：每个 target 的判定/档位/证据/进度 */
+  private async snipingTargets(): Promise<PluginTargetStat[]> {
     const [targets, byLevel, evidenceBy, ingestedBy, matchesBy, notes] =
       await Promise.all([
         this.prisma.client.sniperTarget.findMany({
-          select: {
-            id: true,
-            userId: true,
-            nickname: true,
-            lastIngestAt: true,
-          },
+          select: { id: true, userId: true, nickname: true, lastIngestAt: true },
           orderBy: { id: 'asc' },
         }),
         this.prisma.client.sniperSuspect.groupBy({
@@ -243,13 +255,10 @@ export class PluginOverviewService {
           by: ['userId'],
           _count: { _all: true },
         }),
-        this.prisma.client.deathNoteGeneration.findMany({
-          where: { isGenerated: true },
-          select: { userId: true },
-        }),
+        this.noteUsers(),
       ]);
 
-    const levelMap = new Map<string, Record<string, number>>();
+    const levelMap = new Map<number, Record<string, number>>();
     for (const r of byLevel as any[]) {
       const m = levelMap.get(r.targetId) ?? {};
       m[r.level] = r._count._all;
@@ -262,27 +271,93 @@ export class PluginOverviewService {
     const matchCount = new Map<string, number>(
       (matchesBy as any[]).map((r) => [r.userId, r._count._all]),
     );
-    const noteSet = new Set((notes as any[]).map((n) => n.userId));
 
     return (targets as any[]).map((t) => {
       const lv = levelMap.get(t.id) ?? {};
+      const alarm = lv.alarm ?? 0;
+      const watch = lv.watch ?? 0;
+      const prelim = lv.prelim ?? 0;
       return {
-        targetId: t.id,
         userId: t.userId,
         nickname: t.nickname,
-        hasNote: noteSet.has(t.userId),
-        matches: matchCount.get(t.userId) ?? 0,
-        processed: ingested.get(t.id) ?? 0,
-        suspects: {
-          alarm: lv.alarm ?? 0,
-          watch: lv.watch ?? 0,
-          prelim: lv.prelim ?? 0,
-          normal: lv.normal ?? 0,
-        },
-        evidence: evidence.get(t.id) ?? 0,
-        lastIngestAt: t.lastIngestAt ? t.lastIngestAt.toISOString() : null,
+        hasNote: notes.has(t.userId),
+        metrics: [
+          {
+            key: 'matches',
+            label: '对局',
+            value: matchCount.get(t.userId) ?? 0,
+          },
+          {
+            key: 'processed',
+            label: '已分析',
+            value: ingested.get(t.id) ?? 0,
+          },
+          {
+            key: 'suspects',
+            label: '判定数',
+            value: alarm + watch + prelim,
+            hint: '不含 normal 档',
+          },
+          { key: 'alarm', label: '高度可疑', value: alarm },
+          { key: 'watch', label: '中度可疑', value: watch },
+          { key: 'prelim', label: '轻度可疑', value: prelim },
+          { key: 'evidence', label: '证据', value: evidence.get(t.id) ?? 0 },
+          {
+            key: 'lastIngestAt',
+            label: '最近分析',
+            value: t.lastIngestAt ? isoDay(t.lastIngestAt) : '—',
+          },
+        ],
       };
     });
+  }
+
+  /**
+   * 击杀：每个死亡笔记用户「杀过谁 / 被谁杀 / 涉及多少场」。
+   *
+   * 数据在 `kill_events`（`killer_id` / `victim_id` / `match_id`），一条 SQL 聚合两遍
+   * （作为凶手 + 作为受害者），6~7 千行，几十毫秒。
+   */
+  private async killTargets(): Promise<PluginTargetStat[]> {
+    const rows = await this.prisma.rawQuery<
+      Array<{ uid: string; k: number; d: number; m: number }>
+    >(
+      `SELECT uid, SUM(k) AS k, SUM(d) AS d, COUNT(DISTINCT mid) AS m FROM (
+         SELECT killer_id AS uid, 1 AS k, 0 AS d, match_id AS mid FROM kill_events
+         UNION ALL
+         SELECT victim_id AS uid, 0 AS k, 1 AS d, match_id AS mid FROM kill_events
+       ) GROUP BY uid`,
+    );
+    const byUser = new Map(rows.map((r) => [r.uid, r]));
+
+    const users = await this.prisma.client.user.findMany({
+      where: { generations: { some: { isGenerated: true } } },
+      select: { pubgId: true, nickname: true },
+      orderBy: { nickname: 'asc' },
+    });
+
+    return users.map((u) => {
+      const r = byUser.get(u.pubgId);
+      return {
+        userId: u.pubgId,
+        nickname: u.nickname,
+        hasNote: true,
+        metrics: [
+          { key: 'kills', label: '他击杀', value: Number(r?.k ?? 0) },
+          { key: 'deaths', label: '他被杀', value: Number(r?.d ?? 0) },
+          { key: 'matches', label: '涉及场次', value: Number(r?.m ?? 0) },
+        ],
+      };
+    });
+  }
+
+  /** 已生成死亡笔记的 userId 集合 */
+  private async noteUsers(): Promise<Set<string>> {
+    const rows = await this.prisma.client.deathNoteGeneration.findMany({
+      where: { isGenerated: true },
+      select: { userId: true },
+    });
+    return new Set(rows.map((r) => r.userId));
   }
 }
 
@@ -293,4 +368,9 @@ function toSqlTableName(name: string): string {
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
     .toLowerCase();
+}
+
+/** ISO → `MM-DD HH:mm`（页面上只显示到分钟，年放在 title 里） */
+function isoDay(d: Date): string {
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
 }

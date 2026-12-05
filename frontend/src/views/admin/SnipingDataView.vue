@@ -77,10 +77,9 @@
           <AdFilterTabs v-model="targetKey" :items="targetTabs" />
           <span class="ad-toolbar__spacer" />
           <span v-if="currentTarget" class="ad-hint">
-            {{ t('sdata.user.matches', { n: currentTarget.matches.toLocaleString() }) }}
-            · {{ t('sdata.user.processed', { n: currentTarget.processed.toLocaleString() }) }}
-            · {{ t('sdata.user.evidence', { n: currentTarget.evidence.toLocaleString() }) }}
-            · {{ t('sdata.user.lastIngest', { at: fmt(currentTarget.lastIngestAt) }) }}
+            {{ t('sdata.user.matches', { n: metricOf(currentTarget, 'matches').toLocaleString() }) }}
+            · {{ t('sdata.user.processed', { n: metricOf(currentTarget, 'processed').toLocaleString() }) }}
+            · {{ t('sdata.user.evidence', { n: metricOf(currentTarget, 'evidence').toLocaleString() }) }}
           </span>
         </div>
       </template>
@@ -235,16 +234,23 @@ const currentTarget = computed<PluginTargetStat | null>(
   () => targets.value.find((x) => x.nickname === targetKey.value) ?? null,
 );
 
+/** 从 metrics 里按 key 取数（插件自己决定给哪些，前端只按 key 取） */
+function metricOf(x: PluginTargetStat | null | undefined, key: string): number {
+  const m = x?.metrics?.find((i) => i.key === key);
+  const v = Number(m?.value ?? 0);
+  return Number.isFinite(v) ? v : 0;
+}
+
 /** 全库口径的档位总数（按用户时改用该用户那份） */
 const suspectTotals = computed(() => {
   const t0 = currentTarget.value;
-  if (t0) return t0.suspects;
   const sum = { alarm: 0, watch: 0, prelim: 0, normal: 0 };
-  for (const x of targets.value) {
-    sum.alarm += x.suspects.alarm;
-    sum.watch += x.suspects.watch;
-    sum.prelim += x.suspects.prelim;
-    sum.normal += x.suspects.normal;
+  const src = t0 ? [t0] : targets.value;
+  for (const x of src) {
+    sum.alarm += metricOf(x, 'alarm');
+    sum.watch += metricOf(x, 'watch');
+    sum.prelim += metricOf(x, 'prelim');
+    sum.normal += metricOf(x, 'normal');
   }
   return sum;
 });

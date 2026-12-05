@@ -91,6 +91,13 @@ export class KillEventAnalyzer implements MatchAnalyzer {
    * 表名没有 `@@map`，SQLite 里就是 `KillEvent`（带引号，大小写敏感）。
    */
   /**
+   * 产出也能**按用户看**：`kill_events` 有 `killer_id` / `victim_id`，
+   * 「这个玩家杀过谁、被谁杀、涉及多少场」就是一次 group by。
+   * 所以插件页给他一个「按用户查看」的切换器（不跳页，就地切换）。
+   */
+  readonly outputScope = 'target' as const;
+
+  /**
    * ⚠️ 这里必须是 **SQL 表名**（契约要求），不是 Prisma model 名。
    * 原来写的是 `KillEvent` —— 按名字去查表会 404（实际表是 `kill_events`），
    * 插件总览那一页就显示成「表不存在」。

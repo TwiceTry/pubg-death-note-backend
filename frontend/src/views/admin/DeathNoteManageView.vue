@@ -121,14 +121,7 @@
               >
                 {{ record.nickname }}
               </router-link>
-              <a
-                :href="'/n/' + encodeURIComponent(record.nickname)"
-                target="_blank"
-                rel="noopener"
-                class="ext"
-                :title="t('players.openHome')"
-                >↗</a
-              >
+
             </td>
             <td>
               <AdTag :tone="record.isGenerated ? 'ok' : 'warn'" dot>

@@ -33,8 +33,8 @@
 | 管理端插件页条目 | 自动（读 `all()`） | `PluginsView` | ✅ |
 | 定时任务下拉 | `schedulable: true` | `ScheduledTaskView` | ✅ |
 | 「产出表」展示 | `tables: string[]`（**SQL 表名**） | 插件页 + 数据页总览 | ✅ |
-| 管理端数据页「总览」 | 自动（`tables` + 覆盖 + 最近任务） | `GET /pubg/plugins/:name/overview` | ✅ |
-| 数据页「按用户查看」 | `outputScope: 'target'` | 同上，多返回 `targets[]` | ✅ |
+| **插件页「总览」卡片**（每插件必有） | 自动（`tables` + 覆盖 + 最近任务） | `GET /pubg/plugins/:name/overview` → 插件页每张卡片 | ✅ |
+| **「按用户查看」切换器** | `outputScope: 'target'` + 返回 `targets[].metrics` | 同上，就地切换、不跳页 | ✅ |
 | 「清空数据」按钮 | `purge(): Promise<number>` | 插件页 + `POST /pipeline/plugins/:name/purge` | ✅ |
 | 全局 / 玩家级开关 | `enabled` + `core` | 两处，减法模型 | ✅ |
 
@@ -313,7 +313,40 @@ rebuild 前后对比           evidence 计数
 **边界**：框架读插件表**只用于驱动/观测**，不做业务判定。一旦出现
 「if (sniper_suspects.level === 'alarm') 就怎样」，那就是业务逻辑漏到框架里了。
 
-### 3.5.1 `outputScope`：产出是「全场一份」还是「按用户分片」
+### 3.5.1 插件总览：管理端「每插件一张卡片」的规范
+
+**每个插件都自动有一块总览**，渲染在插件页（`/admin/plugins`）该插件卡片里，
+以及数据页首屏。数据全部来自同一个接口，插件不需要写任何前端代码：
+
+```ts
+GET /pubg/plugins/:name/overview
+  ├─ tables[]          插件声明的 tables 各有多少行（-1 = 表不存在）
+  ├─ coverage          user_matches 的 analyzed / total
+  └─ lastTask          最近一条跑过这个 stage 的 pipeline 任务
+```
+
+所以**插件必须做对的两件事**：
+
+| 要求 | 做错的后果 |
+|---|---|
+| `tables` 写 **SQL 表名**（`kill_events`，不是 `KillEvent`） | 总览卡片上显示「表不存在」——那是「代码和库不一致」的信号，不该被当成「还没跑」 |
+| 想按用户看就声明 `outputScope: 'target'` | 不声明就没有切换器；声明了但算不出 `targets` 则切换器是空的 |
+
+按用户那块，插件自己决定**说哪些数**（`metrics`），框架只负责摆成卡片：
+
+```ts
+metrics: [
+  { key: 'matches', label: '对局',   value: 3925 },
+  { key: 'alarm',   label: '高度可疑', value: 38 },
+  …
+]
+```
+
+`key` 要稳定（前端可能按 key 取数，比如数据页的 KPI 取 `alarm/watch/prelim`），
+`label` 是给人看的。**没有统一的指标清单** —— 狙击说判定/档位/证据，
+击杀说他击杀/他被杀/涉及场次，硬套公共字段只会逼出大量空值。
+
+### 3.5.1.1 `outputScope`：产出是「全场一份」还是「按用户分片」
 
 管理端每个插件数据页的首屏都是**总览**（表行数 / 覆盖场次 / 最近一次跑），
 再往下才是明细。明细要不要带「按用户查看」由插件自己声明：
@@ -321,10 +354,12 @@ rebuild 前后对比           evidence 计数
 | `outputScope` | 含义 | 页面表现 | 现状 |
 |---|---|---|---|
 | `'global'`（默认） | 全场次一份聚合结果 | 只有总览 + 明细 | `kills`、`roster` |
-| `'target'` | **按死亡笔记用户分片**，每个被分析的玩家各有一份 | 总览 + `分析对象` 切换器 + 明细（选中某人后隐藏「在盯谁」列） | `sniping` |
+| `'target'` | 产出可以**按死亡笔记用户**分开看 | 总览 + `按用户查看` 切换器（插件页就地切、数据页过滤明细） | `kills`、`sniping` |
 
-判据很简单：**同一份产出存了几行？** 如果主键里带 `targetId`（`sniper_suspects` 是
-`(targetId, suspectUserId)`），那就是 `'target'`；如果只有 `matchId` 或账号 id，就是 `'global'`。
+判据：**能不能回答「这个数属于哪个死亡笔记用户」？**
+`sniper_suspects` 的主键是 `(targetId, suspectUserId)` —— 带 `targetId`；
+`kill_events` 有 `killer_id` / `victim_id` —— 一次 group by 就能按用户拆；
+`nickname_history` 是全库名册，跟「谁的」无关 → `global`。
 
 ⚠️ 声明了 `'target'` 但总览里凑不出 `targets[]`，前端那个切换器就是空的 ——
 所以按用户统计目前是**框架里唯一的插件专属分支**（`PluginOverviewService.targetStats()`，

@@ -397,8 +397,11 @@ POST /pubg/tasks/pipeline/plugins/:name/purge
 ```
 
 删除该插件 `tables` 声明的所有行。前端是**二次确认框**：弹窗里列出将被清空的表名
-（由 `GET /tasks/pipeline/plugins` 的 `tables` 提供），点「确认」才提交 ——
-没有输入框（`kills` 的表有几十万行，必须有这一步拦截）。
+（由 `GET /tasks/pipeline/plugins` 的 `tables` 提供），**并且要求手打插件中文名**
+（`confirmDialog({ requireInput: st.label })`）才能提交 —— `kills` 的表有几十万行，
+误点一下就是不可逆的。
+
+> 2026-12-05 更正：这里曾写成「没有输入框」，是错的 —— 代码里明确用了 `requireInput`。
 
 ### 1.12 首页推荐位（打星）
 
@@ -1579,8 +1582,8 @@ DELETE /pubg/cache/client
 
 ### E. 插件总览：`GET /pubg/plugins/:name/overview`
 
-管理端插件数据页（`/admin/data/*`）**首屏**要的那一块：这个插件产出了什么、覆盖多少、
-最近跑过没；`outputScope === 'target'` 的插件还会多给一份按用户明细。
+管理端**插件页**（`/admin/plugins`）每张插件卡片上的总览，以及数据页首屏，
+都吃这一个接口 —— 插件只要在代码里注册，卡片自动就有，前端不用改。
 
 ```json
 {
@@ -1593,10 +1596,16 @@ DELETE /pubg/cache/client
                 "completedAt": "2026-12-04T11:35:00.000Z",
                 "message": "续跑完成：本次处理 49 场（跳过 0、失败 0）" },
   "targets": [
-    { "targetId": 1, "userId": "account.0593…", "nickname": "andySOSOS",
-      "hasNote": true, "matches": 3925, "processed": 3802,
-      "suspects": { "alarm": 38, "watch": 87, "prelim": 2361, "normal": 150280 },
-      "evidence": 179162, "lastIngestAt": "2026-12-05T00:00:00.000Z" }
+    { "userId": "account.0593…", "nickname": "andySOSOS", "hasNote": true,
+      "metrics": [
+        { "key": "matches",   "label": "对局",     "value": 3925 },
+        { "key": "processed", "label": "已分析",   "value": 3802 },
+        { "key": "suspects",  "label": "判定数",   "value": 2486, "hint": "不含 normal 档" },
+        { "key": "alarm",     "label": "高度可疑", "value": 38 },
+        { "key": "watch",     "label": "中度可疑", "value": 87 },
+        { "key": "prelim",    "label": "轻度可疑", "value": 2361 },
+        { "key": "evidence",  "label": "证据",     "value": 179162 },
+        { "key": "lastIngestAt", "label": "最近分析", "value": "12-05 16:00" } ] }
   ]
 }
 ```
@@ -1606,7 +1615,7 @@ DELETE /pubg/cache/client
 | `tables[].rows` | 插件自己声明的 `tables` 各有多少行；**`-1` = 表不存在**（0 行和「表没了」是两件事） |
 | `coverage` | `user_matches.analyzed_at`（全场次口径，与插件无关） |
 | `lastTask` | 最近一条「跑过这个 stage」的 `pipeline_analyze`（参数缺省 stages = 全跑，也算命中） |
-| `targets[]` | 仅 `outputScope === 'target'` |
+| `targets[]` | 仅 `outputScope === 'target'`；**`metrics` 由插件自己给** —— 狙击说判定/档位/证据，击杀说他击杀/他被杀/涉及场次。前端只按 `key` 取数、按 `label` 摆卡片，不硬编码任何插件的指标名 |
 
 插件不存在时返回 **404** `PLUGIN_NOT_FOUND`（不是 200 + `success:false` ——
 那样前端 `pick()` 会拿到空对象，错误信息全丢）。
