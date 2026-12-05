@@ -1508,6 +1508,30 @@ PUT /pubg/settings/telemetry   { "workerEnabled": true, "by": "admin-ui" }
 为什么做成运行期开关而不是 `.env`：这个取舍依赖机器（核数/磁盘/批量形状），
 写死默认值换台机器就可能错，改 `.env` 又要重启。实测结论见 `architecture.md §8.5`。
 
+### B2. 内存诊断：`GET /pubg/api/memory`
+
+排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证 node 参数是否生效：
+
+```json
+{ "process": { "rss": 177.9, "heapTotal": 104.7, "heapUsed": 43.3,
+               "external": 5.7, "arrayBuffers": 0.1 },
+  "node":    { "heapSizeLimitMB": 1216, "gcExposed": true, "mallocArenaMax": "2" },
+  "cgroup":  { "version": "v2", "limitMB": 2048, "currentMB": 812,
+               "anonMB": 520, "fileMB": 290 },
+  "cache":   { "entries": 0, "bytesMB": 0, "maxEntries": 16, "maxBytesMB": 32 },
+  "plugins": { "sniping": { "entries": 0, "mb": 0 } } }
+```
+
+| 字段 | 怎么读 |
+|---|---|
+| `node.gcExposed` | `false` = 没带 `--expose-gc`，代码里那句 `global.gc()` 是**空操作** |
+| `node.heapSizeLimitMB` | 老生代上限。没设 `--max-old-space-size` 时会按宿主机内存推断成 GB 级 |
+| `cgroup.anonMB` | 进程真占的（内存紧张时不会自动释放） |
+| `cgroup.fileMB` | page cache（读遥测/DB 产生，**可回收**）。`docker stats` 把它算进去了 |
+| `plugins.*` | 各插件的内存缓存（狙击的范围缓存等） |
+
+`cgroup` 在非容器环境为 `null`（读不到 `/sys/fs/cgroup`）。
+
 ### C. 客户端接口缓存：`GET/DELETE /pubg/cache/client`
 
 缓存的是死亡笔记的**按天 / 按区间查询结果**（单条 1~4MB，上限 16 条 / 32MB），

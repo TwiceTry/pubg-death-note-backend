@@ -649,8 +649,14 @@ export class PipelineService {
           this.analysisRunner.releaseAllResources();
           const mu = process.memoryUsage();
           const mb = (x: number) => Math.round(x / 1024 / 1024);
+          /**
+           * 说清楚**这次到底 GC 了没有**：没带 `--expose-gc` 时那句 `global.gc()`
+           * 是空操作，日志却一直写「GC 后」—— 排查时会以为回收过了（踩过）。
+           */
+          const gcOn = typeof (global as { gc?: () => void }).gc === 'function';
           this.logger.log(
-            `[管线] ${processed} 场（跳过 ${skipped}）GC 后 ` +
+            `[管线] ${processed} 场（跳过 ${skipped}）` +
+              `${gcOn ? 'GC 后' : '未 GC（缺 --expose-gc）'} ` +
               `RSS ${mb(mu.rss)}MB / heap ${mb(mu.heapUsed)}MB/${mb(mu.heapTotal)}MB / ` +
               `external ${mb(mu.external)}MB / arrayBuffers ${mb(mu.arrayBuffers)}MB`,
           );

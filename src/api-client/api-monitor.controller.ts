@@ -19,6 +19,8 @@ import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import { cache } from '../common/cache.utils';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
+import { getHeapStatistics } from 'v8';
+import { readFileSync } from 'fs';
 
 /**
  * PUBG API 监控。
@@ -117,6 +119,8 @@ export class ApiMonitorController {
   memory(): Record<string, any> {
     const m = process.memoryUsage();
     const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10;
+    const heap = getHeapStatistics();
+
     return {
       process: {
         rss: mb(m.rss),
@@ -125,6 +129,26 @@ export class ApiMonitorController {
         external: mb(m.external),
         arrayBuffers: mb(m.arrayBuffers),
       },
+      /**
+       * V8 的「老生代上限」与 GC 是否真的可用。
+       *
+       * 这两个数是排查容器内存的第一站：不给 `--max-old-space-size` 时 V8 按
+       * **宿主机**内存推断上限（容器里常见 4GB 级），垃圾就会攒到 GB 才回收，
+       * `docker stats` 于是显示 2GB+；而没带 `--expose-gc` 时，代码里那句
+       * `global.gc()` 是**空操作**（日志照样打印「GC 后」）。
+       */
+      node: {
+        heapSizeLimitMB: mb(heap.heap_size_limit),
+        totalAvailableMB: mb(heap.total_available_size),
+        gcExposed: typeof (global as { gc?: () => void }).gc === 'function',
+        mallocArenaMax: process.env.MALLOC_ARENA_MAX ?? null,
+      },
+      /**
+       * cgroup 分解：`anon` 才是进程真占的，`file` 是 page cache（读遥测/DB 产生的，
+       * 内存紧张时内核会自己回收）。`docker stats` 把两者加在一起显示，所以
+       * 「2GB」里可能有一大半是 cache。
+       */
+      cgroup: readCgroupMemory(mb),
       cache: {
         entries: cache.stats().entries,
         bytesMB: mb(cache.stats().bytes),
@@ -169,4 +193,75 @@ export class ApiMonitorController {
     // 原来是 { success, data: [...] }（data 是裸数组），改为 items
     return { items: data };
   }
+}
+
+
+/**
+ * 读 cgroup 的内存构成（v2 优先，退回 v1）。
+ *
+ * 容器里 `docker stats` 的 MEM USAGE 把 **page cache** 也算进去 ——
+ * 本项目要读 6GB 遥测 + SQLite WAL，cache 占几百 MB 很正常，但那部分是可回收的。
+ * 想知道「进程真占多少」，看 `anon`。
+ */
+function readCgroupMemory(mb: (n: number) => number): Record<string, any> | null {
+  const num = (path: string): number | null => {
+    try {
+      const raw = readFileSync(path, 'utf8').trim();
+      if (!raw || raw === 'max') return null;
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  };
+
+  // v2
+  const v2Max = num('/sys/fs/cgroup/memory.max');
+  const v2Cur = num('/sys/fs/cgroup/memory.current');
+  if (v2Max !== null || v2Cur !== null) {
+    let anon: number | null = null;
+    let file: number | null = null;
+    try {
+      for (const line of readFileSync('/sys/fs/cgroup/memory.stat', 'utf8').split('\n')) {
+        const [k, v] = line.trim().split(/\s+/);
+        if (k === 'anon') anon = Number(v);
+        if (k === 'file') file = Number(v);
+      }
+    } catch {
+      /* 没权限就只给总量 */
+    }
+    return {
+      version: 'v2',
+      limitMB: v2Max === null ? null : mb(v2Max),
+      currentMB: v2Cur === null ? null : mb(v2Cur),
+      anonMB: anon === null ? null : mb(anon),
+      fileMB: file === null ? null : mb(file),
+    };
+  }
+
+  // v1
+  const v1Max = num('/sys/fs/cgroup/memory/memory.limit_in_bytes');
+  const v1Cur = num('/sys/fs/cgroup/memory/memory.usage_in_bytes');
+  if (v1Max !== null || v1Cur !== null) {
+    let rss: number | null = null;
+    let cacheB: number | null = null;
+    try {
+      for (const line of readFileSync('/sys/fs/cgroup/memory/memory.stat', 'utf8').split('\n')) {
+        const [k, v] = line.trim().split(/\s+/);
+        if (k === 'total_rss') rss = Number(v);
+        if (k === 'total_cache') cacheB = Number(v);
+      }
+    } catch {
+      /* 忽略 */
+    }
+    return {
+      version: 'v1',
+      limitMB: v1Max === null ? null : mb(v1Max),
+      currentMB: v1Cur === null ? null : mb(v1Cur),
+      anonMB: rss === null ? null : mb(rss),
+      fileMB: cacheB === null ? null : mb(cacheB),
+    };
+  }
+
+  return null;
 }

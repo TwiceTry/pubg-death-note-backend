@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { getHeapStatistics } from 'v8';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { DualOutputLoggerService } from './common/dual-output-logger.service';
@@ -176,6 +177,24 @@ async function bootstrap() {
 
   logger.log(
     `Server is running on http://localhost:${process.env.PORT ?? 3000}/api/v1`,
+    'Bootstrap',
+  );
+
+  /**
+   * 内存口径自证：容器里「内存涨到 2GB」有一半是这三件事没对齐 ——
+   * 堆上限没设（V8 按宿主机内存推断，垃圾攒着不回收）、
+   * 没带 `--expose-gc`（代码里那次 `global.gc()` 是空操作）、
+   * 把 page cache 当成了进程占用。
+   *
+   * 这三个数打出来，运维一眼就知道容器有没有按 Dockerfile 的参数在跑。
+   */
+  const heap = getHeapStatistics();
+  const mb = (n: number) => Math.round(n / 1024 / 1024);
+  logger.log(
+    `内存基线：堆上限 ${mb(heap.heap_size_limit)}MB · ` +
+      `GC ${typeof (global as { gc?: () => void }).gc === 'function' ? '可用' : '不可用（未带 --expose-gc）'} · ` +
+      `MALLOC_ARENA_MAX=${process.env.MALLOC_ARENA_MAX ?? '默认'} · ` +
+      `RSS ${mb(process.memoryUsage().rss)}MB`,
     'Bootstrap',
   );
 }

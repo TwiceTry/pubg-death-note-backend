@@ -192,4 +192,15 @@ RUN du -sh node_modules dist prisma public engines
 # 容器起不来 —— 不会带着半旧表结构跑。
 # `exec` 让 node 接管 sh 的进程号，compose 里的 `init: true` 再让 tini 做 PID 1
 # 把 SIGTERM 转给它（node 直接当 PID 1 会收不到默认动作的信号，干等 10 秒）。
-CMD ["sh", "-c", "node tools/migrate-deploy.mjs && exec node dist/main"]
+# ⚠️ 两个 node 参数不是可有可无的：
+#
+#   --expose-gc        代码里每 20 场会调 global.gc()（见 pipeline.service.ts，
+#                      释放 detector 后强制回收）。**不带这个参数时 `global.gc` 不存在，
+#                      那次调用会静默跳过** —— 日志照样打印「GC 后」，但从来没真 GC 过。
+#   --max-old-space-size=1536
+#                      不给上限时 V8 按「机器内存」推断老生代上限 —— 容器里看到的往往是
+#                      宿主机总量（32G/64G），于是垃圾攒到 GB 级才回收，`docker stats`
+#                      就显示 2GB+。实测：120 场管线 heapUsed 峰值 133MB、RSS 峰值 560MB；
+#                      留 1536 是给「单场 30MB 遥测解析」的瞬时高峰（可达数百 MB）+ 全量
+#                      重建时的余量，同时把「无限增长」这条路封死。
+CMD ["sh", "-c", "node tools/migrate-deploy.mjs && exec node --expose-gc --max-old-space-size=1536 dist/main"]

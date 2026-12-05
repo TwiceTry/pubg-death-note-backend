@@ -1564,6 +1564,46 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 **剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
 都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
 
+#### 容器里「内存 2GB」怎么读（2026-12 排查结论）
+
+线上 docker 里 `docker stats` 显示 2GB 时，先分清三件事 —— 它们的处置完全不同：
+
+| 看到的 | 是什么 | 怎么确认 | 处置 |
+|---|---|---|---|
+| **page cache** | 读 6GB 遥测 + SQLite WAL 留下的文件缓存，**可回收** | `GET /api/v1/pubg/api/memory` 的 `cgroup.fileMB`；`grep "^file " /sys/fs/cgroup/memory.stat` | 不用管（`free -m` 里的 buff/cache 同性质） |
+| **V8 堆** | 垃圾没被回收，一路涨 | 同接口的 `process.heapUsed` 与 `node.heapSizeLimitMB` | 见下面两个 node 参数 |
+| **worker 线程** | 遥测解析池，每个 worker 一套独立堆（默认 256MB 上限） | 同接口 `plugins` 之外的池状态；或概览页「运行时设置」 | 不需要就关掉（默认关） |
+
+**两个必须带上的 node 参数**（已写进 `Dockerfile` 的 CMD）：
+
+```
+node --expose-gc --max-old-space-size=1536 dist/main
+```
+
+- **`--expose-gc`**：`pipeline.service` 每 20 场会 `global.gc()` 释放 detector。
+  **不带这个参数时 `global.gc` 根本不存在，那次调用静默跳过** —— 日志还照样打印
+  「GC 后」，于是排查的人以为回收过了（这个坑在 `sniping-ingest.tryGc()` 的注释里记着）。
+  现在日志会明确写「未 GC（缺 --expose-gc）」。
+- **`--max-old-space-size=1536`**：不给上限时 V8 按**机器内存**推断老生代上限，
+  容器里读到的往往是宿主机总量（32/64GB），垃圾就会攒到 GB 级才回收。
+  给 1536 既封住「无限增长」，又给单场 30MB 遥测解析的瞬时高峰留了余量。
+
+实测（同一份 120 场数据，跑两次对比）：
+
+| | 无参数（旧 CMD） | `--expose-gc --max-old-space-size=1024` |
+|---|---|---|
+| GC 点 heapUsed | 83 → 133MB | **36 → 40MB** |
+| GC 点 RSS | 460 → 550MB | 440 → 511MB |
+| 峰值 RSS | 588MB | 562MB |
+
+heapUsed 差 3 倍说明「那次 GC 到底跑没跑」是真问题；RSS 差别不大是因为它主要是
+native（glibc arena ~380MB + `external`/`arrayBuffers` 波动）。
+
+**排查入口**：`GET /api/v1/pubg/api/memory`（要 token）一次给全 —— `process.*`、`node.heapSizeLimitMB`、
+`node.gcExposed`、`cgroup.{limitMB,currentMB,anonMB,fileMB}`、各插件缓存占用。
+启动日志里也会打一行 `内存基线：堆上限 …MB · GC 可用/不可用 · RSS …MB`，
+用来确认容器有没有真的按 Dockerfile 的参数在跑。
+
 #### 无头浏览器依赖（截图 / 视觉验证）
 
 `/tmp` 里的库会被系统清理，所以 chromium 的依赖解包在**用户目录**：
