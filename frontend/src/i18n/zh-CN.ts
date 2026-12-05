@@ -556,6 +556,7 @@ export const zhCN = {
   'pov.neverHint': '还没跑过',
   'pov.tableMissing': '表不存在',
   'pov.tables': '产出表',
+  'pov.allScope': '总览（全部场次）',
   'pov.byUser': '按用户查看',
   'pov.allUsers': '汇总',
   'pov.noNote': '（未生成笔记）',

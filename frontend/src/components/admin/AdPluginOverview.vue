@@ -1,8 +1,23 @@
 <template>
-  <AdCard :title="title" class="pov">
-    <!-- 右上角：重跑这个插件（作用域跟着当前选择走） -->
+  <AdCard :eyebrow="overview?.label ?? name" class="pov">
+    <!--
+      头部就是**用户选择器**（有就显示，没有就只有插件名）。
+
+      把它放在标题位而不是正文里：它决定下面整块数据是谁的，
+      天然是这一块的「标题」；放正文里等于多占一行，还得再写一句「按用户查看」。
+    -->
+    <template #head>
+      <AdFilterTabs
+        v-if="hasUsers"
+        :model-value="user"
+        :items="userTabs"
+        @update:model-value="(v: string) => emit('update:user', v)"
+      />
+      <span v-else class="pov__no-users">{{ t('pov.allScope') }}</span>
+    </template>
+
+    <!-- 右上角：重跑这个插件（作用域由左边的选择器决定，确认框里再说明一次） -->
     <template #actions>
-      <span v-if="scopeLabel" class="ad-hint pov__scope">{{ scopeLabel }}</span>
       <AdButton
         size="sm"
         :loading="submitting"
@@ -23,34 +38,45 @@
 
     <template v-else-if="overview">
       <!--
-        汇总口径：全场次的产出总量与覆盖。
-        选中某个用户时**整排换成他的数**（见下面），不再同时显示两排 ——
-        「上面全库、下面某人」正是上一版被说重复的地方。
+        一块位置，两种内容 —— 选「汇总」是全场次口径，选某个人就整块换成他的数。
+        不做「上半全库 + 下半某人」两排：同一个人两个数，读的人会以为是两个指标。
       -->
-      <div v-if="!picked" class="pov__kpis">
-        <div class="povkpi">
-          <b>{{ overview.coverage.analyzedMatches.toLocaleString() }}</b>
-          <span>{{ t('pov.analyzedMatches') }}</span>
-        </div>
-        <div class="povkpi">
-          <b>{{ Math.round(overview.coverage.ratio * 100) }}%</b>
-          <span>{{ t('pov.coverage') }}</span>
-        </div>
-        <div class="povkpi">
-          <b>{{ overview.lastTask ? statusLabel(overview.lastTask.status) : t('pov.never') }}</b>
-          <span>{{
-            overview.lastTask
-              ? fmt(overview.lastTask.completedAt)
-              : t('pov.neverHint')
-          }}</span>
-        </div>
+      <div class="pov__kpis">
+        <template v-if="picked">
+          <div
+            v-for="m in picked.metrics"
+            :key="m.key"
+            class="povkpi"
+            :title="m.hint"
+          >
+            <b>{{ m.value }}</b>
+            <span>{{ m.label }}</span>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="povkpi">
+            <b>{{ overview.coverage.analyzedMatches.toLocaleString() }}</b>
+            <span>{{ t('pov.analyzedMatches') }}</span>
+          </div>
+          <div class="povkpi">
+            <b>{{ Math.round(overview.coverage.ratio * 100) }}%</b>
+            <span>{{ t('pov.coverage') }}</span>
+          </div>
+          <div class="povkpi">
+            <b>{{ overview.lastTask ? statusLabel(overview.lastTask.status) : t('pov.never') }}</b>
+            <span>{{
+              overview.lastTask
+                ? fmt(overview.lastTask.completedAt)
+                : t('pov.neverHint')
+            }}</span>
+          </div>
+        </template>
       </div>
 
       <!--
-        产出表行数：**一行 chips**，不是一排 KPI 卡片。
-
-        `sniper_*` 有 8 张表，全做成卡片会把「已分析/覆盖/最近一次」这三个真指标
-        淹掉；而这张表日常没人看，只在排查「哪张表没数据」时才需要。
+        产出表行数：汇总态才显示（它是插件级口径，不属于某个人），
+        而且压成**一行 chips** —— 8 张表做成 8 张卡片会把上面三个真指标淹掉。
       -->
       <p v-if="!picked && overview.tables.length" class="pov__tables">
         <span class="pov__tables-label">{{ t('pov.tables') }}</span>
@@ -66,39 +92,10 @@
           }}</b>
         </span>
       </p>
-
-      <!--
-        第二排：按用户（只有 outputScope === 'target' 的插件才出现）。
-
-        `user` 是 v-model：页面把选中的人绑到自己的筛选上，
-        这样「总览里的指标」和「下面的明细」永远是同一个人的。
-      -->
-      <div v-if="overview.outputScope === 'target' && showUsers" class="pov__users">
-        <div class="pov__users-head">
-          <span class="ad-eyebrow">{{ t('pov.byUser') }}</span>
-          <AdFilterTabs
-            :model-value="user"
-            :items="userTabs"
-            @update:model-value="(v: string) => emit('update:user', v)"
-          />
-        </div>
-
-        <div v-if="picked" class="pov__kpis">
-          <div
-            v-for="m in picked.metrics"
-            :key="m.key"
-            class="povkpi"
-            :title="m.hint"
-          >
-            <b>{{ m.value }}</b>
-            <span>{{ m.label }}</span>
-          </div>
-        </div>
-        <p v-else class="pov__hint">{{ t('pov.pickUser') }}</p>
-      </div>
     </template>
   </AdCard>
 </template>
+
 
 <script setup lang="ts">
 /**
@@ -145,12 +142,10 @@ const props = withDefaults(
     name: string;
     /** 当前选中的用户（`''` = 汇总）；配合 `v-model:user` */
     user?: string;
-    /** 关掉「按用户」那排（页面自己已经有切换器时用） */
+    /** 关掉用户选择器（页面自己已经有切换器时用） */
     showUsers?: boolean;
-    /** 卡片标题，不传就用「{插件名} 总览」 */
-    title?: string;
   }>(),
-  { user: '', showUsers: true, title: '' },
+  { user: '', showUsers: true },
 );
 
 const emit = defineEmits<{ (e: 'update:user', v: string): void }>();
@@ -160,8 +155,9 @@ const overview = ref<PluginOverview | null>(null);
 const loading = ref(false);
 const error = ref('');
 
-const title = computed(
-  () => props.title || t('pov.title', { name: overview.value?.label ?? props.name }),
+/** 有分析对象才显示选择器（`roster` 这种全局插件没有） */
+const hasUsers = computed(
+  () => props.showUsers && (overview.value?.targets?.length ?? 0) > 0,
 );
 
 /** `''`（汇总）+ 每个分析对象 */
@@ -194,18 +190,6 @@ function fmt(iso: string | null | undefined): string {
 }
 
 const submitting = ref(false);
-
-/**
- * 重跑的作用域提示 —— 让「这一下会跑多少」在按按钮之前就看得见。
- *
- * 汇总 → 全部场次；选中某人 → 只跑他的。
- */
-const scopeLabel = computed(() => {
-  if (!overview.value) return '';
-  return picked.value
-    ? t('pov.scopeUser', { name: picked.value.nickname })
-    : t('pov.scopeAll');
-});
 
 /**
  * 重新解析这一个插件。
@@ -351,6 +335,11 @@ defineExpose({ reload: load, overview });
 
 .pov__table--bad b {
   color: #c0392b;
+}
+
+.pov__no-users {
+  font-size: 12px;
+  color: var(--ink-3, #888);
 }
 
 .pov__users {
