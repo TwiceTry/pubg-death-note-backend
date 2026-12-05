@@ -1,6 +1,22 @@
 // src/config/env.validation.ts
 import * as Joi from 'joi';
 
+/**
+ * 环境变量校验。
+ *
+ * 2026-12-05 清理：删掉 6 个「只在这里声明、代码从没读过」的变量 ——
+ * 留着比删掉更危险，改了没反应会以为生效了。`allowUnknown: true`，
+ * 老的 .env 里留着它们也不会报错。
+ *
+ *   DATABASE_MAX_CONNECTIONS  better-sqlite3 是单连接，连接池概念已不存在
+ *   QUEUE_CONCURRENCY         并发是 analysis-runner.service.ts 里的常量
+ *   RATE_LIMIT_TTL / _MAX     没装 throttler；限流走 PUBG key 池（§4.2）
+ *   CORS_ORIGINS              同域托管，没启用 CORS 中间件
+ *   LOG_LEVEL                 logger 只打 level 标签，没有级别过滤
+ *
+ * 分工：可调项一律放 `.env`（唯一起值来源）；compose 的 environment 只放
+ * 容器身份（NODE_ENV / TZ / DATABASE_URL / LOG_DIR / GAME_DATA_DIR）。
+ */
 export const envSchema = Joi.object({
   // 基础环境
   NODE_ENV: Joi.string()
@@ -22,36 +38,29 @@ export const envSchema = Joi.object({
   PUBG_API_RETRY_COUNT: Joi.number()
     .default(3)
     .description('PUBG API 请求失败重试次数'),
+  PUBG_TELEMETRY_TIMEOUT: Joi.number()
+    .default(120000)
+    .description('遥测文件下载超时时间 (ms)，走 CDN，给得比 API 宽'),
 
   // 数据库 (虽然是 SQLite 文件，但 Prisma 也需要 URL 格式)
   DATABASE_URL: Joi.string().required(),
-  DATABASE_MAX_CONNECTIONS: Joi.number()
-    .default(10)
-    .description('数据库最大连接数'),
-
-  // 工作队列配置
-  QUEUE_CONCURRENCY: Joi.number()
-    .default(5)
-    .description('并发处理对局数据的任务数量'),
 
   // 日志配置
-  LOG_LEVEL: Joi.string()
-    .valid('debug', 'info', 'warn', 'error')
-    .default('info')
-    .description('日志级别'),
   LOG_DIR: Joi.string().default('./logs').description('日志文件存储目录'),
-
-  // 速率限制配置
-  RATE_LIMIT_TTL: Joi.number().default(60).description('速率限制时间窗口 (秒)'),
-  RATE_LIMIT_MAX: Joi.number()
-    .default(100)
-    .description('每个 IP 在时间窗口内的最大请求数'),
 
   // 缓存配置
   CACHE_TTL: Joi.number().default(3600).description('缓存过期时间 (秒)'),
 
-  // 安全配置
-  CORS_ORIGINS: Joi.string().default('*').description('CORS 允许的来源'),
+  // HTTP 响应压缩（main.ts 里读的是原始字符串，所以别加 .convert 之类）
+  ENABLE_COMPRESSION: Joi.string()
+    .valid('true', 'false')
+    .default('true')
+    .description('是否启用 gzip 压缩'),
+  COMPRESSION_LEVEL: Joi.number()
+    .min(1)
+    .max(9)
+    .default(6)
+    .description('压缩级别 1-9，6 是 gzip 默认折中值'),
 
   // 管理端鉴权
   ADMIN_API_TOKEN: Joi.string()

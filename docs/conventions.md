@@ -309,3 +309,40 @@ model NicknameHistory {
 - `conflictHint(e)` 把冲突码翻译成「下一步」的一句话，和原始 `message` 一起进 toast
 - **不要把 `catch` 写成 `rows = []`**：请求失败与「没有数据」是两件事，
   前者要给错误提示 + 重试入口（本项目的 `PlayerDetailView` 踩过）
+
+## 9. 环境变量放哪里
+
+**唯一取值来源是 `.env`**（模板：`.env.example`）。`docker-compose.yml` 的
+`environment` 只保留 5 项「容器身份」，原因不是洁癖：
+
+```
+优先级：compose environment  >  env_file(.env)  >  镜像 ENV
+```
+
+同一个变量两处都写 ⇒ 在服务器上改 `.env` **不生效**，而且 compose 是 git 跟踪的
+（调参等于改代码仓）。之前 22 项里有 16 项和 `.env.example` 重复，就是踩这个。
+
+### 9.1 分工
+
+| 放哪 | 放什么 | 为什么 |
+|---|---|---|
+| `docker-compose.yml` | `NODE_ENV` / `TZ` / `DATABASE_URL` / `LOG_DIR` / `GAME_DATA_DIR` | 前两个是「容器身份」（`NODE_ENV` 决定 `.admin-token` 落 `/app/data` 还是 cwd）；后三个是**容器内路径**，必须 `/app/*`，和宿主机目录无关 |
+| `.env` | 密钥 + 一切可调项 | 不进 git、一处生效、改完 `docker compose up -d` 就行 |
+| 镜像 `ENV`（Dockerfile） | 结构性常量：`TZ`/`PORT`/`NODE_ENV`/`MALLOC_*` | 忘了配也能跑；`MALLOC_*` 是内存归还的实测结论，见 architecture.md §4.5 |
+
+容器路径那三项写成 `${VAR:-默认值}`：服务器 `.env` 里没写也照样能起
+（缺 `DATABASE_URL` 会直接过不了启动校验）。
+
+### 9.2 新增一个变量
+
+1. 加到 `.env.example`（带注释说明单位/取值/容器与本地差异）
+2. 加到 `src/config/env.validation.ts` 的 `envSchema`（有默认值就给默认值）
+3. **不要**动 `docker-compose.yml`
+
+### 9.3 删掉过 6 个「假变量」
+
+`DATABASE_MAX_CONNECTIONS`、`QUEUE_CONCURRENCY`、`RATE_LIMIT_TTL`、
+`RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL` —— 只在 Joi schema 里声明，
+**代码一次都没读过**（`grep` 全仓 0 命中）。改了没反应、还以为生效了，比不写更糟。
+
+判断方法：`grep -rn "<VAR>" src --include=*.ts | grep -v env.validation` 为空 ⇒ 它没接线。

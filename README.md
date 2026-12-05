@@ -149,18 +149,29 @@ docker compose logs -f
 
 ## 环境变量
 
-详见 [.env.example](.env.example)。
+**只有一个取值来源：[.env.example](.env.example)**。`docker-compose.yml` 的
+`environment` 只放「容器身份」那 5 项（`NODE_ENV` / `TZ` / `DATABASE_URL` /
+`LOG_DIR` / `GAME_DATA_DIR`，且都是 `${VAR:-默认值}`），因为 compose 的
+`environment` 优先级高于 `env_file` —— 同一个变量两处都写，改 `.env` 不生效。
 
 | 变量 | 必填 | 说明 |
 |------|------|------|
 | `PUBG_API_KEY_1` | ✅ | PUBG 开发者 API Key |
-| `PUBG_API_KEY_2` | ❌ | 备用 API Key |
-| `PUBG_API_KEY_3` | ❌ | 备用 API Key |
+| `PUBG_API_KEY_2` / `_3` | ❌ | 备用 API Key，轮询使用 |
 | `PUBG_API_REGION` | ❌ | API 区域，默认 `steam` |
-| `DATABASE_URL` | ✅ | SQLite 路径 |
+| `PUBG_API_TIMEOUT` / `PUBG_API_RETRY_COUNT` | ❌ | 默认 `30000` ms / `3` 次 |
+| `PUBG_TELEMETRY_TIMEOUT` | ❌ | 遥测下载超时（走 CDN），默认 `120000` ms |
+| `DATABASE_URL` | ✅ | SQLite 路径（容器里默认 `file:/app/data/dev.db`） |
 | `PORT` | ❌ | 服务端口，默认 `3000` |
-| `LOG_LEVEL` | ❌ | 日志级别，默认 `info` |
+| `LOG_DIR` | ❌ | 日志目录（容器里默认 `/app/logs`） |
+| `GAME_DATA_DIR` | ❌ | 对局/遥测数据目录（容器里默认 `/app/game-data`） |
 | `CACHE_TTL` | ❌ | 缓存过期时间（秒），默认 `3600` |
+| `ENABLE_COMPRESSION` / `COMPRESSION_LEVEL` | ❌ | gzip 开关 / 级别（1-9），默认 `true` / `6` |
+| `ADMIN_API_TOKEN` | ❌ | 管理端 Token，不填则启动时随机生成并写 `.admin-token` |
+
+> 2026-12-05 删掉了 6 个「声明了但代码从没读过」的变量：
+> `DATABASE_MAX_CONNECTIONS`、`QUEUE_CONCURRENCY`、`RATE_LIMIT_TTL`、
+> `RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL`。别再加回来。
 
 ## URL 参数说明
 
