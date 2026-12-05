@@ -6,6 +6,9 @@
       :sub="t('data.sub')"
     >
       <template #actions>
+        <AdButton size="sm" variant="ghost" @click="rerunAll">
+          {{ t('data.rerunAll') }}
+        </AdButton>
         <AdButton size="sm" @click="loadLocal">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
@@ -23,7 +26,7 @@
       @update:user="(v: string) => (killsUser = v)"
     />
 
-    <div class="top">
+    <div class="top top--single">
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
       <AdCard eyebrow="Sync" :title="t('data.sync.title')">
         <p class="desc">
@@ -49,116 +52,6 @@
         <p v-else-if="syncError" class="result bad">{{ syncError }}</p>
       </AdCard>
 
-      <!-- 重跑分析：范围 × 分析环节 × 重跑方式 -->
-      <AdCard eyebrow="Analysis" :title="terms.taskLabel('pipeline_analyze')">
-        <p class="desc">
-          {{ t('data.analysis.descLead') }}
-          {{ t('data.analysis.descRest') }}
-        </p>
-
-        <div class="field">
-          <span class="field__label">{{ t('data.field.scope') }}</span>
-          <div class="scope-fixed">
-            {{ t('data.field.scopeAll') }}
-          </div>
-        </div>
-
-        <div class="field">
-          <span class="field__label">{{ t('data.field.stages') }}</span>
-          <div class="stages">
-            <label
-              v-for="st in stages"
-              :key="st.name"
-              class="stage"
-              :class="{ 'is-off': !st.enabled }"
-            >
-              <input
-                v-model="pipelineStages"
-                type="checkbox"
-                :value="st.name"
-                :disabled="reparseRunning || !st.enabled"
-              />
-              <span class="stage__name">{{ stageLabel(st.name) }}</span>
-              <span v-if="st.requires?.length" class="stage__dep">
-                {{ t('data.field.depends', { stages: st.requires.map(stageLabel).join(' / ') }) }}
-              </span>
-            </label>
-            <p v-if="!stages.length" class="stage__empty">{{ t('common.loading') }}</p>
-          </div>
-        </div>
-
-        <div class="field">
-          <span class="field__label">{{ t('data.field.mode') }}</span>
-          <div class="seg">
-            <button
-              v-for="opt in rebuildOptions"
-              :key="opt.value"
-              :class="[
-                'seg__btn',
-                { 'seg__btn--on': pipelineRebuild === opt.value },
-              ]"
-              :disabled="reparseRunning"
-              :title="opt.hint"
-              @click="pipelineRebuild = opt.value"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
-          <p class="field__hint">{{ rebuildHint }}</p>
-        </div>
-
-        <div class="row">
-          <AdButton
-            variant="primary"
-            :disabled="reparseRunning || !canRunPipeline"
-            @click="doRunPipeline"
-          >
-            {{ reparseRunning ? t('data.rebuild.running') : t('data.rebuild.start') }}
-          </AdButton>
-        </div>
-
-        <div v-if="reparseRunning" class="run">
-          <AdProgress :percent="reparseProgress" tone="night" show-label />
-          <div class="run__row">
-            <span class="ad-hint">{{ reparseProgressText }}</span>
-            <AdButton size="sm" variant="ghost" @click="reparseCancel"
-              >取消</AdButton
-            >
-          </div>
-        </div>
-        <p v-else-if="reparseError" class="result bad">{{ reparseError }}</p>
-      </AdCard>
-
-      <!-- 解析性能：走不走 worker 线程（运行期开关，立即生效） -->
-      <AdCard eyebrow="Performance" :title="t('data.perf.title')">
-        <p class="desc">
-          {{ t('data.perf.desc') }}
-        </p>
-
-        <div class="field">
-          <span class="field__label">{{ t('data.perf.thread') }}</span>
-          <label class="perf-switch">
-            <input
-              type="checkbox"
-              :checked="!!telemetry?.workerEnabled"
-              :disabled="workerBusy"
-              @change="toggleWorker(($event.target as HTMLInputElement).checked)"
-            />
-            <span>
-              {{ telemetry?.workerEnabled ? t('data.perf.workerOn') : t('data.perf.workerOff') }}
-            </span>
-          </label>
-        </div>
-
-        <p class="perf-hint">
-          {{ t('data.perf.hint') }}
-        </p>
-
-        <div v-if="telemetry" class="perf-stats">
-          <span>{{ t('data.perf.pool', { size: telemetry.pool.size, alive: telemetry.pool.alive, waiting: telemetry.pool.waiting }) }}</span>
-          <span>{{ t('data.perf.crash', { crashes: telemetry.pool.crashes, fallbacks: telemetry.fallbacks }) }}</span>
-        </div>
-      </AdCard>
     </div>
 
     <!-- 本地比赛文件：按天列出，和数据库对账 -->
@@ -309,22 +202,15 @@ import { toast } from '@/composables/useAdminToast';
 import { conflictHint, errorText } from '@/api/errors';
 import { useI18nStore } from '@/stores/i18n';
 import { t } from '@/i18n';
-import { useTermsStore } from '@/stores/terms';
 import {
   syncLocalMatches,
   runPipeline,
   fetchPipelineStages,
-  fetchPipelinePreview,
   fetchLocalMatches,
   fetchLocalMatchDetail,
-  fetchTelemetrySetting,
-  setTelemetryWorker,
-  type TelemetrySetting,
   type LocalMatchDay,
   type LocalMatchFile,
   type PipelineStage,
-  type PipelineParams,
-  type PipelinePreview,
 } from '@/api/admin';
 
 /**
@@ -345,15 +231,6 @@ const {
   cancel: syncCancel,
 } = useTaskPolling();
 
-const {
-  progress: reparseProgress,
-  progressText: reparseProgressText,
-  running: reparseRunning,
-  error: reparseError,
-  finalTask: reparseFinal,
-  start: reparseStart,
-  cancel: reparseCancel,
-} = useTaskPolling();
 
 /**
  * 任务结束后刷新「本地数据总览」。
@@ -372,11 +249,6 @@ watch(syncFinal, (task) => {
   }
 });
 
-watch(reparseFinal, (task) => {
-  if (!task) return;
-  if (task.status === 'completed') toast.ok(formatTaskResult(task));
-  else if (task.status === 'cancelled') toast.info(t('data.toast.rebuildCancelled'));
-});
 
 // ---------- 本地文件筛选 ----------
 const dayFrom = ref('');
@@ -422,35 +294,8 @@ function fmtSize(bytes: number): string {
 }
 
 const i18n = useI18nStore();
-/** 任务名走术语表（后端定义）：「重跑分析」不再前端写死 */
-const terms = useTermsStore();
-/** 管线控制台 */
+/** 启用的环节（插件清单来自后端；页头的「全部环节重跑」用它） */
 const stages = ref<PipelineStage[]>([]);
-const pipelineStages = ref<string[]>([]);
-const pipelineRebuild = ref<'none' | 'analysis' | 'all'>('none');
-
-const rebuildOptions = [
-  {
-    value: 'none' as const,
-    label: t('data.mode.incr'),
-    hint: t('data.mode.incrHint'),
-  },
-  {
-    value: 'analysis' as const,
-    label: t('data.mode.analysis'),
-    hint: t('data.mode.analysisHint'),
-  },
-  {
-    value: 'all' as const,
-    label: t('data.mode.all'),
-    hint: t('data.mode.allHint'),
-  },
-];
-
-const rebuildHint = computed(
-  () =>
-    rebuildOptions.find((r) => r.value === pipelineRebuild.value)?.hint ?? '',
-);
 
 /**
  * 阶段的显示名。
@@ -468,85 +313,51 @@ function stageLabel(name: string) {
   return stages.value.find((s) => s.name === name)?.label ?? name;
 }
 
-const canRunPipeline = computed(() => pipelineStages.value.length > 0);
-
+/** 启用的环节（插件清单来自后端，加插件不用改这里） */
 async function loadStages() {
   try {
     const d = await fetchPipelineStages();
     stages.value = d.stages ?? [];
-    // 默认勾选所有启用的阶段 —— 大多数时候用户就是要「全跑」
-    pipelineStages.value = stages.value
-      .filter((x) => x.enabled)
-      .map((x) => x.name);
   } catch {
     stages.value = [];
   }
 }
 
-async function doRunPipeline() {
-  reparseError.value = '';
-  if (!canRunPipeline.value) return;
-
-  const stageText = pipelineStages.value.map(stageLabel).join(' + ');
-  const mode = rebuildOptions.find((r) => r.value === pipelineRebuild.value);
-  const danger = pipelineRebuild.value !== 'none';
-
-  const params: PipelineParams = {
-    scope: 'all',
-    stages: pipelineStages.value,
-    rebuild: pipelineRebuild.value,
-  };
-
-  // 破坏性操作先把「要清掉多少」算出来。预览失败不阻断 —— 退回原来的笼统提示。
-  let preview: PipelinePreview | null = null;
-  if (danger) {
-    try {
-      preview = await fetchPipelinePreview(params);
-    } catch {
-      preview = null;
-    }
-  }
-
-  const clearLine = preview
-    ? t('data.confirm.clearEvidence', {
-        evidence: preview.willClear.evidence.toLocaleString(),
-        suspects: preview.willClear.suspects.toLocaleString(),
-        targets: preview.targets.length,
-      })
-    : danger
-      ? t('data.confirm.warnEmpty')
-      : '';
+/**
+ * 全部环节重跑 —— 页头的**次要入口**。
+ *
+ * 主路径是各插件数据页上的「重新解析」（只跑那一个插件、可只跑某个用户）。
+ * 这里保留「一次跑全部环节」，因为升级算法后经常要整体重来一遍；
+ * 固定 `rebuild: 'analysis'`：清空分析结果、保留档位变更时间线。
+ */
+async function rerunAll() {
+  const enabled = stages.value.filter((x) => x.enabled).map((x) => x.name);
+  if (!enabled.length) return;
 
   const ok = await confirmDialog({
     title: t('data.confirm.title'),
     message: [
       t('data.confirm.range'),
-      t('data.confirm.stages', { stages: stageText }),
-      t('data.confirm.mode', { mode: mode?.label ?? '' }),
+      t('data.confirm.stages', { stages: enabled.map(stageLabel).join(' + ') }),
+      t('data.confirm.mode', { mode: t('data.mode.analysis') }),
       '',
-      clearLine,
-      preview?.willKeep.transitions
-        ? t('data.confirm.keepTransitions', { n: preview.willKeep.transitions.toLocaleString() })
-        : '',
-      preview
-        ? t('data.confirm.estimate', {
-            n: preview.matchCount.toLocaleString(),
-            minutes: Math.max(1, Math.ceil(preview.estimatedSeconds / 60)),
-          })
-        : '',
+      t('data.confirm.warnEmpty'),
       t('data.confirm.noApi'),
     ]
       .filter(Boolean)
       .join('\n'),
     confirmText: t('data.confirm.ok'),
-    danger,
+    danger: true,
   });
   if (!ok) return;
 
   try {
-    const data = await runPipeline(params);
+    const data = await runPipeline({
+      scope: 'all',
+      stages: enabled,
+      rebuild: 'analysis',
+    });
     if (!data.taskId) throw new Error(data.message || t('data.toast.createFailed'));
-    reparseStart(data.taskId);
     toast.info(t('data.toast.created'));
   } catch (e) {
     reportCreateError(e);
@@ -626,42 +437,14 @@ async function loadLocal() {
     local.value = null;
   }
 }
-/** 运行期开关：遥测解析走不走 worker */
-const telemetry = ref<TelemetrySetting | null>(null);
-const workerBusy = ref(false);
-
-async function loadTelemetry() {
-  try {
-    telemetry.value = await fetchTelemetrySetting();
-  } catch {
-    /* 拿不到就不显示统计，不阻塞页面 */
-  }
-}
-
-async function toggleWorker(on: boolean) {
-  workerBusy.value = true;
-  try {
-    const res = await setTelemetryWorker(on);
-    telemetry.value = res;
-    toast.ok(on ? t('data.perf.switchedOn') : t('data.perf.switchedOff'));
-  } catch (e) {
-    toast.bad(errorText(e));
-    await loadTelemetry(); // 回滚显示
-  } finally {
-    workerBusy.value = false;
-  }
-}
-
 onMounted(() => {
   loadLocal();
   loadStages();
-  loadTelemetry();
 });
 
 /** 创建任务失败的统一处理：错误码能翻译成「下一步」就一起显示 */
 function reportCreateError(e: unknown) {
   syncError.value = '';
-  reparseError.value = '';
   toast.bad(errorText(e), conflictHint(e) ?? undefined);
 }
 

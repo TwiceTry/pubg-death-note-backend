@@ -149,6 +149,7 @@ export const zhCN = {
   'result.pipeline.continued': '续跑完成：本次处理 {processed} 场',
 
   // ---------- 数据 → 比赛 ----------
+  'data.rerunAll': '全部环节重跑',
   'data.title': '比赛',
   'data.sub': '把 game-data 目录里的原始 JSON 灌进数据库，并在这里对账',
   'data.sync.title': '同步本地比赛数据',
@@ -554,10 +555,23 @@ export const zhCN = {
   'pov.never': '从未',
   'pov.neverHint': '还没跑过',
   'pov.tableMissing': '表不存在',
+  'pov.tables': '产出表',
   'pov.byUser': '按用户查看',
   'pov.allUsers': '汇总',
   'pov.noNote': '（未生成笔记）',
   'pov.pickUser': '选一个死亡笔记用户，看他在这个插件下的产出。',
+
+  // ---------- 运行时设置（概览页） ----------
+  'rt.title': '运行时设置',
+  'rt.desc': '遥测解析走主线程还是 worker 线程。改了立即生效，重启也保留。',
+  'rt.thread': '解析线程',
+  'rt.workerOn': 'worker 线程（页面更跟手，任务慢约 60%）',
+  'rt.workerOff': '主线程直读（任务更快，解析期间页面会卡）',
+  'rt.hint': '取舍：worker 开时接口 p50 82ms、任务 57 分钟；关时 201ms、35 分钟。',
+  'rt.pool': '池 {size} · 存活 {alive} · 排队 {waiting}',
+  'rt.crash': '崩溃 {crashes} · 降级 {fallbacks}',
+  'rt.onOk': '已切到 worker 线程',
+  'rt.offOk': '已切回主线程',
 
   // ---------- 活动条 ----------
   'activity.running': '{n} 个任务进行中',

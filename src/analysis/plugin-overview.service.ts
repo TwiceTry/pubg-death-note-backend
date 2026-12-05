@@ -281,22 +281,21 @@ export class PluginOverviewService {
         userId: t.userId,
         nickname: t.nickname,
         hasNote: notes.has(t.userId),
+        /**
+         * 指标口径要写清楚，否则会和总览的「已分析场次」撞车：
+         *
+         * - `matches`    他的对局总数（`user_matches`）
+         * - `ingested`   其中**狙击真的跑过**的场次（`sniper_ingested`，会比上面少：
+         *                遥测缺失/模式跳过的场次不算）
+         * - 三档分开列，不再给「判定数」—— 那是 38+87+2361 的和，和三档重复
+         */
         metrics: [
+          { key: 'matches', label: '对局', value: matchCount.get(t.userId) ?? 0 },
           {
-            key: 'matches',
-            label: '对局',
-            value: matchCount.get(t.userId) ?? 0,
-          },
-          {
-            key: 'processed',
-            label: '已分析',
+            key: 'ingested',
+            label: '跑过狙击',
             value: ingested.get(t.id) ?? 0,
-          },
-          {
-            key: 'suspects',
-            label: '判定数',
-            value: alarm + watch + prelim,
-            hint: '不含 normal 档',
+            hint: '对局里实际跑过狙击分析的场次（遥测缺失/模式跳过的不算）',
           },
           { key: 'alarm', label: '高度可疑', value: alarm },
           { key: 'watch', label: '中度可疑', value: watch },
@@ -304,7 +303,7 @@ export class PluginOverviewService {
           { key: 'evidence', label: '证据', value: evidence.get(t.id) ?? 0 },
           {
             key: 'lastIngestAt',
-            label: '最近分析',
+            label: '最近入库',
             value: t.lastIngestAt ? isoDay(t.lastIngestAt) : '—',
           },
         ],

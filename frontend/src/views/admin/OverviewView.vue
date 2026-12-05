@@ -31,6 +31,7 @@ import type { Task } from '@/api/types';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdRuntimeSettings from '@/components/admin/AdRuntimeSettings.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdStat from '@/components/admin/ui/AdStat.vue';
@@ -230,6 +231,14 @@ onUnmounted(() => {
             </li>
           </ul>
         </AdCard>
+
+        <!--
+          运行时设置（从「数据 → 比赛」搬过来）。
+
+          这是全局运行期开关，跟某个数据页的数据无关；放在概览 ——
+          「这台机器现在什么状态、能拨哪些开关」的地方。
+        -->
+        <AdRuntimeSettings />
       </div>
     </div>
   </AdPage>

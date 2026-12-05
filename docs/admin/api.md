@@ -1600,13 +1600,13 @@ DELETE /pubg/cache/client
     { "userId": "account.0593…", "nickname": "andySOSOS", "hasNote": true,
       "metrics": [
         { "key": "matches",   "label": "对局",     "value": 3925 },
-        { "key": "processed", "label": "已分析",   "value": 3802 },
-        { "key": "suspects",  "label": "判定数",   "value": 2486, "hint": "不含 normal 档" },
+        { "key": "ingested",  "label": "跑过狙击", "value": 3802,
+          "hint": "对局里实际跑过狙击分析的场次（遥测缺失/模式跳过的不算）" },
         { "key": "alarm",     "label": "高度可疑", "value": 38 },
         { "key": "watch",     "label": "中度可疑", "value": 87 },
         { "key": "prelim",    "label": "轻度可疑", "value": 2361 },
         { "key": "evidence",  "label": "证据",     "value": 179162 },
-        { "key": "lastIngestAt", "label": "最近分析", "value": "12-05 16:00" } ] }
+        { "key": "lastIngestAt", "label": "最近入库", "value": "12-05 16:00" } ] }
   ]
 }
 ```

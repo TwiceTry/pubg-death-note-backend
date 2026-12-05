@@ -44,16 +44,28 @@
               : t('pov.neverHint')
           }}</span>
         </div>
-        <div
+      </div>
+
+      <!--
+        产出表行数：**一行 chips**，不是一排 KPI 卡片。
+
+        `sniper_*` 有 8 张表，全做成卡片会把「已分析/覆盖/最近一次」这三个真指标
+        淹掉；而这张表日常没人看，只在排查「哪张表没数据」时才需要。
+      -->
+      <p v-if="!picked && overview.tables.length" class="pov__tables">
+        <span class="pov__tables-label">{{ t('pov.tables') }}</span>
+        <span
           v-for="tb in overview.tables"
           :key="tb.table"
-          class="povkpi"
-          :class="{ 'povkpi--bad': tb.rows < 0, 'povkpi--zero': tb.rows === 0 }"
+          class="pov__table"
+          :class="{ 'pov__table--bad': tb.rows < 0, 'pov__table--zero': tb.rows === 0 }"
         >
-          <b>{{ tb.rows < 0 ? t('pov.tableMissing') : tb.rows.toLocaleString() }}</b>
           <span class="mono">{{ tb.table }}</span>
-        </div>
-      </div>
+          <b>{{
+            tb.rows < 0 ? t('pov.tableMissing') : tb.rows.toLocaleString()
+          }}</b>
+        </span>
+      </p>
 
       <!--
         第二排：按用户（只有 outputScope === 'target' 的插件才出现）。
@@ -303,6 +315,41 @@ defineExpose({ reload: load, overview });
 }
 
 .povkpi--bad b {
+  color: #c0392b;
+}
+
+.pov__tables {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--ink-3, #888);
+}
+
+.pov__tables-label {
+  color: var(--ink-3, #999);
+}
+
+.pov__table {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.pov__table b {
+  font-weight: 500;
+  color: var(--ink-2, #555);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表不存在 > 0 行：前者是「代码与库不一致」，后者只是「还没跑」 */
+.pov__table--zero b {
+  color: var(--ink-3, #aaa);
+}
+
+.pov__table--bad b {
   color: #c0392b;
 }
 
