@@ -1623,3 +1623,33 @@ DELETE /pubg/cache/client
 
 配合：`GET /pubg/tasks/suspects` 新增 `target=<昵称>` 参数，只返回那个用户的名单
 （解析不到昵称时返回空列表 + `target: null`）。
+
+#### E2. 重新解析单个插件：`POST /pubg/plugins/:name/reanalyze`
+
+数据页上那颗「重新解析」按钮就是它。页面只传**插件名 + 可选用户**，
+`stages` / `rebuild` 由后端按插件性质补默认值（页面拼必错，见 `plugin-contract.md §3.5.1`）。
+
+```json
+POST /api/v1/pubg/plugins/sniping/reanalyze
+{ "user": "andySOSOS" }
+
+→ { "success": true,
+    "data": { "taskId": "cmx…", "plugin": "sniping", "label": "狙击分析",
+              "user": "andySOSOS", "rebuild": "analysis" },
+    "message": "已提交：重新解析 andySOSOS 的「狙击分析」" }
+```
+
+实际落库的任务参数：
+
+| 选择 | `params` |
+|---|---|
+| 汇总 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
+| 某用户 | `{ "scope": "user", "nickname": "andySOSOS", "stages": ["sniping"], "rebuild": "analysis" }` |
+
+`rebuild` 默认：`sniping` → `analysis`（累积算法，不清空不生效）；`kills` / `roster` → `none`
+（自己按场覆盖写）。**要完全从零重建**才显式传 `{ "rebuild": "all" }`。
+
+| 错误 | HTTP | 说明 |
+|---|---|---|
+| 插件不存在 | 404 | `PLUGIN_NOT_FOUND` |
+| 用户没有对局/不是分析目标 | 404 | `找不到昵称为「x」的分析目标`（`pipeline.validate` 抛） |

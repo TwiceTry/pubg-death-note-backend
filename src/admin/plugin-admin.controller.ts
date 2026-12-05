@@ -1,14 +1,19 @@
 import {
+  Body,
   Controller,
   Get,
+  HttpCode,
   HttpException,
   HttpStatus,
   NotFoundException,
   Param,
+  Post,
   UseGuards,
 } from '@nestjs/common';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { PluginOverviewService } from '../analysis/plugin-overview.service';
+import { PipelineService } from '../match/pipeline.service';
+import { StagePrefService } from '../analysis/stage-pref.service';
 
 /**
  * 插件数据页的**总览**（管理端，需 token）。
@@ -21,7 +26,11 @@ import { PluginOverviewService } from '../analysis/plugin-overview.service';
 @UseGuards(AdminAuthGuard)
 @Controller('pubg/plugins')
 export class PluginAdminController {
-  constructor(private readonly overview: PluginOverviewService) {}
+  constructor(
+    private readonly overview: PluginOverviewService,
+    private readonly pipeline: PipelineService,
+    private readonly stagePref: StagePrefService,
+  ) {}
 
   @Get(':name/overview')
   async getOverview(@Param('name') name: string): Promise<Record<string, any>> {
@@ -54,5 +63,77 @@ export class PluginAdminController {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  /**
+   * 重新解析**这一个插件**。
+   *
+   * `POST /api/v1/pubg/plugins/:name/reanalyze`
+   * `{ user?: '昵称', rebuild?: 'none' | 'analysis' | 'all' }`
+   *
+   * ## 为什么不是复用 `POST /pubg/tasks/pipeline`
+   *
+   * 数据页上的按钮语义很窄：「重跑这个插件」。让页面自己拼
+   * `{scope, stages, rebuild}` 有三个坑：
+   *
+   * 1. `stages` 要跟插件名对上（拼错就静默跑 0 场）
+   * 2. `rebuild` 的默认值取决于插件：狙击是累积算法，不清空就什么都不会变
+   *    （`rebuild: 'none'` 会命中快筛直接跳过）；击杀是「按场先清后写」，
+   *    清全库反而没必要
+   * 3. `scope: 'user'` 要带 `nickname`，而页面上只有昵称
+   *
+   * 所以这里把三个默认值收在一处：**页面只说「哪个插件」「哪个用户」**。
+   */
+  @Post(':name/reanalyze')
+  @HttpCode(HttpStatus.CREATED)
+  async reanalyze(
+    @Param('name') name: string,
+    @Body() body: { user?: string; rebuild?: 'none' | 'analysis' | 'all' } = {},
+  ): Promise<Record<string, any>> {
+    const stage = this.stagePref.all().find((x) => x.name === name);
+    if (!stage) {
+      throw new NotFoundException({
+        success: false,
+        error: 'PLUGIN_NOT_FOUND',
+        code: 'PLUGIN_NOT_FOUND',
+        message: `没有名为 ${name} 的插件`,
+      });
+    }
+
+    /**
+     * 默认重跑方式按插件性质定：
+     * - 累积型（sniping）必须 `'analysis'`：不清空就等于什么都不做，
+     *   而且只清分析结果、保留档位变更历史（时间线是给人看的）
+     * - 其它（kills / roster）用 `'none'`：它们自己就是「按场覆盖写」，
+     *   清全库既慢又没意义
+     */
+    const rebuild = body?.rebuild ?? (name === 'sniping' ? 'analysis' : 'none');
+    const user = body?.user?.trim() || undefined;
+
+    const params = {
+      scope: user ? ('user' as const) : ('all' as const),
+      ...(user ? { nickname: user } : {}),
+      stages: [name],
+      rebuild,
+    };
+
+    await this.pipeline.validate(params as any);
+    const result = (await this.pipeline.run(params as any)) as unknown as {
+      taskId?: string;
+    };
+
+    return {
+      success: true,
+      data: {
+        taskId: result.taskId,
+        plugin: name,
+        label: stage.label,
+        user: user ?? null,
+        rebuild,
+      },
+      message: user
+        ? `已提交：重新解析 ${user} 的「${stage.label}」`
+        : `已提交：重新解析全部「${stage.label}」`,
+    };
   }
 }

@@ -28,10 +28,15 @@
         <div class="ad-toolbar">
           <AdFilterTabs v-model="level" :items="levelTabs" />
           <span class="ad-toolbar__spacer" />
+          <span v-if="targetKey" class="ad-hint">{{ t('sdata.user.filtered', { name: targetKey }) }}</span>
           <span v-if="loading" class="ad-hint">{{ t('sdata.querying') }}</span>
+          <!--
+            选中某个用户时不再显示「N 个账号」—— 总览里已经给了他的判定数，
+            这里只留分页信息（同一个数在两种口径下重复，读起来会以为是两个指标）。
+          -->
           <span v-else class="ad-hint">
             {{ t('sdata.pageOf', { page, pages: totalPages }) }}
-            · {{ t('sdata.accounts', { n: accounts.toLocaleString() }) }}
+            <template v-if="!targetKey">· {{ t('sdata.accounts', { n: accounts.toLocaleString() }) }}</template>
           </span>
         </div>
       </template>

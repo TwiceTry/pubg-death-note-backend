@@ -239,6 +239,24 @@ export interface PluginOverview {
   targets?: PluginTargetStat[]
 }
 
+/**
+ * 重新解析**某一个插件**（数据页上的按钮）。
+ *
+ * 页面只说「哪个插件」「哪个用户」，`stages` / `rebuild` 的默认值由后端按插件性质定
+ * （见 `POST /pubg/plugins/:name/reanalyze` 的注释）——狙击是累积算法，
+ * 不清空就什么都不做；击杀本身按场覆盖写，不需要清全库。
+ */
+export async function reanalyzePlugin(
+  name: string,
+  params: { user?: string } = {},
+): Promise<{ taskId?: string; plugin: string; label: string; user: string | null; rebuild: string }> {
+  const res = await apiFetch(`/plugins/${encodeURIComponent(name)}/reanalyze`, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  })
+  return pick(await res.json())
+}
+
 /** 插件数据页首屏的总览（表行数 / 覆盖 / 最近任务 / 按用户明细） */
 export async function fetchPluginOverview(name: string): Promise<PluginOverview> {
   const res = await apiFetch(`/plugins/${encodeURIComponent(name)}/overview`)

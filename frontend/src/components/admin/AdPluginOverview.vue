@@ -1,5 +1,18 @@
 <template>
   <AdCard :title="title" class="pov">
+    <!-- 右上角：重跑这个插件（作用域跟着当前选择走） -->
+    <template #actions>
+      <span v-if="scopeLabel" class="ad-hint pov__scope">{{ scopeLabel }}</span>
+      <AdButton
+        size="sm"
+        :loading="submitting"
+        :disabled="!overview"
+        @click="reanalyze"
+      >
+        {{ t('pov.reanalyze') }}
+      </AdButton>
+    </template>
+
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
     <div v-if="!overview && loading" class="pov__kpis">
@@ -9,8 +22,12 @@
     </div>
 
     <template v-else-if="overview">
-      <!-- 第一排：通用口径（任何插件都有） -->
-      <div class="pov__kpis">
+      <!--
+        汇总口径：全场次的产出总量与覆盖。
+        选中某个用户时**整排换成他的数**（见下面），不再同时显示两排 ——
+        「上面全库、下面某人」正是上一版被说重复的地方。
+      -->
+      <div v-if="!picked" class="pov__kpis">
         <div class="povkpi">
           <b>{{ overview.coverage.analyzedMatches.toLocaleString() }}</b>
           <span>{{ t('pov.analyzedMatches') }}</span>
@@ -54,11 +71,11 @@
           />
         </div>
 
-        <div v-if="picked" class="pov__kpis pov__kpis--user">
+        <div v-if="picked" class="pov__kpis">
           <div
             v-for="m in picked.metrics"
             :key="m.key"
-            class="povkpi povkpi--user"
+            class="povkpi"
             :title="m.hint"
           >
             <b>{{ m.value }}</b>
@@ -97,10 +114,14 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
 import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
+import { confirmDialog } from '@/composables/useConfirm';
+import { toast } from '@/composables/useAdminToast';
 import {
   fetchPluginOverview,
+  reanalyzePlugin,
   type PluginOverview,
   type PluginTargetStat,
 } from '@/api/admin';
@@ -158,6 +179,60 @@ function fmt(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
+}
+
+const submitting = ref(false);
+
+/**
+ * 重跑的作用域提示 —— 让「这一下会跑多少」在按按钮之前就看得见。
+ *
+ * 汇总 → 全部场次；选中某人 → 只跑他的。
+ */
+const scopeLabel = computed(() => {
+  if (!overview.value) return '';
+  return picked.value
+    ? t('pov.scopeUser', { name: picked.value.nickname })
+    : t('pov.scopeAll');
+});
+
+/**
+ * 重新解析这一个插件。
+ *
+ * 只传「插件 + 可选用户」，`stages` / `rebuild` 由后端按插件性质补默认值 ——
+ * 页面拼这些参数必错（狙击不清空等于什么都不做、击杀清全库纯浪费）。
+ */
+async function reanalyze(): Promise<void> {
+  const o = overview.value;
+  if (!o) return;
+  const who = picked.value;
+
+  const ok = await confirmDialog({
+    title: who
+      ? t('pov.reanalyze.userTitle', { name: who.nickname })
+      : t('pov.reanalyze.allTitle'),
+    message: [
+      who
+        ? t('pov.reanalyze.msgUser', { stage: o.label, name: who.nickname })
+        : t('pov.reanalyze.msgAll', { stage: o.label }),
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    confirmText: t('pov.reanalyze'),
+    danger: o.name === 'sniping',
+  });
+  if (!ok) return;
+
+  submitting.value = true;
+  try {
+    const d = await reanalyzePlugin(props.name, { user: who?.nickname });
+    toast.ok(t('pov.reanalyze.ok', { label: d.label }));
+    // 任务在后台跑，先刷新总览（行数/最近任务会变）；活动条会显示进度
+    await load();
+  } catch (e) {
+    toast.bad(errorText(e));
+  } finally {
+    submitting.value = false;
+  }
 }
 
 async function load(): Promise<void> {
