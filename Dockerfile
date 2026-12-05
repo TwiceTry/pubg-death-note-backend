@@ -154,6 +154,10 @@ COPY --from=builder   /app/node_modules/@prisma/engines/schema-engine-* ./engine
 COPY --from=builder   /app/tools/migrate-deploy.mjs   ./tools/
 COPY --from=builder   /app/tools/baseline-migrations.mjs ./tools/
 COPY --from=builder   /app/tools/lib       ./tools/lib
+
+# 启动脚本：把 node 参数收进环境变量（NODE_HEAP_MB / NODE_EXPOSE_GC），改配置不用重建镜像
+COPY docker/entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x ./docker-entrypoint.sh
 COPY --from=frontend  /app/public      ./public
 # 客户端 H5 挂在 /n/（管理端是 / 的那份 index.html）
 COPY --from=client    /app/public/n    ./public/n
@@ -188,19 +192,21 @@ EXPOSE 3000
 RUN du -sh node_modules dist prisma public engines
 
 # 启动 = 先迁移、再起服务，和以前一模一样（单镜像、单容器、零额外步骤）。
-# 迁移走 tools/migrate-deploy.mjs（驱动 schema-engine），失败就 `&&` 短路、
-# 容器起不来 —— 不会带着半旧表结构跑。
-# `exec` 让 node 接管 sh 的进程号，compose 里的 `init: true` 再让 tini 做 PID 1
-# 把 SIGTERM 转给它（node 直接当 PID 1 会收不到默认动作的信号，干等 10 秒）。
-# ⚠️ 两个 node 参数不是可有可无的：
+# 迁移走 tools/migrate-deploy.mjs（驱动 schema-engine），失败就短路、容器起不来 ——
+# 不会带着半旧表结构跑。细节见 ./docker-entrypoint.sh。
 #
-#   --expose-gc        代码里每 20 场会调 global.gc()（见 pipeline.service.ts，
-#                      释放 detector 后强制回收）。**不带这个参数时 `global.gc` 不存在，
-#                      那次调用会静默跳过** —— 日志照样打印「GC 后」，但从来没真 GC 过。
-#   --max-old-space-size=1536
-#                      不给上限时 V8 按「机器内存」推断老生代上限 —— 容器里看到的往往是
-#                      宿主机总量（32G/64G），于是垃圾攒到 GB 级才回收，`docker stats`
-#                      就显示 2GB+。实测：120 场管线 heapUsed 峰值 133MB、RSS 峰值 560MB；
-#                      留 1536 是给「单场 30MB 遥测解析」的瞬时高峰（可达数百 MB）+ 全量
-#                      重建时的余量，同时把「无限增长」这条路封死。
-CMD ["sh", "-c", "node tools/migrate-deploy.mjs && exec node --expose-gc --max-old-space-size=1536 dist/main"]
+# ⚠️ 两个 node 参数不是可有可无的，但**值要按机器调**，所以做成环境变量：
+#
+#   --expose-gc          代码里每 20 场会调 global.gc()（见 pipeline.service.ts，
+#                        释放 detector 后强制回收）。**不带这个参数时 `global.gc`
+#                        不存在，那次调用会静默跳过** —— 日志照样打印「GC 后」，
+#                        但其实从来没 GC 过。开关：NODE_EXPOSE_GC（默认 1）
+#   --max-old-space-size 不给上限时 V8 按「机器内存」推断老生代上限 —— 容器里读到的
+#                        往往是宿主机总量（32G/64G），于是垃圾攒到 GB 级才回收，
+#                        `docker stats` 就显示 2GB+。实测 120 场 heapUsed 峰值 133MB、
+#                        RSS 峰值 560MB，1536 足够且封死无限增长。
+#                        大小：NODE_HEAP_MB（默认 1536）
+ENV NODE_HEAP_MB=1536 \
+    NODE_EXPOSE_GC=1
+
+CMD ["./docker-entrypoint.sh"]

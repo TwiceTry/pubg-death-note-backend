@@ -1574,11 +1574,33 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 | **V8 堆** | 垃圾没被回收，一路涨 | 同接口的 `process.heapUsed` 与 `node.heapSizeLimitMB` | 见下面两个 node 参数 |
 | **worker 线程** | 遥测解析池，每个 worker 一套独立堆（默认 256MB 上限） | 同接口 `plugins` 之外的池状态；或概览页「运行时设置」 | 不需要就关掉（默认关） |
 
-**两个必须带上的 node 参数**（已写进 `Dockerfile` 的 CMD）：
+**两个 node 参数**（不进 CMD 写死，走环境变量 —— 值本来就要按机器调）：
+
+| 环境变量 | 默认 | 作用 |
+|---|---|---|
+| `NODE_HEAP_MB` | `1536` | `--max-old-space-size`；小机器可压到 768~1024，全量重建别低于 1024 |
+| `NODE_EXPOSE_GC` | `1` | `--expose-gc`；设 0 会让那次强制回收变成空操作（除非排障，否则别关） |
+
+`docker/entrypoint.sh` 读这两个变量拼成 `NODE_OPTIONS` 再起 node：
+
+```bash
+# 改配置不用重建镜像，重启容器即可
+NODE_HEAP_MB=1024 docker compose up -d
+# 或写进 .env（compose 会透传）
+echo 'NODE_HEAP_MB=1024' >> .env && docker compose up -d
+```
+
+脚本会先删掉你 `NODE_OPTIONS` 里已有的 `--max-old-space-size`（避免「设了不生效」），
+保留其它参数，末尾补权威值；启动日志第一行会把最终生效值打出来：
 
 ```
-node --expose-gc --max-old-space-size=1536 dist/main
+[entrypoint] NODE_OPTIONS=--enable-source-maps --expose-gc --max-old-space-size=1024
+内存基线：堆上限 1216MB · GC 可用 · MALLOC_ARENA_MAX=2 · RSS 173MB
 ```
+
+> 也验证过：Node 24 允许把 `--expose-gc` 直接放进 `NODE_OPTIONS`（`gc` 是 function），
+> 所以真想全塞进一个变量也可以 —— 但拆成两个语义化名字更好读，也不容易被别的
+> `NODE_OPTIONS` 覆盖掉。
 
 - **`--expose-gc`**：`pipeline.service` 每 20 场会 `global.gc()` 释放 detector。
   **不带这个参数时 `global.gc` 根本不存在，那次调用静默跳过** —— 日志还照样打印

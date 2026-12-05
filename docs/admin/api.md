@@ -1532,6 +1532,9 @@ PUT /pubg/settings/telemetry   { "workerEnabled": true, "by": "admin-ui" }
 
 `cgroup` 在非容器环境为 `null`（读不到 `/sys/fs/cgroup`）。
 
+堆上限与 GC 开关由容器环境变量控制（`NODE_HEAP_MB` / `NODE_EXPOSE_GC`，
+见 `docker/entrypoint.sh`），改完重启容器即可，不用重建镜像。
+
 ### C. 客户端接口缓存：`GET/DELETE /pubg/cache/client`
 
 缓存的是死亡笔记的**按天 / 按区间查询结果**（单条 1~4MB，上限 16 条 / 32MB），

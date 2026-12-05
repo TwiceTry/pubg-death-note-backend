@@ -39,6 +39,13 @@ services:
       - GAME_DATA_DIR=${GAME_DATA_DIR:-/app/game-data}
       # MALLOC_ARENA_MAX / MMAP_THRESHOLD / TRIM_THRESHOLD 在镜像 ENV 里
       # （见 Dockerfile §4.5 的实测），这里不重复
+      #
+      # V8 的两个参数走环境变量（改完 `docker compose up -d` 即可，不用重建镜像）：
+      #   NODE_HEAP_MB    老生代上限，默认 1536。小机器可压到 768~1024；
+      #                   全量重建（rebuild: all）建议不低于 1024
+      #   NODE_EXPOSE_GC  1 = 暴露 global.gc（代码每 20 场强制回收一次）。别关
+      - NODE_HEAP_MB=${NODE_HEAP_MB:-1536}
+      - NODE_EXPOSE_GC=${NODE_EXPOSE_GC:-1}
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
