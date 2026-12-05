@@ -339,10 +339,17 @@ model NicknameHistory {
 2. 加到 `src/config/env.validation.ts` 的 `envSchema`（有默认值就给默认值）
 3. **不要**动 `docker-compose.yml`
 
-### 9.3 删掉过 6 个「假变量」
+### 9.3 删掉过 7 个「假变量」
 
 `DATABASE_MAX_CONNECTIONS`、`QUEUE_CONCURRENCY`、`RATE_LIMIT_TTL`、
-`RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL` —— 只在 Joi schema 里声明，
-**代码一次都没读过**（`grep` 全仓 0 命中）。改了没反应、还以为生效了，比不写更糟。
+`RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL`、`CACHE_TTL` —— 只在 Joi schema
+里声明，**代码一次都没读过**（`grep` 全仓 0 命中）。改了没反应、还以为生效了，
+比不写更糟。注意 `CACHE_TTL` 特别有欺骗性：缓存 TTL 是 `constants.ts` 里的
+`CACHE_TTL_SECONDS: 120` 常量，跟环境变量无关。
+
+反向也补了一批「代码在读、但 `.env.example` 里根本没有」的：遥测 worker 四个
+（`TELEMETRY_WORKER*`）、诊断开关两个（`READ_PROFILE` / `INGEST_PROFILE`）、
+keyPool 的 `PUBG_API_QUOTA_PER_MINUTE` / `PUBG_API_MIN_INTERVAL_MS`。
+没人写进模板 = 没人知道能调。
 
 判断方法：`grep -rn "<VAR>" src --include=*.ts | grep -v env.validation` 为空 ⇒ 它没接线。

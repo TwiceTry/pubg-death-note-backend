@@ -161,17 +161,21 @@ docker compose logs -f
 | `PUBG_API_REGION` | ❌ | API 区域，默认 `steam` |
 | `PUBG_API_TIMEOUT` / `PUBG_API_RETRY_COUNT` | ❌ | 默认 `30000` ms / `3` 次 |
 | `PUBG_TELEMETRY_TIMEOUT` | ❌ | 遥测下载超时（走 CDN），默认 `120000` ms |
+| `PUBG_API_QUOTA_PER_MINUTE` / `PUBG_API_MIN_INTERVAL_MS` | ❌ | keyPool 的两道闸，默认 `10` 次/分钟 / `1000` ms |
+| `TELEMETRY_WORKERS` | ❌ | 遥测解析 worker 并发度，`0` = 关闭（默认，走主线程直读） |
+| `TELEMETRY_WORKER_TIMEOUT_MS` / `_MAX_OLD_MB` / `_MAX_YOUNG_MB` | ❌ | 默认 `120000` / `256` / `32`，只在开了 worker 时有意义 |
+| `READ_PROFILE` / `INGEST_PROFILE` | ❌ | 排障用的分段耗时开关（`=1` 打开），平时别开 |
 | `DATABASE_URL` | ✅ | SQLite 路径（容器里默认 `file:/app/data/dev.db`） |
 | `PORT` | ❌ | 服务端口，默认 `3000` |
 | `LOG_DIR` | ❌ | 日志目录（容器里默认 `/app/logs`） |
 | `GAME_DATA_DIR` | ❌ | 对局/遥测数据目录（容器里默认 `/app/game-data`） |
-| `CACHE_TTL` | ❌ | 缓存过期时间（秒），默认 `3600` |
 | `ENABLE_COMPRESSION` / `COMPRESSION_LEVEL` | ❌ | gzip 开关 / 级别（1-9），默认 `true` / `6` |
 | `ADMIN_API_TOKEN` | ❌ | 管理端 Token，不填则启动时随机生成并写 `.admin-token` |
 
-> 2026-12-05 删掉了 6 个「声明了但代码从没读过」的变量：
+> 2026-12-05 删掉了 7 个「声明了但代码从没读过」的变量：
 > `DATABASE_MAX_CONNECTIONS`、`QUEUE_CONCURRENCY`、`RATE_LIMIT_TTL`、
-> `RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL`。别再加回来。
+> `RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL`、`CACHE_TTL`
+> （缓存 TTL 实际是 `constants.ts` 里的 120 秒常量）。别再加回来。
 
 ## URL 参数说明
 
