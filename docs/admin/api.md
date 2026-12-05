@@ -1596,17 +1596,19 @@ DELETE /pubg/cache/client
   "lastTask": { "id": "cmx…", "status": "completed", "progress": 100,
                 "completedAt": "2026-12-04T11:35:00.000Z",
                 "message": "续跑完成：本次处理 49 场（跳过 0、失败 0）" },
+  "stats": [
+    { "key": "analyzed",   "value": 3925 },
+    { "key": "coverage",   "value": "100%" },
+    { "key": "suspects",   "value": 2486 },
+    { "key": "alarm",      "value": 38 },
+    { "key": "watch",      "value": 87 },
+    { "key": "prelim",     "value": 2361 },
+    { "key": "evidence",   "value": 179162 },
+    { "key": "lastIngest", "value": "12-05 16:00" }
+  ],
   "targets": [
     { "userId": "account.0593…", "nickname": "andySOSOS", "hasNote": true,
-      "metrics": [
-        { "key": "matches",   "label": "对局",     "value": 3925 },
-        { "key": "ingested",  "label": "跑过狙击", "value": 3802,
-          "hint": "对局里实际跑过狙击分析的场次（遥测缺失/模式跳过的不算）" },
-        { "key": "alarm",     "label": "高度可疑", "value": 38 },
-        { "key": "watch",     "label": "中度可疑", "value": 87 },
-        { "key": "prelim",    "label": "轻度可疑", "value": 2361 },
-        { "key": "evidence",  "label": "证据",     "value": 179162 },
-        { "key": "lastIngestAt", "label": "最近入库", "value": "12-05 16:00" } ] }
+      "stats": [ /* 与上面同 key、同顺序，只是口径是这个人的 */ ] }
   ]
 }
 ```
@@ -1616,7 +1618,7 @@ DELETE /pubg/cache/client
 | `tables[].rows` | 插件自己声明的 `tables` 各有多少行；**`-1` = 表不存在**（0 行和「表没了」是两件事） |
 | `coverage` | `user_matches.analyzed_at`（全场次口径，与插件无关） |
 | `lastTask` | 最近一条「跑过这个 stage」的 `pipeline_analyze`（参数缺省 stages = 全跑，也算命中） |
-| `targets[]` | 仅 `outputScope === 'target'`；**`metrics` 由插件自己给** —— 狙击说判定/档位/证据，击杀说他击杀/他被杀/涉及场次。前端只按 `key` 取数、按 `label` 摆卡片，不硬编码任何插件的指标名 |
+| `stats[]` / `targets[].stats[]` | 插件自己算，**两者 key 与顺序必须一致**（切用户时卡片不增不减）；`key` 决定文案：通用 key 查前端词表、档位 key 查术语表、插件专属自带 `label` |
 
 插件不存在时返回 **404** `PLUGIN_NOT_FOUND`（不是 200 + `success:false` ——
 那样前端 `pick()` 会拿到空对象，错误信息全丢）。

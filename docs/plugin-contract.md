@@ -333,11 +333,31 @@ rebuild 前后对比           evidence 计数
 ```ts
 GET /pubg/plugins/:name/overview
 
-analyzedMatches   已分析场次（user_matches.analyzed_at 非空）
-coverage          分析覆盖（analyzed / total / ratio）
-lastTask          最近一条「跑过这个 stage」的 pipeline 任务（status + completedAt）
+stats[]           汇总口径的指标（管理端视角，见下）
+targets[].stats   每人一份，**key / 顺序 / 含义与 stats[] 完全一致**
 tables[]          `tables` 声明里每张表的行数；**-1 = 表不存在**
+coverage          分析覆盖（analyzed / total / ratio）
+lastTask          最近一条「跑过这个 stage」的 pipeline 任务
 ```
+
+**两条硬约束**：
+
+1. **`stats` 是管理端视角**，不要照抄客户端的指标。客户端回答「谁在盯我」；
+   这里回答「产出了多少 / 覆盖多少 / 最近跑过没 / 哪张表是空的」。
+2. **汇总与按用户必须同一组指标**（同 key、同顺序、同含义），只有口径不同。
+   否则切用户时卡片增删、整块跳动，读的人会以为换了张表。
+
+指标形状（`key` 决定文案，`label` 只给插件专属指标）：
+
+```ts
+{ key: 'suspects', value: 2486 }                     // 通用 key → 前端词表 / 术语表
+{ key: 'alarm',    value: 38 }                       // 档位 key → 术语表
+{ key: 'events',   value: 6735, label: '击杀事件' }   // 插件专属 → 自带 label
+```
+
+通用 key（前端 `pov.metric.*` 有文案）：`analyzed` / `coverage` / `suspects` /
+`evidence` / `lastIngest` / `events` / `matches` / `accounts` / `nicknames` / `lastSeen`；
+档位 key（走术语表）：`alarm` / `watch` / `prelim` / `normal`。
 
 | 规则 | 说明 |
 |---|---|
@@ -442,6 +462,9 @@ readonly outputScope = 'target' as const;
 ```
 
 不写前端也能有总览和按用户切换 —— 这是这条规范存在的意义。
+
+插件侧只需要提供一个方法：给定「全体 / 某个人」，各返回一组**同 key** 的 `stats`
+（现有实现在 `PluginOverviewService.targetStats()`，`sniping` 与 `kills` 各一份）。
 ### 3.5.1.1 `outputScope`：产出是「全场一份」还是「按用户分片」
 
 管理端每个插件数据页的首屏都是**总览**（表行数 / 覆盖场次 / 最近一次跑），
