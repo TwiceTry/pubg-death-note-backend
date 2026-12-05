@@ -54,24 +54,6 @@
         </div>
       </div>
 
-      <!--
-        产出表行数：汇总态才显示（它是插件级口径，不属于某个人），
-        而且压成**一行 chips** —— 8 张表做成 8 张卡片会把上面三个真指标淹掉。
-      -->
-      <p v-if="!picked && overview.tables.length" class="pov__tables">
-        <span class="pov__tables-label">{{ t('pov.tables') }}</span>
-        <span
-          v-for="tb in overview.tables"
-          :key="tb.table"
-          class="pov__table"
-          :class="{ 'pov__table--bad': tb.rows < 0, 'pov__table--zero': tb.rows === 0 }"
-        >
-          <span class="mono">{{ tb.table }}</span>
-          <b>{{
-            tb.rows < 0 ? t('pov.tableMissing') : tb.rows.toLocaleString()
-          }}</b>
-        </span>
-      </p>
     </template>
   </AdCard>
 </template>
@@ -281,54 +263,6 @@ defineExpose({ reload: load, overview });
 .povkpi--skeleton {
   height: 46px;
   background: var(--surface-3, #f2f2f2);
-}
-
-/* 表不存在 > 0 行：前者是「代码与库不一致」，后者只是「还没跑」 */
-.povkpi--zero b {
-  color: var(--ink-3, #999);
-}
-
-.povkpi--bad {
-  border-color: #e0b4ae;
-}
-
-.povkpi--bad b {
-  color: #c0392b;
-}
-
-.pov__tables {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin: 10px 0 0;
-  font-size: 11px;
-  color: var(--ink-3, #888);
-}
-
-.pov__tables-label {
-  color: var(--ink-3, #999);
-}
-
-.pov__table {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.pov__table b {
-  font-weight: 500;
-  color: var(--ink-2, #555);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 表不存在 > 0 行：前者是「代码与库不一致」，后者只是「还没跑」 */
-.pov__table--zero b {
-  color: var(--ink-3, #aaa);
-}
-
-.pov__table--bad b {
-  color: #c0392b;
 }
 
 .pov__no-users {

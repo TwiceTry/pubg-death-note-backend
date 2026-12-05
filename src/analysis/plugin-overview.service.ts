@@ -21,9 +21,11 @@ import { StagePrefService } from './stage-pref.service';
  *
  * | 字段 | 来源 |
  * |---|---|
- * | `stats` / `targets[].stats` | 插件自己算（见 `pluginMetrics()`） |
- * | `tables[].rows` | 插件声明的 `tables`（它写哪些表，它清楚） |
+ * | `stats` / `targets[].stats` | 插件自己算（`globalStats` / `targetStats`） |
  * | `coverage` / `lastTask` | 框架口径，与插件无关 |
+ *
+ * 产出表的行数**不在这个接口里**：它是排查用的一次性信息，做成总览的一部分只会
+ * 占满一屏（`sniper_*` 有 8 张表）。表名去插件页看，行数直接查库。
  */
 export interface PluginMetric {
   /**
@@ -35,12 +37,6 @@ export interface PluginMetric {
   label?: string;
   value: string | number;
   hint?: string;
-}
-
-export interface PluginTableStat {
-  table: string;
-  /** -1 = 表不存在（0 行和「表没了」是两件事） */
-  rows: number;
 }
 
 export interface PluginTargetStat {
@@ -64,7 +60,6 @@ export interface PluginOverview {
   outputScope: 'global' | 'target';
   /** 汇总口径的指标（管理端视角） */
   stats: PluginMetric[];
-  tables: PluginTableStat[];
   coverage: { totalMatches: number; analyzedMatches: number; ratio: number };
   lastTask: {
     id: string;
@@ -96,8 +91,7 @@ export class PluginOverviewService {
     const enabledSet = new Set(await this.stagePref.globalEnabled());
     const outputScope = stage.outputScope ?? 'global';
 
-    const [tables, coverage, lastTask] = await Promise.all([
-      this.tableStats(stage.tables ?? []),
+    const [coverage, lastTask] = await Promise.all([
       this.coverage(),
       this.lastTaskOfStage(name),
     ]);
@@ -111,7 +105,6 @@ export class PluginOverviewService {
       schedulable: stage.schedulable,
       costPerMatch: stage.costPerMatch,
       outputScope,
-      tables,
       coverage,
       lastTask,
     };
@@ -375,33 +368,6 @@ export class PluginOverviewService {
   // 框架口径（与插件无关）
   // ─────────────────────────────────────────────
 
-  /**
-   * 插件声明的表各有多少行。
-   *
-   * 声明里混着两种写法：Prisma model 名（`KillEvent`）和 SQL 表名（`sniper_suspects`），
-   * 所以要归一化（PascalCase → snake_case）。表不存在时给 `rows: -1` 而不是 0 ——
-   * 0 行和「表没了」在排查时是完全不同的两件事。
-   */
-  private async tableStats(names: string[]): Promise<PluginTableStat[]> {
-    const out: PluginTableStat[] = [];
-    for (const raw of names) {
-      const table = toSqlTableName(raw);
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
-        out.push({ table: raw, rows: -1 });
-        continue;
-      }
-      try {
-        const rows = await this.prisma.rawQuery<Array<{ c: number }>>(
-          `SELECT COUNT(*) AS c FROM "${table}"`,
-        );
-        out.push({ table, rows: Number(rows?.[0]?.c ?? 0) });
-      } catch {
-        out.push({ table, rows: -1 });
-      }
-    }
-    return out;
-  }
-
   /** 覆盖：库里一共多少场、其中多少场跑过分析 */
   private async coverage(): Promise<PluginOverview['coverage']> {
     const [total, analyzed] = await Promise.all([
@@ -470,15 +436,6 @@ export class PluginOverviewService {
     });
     return new Set(rows.map((r) => r.userId));
   }
-}
-
-/** `KillEvent` → `kill_events`；已经是 snake_case 的原样返回 */
-function toSqlTableName(name: string): string {
-  if (!/^[A-Z]/.test(name)) return name;
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
-    .toLowerCase();
 }
 
 /** 0.9917 → `99%` */

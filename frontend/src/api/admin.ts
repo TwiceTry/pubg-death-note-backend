@@ -188,12 +188,6 @@ export async function fetchTerms(): Promise<TermsPayload> {
 
 // ==================== 插件总览 ====================
 
-export interface PluginTableStat {
-  table: string
-  /** -1 = 表不存在（0 行和「表没了」是两件事） */
-  rows: number
-}
-
 /** 一个指标（插件自己决定说哪些数，前端只负责摆成卡片） */
 export interface PluginMetric {
   key: string
@@ -232,7 +226,6 @@ export interface PluginOverview {
   outputScope: 'global' | 'target'
   /** 汇总口径的指标（管理端视角）；与 targets[].stats 同 key */
   stats: PluginMetric[]
-  tables: PluginTableStat[]
   coverage: { totalMatches: number; analyzedMatches: number; ratio: number }
   lastTask: {
     id: string

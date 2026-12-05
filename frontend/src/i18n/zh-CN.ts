@@ -554,7 +554,6 @@ export const zhCN = {
   'pov.coverage': '分析覆盖',
   'pov.never': '从未',
   'pov.neverHint': '还没跑过',
-  'pov.tableMissing': '表不存在',
   // 通用指标名（三个插件共用；插件专属指标由后端给 label）
   'pov.metric.analyzed': '已分析场次',
   'pov.metric.coverage': '分析覆盖',
@@ -566,7 +565,6 @@ export const zhCN = {
   'pov.metric.accounts': '账号数',
   'pov.metric.nicknames': '昵称记录',
   'pov.metric.lastSeen': '最近出现',
-  'pov.tables': '产出表',
   'pov.allScope': '总览（全部场次）',
   'pov.byUser': '按用户查看',
   'pov.allUsers': '汇总',

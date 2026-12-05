@@ -335,7 +335,6 @@ GET /pubg/plugins/:name/overview
 
 stats[]           汇总口径的指标（管理端视角，见下）
 targets[].stats   每人一份，**key / 顺序 / 含义与 stats[] 完全一致**
-tables[]          `tables` 声明里每张表的行数；**-1 = 表不存在**
 coverage          分析覆盖（analyzed / total / ratio）
 lastTask          最近一条「跑过这个 stage」的 pipeline 任务
 ```
@@ -362,9 +361,8 @@ lastTask          最近一条「跑过这个 stage」的 pipeline 任务
 | 规则 | 说明 |
 |---|---|
 | 前端只用 `<AdPluginOverview name="xxx" />` 一行 | 组件在 `components/admin/AdPluginOverview.vue`，页面不要自己拼 KPI |
-| `tables` 必须是 SQL 表名 | 写成 `KillEvent` 会显示「表不存在」——那是代码与库不一致的信号 |
-| 表不存在（`-1`）≠ 0 行 | 前者是要修的 bug，后者只是「还没跑」 |
-| 总览区**只放三个口径指标**（已分析场次 / 覆盖 / 最近一次） | 表行数做成 8 张卡片会把真指标淹掉；它们只是排查用，统一摆成一行 chips |
+| **产出表行数不进总览** | 它是排查用的一次性信息；`sniper_*` 有 8 张表，摆上来只会淹掉真指标。表名去插件页看，行数直接查库 |
+| 总览区只放**指标卡**，不掺排查信息 | 表行数、表清单都不放 |
 | 指标名不能和总览撞车 | 用户排的「跑过狙击」（`sniper_ingested`）≠ 总览的「已分析场次」（`user_matches.analyzed_at`），名字必须能区分 |
 
 #### ② 按用户（`outputScope === 'target'` 才有）

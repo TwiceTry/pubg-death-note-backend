@@ -1591,7 +1591,6 @@ DELETE /pubg/cache/client
   "name": "sniping", "label": "狙击分析",
   "enabled": true, "core": false, "schedulable": true, "costPerMatch": 0.45,
   "outputScope": "target",
-  "tables": [ { "table": "sniper_suspects", "rows": 152766 }, … ],
   "coverage": { "totalMatches": 3925, "analyzedMatches": 3925, "ratio": 1 },
   "lastTask": { "id": "cmx…", "status": "completed", "progress": 100,
                 "completedAt": "2026-12-04T11:35:00.000Z",
@@ -1615,7 +1614,6 @@ DELETE /pubg/cache/client
 
 | 字段 | 口径 |
 |---|---|
-| `tables[].rows` | 插件自己声明的 `tables` 各有多少行；**`-1` = 表不存在**（0 行和「表没了」是两件事） |
 | `coverage` | `user_matches.analyzed_at`（全场次口径，与插件无关） |
 | `lastTask` | 最近一条「跑过这个 stage」的 `pipeline_analyze`（参数缺省 stages = 全跑，也算命中） |
 | `stats[]` / `targets[].stats[]` | 插件自己算，**两者 key 与顺序必须一致**（切用户时卡片不增不减）；`key` 决定文案：通用 key 查前端词表、档位 key 查术语表、插件专属自带 `label` |
