@@ -186,6 +186,55 @@ export async function fetchTerms(): Promise<TermsPayload> {
   return pick(await res.json())
 }
 
+// ==================== 插件总览 ====================
+
+export interface PluginTableStat {
+  table: string
+  /** -1 = 表不存在（0 行和「表没了」是两件事） */
+  rows: number
+}
+
+export interface PluginTargetStat {
+  targetId: number
+  userId: string
+  nickname: string
+  hasNote: boolean
+  matches: number
+  processed: number
+  suspects: { alarm: number; watch: number; prelim: number; normal: number }
+  evidence: number
+  lastIngestAt: string | null
+}
+
+export interface PluginOverview {
+  name: string
+  label: string
+  description?: string
+  enabled: boolean
+  core: boolean
+  schedulable: boolean
+  costPerMatch?: number
+  /** global 全场一份 / target 按死亡笔记用户分片 */
+  outputScope: 'global' | 'target'
+  tables: PluginTableStat[]
+  coverage: { totalMatches: number; analyzedMatches: number; ratio: number }
+  lastTask: {
+    id: string
+    status: string
+    progress: number
+    completedAt: string | null
+    message: string
+  } | null
+  /** 仅 outputScope === 'target' */
+  targets?: PluginTargetStat[]
+}
+
+/** 插件数据页首屏的总览（表行数 / 覆盖 / 最近任务 / 按用户明细） */
+export async function fetchPluginOverview(name: string): Promise<PluginOverview> {
+  const res = await apiFetch(`/plugins/${encodeURIComponent(name)}/overview`)
+  return pick(await res.json())
+}
+
 // ==================== 运行期开关（解析性能） ====================
 
 export interface TelemetryPoolStats {
@@ -256,6 +305,8 @@ export interface SuspectRow {
 }
 
 export interface SuspectListResult {
+  /** 按用户过滤时回显该昵称；解析不到时为 null（前端要区分「他没数据」与「没这个人」） */
+  target?: string | null
   items: SuspectRow[]
   page: number
   pageSize: number
@@ -291,11 +342,14 @@ export async function fetchSuspects(params: {
   level?: string
   page?: number
   limit?: number
+  /** 只看向某个死亡笔记用户的名单（昵称）。不传 = 跨用户汇总 */
+  target?: string
 } = {}): Promise<{ success: boolean } & SuspectListResult> {
   const q = new URLSearchParams()
   if (params.level) q.set('level', params.level)
   if (params.page) q.set('page', String(params.page))
   if (params.limit) q.set('limit', String(params.limit))
+  if (params.target) q.set('target', params.target)
   const res = await apiFetch(`/tasks/suspects?${q.toString()}`)
   return pick(await res.json())
 }

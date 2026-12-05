@@ -399,15 +399,43 @@ export class TaskController {
     @Query('level') level?: string,
     @Query('page') page = '1',
     @Query('limit') limit = '50',
+    /** 按死亡笔记用户过滤（昵称）。不传 = 跨 target 汇总 */
+    @Query('target') target?: string,
   ): Promise<Record<string, any>> {
     const prisma = (this.pubgMatchService as any).prisma;
     const p = Math.max(1, Number(page) || 1);
     const l = Math.min(200, Math.max(1, Number(limit) || 50));
 
-    const where =
+    /**
+     * 数据本来就是按 target 隔离的（唯一键 `(targetId, suspectUserId)`），
+     * 所以「某个玩家的名单」只要再加一个 targetId 条件，不需要另写查询。
+     * 昵称解析不到时返回空列表 + `target: null`，让前端能显示「这个玩家还没分析过」，
+     * 而不是把全库名单当成他的。
+     */
+    let targetId: number | null = null;
+    if (target) {
+      const t = await prisma.sniperTarget.findFirst({
+        where: { nickname: target },
+        select: { id: true },
+      });
+      if (!t) {
+        return this.successResponse({
+          items: [],
+          page: p,
+          pageSize: l,
+          total: 0,
+          totalAccounts: 0,
+          target: null,
+        });
+      }
+      targetId = t.id;
+    }
+
+    const levelWhere =
       level && level !== 'all'
         ? { level }
         : { level: { in: ['alarm', 'watch', 'prelim'] } };
+    const where = targetId ? { ...levelWhere, targetId } : levelWhere;
 
     const [rows, total, accounts] = await Promise.all([
       prisma.sniperSuspect.findMany({
@@ -431,9 +459,12 @@ export class TaskController {
       }),
       prisma.sniperSuspect.count({ where }),
       // 同上：用 groupBy 代替 COUNT(DISTINCT)
+      // 覆盖账号数：同样要跟着 target 过滤走，否则「某个玩家」的页头会显示全库账号数
       prisma.sniperSuspect.groupBy({
         by: ['suspectUserId'],
-        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+        where: targetId
+          ? { level: { in: ['alarm', 'watch', 'prelim'] }, targetId }
+          : { level: { in: ['alarm', 'watch', 'prelim'] } },
       }),
     ]);
 
@@ -461,6 +492,7 @@ export class TaskController {
       pageSize: l,
       total,
       totalAccounts: (accounts as unknown[]).length,
+      target: target ?? null,
     });
   }
 

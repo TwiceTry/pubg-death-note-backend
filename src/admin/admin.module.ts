@@ -14,6 +14,7 @@ import { SettingsController } from './settings.controller';
 import { I18nTermsController } from '../i18n/i18n-terms.controller';
 import { I18nTermsService } from '../i18n/i18n-terms.service';
 import { CacheAdminController } from './cache.controller';
+import { PluginAdminController } from './plugin-admin.controller';
 import { TaskActionController } from './task-action.controller';
 import { TaskDataController } from './task-data.controller';
 
@@ -69,6 +70,7 @@ import { TaskDataController } from './task-data.controller';
     I18nTermsController,
     SettingsController,
     CacheAdminController,
+    PluginAdminController,
     TaskActionController,
     TaskDataController,
     TaskController,

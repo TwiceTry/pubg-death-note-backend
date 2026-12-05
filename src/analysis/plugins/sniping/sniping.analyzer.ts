@@ -49,6 +49,13 @@ export class SnipingAnalyzer implements MatchAnalyzer {
    *
    * 顺序按语义排：证据 → 嫌疑人 → 档位变更 → 进度 → 目标 → 其余状态。
    */
+  /**
+   * 产出是**按死亡笔记用户分片**的：`sniper_suspects` 的唯一键是
+   * `(targetId, suspectUserId)`，同一个账号在不同玩家的名单里是两条独立记录、
+   * 档位也可能不同。所以管理端那页要能「按用户看」。
+   */
+  readonly outputScope = 'target' as const;
+
   readonly tables = [
     'sniper_match_evidence',
     'sniper_suspects',

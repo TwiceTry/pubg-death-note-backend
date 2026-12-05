@@ -1,16 +1,42 @@
 <template>
   <AdPage>
-    <AdPageHead
-      eyebrow="Data"
-      title="昵称"
-      :sub="`共 ${total.toLocaleString()} 个账号 id · 改过名的保留全部历史昵称`"
-    >
+    <AdPageHead eyebrow="Data" :title="t('rdata.title')" :sub="subText">
       <template #actions>
-        <AdButton size="sm" :loading="loading" @click="reload">刷新</AdButton>
+        <AdButton size="sm" :loading="loading" @click="reloadAll">
+          {{ t('common.refresh') }}
+        </AdButton>
       </template>
     </AdPageHead>
 
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
+
+    <!--
+      首屏总览（与狙击那页同一个套路）：名册是 **global** 插件，
+      产出没有「谁的」之分，所以只给总量、覆盖与最近任务，没有按用户切换器。
+    -->
+    <div v-if="overview" class="ov">
+      <AdStat
+        :label="t('rdata.stat.accounts')"
+        :value="total.toLocaleString()"
+        :hint="t('rdata.stat.accountsHint')"
+      />
+      <AdStat
+        :label="t('rdata.stat.nicknames')"
+        :value="nicknameRows.toLocaleString()"
+        :hint="t('rdata.stat.nicknamesHint')"
+      />
+      <AdStat
+        :label="t('rdata.stat.coverage')"
+        :value="`${overview.coverage.analyzedMatches.toLocaleString()} / ${overview.coverage.totalMatches.toLocaleString()}`"
+        :hint="t('rdata.stat.coverageHint', { pct: Math.round(overview.coverage.ratio * 100) })"
+        :tone="overview.coverage.ratio >= 1 ? 'ok' : 'live'"
+      />
+      <AdStat
+        :label="t('rdata.stat.lastTask')"
+        :value="overview.lastTask ? statusLabelOf(overview.lastTask.status) : t('rdata.stat.never')"
+        :hint="overview.lastTask ? fmt(overview.lastTask.completedAt) : t('rdata.stat.neverHint')"
+      />
+    </div>
 
     <AdCard :body-padding="false">
       <template #head>
@@ -140,7 +166,16 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
-import { fetchNicknameHistory, fetchRoster, type RosterRow } from '@/api/admin';
+import AdStat from '@/components/admin/ui/AdStat.vue';
+import {
+  fetchNicknameHistory,
+  fetchPluginOverview,
+  fetchRoster,
+  type PluginOverview,
+  type RosterRow,
+} from '@/api/admin';
+import { t } from '@/i18n';
+import { useTermsStore } from '@/stores/terms';
 import { useQueryFilters } from '@/composables/useQueryFilters';
 import { errorText } from '@/api/errors';
 
@@ -254,7 +289,45 @@ async function toggleHistory(id: string) {
   }
 }
 
-onMounted(load);
+/** 插件总览（roster 是 global 插件：只有总量，没有按用户切换器） */
+const terms = useTermsStore();
+const overview = ref<PluginOverview | null>(null);
+
+const nicknameRows = computed(() => {
+  const tb = overview.value?.tables?.find((x) => x.table === 'nickname_history');
+  return tb && tb.rows > 0 ? tb.rows : 0;
+});
+
+const subText = computed(() => {
+  const o = overview.value;
+  const base = t('rdata.sub', { n: total.value.toLocaleString() });
+  if (!o) return base;
+  return `${base} · ${t('rdata.subCoverage', {
+    analyzed: o.coverage.analyzedMatches.toLocaleString(),
+    total: o.coverage.totalMatches.toLocaleString(),
+  })}`;
+});
+
+function statusLabelOf(status: string): string {
+  return terms.statusLabel(status);
+}
+
+async function loadOverview(): Promise<void> {
+  try {
+    overview.value = await fetchPluginOverview('roster');
+  } catch {
+    /* 总览拿不到不影响列表 */
+  }
+}
+
+async function reloadAll(): Promise<void> {
+  await Promise.all([loadOverview(), Promise.resolve(load())]);
+}
+
+onMounted(() => {
+  void loadOverview();
+  load();
+});
 
 // 后退/前进 或地址栏改了搜索词、页码 → 跟着重新查
 watch(

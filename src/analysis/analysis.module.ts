@@ -5,6 +5,7 @@ import { SnipingModule } from './plugins/sniping/sniping.module';
 import { KillEventModule } from './plugins/kills/kill-event.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
 import { StagePrefService } from './stage-pref.service';
+import { PluginOverviewService } from './plugin-overview.service';
 import { PluginsController } from './plugins.controller';
 import { KillEventAnalyzer } from './plugins/kills/kill-event.analyzer';
 import { RosterAnalyzer } from './plugins/roster/roster.analyzer';
@@ -37,7 +38,8 @@ import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
     RosterWriterService,
     AnalysisRunnerService,
     StagePrefService,
+    PluginOverviewService,
   ],
-  exports: [AnalysisRunnerService, StagePrefService],
+  exports: [AnalysisRunnerService, StagePrefService, PluginOverviewService],
 })
 export class AnalysisModule {}

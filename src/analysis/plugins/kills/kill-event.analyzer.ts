@@ -90,7 +90,12 @@ export class KillEventAnalyzer implements MatchAnalyzer {
    *
    * 表名没有 `@@map`，SQLite 里就是 `KillEvent`（带引号，大小写敏感）。
    */
-  readonly tables = ['KillEvent'];
+  /**
+   * ⚠️ 这里必须是 **SQL 表名**（契约要求），不是 Prisma model 名。
+   * 原来写的是 `KillEvent` —— 按名字去查表会 404（实际表是 `kill_events`），
+   * 插件总览那一页就显示成「表不存在」。
+   */
+  readonly tables = ['kill_events'];
 
   constructor(
     private readonly writer: KillEventWriterService,

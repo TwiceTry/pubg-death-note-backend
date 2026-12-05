@@ -1576,3 +1576,40 @@ DELETE /pubg/cache/client
 
 配套：`tools/check-i18n-terms.mjs` 比对后端与前端兜底的键集合，缺键即失败。
 详见 `admin/i18n.md`。
+
+### E. 插件总览：`GET /pubg/plugins/:name/overview`
+
+管理端插件数据页（`/admin/data/*`）**首屏**要的那一块：这个插件产出了什么、覆盖多少、
+最近跑过没；`outputScope === 'target'` 的插件还会多给一份按用户明细。
+
+```json
+{
+  "name": "sniping", "label": "狙击分析",
+  "enabled": true, "core": false, "schedulable": true, "costPerMatch": 0.45,
+  "outputScope": "target",
+  "tables": [ { "table": "sniper_suspects", "rows": 152766 }, … ],
+  "coverage": { "totalMatches": 3925, "analyzedMatches": 3925, "ratio": 1 },
+  "lastTask": { "id": "cmx…", "status": "completed", "progress": 100,
+                "completedAt": "2026-12-04T11:35:00.000Z",
+                "message": "续跑完成：本次处理 49 场（跳过 0、失败 0）" },
+  "targets": [
+    { "targetId": 1, "userId": "account.0593…", "nickname": "andySOSOS",
+      "hasNote": true, "matches": 3925, "processed": 3802,
+      "suspects": { "alarm": 38, "watch": 87, "prelim": 2361, "normal": 150280 },
+      "evidence": 179162, "lastIngestAt": "2026-12-05T00:00:00.000Z" }
+  ]
+}
+```
+
+| 字段 | 口径 |
+|---|---|
+| `tables[].rows` | 插件自己声明的 `tables` 各有多少行；**`-1` = 表不存在**（0 行和「表没了」是两件事） |
+| `coverage` | `user_matches.analyzed_at`（全场次口径，与插件无关） |
+| `lastTask` | 最近一条「跑过这个 stage」的 `pipeline_analyze`（参数缺省 stages = 全跑，也算命中） |
+| `targets[]` | 仅 `outputScope === 'target'` |
+
+插件不存在时返回 **404** `PLUGIN_NOT_FOUND`（不是 200 + `success:false` ——
+那样前端 `pick()` 会拿到空对象，错误信息全丢）。
+
+配合：`GET /pubg/tasks/suspects` 新增 `target=<昵称>` 参数，只返回那个用户的名单
+（解析不到昵称时返回空列表 + `target: null`）。

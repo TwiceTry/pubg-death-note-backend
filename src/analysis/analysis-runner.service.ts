@@ -131,6 +131,8 @@ export class AnalysisRunnerService implements OnModuleInit {
     autoRun: boolean;
     /** 运行粒度：match 每场一次 / user 每人一次 */
     scope: 'match' | 'match_user' | 'user';
+    /** 产出维度：global 全场一份 / target 按死亡笔记用户分片 */
+    outputScope: 'global' | 'target';
     /** 这个插件写哪些表（SQL 表名） */
     tables: string[];
     /** 有没有实现 purge()（没实现的话前端不给「清空」按钮） */
@@ -157,6 +159,8 @@ export class AnalysisRunnerService implements OnModuleInit {
       // 默认 true：注册即入管线（保持原有行为）
       autoRun: a.autoRun !== false,
       scope: a.scope ?? 'match',
+      // 默认 global：不知道能不能按用户分，就别给管理端一个点不开的切换器
+      outputScope: a.outputScope ?? 'global',
       tables: a.tables ?? [],
       canPurge: typeof a.purge === 'function',
       hasSummarize: typeof a.summarize === 'function',

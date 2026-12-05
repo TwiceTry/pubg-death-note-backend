@@ -304,6 +304,19 @@ export interface MatchAnalyzer {
   readonly core?: boolean;
 
   /**
+   * 产出按什么维度组织 —— 决定管理端「插件数据页」长什么样。
+   *
+   * - `'global'`（默认）：全场次一份聚合结果（击杀事件、玩家名册）
+   * - `'target'`：**按死亡笔记用户分片**，每个被分析的玩家各有一份
+   *   （狙击分析：`sniper_suspects` 的唯一键是 `(targetId, suspectUserId)`）
+   *
+   * 声明 `'target'` 之后，管理端那页的首屏总览会多一块「按用户查看」：
+   * 列出所有分析目标与各自的产出计数，点谁就看谁的名单。
+   * 声明 `'global'` 的插件不给这个切换器 —— 它的数据本来就没有「谁的」之分。
+   */
+  readonly outputScope?: 'global' | 'target';
+
+  /**
    * 这个插件**写哪些表**（SQL 表名，不是 Prisma model 名）。
    *
    * 三个用途：

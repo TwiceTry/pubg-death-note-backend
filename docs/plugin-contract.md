@@ -32,7 +32,9 @@
 | 客户端完整页面 | `clientTab: { key, label, order }` + 前端 `plugins/xxx/` | `ClientLayout` + `registry.ts` | ✅ |
 | 管理端插件页条目 | 自动（读 `all()`） | `PluginsView` | ✅ |
 | 定时任务下拉 | `schedulable: true` | `ScheduledTaskView` | ✅ |
-| 「产出表」展示 | `tables: string[]` | 插件页 | ✅ |
+| 「产出表」展示 | `tables: string[]`（**SQL 表名**） | 插件页 + 数据页总览 | ✅ |
+| 管理端数据页「总览」 | 自动（`tables` + 覆盖 + 最近任务） | `GET /pubg/plugins/:name/overview` | ✅ |
+| 数据页「按用户查看」 | `outputScope: 'target'` | 同上，多返回 `targets[]` | ✅ |
 | 「清空数据」按钮 | `purge(): Promise<number>` | 插件页 + `POST /pipeline/plugins/:name/purge` | ✅ |
 | 全局 / 玩家级开关 | `enabled` + `core` | 两处，减法模型 | ✅ |
 
@@ -311,10 +313,29 @@ rebuild 前后对比           evidence 计数
 **边界**：框架读插件表**只用于驱动/观测**，不做业务判定。一旦出现
 「if (sniper_suspects.level === 'alarm') 就怎样」，那就是业务逻辑漏到框架里了。
 
+### 3.5.1 `outputScope`：产出是「全场一份」还是「按用户分片」
+
+管理端每个插件数据页的首屏都是**总览**（表行数 / 覆盖场次 / 最近一次跑），
+再往下才是明细。明细要不要带「按用户查看」由插件自己声明：
+
+| `outputScope` | 含义 | 页面表现 | 现状 |
+|---|---|---|---|
+| `'global'`（默认） | 全场次一份聚合结果 | 只有总览 + 明细 | `kills`、`roster` |
+| `'target'` | **按死亡笔记用户分片**，每个被分析的玩家各有一份 | 总览 + `分析对象` 切换器 + 明细（选中某人后隐藏「在盯谁」列） | `sniping` |
+
+判据很简单：**同一份产出存了几行？** 如果主键里带 `targetId`（`sniper_suspects` 是
+`(targetId, suspectUserId)`），那就是 `'target'`；如果只有 `matchId` 或账号 id，就是 `'global'`。
+
+⚠️ 声明了 `'target'` 但总览里凑不出 `targets[]`，前端那个切换器就是空的 ——
+所以按用户统计目前是**框架里唯一的插件专属分支**（`PluginOverviewService.targetStats()`，
+读 `sniper_*`）。第二个 target 级插件出现时，把它改成插件自己的可选钩子。
+
 ### 3.6 新增插件时的自检
 
 ```
 □ 我的表名有前缀吗？（sniper_* 这样）
+□ `tables` 里写的是**SQL 表名**吗？（不是 `KillEvent` 这种 Prisma model 名 —— 写错的话总览会显示「表不存在」）
+□ 我的产出是全场一份还是按用户分片？后者要声明 `outputScope: 'target'`
 □ 别人可能要我哪些数据？开查询方法了吗？
 □ 我读别人的表了吗？→ 有就改成调它的 query service
 □ 我读的公共表（Match / user_matches / kill_events）用对了吗？
