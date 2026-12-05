@@ -93,13 +93,23 @@ uni-app 版（`/m/`）数据已通，但页面排布还没 1:1 对齐，移植�
 cp .env.example .env
 vim .env  # 填入 PUBG_API_KEY_1
 
-# 2. 构建并启动
+# 2. 构建并启动（容器启动时自动跑迁移，失败就不起服务）
 docker compose build
 docker compose up -d
 
 # 3. 查看日志
 docker compose logs -f
 ```
+
+**还是单镜像、单容器、一条命令** —— 迁移在容器启动时自动执行，和以前一样。
+
+唯一变的是迁移不再调 `prisma` CLI（那棵树 279MB，`@prisma/client` 的 optional peer 会把它
+算成生产依赖，而 CLI 又砍不动：它 import 时就 require `@prisma/studio-core` /
+`@prisma/dev`）。现在由 `tools/migrate-deploy.mjs` 直接驱动 **schema-engine 二进制**
+（23MB，CLI 内部调的就是它），语义完全一致（`_prisma_migrations` 记账、校验和、
+失败阻止后续）。镜像 600MB → 355MB，核算见 `docs/architecture.md §4.7`。
+
+裸机部署也可以直接用：`DATABASE_URL=file:./dev.db npm run migrate:deploy`。
 
 数据持久化在 `./data/`、`./logs/` 和 `./game-data/` 目录。
 

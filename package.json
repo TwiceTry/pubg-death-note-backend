@@ -19,6 +19,7 @@
     "build:client:douyin": "npm --prefix client-uni run build:mp-toutiao",
     "build:client:weixin": "npm --prefix client-uni run build:mp-weixin",
     "stats": "node tools/stats.mjs",
+    "migrate:deploy": "node tools/migrate-deploy.mjs",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",

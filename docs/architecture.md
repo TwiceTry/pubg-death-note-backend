@@ -1071,6 +1071,92 @@ ENV MALLOC_ARENA_MAX=2 \
 | `ScheduledTaskService` | 按 cron 注册定时器 |
 | `AnalysisRunnerService` | 加载 pending 的分析任务，启动消费循环 |
 
+### 4.7 镜像分层与体积（2026-12-05）
+
+镜像曾从 ~300MB 涨到 ~600MB，原因不是「重复 COPY」，而是**devDependencies 整棵
+Prisma CLI 依赖树漏进了运行镜像**：
+
+```
+@prisma/client@7.10.1  peerDependencies: { prisma: "*" }（optional）
+        ↑ prisma 又在 devDependencies 里
+⇒ npm 认为 prisma「从生产包可达」，package-lock 里 dev=false
+⇒ npm prune --omit=dev 一律保留（prune 本身没错，是被这条 peer 边绕过了）
+```
+
+实测多带 **131 个包 / 279MB**：`@prisma/studio-core` 42M、`prisma` CLI 40M、
+`effect` 34M、`@prisma/engines` 24M、`@electric-sql/pglite` 23M、`typescript` 23M、
+`@prisma/dev` 18M、`react-dom` 7.8M、`elkjs` 7.7M…
+
+**光靠 npm 的开关修不掉**（2026-12-05 实测）：
+
+| 试过 | 结果 |
+|---|---|
+| `npm prune --omit=dev` | 没用：lock 里 `dev: false`，prune 照留 |
+| `npm ci --omit=dev --omit=peer` | **也没用**：`ci` 是照 lock 装的，peer 只影响解析。容器里 `node_modules` 仍是 360MB，`prisma` / `@prisma/studio-core` / `typescript` 一个不少 |
+
+所以改成 `tools/prune-prod-deps.mjs`：从 `package-lock.json` 出发，**只沿
+`dependencies` + `optionalDependencies` 边**算「运行期可达」集合（177 个包），
+其余目录删掉。依赖图变了结果自动跟着变，不用维护手写清单。
+（本机 dry-run：删掉 753 个包 / 443MB。）
+
+现在的分层（**只有一个产出镜像**）：
+
+| stage | 作用 | 进运行镜像 |
+|---|---|---|
+| `frontend` | 管理端 SPA → `/app/public` | 只拷产物 |
+| `client` | 客户端 H5（uni-app）→ `/app/public/n` | 只拷产物 |
+| `builder` | 后端编译 + `prisma generate`（全量 devDeps） | 拷 `dist` / `prisma` / `.prisma` / `schema-engine` |
+| `prod-deps` | `npm ci --omit=dev` + `prune-prod-deps.mjs --apply` + 从 builder 拷 `.prisma` | 是 |
+| `runtime` | 最终镜像（唯一目标） | — |
+
+四处关键改动：
+
+1. **裁剪依赖**（见上）：`node_modules` 435MB → **96MB**。代价是镜像里没有 prisma CLI ——
+   CLI 那棵树也砍不得：`prisma/build/cli.js` **import 时就** require 了
+   `@prisma/studio-core/data/bff` 和 `@prisma/dev/internal/state`，实测删了立刻
+   `Cannot find module`（所以「留着 CLI 只砍依赖」= ~570MB，等于没瘦）。
+   ⇒ 迁移不再调 CLI，改由 `tools/migrate-deploy.mjs` 直接驱动
+   **schema-engine 二进制**（`@prisma/engines` 里那 23MB 的 `schema-engine-*`，
+   CLI 内部也只是把迁移目录读成结构体、走 stdio JSON-RPC 发给它）。
+   **仍然是单镜像、单容器、启动时自动迁移**，`CMD` 是
+   `sh -c "node tools/migrate-deploy.mjs && exec node dist/main"`。
+2. **删 `@prisma/client/runtime/query_compiler_*`（-65MB）**：Prisma 7 的 runtime 目录
+   里留着 6 种数据库的 wasm 查询编译器（每种 `.js`+`.mjs` 两份）。生成的 client 用的是
+   `.prisma/client/` 下自己那份（`index.js` 里 `require('./query_compiler_fast_bg...')`），
+   runtime 目录里这些**没有任何文件引用**（`grep -rl query_compiler runtime/` 为空）。
+   ⚠️ 升级 Prisma 大版本时这行要复查。
+3. **`.dockerignore` 用 `*.db*`**：之前只有 `*.db`，匹配不上 `prisma/dev.db.bak-<时间戳>`
+   （实测 598MB），它会跟着 `COPY prisma ./prisma/` 进 builder 层、再随
+   `COPY --from=builder /app/prisma` 进最终镜像。
+4. **`CMD` 改 exec 形式 + compose `init: true`**：`sh -c "... && node"` 里 node 是 sh 的
+   子进程；而 node 直接当 PID 1 也不行 —— **内核不给 PID 1 投递只有默认动作的信号**，
+   SIGTERM 属于此类，`docker stop` 会干等 10 秒再 SIGKILL（实测 10.17s）。
+   加 `init: true`（tini 当 PID 1）后 **0.07s** 退出。
+
+**实测结果（本机 podman 构建，2026-12-05）**：
+
+| | 之前 | 现在 |
+|---|---|---|
+| 运行镜像 | ≈600MB | **≈355MB** |
+| `node_modules` | 435MB | **96MB** |
+| `dist` / `prisma` / `public` | — | 2.6M / 444K / 932K |
+| `engines/schema-engine-*` | — | 23M（迁移用，CLI 内部同一个二进制） |
+
+**核对用**：`docker image ls` 看总量；构建日志末尾有 `du -sh node_modules dist prisma public engines`；
+`node tools/prune-prod-deps.mjs`（不带 `--apply`）应报「运行期可达包: 177」。
+
+**验证过**（同一份镜像里）：
+
+- 服务能起来，`/n/`、`/admin/` 200，`/api/v1/death-note/nickname/<昵称>/matches` 返回真数据
+  （4717 场、`playedAt` 日期过滤、`groupBy` 都正常 ⇒ Prisma client 与
+  `timestampFormat: 'unixepoch-ms'` 没被裁坏）。
+- 启动时迁移：库已是最新 → `没有待应用的迁移`（exit 0，随后起服务）；塞一个待应用迁移
+  → `Applying migration ...`，落地后记账行与 Prisma 自己写的一致
+  （`finished_at` 是 epoch-ms、`applied_steps_count=1`、无 `rolled_back_at`）。
+- 行为等价性：空库上应用 45 个迁移后在同一处报 `P3018 / no such table: task_items`、
+  对已有库报 `P3005`，与 `npx prisma migrate deploy` **逐字相同**。
+- `docker stop` 0.14s（`init: true` 生效）。
+
 ---
 
 ## 5. 关键设计决策与坑

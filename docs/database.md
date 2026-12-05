@@ -379,8 +379,18 @@ model X {
 
 ```bash
 npx prisma migrate dev --name add_xxx   # 本地开发
-npx prisma migrate deploy               # 生产
+npx prisma migrate deploy               # 生产（裸机 / 直接跑 node）
+docker compose up -d        # 生产（容器部署）：启动时自动跑迁移，失败则不起服务
+npm run migrate:deploy      # 裸机：等价于 prisma migrate deploy，但不需要 prisma CLI
 ```
+
+容器里的迁移不是 `prisma migrate deploy` 命令，而是 `tools/migrate-deploy.mjs`：
+运行镜像为了瘦身裁掉了 prisma CLI（那棵树 279MB，而 CLI 又砍不动——它 import 时就
+require `@prisma/studio-core` / `@prisma/dev`，见 architecture.md §4.7），改成直接
+驱动 `@prisma/engines` 里的 **schema-engine 二进制**（CLI 内部调的就是它）。
+`_prisma_migrations` 记账、校验和、失败阻止后续，全部由同一个引擎做，语义一致
+（2026-12-05 实测：空库应用 45 个迁移后在同一处报 P3018、对已有库报 P3005，与
+`npx prisma migrate deploy` 逐字相同）。
 
 **新字段一律 nullable 或带默认值**——SQLite 的 `ADD COLUMN` 对 NOT NULL
 无默认值的列会失败，且已有行无法回填。
@@ -390,7 +400,8 @@ npx prisma migrate deploy               # 生产
 `The datasource.url property is required in your Prisma config file`。
 配置里的 `file:` 路径按 **prisma/ 目录**解析（与 `PrismaService.resolveFileUrl` 一致），
 否则会打开项目根目录下那个升级时留下的 4KB 空库，报「35 个迁移未应用」。
-Docker 运行时阶段也必须 `COPY prisma.config.ts`，否则容器启动时的 `migrate deploy` 直接失败。
+`prisma.config.ts` 只有 CLI 用得到：容器里跑的是 `tools/migrate-deploy.mjs`（直接吃
+`DATABASE_URL`，相对 `file:` 路径同样按 `prisma/` 解析），所以运行镜像里不需要它。
 
 ---
 
@@ -402,3 +413,5 @@ Docker 运行时阶段也必须 `COPY prisma.config.ts`，否则容器启动时�
 | `NicknameCheckState` 只覆盖 178 / 138,850 个 id | 巡检只能逐步覆盖 | 设计如此（轮转） |
 | `DeathNoteProgress.processedMatches` 是 JSON 字符串 | 无法用 SQL 查「某场是否处理过」 | 只用于进程内断点续传，不外查 |
 | `Match.dataPath` 指向的文件可能已被清理 | 重解析会失败 | 依赖 `game-data` 目录不删 |
+| 本地 `prisma/dev.db` 里**没有 `_prisma_migrations` 表** | 对这份库跑迁移会报 `P3005 The database schema is not empty`（真 CLI 一样） | 2026-12-05 发现：说明它不是靠 migrate 建的（早期大概是 `db push`）。线上库要自己确认有这张表，否则启动迁移会失败 |
+| **迁移链不能在空库上重放** | 全新环境跑 `migrate deploy` 会在 `20261202180000_naming_snake_case` 处失败：`no such table: task_items`（2026-12-05 实测，空库 + 本地 CLI 同样复现，与容器无关） | 现状如此：现有库是历史增量过来的，新环境得先有基线库（或用备份恢复）再 deploy |

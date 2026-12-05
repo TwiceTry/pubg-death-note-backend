@@ -13,10 +13,14 @@ game-data
 game-data*
 data
 logs
-*.db
-*.db-wal
-*.db-shm
-*.db-journal
+
+# SQLite 及全部变体（dev.db / -wal / -shm / .bak-20261202-182921 / .fullsafe.* …）
+# 之前只有 `*.db`，匹配不上 `prisma/dev.db.bak-xxxx`（598MB）——
+# 它会跟着 `COPY prisma ./prisma/` 进 builder 层，再随
+# `COPY --from=builder /app/prisma` 进最终镜像。`*.db*` 一条全覆盖。
+*.db*
+prisma/*.db*
+*.bak*
 *.tar
 
 # 环境与密钥
