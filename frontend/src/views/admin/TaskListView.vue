@@ -207,6 +207,20 @@
                 >
                   {{ t('tasks.cancel.btn') }}
                 </AdButton>
+                <!--
+                  续跑：任务已终结（进程重启 / 被中断）但队列里还有 pending。
+                  复用原队列，不重新入队、不重建 —— 只把剩下的场次跑完。
+                -->
+                <AdButton
+                  v-if="canContinue(task)"
+                  size="sm"
+                  variant="ghost"
+                  :title="t('tasks.continue.tip', { n: task.queue?.pending ?? 0 })"
+                  :disabled="continuing === task.id"
+                  @click.stop="continueOne(task)"
+                >
+                  {{ t('tasks.continue.btn') }}
+                </AdButton>
                 <!-- 分组任务：显示「2/3 成功」，有失败时带黄标 -->
                 <AdTag
                   v-if="task.childCount"
@@ -296,6 +310,7 @@ import { useAdminStore } from '@/stores/admin';
 import { useFormat } from '@/composables/useFormat';
 import type { Task } from '@/api/types';
 import {
+  continueTask,
   fetchTaskTypes,
   fetchTaskDetail,
   fetchPipelineStages,
@@ -503,6 +518,40 @@ async function cancelOne(task: Task) {
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
   }
 }
+/** 正在续跑的任务 id（防重复点） */
+const continuing = ref('');
+
+/**
+ * 能不能续跑：**任务已终结**（failed）但队列里还有 pending。
+ *
+ * 取消的任务不能续（用户明确不要了），running 的不需要（它自己在跑），
+ * completed 的没有 pending。所以只有 failed + pending > 0 这一种。
+ */
+function canContinue(task: Task): boolean {
+  return task.status === 'failed' && (task.queue?.pending ?? 0) > 0;
+}
+
+async function continueOne(task: Task) {
+  const pending = task.queue?.pending ?? 0;
+  const ok = await confirmDialog({
+    title: t('tasks.continue.title', { name: taskTypeLabel(task.type) }),
+    message: t('tasks.continue.detail', { n: pending }),
+    confirmText: t('tasks.continue.btn'),
+  });
+  if (!ok) return;
+
+  continuing.value = task.id;
+  try {
+    const d = await continueTask(task.id);
+    toast.ok(d?.result?.message || t('tasks.continue.ok', { n: pending }));
+    refresh();
+  } catch (e) {
+    toast.bad(errorText(e), conflictHint(e) ?? undefined);
+  } finally {
+    continuing.value = '';
+  }
+}
+
 const { formatTaskType } = useFormat();
 
 /**

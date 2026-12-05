@@ -692,3 +692,14 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
   `sniper_*` 有 8 张表，做成 8 个卡片会把上面三个真指标淹掉
 - 用户态的指标名要和总览口径**能区分**：`跑过狙击`（`sniper_ingested`）vs `已分析场次`
   （`user_matches.analyzed_at`），否则两个「已分析」数字对不上，看起来像 bug
+
+### 任务页新增「续跑」
+
+`failed` 且 `queue.pending > 0` 的行多一颗「续跑」按钮（`POST /tasks/:id/continue`）：
+
+- 只对**已终结但有剩余工作项**的任务出现（running 自己在跑、completed 没 pending、cancelled 是用户明确不要了）
+- 复用原队列：不重新入队、不重建，只把剩下那些场次跑完
+- 确认框写清「从队列里剩下的 N 个待处理项继续跑完」
+
+实测：80 场任务 `kill -9` 于 6% → 重启后任务 failed（pending 70）→ 点「续跑」→
+completed 100%（本次处理 71 场、0 失败，队列 done 80 / pending 0）。

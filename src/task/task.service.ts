@@ -1035,8 +1035,40 @@ export class TaskService {
     const counts: Record<string, number> = {};
     for (const g of grouped) counts[g.status] = g._count._all;
 
+    /**
+     * 每条任务的**队列统计**（一次 groupBy 拿全本页）。
+     *
+     * 前端靠 `queue.pending` 决定要不要显示「续跑」按钮 —— 任务 `failed` 但队列里
+     * 还有没跑的场次，才值得续。之前列表不返回这个字段，`TaskListView` 里那段
+     * 「settled/total · 失败 n · 待处理 n」其实一直没渲染出来（取到 undefined）。
+     */
+    const queueByTask = new Map<string, Record<string, number>>();
+    if (tasks.length) {
+      const rows = await this.prisma.client.taskItem.groupBy({
+        by: ['taskId', 'status'],
+        where: { taskId: { in: tasks.map((t) => t.id) } },
+        _count: { _all: true },
+      });
+      for (const r of rows as any[]) {
+        const q = queueByTask.get(r.taskId) ?? {
+          total: 0,
+          done: 0,
+          failed: 0,
+          skipped: 0,
+          pending: 0,
+          running: 0,
+        };
+        q.total += r._count._all;
+        if (r.status in q) q[r.status] += r._count._all;
+        queueByTask.set(r.taskId, q);
+      }
+    }
+
     return {
-      tasks: tasks.map((task) => this.mapTaskToInfo(task)),
+      tasks: tasks.map((task) => ({
+        ...this.mapTaskToInfo(task),
+        queue: queueByTask.get(task.id) ?? null,
+      })),
       total,
       counts,
       page,
@@ -1045,72 +1077,8 @@ export class TaskService {
     };
   }
 
-  /**
-   * 获取全局最新任务（不关联用户，用于 reparse_all 等全局任务）
-   * @param types 任务类型筛选（可选）
-   */
-  async getLatestGlobalTask(types?: string[]) {
-    const where: any = {};
 
-    if (types && types.length > 0) {
-      where.type = { in: types };
-    }
 
-    const task = await this.prisma.task.findFirst({
-      where,
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return task ? this.mapTaskToInfo(task) : null;
-  }
-
-  /**
-   * 根据用户ID和任务类型获取最新任务
-   * @param userId 用户ID
-   * @param types 任务类型列表（可选）
-   * @returns 最新任务信息
-   */
-  async getLatestTaskByUserId(
-    userId: string,
-    types?: string[],
-  ): Promise<TaskInfo | null> {
-    const where: any = { userId };
-
-    if (types && types.length > 0) {
-      where.type = { in: types };
-    }
-
-    const task = await this.prisma.task.findFirst({
-      where,
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return task ? this.mapTaskToInfo(task) : null;
-  }
-
-  /**
-   * 根据用户ID获取任务列表
-   * @param userId 用户ID
-   * @param types 任务类型列表（可选）
-   * @returns 任务列表
-   */
-  async getTasksByUserId(
-    userId: string,
-    types?: string[],
-  ): Promise<TaskInfo[]> {
-    const where: any = { userId };
-
-    if (types && types.length > 0) {
-      where.type = { in: types };
-    }
-
-    const tasks = await this.prisma.task.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return tasks.map((task) => this.mapTaskToInfo(task));
-  }
 
   /**
    * 获取已完成的死亡笔记任务（用于计算预估耗时）

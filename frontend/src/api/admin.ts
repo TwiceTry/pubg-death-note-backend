@@ -347,15 +347,14 @@ export async function fetchOverview(): Promise<{ success: boolean } & OverviewSt
   return pick(await res.json())
 }
 
-/** 某个玩家自己的嫌疑人名单（按 target 隔离，与其它玩家互不影响） */
-export async function fetchPlayerSuspects(
-  nickname: string,
-  params: { level?: string; limit?: number } = {},
-): Promise<{ success: boolean; nickname: string; targetId: number | null; items: any[]; total: number }> {
-  const q = new URLSearchParams()
-  if (params.level) q.set('level', params.level)
-  if (params.limit) q.set('limit', String(params.limit))
-  const res = await apiFetch(`/tasks/player/${encodeURIComponent(nickname)}/suspects?${q.toString()}`)
+/**
+ * 续跑：接着消费这条任务剩下的 pending 工作项。
+ *
+ * 与 `/resume` 的区别：那个是「解除暂停」（任务还在跑，让循环继续取下一个）；
+ * 这个是「任务已 failed（进程重启/被中断），把剩下的队列接着跑完」。
+ */
+export async function continueTask(taskId: string): Promise<{ result?: { message?: string } }> {
+  const res = await apiFetch(`/tasks/${encodeURIComponent(taskId)}/continue`, { method: 'POST' })
   return pick(await res.json())
 }
 

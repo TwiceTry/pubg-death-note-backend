@@ -86,29 +86,6 @@ GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
 }
 ```
 
-### 1.1.2 单个玩家的嫌疑人名单
-
-```
-GET /pubg/tasks/player/:nickname/suspects?level=alarm&limit=20
-```
-
-与 1.1.1 的区别：那个是**跨 target 汇总**，这个是**单个玩家视角**。
-
-```json
-{
-  "success": true,
-  "data": {
-    "nickname": "andySOSOS",
-    "targetId": 1,
-    "items": [ { "id": 1, "nickname": "...", "level": "alarm", "llr": 157.9, "matches": 138, "kills": 29 } ],
-    "total": 533
-  }
-}
-```
-
-> `total` 是真实总数（单独 `count()`），不是 `items.length` ——
-> `items` 被 `limit` 截断过。
-
 ### 1.2 死亡笔记列表
 
 ```
@@ -563,26 +540,14 @@ GET /pubg/tasks/:taskId
 `phase` / `done` / `total` **不落库**，来自进程内的进度表（见 `backend.md §5`）：
 只在 pending/running 时有值，进程重启后为空（此时任务本身也会被判失败）。
 
-### 1.19 最新任务
+`queue` 是**队列统计**（一次 groupBy 算本页所有任务）：
 
-```
-GET /pubg/tasks/latest
-```
-
-### 1.20 某用户的任务
-
-```
-GET /pubg/tasks/user/:userId
-GET /pubg/tasks/user/:userId/latest
+```json
+"queue": { "total": 80, "done": 9, "failed": 1, "skipped": 0, "pending": 70, "running": 0 }
 ```
 
-### 1.21 按昵称查最新任务状态
-
-```
-GET /pubg/tasks/users/nickname/:nickname/task-status
-```
-
-前端轮询用，比 `/user/:userId/latest` 方便（不需要先知道 userId）。
+前端靠 `queue.pending > 0 && status === 'failed'` 决定要不要显示「续跑」按钮 ——
+任务终结了但队列里还有没跑的场次，才值得续。没有工作项的任务给 `null`。
 
 ### 1.22 某玩家对局列表（管理端）
 
@@ -1341,14 +1306,14 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 接口索引
 
-共 **57 个**，全部需要 `x-admin-token`（🔒）。
+共 **41 个**，全部需要 `x-admin-token`（🔒）。
 
 > 数量按 controller 统计：`pubg/tasks` 37（状态 14 + 触发 13 + 数据 10）、
 > `pubg/api` 7、`pubg/admin/logs` 2、`admin/scheduled` 6、
 > `pubg/settings` 2、`pubg/cache` 2、`pubg/i18n` 1。
 >
 > 早先这里写「34 个」并漏了 7 条（`suspects`、`:taskId/pause`、`:taskId/resume`、
-> `types`、`pause-all`、`kill-events/reparse`、`player/:nickname/suspects`），
+> `types`、`pause-all`、`kill-events/reparse`），
 > 因为文档是按业务手写的，而路由分散在几个 controller 里 —— 现在按代码重新对齐。
 
 ### 任务状态（13）
@@ -1357,7 +1322,6 @@ GET /pubg/admin/logs/read
 |---|---|---|
 | GET | `/pubg/tasks/list` | 任务列表（分页 / 筛选） |
 | GET | `/pubg/tasks/active` | 进行中任务（任务中心） |
-| GET | `/pubg/tasks/latest` | 最新任务 |
 | GET | `/pubg/tasks/:taskId` | 单个任务详情 |
 | GET | `/pubg/tasks/types` | 任务类型清单（含各池占用） |
 | POST | `/pubg/tasks/:taskId/cancel` | 取消任务 |
@@ -1401,10 +1365,6 @@ GET /pubg/admin/logs/read
 | GET | `/pubg/tasks/nicknames/:pubgId/history` | 昵称历史 |
 | GET | `/pubg/tasks/death-note/list` | 死亡笔记列表 |
 | GET | `/pubg/tasks/player/:nickname/matches` | 玩家对局列表 |
-| GET | `/pubg/tasks/player/:nickname/suspects` | 单个玩家的嫌疑人名单 |
-| GET | `/pubg/tasks/user/:userId` | 用户任务 |
-| GET | `/pubg/tasks/user/:userId/latest` | 用户最新任务 |
-| GET | `/pubg/tasks/users/nickname/:nickname/task-status` | 按昵称查任务 |
 
 ### 定时任务（4）
 
@@ -1488,7 +1448,12 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 2026-12 新增的四组接口
 
-> 这四组是接口索引之外的补充说明（索引里已计入 57 个）。
+> 这四组是接口索引之外的补充说明（索引里已计入 41 个）。
+>
+> 2026-12-05 删掉 5 条没人用的历史接口：`tasks/latest`、`tasks/user/:userId`、
+> `tasks/user/:userId/latest`、`tasks/users/nickname/:nickname/task-status`、
+> `tasks/player/:nickname/suspects`（前者被 `overview`/`list`/`active` 覆盖，
+> 中间三条是同一件事的三种查法，最后一条被 `tasks/suspects?target=` 取代）。
 > 共同点：都在 **AdminModule** 里，但语义不属于「任务」——所以单独成节。
 
 ### A. 续跑：`POST /pubg/tasks/:taskId/continue`

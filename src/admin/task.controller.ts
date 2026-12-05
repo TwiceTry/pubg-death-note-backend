@@ -14,7 +14,6 @@ import {
 import { loadCurrentNicknames } from '../user/nickname-history.util';
 import { MatchService } from '../match/match.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
-import { UserService } from '../user/user.service';
 import { UserMatchService } from '../match/user-match.service';
 import { TaskService } from '../task/task.service';
 import { listTaskMeta } from '../task/task.meta';
@@ -39,7 +38,6 @@ export class TaskController {
   constructor(
     private readonly pubgMatchService: MatchService,
     private readonly pubgDeathNoteService: DeathNoteGeneratorService,
-    private readonly pubgUserService: UserService,
     private readonly userMatchService: UserMatchService,
     private readonly taskService: TaskService,
 
@@ -279,17 +277,6 @@ export class TaskController {
   }
 
   /** 某个 id 的全部昵称（含当前） */
-
-  @Get('latest')
-  async getLatestTask(): Promise<Record<string, any>> {
-    const task = await this.taskService.getLatestGlobalTask();
-
-    if (!task) {
-      return this.successResponse({ task: null }, 'No global task found');
-    }
-
-    return this.successResponse({ task });
-  }
 
   /**
    * 获取所有任务列表（分页）
