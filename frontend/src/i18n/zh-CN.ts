@@ -269,7 +269,6 @@ export const zhCN = {
   'players.featured.offTip': '挂到客户端落地页（/n/）的推荐位',
   'players.featured.on': '★ 推荐中',
   'players.featured.off': '☆ 推荐',
-  'players.action.detail': '详情',
   'players.action.incremental': '增量',
   'players.action.sync': '同步',
   'players.action.syncTip': '扫描整个 game-data 目录，把这个玩家在其中的对局入库（已入库的跳过，不调 API）',

@@ -166,16 +166,6 @@
                 <AdButton
                   size="sm"
                   variant="ghost"
-                  :to="{
-                    name: 'admin-player-detail',
-                    params: { nickname: record.nickname },
-                  }"
-                >
-                  {{ t('players.action.detail') }}
-                </AdButton>
-                <AdButton
-                  size="sm"
-                  variant="ghost"
                   :disabled="busy === record.nickname"
                   @click="rowIncremental(record.nickname)"
                 >
