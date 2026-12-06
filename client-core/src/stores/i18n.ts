@@ -48,17 +48,17 @@ export const useI18nStore = defineStore('i18n', () => {
 
   function translateMap(mapName: string): string {
     if (!mapName) return '未知';
-    return maps.value[mapName] || mapName;
+    return maps.value[mapName] || prettyTerm(mapName);
   }
 
   function translateMode(modeName: string): string {
     if (!modeName) return '未知';
-    return gameModes.value[modeName] || modeName;
+    return gameModes.value[modeName] || prettyTerm(modeName);
   }
 
   function translateWeapon(weaponId: string): string {
     if (!weaponId) return '未知';
-    return weapons.value[weaponId] || weaponId;
+    return weapons.value[weaponId] || prettyTerm(weaponId);
   }
 
   function translateMatchType(type: string): string {
@@ -109,3 +109,35 @@ export const useI18nStore = defineStore('i18n', () => {
     modeOf,
   };
 });
+
+/**
+ * 未知名词的**美化兜底**（与后端 `game-data-i18n.service.ts` 的 `prettyTerm`
+ * 保持等价 —— 改一处要同步另一处）。
+ *
+ * 地图/武器名是必备显示项：赛季一更新，字典里还没有的 id 就会冒出来，
+ * 直接把 `TDM_Savage` / `Erangel_Main` 丢给玩家不可接受。
+ *
+ * ```
+ * TDM_Savage    → Savage      Erangel_Main → Erangel
+ * WeapRevo7_C   → Revo7       mordor-fpp   → Mordor Fpp
+ * ```
+ */
+function prettyTerm(id: string): string {
+  const raw = (id || '').trim();
+  if (!raw) return '未知';
+
+  let s = raw;
+  s = s.replace(/^(TDM|BR|CS|DM|FFA|ESports)_/i, '');
+  s = s.replace(/^Weap/i, '');
+  s = s.replace(/(_M)?_Main$/i, '');
+  s = s.replace(/_(C|Baltic|Paranal|TDM|Main)$/i, '');
+  s = s.replace(/[_-]+/g, ' ');
+  s = s.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  s = s.replace(/\s+/g, ' ').trim();
+  if (!s) return raw;
+
+  return s
+    .split(' ')
+    .map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
+}

@@ -112,15 +112,15 @@ export class GameDataI18nService implements OnModuleInit {
   }
 
   translateMap(mapId: string): string {
-    return this.data.maps[mapId] || mapId;
+    return this.data.maps[mapId] || prettyTerm(mapId);
   }
 
   translateGameMode(modeId: string): string {
-    return this.data.gameModes[modeId] || modeId;
+    return this.data.gameModes[modeId] || prettyTerm(modeId);
   }
 
   translateWeapon(weaponId: string): string {
-    return this.data.weapons[weaponId] || weaponId;
+    return this.data.weapons[weaponId] || prettyTerm(weaponId);
   }
 
   /** 模式归类；未收录返回空串（调用方自行决定兜底文案） */
@@ -321,4 +321,50 @@ function readSeed(): GameDataI18n {
   } catch {
     return emptyData();
   }
+}
+
+/**
+ * 未知名词的**美化兜底**。
+ *
+ * 地图/武器名是「必备显示项」—— 赛季一更新就会出现字典里还没有的 id，
+ * 而把 `TDM_Savage`、`Erangel_Main`、`WeapRevo7_C` 原样丢给玩家是不可接受的。
+ *
+ * 规则（前端 `client-core/src/stores/i18n.ts` 里有一份**等价实现**，改这里要同步）：
+ *
+ * ```
+ * TDM_Savage        → Savage      去掉模式前缀（TDM_ / TDM_M_ …）
+ * Erangel_Main      → Erangel     去掉地图后缀（_Main / _M_Main / _Baltic …）
+ * WeapRevo7_C       → Revo7       去掉武器前缀 Weap 与 _C 后缀
+ * mordor-fpp        → Mordor Fpp  连字符转空格、首字母大写
+ * ```
+ *
+ * 只做字符串整形，**不做猜测**：整形后仍不可读时保留整形结果，
+ * 由运营在「数据 → 词表」里补一条真名。
+ */
+export function prettyTerm(id: string | null | undefined): string {
+  const raw = (id ?? '').trim();
+  if (!raw) return '';
+
+  let s = raw;
+
+  // 前缀：模式类别 / 武器类型
+  s = s.replace(/^(TDM|BR|CS|DM|FFA|ESports)_/i, '');
+  s = s.replace(/^Weap/i, '');
+
+  // 后缀：地图变体、武器变体
+  s = s.replace(/(_M)?_Main$/i, '');
+  s = s.replace(/_(C|Baltic|Paranal|TDM|Main)$/i, '');
+
+  // 分隔符 → 空格，驼峰拆词
+  s = s.replace(/[_-]+/g, ' ');
+  s = s.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  s = s.replace(/\s+/g, ' ').trim();
+
+  if (!s) return raw;
+
+  // 首字母大写（`savage` → `Savage`），全大写缩写保持原样
+  return s
+    .split(' ')
+    .map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
 }

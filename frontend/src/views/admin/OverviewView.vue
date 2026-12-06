@@ -18,6 +18,7 @@ import {
   fetchOverview,
   fetchTaskList,
   fetchClientCacheStats,
+  fetchGameGlossaryMissing,
   clearClientCache,
   type OverviewStats,
   type CacheStats,
@@ -29,6 +30,7 @@ import { useFormat } from '@/composables/useFormat';
 import { t } from '@/i18n';
 import type { Task } from '@/api/types';
 import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdRuntimeSettings from '@/components/admin/AdRuntimeSettings.vue';
@@ -51,6 +53,9 @@ const stats = ref<OverviewStats | null>(null);
 
 /** 客户端接口缓存（死亡笔记查询结果） */
 const cacheStats = ref<CacheStats | null>(null);
+/** 词表未收录条数（>0 才提示） */
+const glossaryMissing = ref(0);
+
 const cacheBusy = ref(false);
 const cacheText = computed(() => {
   const c = cacheStats.value;
@@ -121,6 +126,7 @@ const busy = computed(() => (stats.value?.runningTasks ?? 0) > 0);
 let timer: ReturnType<typeof setInterval> | null = null;
 onMounted(async () => {
   void loadCacheStats();
+  void loadGlossaryMissing();
   await reload();
   // 只在有任务在跑时自动刷新 —— 空闲时没必要打扰后端
   timer = setInterval(() => {
@@ -130,6 +136,19 @@ onMounted(async () => {
 onUnmounted(() => {
   if (timer) clearInterval(timer);
 });
+/** 词表未收录条数：只用于决定要不要提示，失败就静默（不影响概览） */
+async function loadGlossaryMissing(): Promise<void> {
+  try {
+    const d = await fetchGameGlossaryMissing();
+    glossaryMissing.value = Object.values(d.missing ?? {}).reduce(
+      (a, l) => a + l.length,
+      0,
+    );
+  } catch {
+    glossaryMissing.value = 0;
+  }
+}
+
 </script>
 
 <template>
@@ -139,6 +158,20 @@ onUnmounted(() => {
         <AdButton size="sm" :loading="loading" @click="reload">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
+
+    <!--
+      词表缺词提醒：地图/武器名是**必备显示项**，缺一条玩家就会看到英文 id
+      （有美化兜底不至于露 `TDM_Savage`，但真名只能由运营补）。
+      赛季一更新这里就会冒出数字，点了直接去补。刻意不做「可关闭」。
+    -->
+    <AdBanner v-if="glossaryMissing > 0" tone="warn">
+      {{ t('overview.glossaryMissing', { n: glossaryMissing }) }}
+      <template #action>
+        <router-link class="glossary-link" to="/admin/data/glossary">
+          {{ t('overview.glossaryMissingAction') }}
+        </router-link>
+      </template>
+    </AdBanner>
 
     <!-- 指标：一个面板 + 三条发丝线，不画四个框 -->
     <section class="kpis">
@@ -417,4 +450,15 @@ onUnmounted(() => {
 /* ---------- 档位行：可点击 ---------- */
 
 /* ---------- 下钻抽屉里的嫌疑人列表 ---------- */
+
+.glossary-link {
+  color: var(--c-brand);
+  text-decoration: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.glossary-link:hover {
+  text-decoration: underline;
+}
 </style>

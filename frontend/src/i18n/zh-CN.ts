@@ -45,6 +45,8 @@ export const zhCN = {
   'overview.kpi.parsed': '已解析入库',
   'overview.kpi.running': '进行中',
   'overview.kpi.idle': '当前空闲',
+  'overview.glossaryMissing': '词表缺 {n} 条（地图/模式/武器等）—— 玩家会看到英文 id',
+  'overview.glossaryMissingAction': '去补',
   'overview.recent.title': '最近任务',
   'overview.recent.empty': '还没有任务记录',
   'overview.levels.title': '档位分布',

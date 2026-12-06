@@ -1580,6 +1580,21 @@ game-data-i18n.json  种子/兜底（新镜像自带的新键，DB 里没有也�
 有两个缺陷：每次都要 group by 全表；没有时间维度（看不出「这个词是新赛季才冒出来的」）。
 现在由 `glossary` 插件持续积累，清单里带**出现次数与最近出现日期**。
 
+**为什么 `glossary` 是 `core`（不可关闭）**：地图/武器名是**必备显示项** ——
+缺一条玩家就会看到英文 id。关掉插件不会让已有词失效，但「出现新词」从此发现不了，
+只能等有人想起来去扫库。所以它跟 `roster` / `kills` 一样属于基础采集能力。
+
+**未知 id 不许裸奔**：两端都做了美化兜底（后端 `prettyTerm()`、客户端
+`client-core/src/stores/i18n.ts` 里一份等价实现，改一处要同步）：
+
+```
+TDM_Savage → Savage     Erangel_Main → Erangel
+WeapRevo7_C → Revo7     mordor-fpp   → Mordor Fpp
+```
+
+**缺词要有入口**：概览页会提示「词表缺 N 条 … 去补」（`missing > 0` 才出现，
+不可关闭），点进去就是词表页 —— 否则赛季更新后没人会主动去翻那一页。
+
 `glossary` 插件（`core: true`，`scope: 'match'`，`order: 90`）极轻：每场 3 个计数器
 + 一次 `kill_events` 的 group by（实测 3~5ms），计数攒在内存里每 20 场批量 upsert
 一次。表为空时启动会从历史数据**回填**一次（`matches` 三个维度 + `kill_events` 武器），
