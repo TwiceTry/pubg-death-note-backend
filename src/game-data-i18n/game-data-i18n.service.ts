@@ -1,6 +1,8 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { PrismaService } from '../prisma/prisma.service';
 
 export interface GameDataI18n {
   /** 地图 id → 中文名 */
@@ -17,34 +19,265 @@ export interface GameDataI18n {
   modeKinds: Record<string, string>;
 }
 
+/** 六个分类的固定顺序（也是前端 tab 的顺序） */
+export const GLOSSARY_CATEGORIES = [
+  'maps',
+  'gameModes',
+  'weapons',
+  'teams',
+  'matchTypes',
+  'modeKinds',
+] as const;
+export type GlossaryCategory = (typeof GLOSSARY_CATEGORIES)[number];
+
+/**
+ * 游戏名词对照（地图 / 模式 / 武器 / 队伍 / 对局类型 / 模式归类）。
+ *
+ * ## 为什么是「数据」而不是代码常量
+ *
+ * 这些词随**赛季、版本、联动**天天变：新地图、新模式串、新武器 id。
+ * 放在代码里意味着每改一个名字都要重新构建镜像 + 发版 + 部署 —— 而运营
+ * 想加一条「新赛季地图叫某某」根本不该走发布流程。
+ *
+ * 所以：
+ *
+ * ```
+ * game_glossary 表   ← 运行时权威（管理端可改，改完立即生效，不重启）
+ * game-data-i18n.json ← 初始种子 + 兜底（新版本镜像自带的新键，DB 里没有也能翻）
+ * ```
+ *
+ * 合并规则：**DB 优先，JSON 补缺**。这样两个方向都不丢东西 —— 运营改过的名字
+ * 不会被新镜像覆盖，新版本新增的地图也不用等运营补录。
+ */
 @Injectable()
 export class GameDataI18nService implements OnModuleInit {
-  private i18nData: GameDataI18n | null = null;
+  private readonly logger = new Logger(GameDataI18nService.name);
+  private data: GameDataI18n = emptyData();
+  /** 内容指纹，客户端可据此判断要不要刷新缓存 */
+  private version = '';
 
-  onModuleInit() {
-    const filePath = join(__dirname, 'game-data-i18n.json');
-    const raw = readFileSync(filePath, 'utf-8');
-    this.i18nData = JSON.parse(raw);
+  constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.reload();
+  }
+
+  /** 从 DB + 内置 JSON 重建内存字典（写操作后也会调） */
+  async reload(): Promise<void> {
+    const seed = readSeed();
+
+    let rows: Array<{ category: string; key: string; label: string }> = [];
+    try {
+      rows = await this.prisma.client.gameGlossary.findMany({
+        select: { category: true, key: true, label: true },
+      });
+    } catch (e) {
+      // 表还没建（老库没跑迁移）时不要让服务起不来 —— 退回纯 JSON
+      this.logger.warn(
+        `game_glossary 读取失败，退回内置 JSON：${(e as Error)?.message}`,
+      );
+    }
+
+    const merged = emptyData();
+    for (const c of GLOSSARY_CATEGORIES) {
+      Object.assign(merged[c], seed[c] ?? {});
+    }
+    for (const r of rows) {
+      if (!isCategory(r.category)) continue;
+      merged[r.category][r.key] = r.label;
+    }
+
+    this.data = merged;
+    this.version = createHash('sha1')
+      .update(JSON.stringify(merged))
+      .digest('hex')
+      .slice(0, 12);
+
+    if (rows.length === 0) await this.seedFromJson(seed);
   }
 
   getI18nData(): GameDataI18n {
-    return this.i18nData!;
+    return this.data;
+  }
+
+  getVersion(): string {
+    return this.version;
+  }
+
+  /** 各类目条数（管理端展示用） */
+  stats(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const c of GLOSSARY_CATEGORIES) out[c] = Object.keys(this.data[c]).length;
+    return out;
   }
 
   translateMap(mapId: string): string {
-    return this.i18nData?.maps[mapId] || mapId;
+    return this.data.maps[mapId] || mapId;
   }
 
   translateGameMode(modeId: string): string {
-    return this.i18nData?.gameModes[modeId] || modeId;
+    return this.data.gameModes[modeId] || modeId;
   }
 
   translateWeapon(weaponId: string): string {
-    return this.i18nData?.weapons[weaponId] || weaponId;
+    return this.data.weapons[weaponId] || weaponId;
   }
 
   /** 模式归类；未收录返回空串（调用方自行决定兜底文案） */
   modeKind(modeId: string): string {
-    return this.i18nData?.modeKinds?.[modeId] || '';
+    return this.data.modeKinds?.[modeId] || '';
+  }
+
+  /**
+   * 整类替换（管理端「保存」用）。
+   *
+   * 传进来的 `entries` 里**值为空串的键会被删除** —— 这是运营删词的方式，
+   * 比再开一个 DELETE 接口直观。
+   */
+  async replaceCategory(
+    category: GlossaryCategory,
+    entries: Record<string, string>,
+  ): Promise<{ added: number; updated: number; removed: number }> {
+    const before = { ...this.data[category] };
+    const toWrite: Array<{ category: string; key: string; label: string }> = [];
+    const toRemove: string[] = [];
+
+    for (const [key, raw] of Object.entries(entries ?? {})) {
+      const k = key.trim();
+      if (!k) continue;
+      const label = (raw ?? '').trim();
+      if (!label) {
+        toRemove.push(k);
+        continue;
+      }
+      toWrite.push({ category, key: k, label });
+    }
+
+    const db = this.prisma.client;
+
+    if (toRemove.length) {
+      await db.gameGlossary.deleteMany({
+        where: { category, key: { in: toRemove } },
+      });
+    }
+    // 逐条 upsert：条数是「人手工改的」，几十条的量级，不值得为它写 raw SQL
+    for (const row of toWrite) {
+      await db.gameGlossary.upsert({
+        where: { category_key: { category, key: row.key } },
+        create: row,
+        update: { label: row.label },
+      });
+    }
+
+    await this.reload();
+
+    const after = this.data[category];
+    let added = 0;
+    let updated = 0;
+    for (const [k, v] of Object.entries(after)) {
+      if (!(k in before)) added++;
+      else if (before[k] !== v) updated++;
+    }
+    const removed = Object.keys(before).filter((k) => !(k in after)).length;
+
+    return { added, updated, removed };
+  }
+
+  /**
+   * 「数据里出现过、字典里没收」的值。
+   *
+   * 这是**发现新词**的唯一可靠方式：赛季更新后地图/模式/武器串变了，
+   * 界面会显示原始 id（`Erangel_Main`、`TDM_Savage`），运营靠肉眼翻 3,900 场
+   * 是翻不出来的，直接从库里 group by 一遍。
+   */
+  async missingKeys(limit = 20): Promise<
+    Record<string, Array<{ key: string; count: number }>>
+  > {
+    const db = this.prisma.client;
+    const out: Record<string, Array<{ key: string; count: number }>> = {};
+
+    const take = (group: Array<{ k: string | null; c: number }>, cat: GlossaryCategory) =>
+      group
+        .filter((g) => g.k && !(g.k in this.data[cat]))
+        .sort((a, b) => b.c - a.c)
+        .slice(0, limit)
+        .map((g) => ({ key: g.k as string, count: g.c }));
+
+    try {
+      const [maps, modes, types] = await Promise.all([
+        db.match.groupBy({ by: ['mapName'], _count: { _all: true } }),
+        db.match.groupBy({ by: ['gameMode'], _count: { _all: true } }),
+        db.match.groupBy({ by: ['matchType'], _count: { _all: true } }),
+      ]);
+      out.maps = take(maps.map((r: any) => ({ k: r.mapName, c: r._count._all })), 'maps');
+      out.gameModes = take(
+        modes.map((r: any) => ({ k: r.gameMode, c: r._count._all })),
+        'gameModes',
+      );
+      out.matchTypes = take(
+        types.map((r: any) => ({ k: r.matchType, c: r._count._all })),
+        'matchTypes',
+      );
+    } catch (e) {
+      this.logger.warn(`扫描未收录名词失败：${(e as Error)?.message}`);
+    }
+
+    try {
+      const weapons = await db.killEvent.groupBy({
+        by: ['weaponId'],
+        _count: { _all: true },
+      });
+      out.weapons = take(
+        weapons.map((r: any) => ({ k: r.weaponId, c: r._count._all })),
+        'weapons',
+      );
+    } catch {
+      /* 忽略 */
+    }
+
+    return out;
+  }
+
+  /** 表为空时用内置 JSON 种一次（只管「有没有」，不管「新不新」） */
+  private async seedFromJson(seed: GameDataI18n): Promise<void> {
+    const rows: Array<{ category: string; key: string; label: string }> = [];
+    for (const c of GLOSSARY_CATEGORIES) {
+      for (const [key, label] of Object.entries(seed[c] ?? {})) {
+        rows.push({ category: c, key, label });
+      }
+    }
+    if (!rows.length) return;
+    try {
+      await this.prisma.client.gameGlossary.createMany({ data: rows });
+      this.logger.log(`游戏词表已从内置 JSON 种入 ${rows.length} 条`);
+    } catch (e) {
+      this.logger.warn(`种入游戏词表失败：${(e as Error)?.message}`);
+    }
+  }
+}
+
+function isCategory(x: string): x is GlossaryCategory {
+  return (GLOSSARY_CATEGORIES as readonly string[]).includes(x);
+}
+
+function emptyData(): GameDataI18n {
+  return {
+    maps: {},
+    gameModes: {},
+    weapons: {},
+    teams: {},
+    matchTypes: {},
+    modeKinds: {},
+  };
+}
+
+/** 内置种子（随镜像发布，只当兜底与初始值） */
+function readSeed(): GameDataI18n {
+  try {
+    const filePath = join(__dirname, 'game-data-i18n.json');
+    const raw = readFileSync(filePath, 'utf-8');
+    return { ...emptyData(), ...(JSON.parse(raw) as GameDataI18n) };
+  } catch {
+    return emptyData();
   }
 }

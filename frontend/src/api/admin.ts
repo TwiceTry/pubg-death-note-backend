@@ -166,6 +166,54 @@ export async function clearClientCache(): Promise<{ cleared: number; clearedByte
   return pick(await res.json())
 }
 
+// ==================== 游戏词表（地图/模式/武器…） ====================
+
+/** 六个分类（与后端 `GLOSSARY_CATEGORIES` 一致） */
+export type GlossaryCategory =
+  | 'maps'
+  | 'gameModes'
+  | 'weapons'
+  | 'teams'
+  | 'matchTypes'
+  | 'modeKinds'
+
+export interface GameDictPayload {
+  version: string
+  categories: GlossaryCategory[]
+  counts: Record<string, number>
+  data: Record<GlossaryCategory, Record<string, string>>
+}
+
+/** 整份游戏词表（含版本号；改完保存会变） */
+export async function fetchGameGlossary(): Promise<GameDictPayload> {
+  const res = await apiFetch('/i18n/game-dict')
+  return pick(await res.json())
+}
+
+/** 库里出现过、字典里没有的值 —— 发现新地图/新模式/新武器的入口 */
+export async function fetchGameGlossaryMissing(): Promise<{
+  missing: Record<string, Array<{ key: string; count: number }>>
+}> {
+  const res = await apiFetch('/i18n/game-dict/missing')
+  return pick(await res.json())
+}
+
+/**
+ * 保存一个分类（整类替换；值为空串 = 删除该键）。
+ *
+ * 后端写完会重建内存字典 —— 不用重启、不用发版，客户端下次请求就是新文案。
+ */
+export async function saveGameGlossary(
+  category: GlossaryCategory,
+  entries: Record<string, string>,
+): Promise<{ category: string; added: number; updated: number; removed: number; version: string }> {
+  const res = await apiFetch('/i18n/game-dict', {
+    method: 'PUT',
+    body: JSON.stringify({ category, entries }),
+  })
+  return pick(await res.json())
+}
+
 // ==================== 领域术语表 ====================
 
 /** 术语表结构（与 `i18n/terms-fallback.ts` 同形） */

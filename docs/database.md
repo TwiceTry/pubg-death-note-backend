@@ -4,7 +4,7 @@
 > 各端的表细节见 `client/data.md`（对局/死亡笔记/狙击域）和
 > `admin/data.md`（任务调度/监控域）。
 >
-> SQLite + Prisma。**24 张表**，按业务域分 6 组（多出的第 6 组是「系统设置」）。
+> SQLite + Prisma。**25 张表**，按业务域分 6 组（第 6 组「系统设置」里既有开关，也有游戏词表）。
 > 字段级注释在 `prisma/schema.prisma` 里（本文件不重复抄写），
 > 这里说明**结构关系、设计取舍、查询路径**，以及踩过的坑。
 
@@ -113,6 +113,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 > **别把精确行数抄进文档** —— 这张表原来写的是 2026-11-19 的快照，
 > 两周后 `sniper_suspect_state` 就从 14.9 万涨到 29 万，整张表都错了。
 | `app_settings` | 个位数 | 0（主键） | 运行期开关（`key` → 字符串值），如 `telemetry.worker.enabled` |
+| `game_glossary` | 334 | 1（`(category,key)` 唯一） | 游戏名词对照（地图/模式/武器/队伍/对局类型/模式归类）。**改它不用发版**，见 `architecture §游戏名词是数据` |
 | `pipeline_default` | 个位数 | 0（主键） | 分析环节的全局默认开关 |
 | 其余 6 张 | 0–41 | — | 配置 / 日志 / 空表 |
 

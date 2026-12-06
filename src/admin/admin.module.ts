@@ -13,6 +13,7 @@ import { TaskController } from './task.controller';
 import { SettingsController } from './settings.controller';
 import { I18nTermsController } from '../i18n/i18n-terms.controller';
 import { I18nTermsService } from '../i18n/i18n-terms.service';
+import { GameDataI18nModule } from '../game-data-i18n/game-data-i18n.module';
 import { CacheAdminController } from './cache.controller';
 import { PluginAdminController } from './plugin-admin.controller';
 import { TaskActionController } from './task-action.controller';
@@ -47,6 +48,7 @@ import { TaskDataController } from './task-data.controller';
  */
 @Module({
   imports: [
+    GameDataI18nModule,
     ApiClientModule,
     UserModule,
     DeathNoteRecordModule,

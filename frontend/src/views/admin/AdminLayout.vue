@@ -68,6 +68,7 @@ const groups = [
       },
       { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
       { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
+      { to: '/admin/data/glossary', label: '词表', name: 'admin-data-glossary' },
     ],
   },
   {

@@ -694,6 +694,25 @@ model TaskItem {
 /// 只放「改了要马上起作用、但又不适合放进任务参数」的东西 —— 第一个是
 /// `telemetry.worker.enabled`（遥测解析走不走 worker 线程）。不放敏感配置，
 /// 那些仍走 .env。
+/// 游戏名词对照表（地图 / 模式 / 武器 / 队伍 / 对局类型 / 模式归类）。
+///
+/// 为什么是**数据**而不是代码里的常量：这些词随赛季、版本、联动天天变，
+/// 每改一个名字就发一次版不可接受。JSON（`src/game-data-i18n/*.json`）只当
+/// 初始种子与兜底，运行时以本表为准，管理端改完立即生效。
+model GameGlossary {
+  id        Int      @id @default(autoincrement())
+  /// maps | gameModes | weapons | teams | matchTypes | modeKinds
+  category  String
+  /// 游戏侧的原值（地图 id / 模式串 / 武器 id）
+  key       String
+  /// 中文名（就是展示文案）
+  label     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([category, key])
+  @@map("game_glossary")
+}
+
 model AppSetting {
   key       String   @id
   value     String

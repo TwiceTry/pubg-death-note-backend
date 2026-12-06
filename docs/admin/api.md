@@ -1508,6 +1508,39 @@ PUT /pubg/settings/telemetry   { "workerEnabled": true, "by": "admin-ui" }
 为什么做成运行期开关而不是 `.env`：这个取舍依赖机器（核数/磁盘/批量形状），
 写死默认值换台机器就可能错，改 `.env` 又要重启。实测结论见 `architecture.md §8.5`。
 
+### B3. 游戏词表：`GET/PUT /pubg/i18n/game-dict`
+
+地图 / 模式 / 武器 / 队伍 / 对局类型 / 模式归类的**中文名**。这些词随赛季变，
+所以存在 `game_glossary` 表里 —— **改它不用发版**（内置 JSON 只当种子与兜底）。
+
+```json
+GET /pubg/i18n/game-dict
+→ { "version": "958cebfdfc9b",
+    "categories": ["maps","gameModes","weapons","teams","matchTypes","modeKinds"],
+    "counts": { "maps": 47, "gameModes": 31, "weapons": 216, "teams": 3, "matchTypes": 7, "modeKinds": 30 },
+    "data": { "maps": { "Erangel": "艾伦格", … }, … } }
+```
+
+```json
+PUT /pubg/i18n/game-dict
+{ "category": "maps", "entries": { "TDM_Savage": "萨诺（团竞）" } }
+→ { "category": "maps", "added": 1, "updated": 0, "removed": 0, "version": "3c5944f82fd7" }
+```
+
+- **整类替换**语义：`entries` 里没出现的键不动；**值为空串 = 删除该键**
+- 写完立即重建内存字典 —— 公开接口 `GET /death-note/i18n/game-data` 下一个请求就是新文案
+- `version` 是内容 sha1 前 12 位，变了说明字典动过
+
+```json
+GET /pubg/i18n/game-dict/missing?limit=20
+→ { "missing": { "maps": [{ "key": "Heaven_Main", "count": 2 }],
+                 "gameModes": [{ "key": "mordor-fpp", "count": 3 }], … } }
+```
+
+「库里出现过、字典里没收」的值：把 `matches.map_name / game_mode / match_type`
+与 `kill_events.weapon_id` 各 group by 一遍，减掉字典已有的键。**这是发现新词的
+唯一可靠方式** —— 赛季更新后界面显示 `TDM_Savage` 这类原始 id，靠它定位。
+
 ### B2. 内存诊断：`GET /pubg/api/memory`
 
 排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证 node 参数是否生效：

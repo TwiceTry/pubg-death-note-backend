@@ -60,6 +60,13 @@ const router = createRouter({
           name: 'admin-data-sniping',
           component: () => import('@/views/admin/SnipingDataView.vue'),
         },
+        {
+          // 游戏词表：地图/模式/武器的中文名。**是数据不是代码** —— 赛季一更新就要改，
+          // 改它不该走发版流程。
+          path: 'data/glossary',
+          name: 'admin-data-glossary',
+          component: () => import('@/views/admin/GlossaryView.vue'),
+        },
         // 旧链接保持可用
         { path: 'roster', redirect: '/admin/data/nicknames' },
         {
