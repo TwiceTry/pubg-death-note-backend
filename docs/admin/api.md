@@ -1533,13 +1533,15 @@ PUT /pubg/i18n/game-dict
 
 ```json
 GET /pubg/i18n/game-dict/missing?limit=20
-→ { "missing": { "maps": [{ "key": "Heaven_Main", "count": 2 }],
-                 "gameModes": [{ "key": "mordor-fpp", "count": 3 }], … } }
+→ { "missing": { "maps": [{ "key": "Heaven_Main", "count": 2, "lastSeenAt": "2026-11-29T…" }],
+                 "gameModes": [{ "key": "mordor-fpp", "count": 3, "lastSeenAt": "2026-12-02T…" }], … } }
 ```
 
-「库里出现过、字典里没收」的值：把 `matches.map_name / game_mode / match_type`
-与 `kill_events.weapon_id` 各 group by 一遍，减掉字典已有的键。**这是发现新词的
-唯一可靠方式** —— 赛季更新后界面显示 `TDM_Savage` 这类原始 id，靠它定位。
+「字典里没收、但数据里出现过」的值。数据来自 **`glossary` 插件维护的 `game_term_seen`**
+（每场累加次数与首末次），所以带时间维度 —— 能看出某个词是不是新赛季才冒出来的。
+表还空（新部署、没跑过任务）时退回扫 `matches` / `kill_events`，那时没有 `lastSeenAt`。
+
+赛季更新后界面显示 `TDM_Savage` 这类原始 id，就靠这个清单定位并补录。
 
 ### B2. 内存诊断：`GET /pubg/api/memory`
 

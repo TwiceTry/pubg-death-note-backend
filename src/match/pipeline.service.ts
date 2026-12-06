@@ -672,6 +672,15 @@ export class PipelineService {
       }
     });
 
+    /**
+     * **收尾 flush**：循环里只每 20 场落一次，最后不足 20 场的尾巴会丢。
+     *
+     * 实测踩到：跑 5 场任务，`glossary` 的计数一条没进库（buffered 到内存里就结束了）。
+     * 凡是「先攒内存再批量落库」的插件都受影响（狙击的 detector 状态同理），
+     * 所以这里统一在 drain 结束后再 flush 一次。
+     */
+    await this.analysisRunner.flushAllStates();
+
     return {
       success: failed === 0,
       code: 'pipeline.done',

@@ -192,7 +192,7 @@ export async function fetchGameGlossary(): Promise<GameDictPayload> {
 
 /** 库里出现过、字典里没有的值 —— 发现新地图/新模式/新武器的入口 */
 export async function fetchGameGlossaryMissing(): Promise<{
-  missing: Record<string, Array<{ key: string; count: number }>>
+  missing: Record<string, Array<{ key: string; count: number; lastSeenAt?: string }>>
 }> {
   const res = await apiFetch('/i18n/game-dict/missing')
   return pick(await res.json())

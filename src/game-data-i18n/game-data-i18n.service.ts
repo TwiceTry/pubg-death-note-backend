@@ -184,15 +184,56 @@ export class GameDataI18nService implements OnModuleInit {
   }
 
   /**
-   * 「数据里出现过、字典里没收」的值。
+   * 「数据里出现过、字典里没收」的值 —— 发现新词的入口。
    *
-   * 这是**发现新词**的唯一可靠方式：赛季更新后地图/模式/武器串变了，
-   * 界面会显示原始 id（`Erangel_Main`、`TDM_Savage`），运营靠肉眼翻 3,900 场
-   * 是翻不出来的，直接从库里 group by 一遍。
+   * 优先读 `glossary` 插件维护的 `game_term_seen`（带次数与首末次，能看出
+   * 「这个词是不是新赛季才冒出来的」）；表还空时退回扫 `matches`/`kill_events`，
+   * 保证新部署、还没跑过任何任务时这个清单也不是空的。
    */
   async missingKeys(limit = 20): Promise<
-    Record<string, Array<{ key: string; count: number }>>
+    Record<string, Array<{ key: string; count: number; lastSeenAt?: string }>>
   > {
+    const seen = await this.readSeen();
+    if (seen.length) {
+      const out: Record<string, Array<{ key: string; count: number; lastSeenAt?: string }>> =
+        {};
+      for (const c of GLOSSARY_CATEGORIES) out[c] = [];
+      for (const r of seen) {
+        if (!isCategory(r.category)) continue;
+        if (r.key in this.data[r.category]) continue;
+        out[r.category].push({
+          key: r.key,
+          count: r.count,
+          lastSeenAt: r.lastSeenAt ? r.lastSeenAt.toISOString() : undefined,
+        });
+      }
+      for (const c of GLOSSARY_CATEGORIES) {
+        out[c] = out[c].sort((a, b) => b.count - a.count).slice(0, limit);
+      }
+      return out;
+    }
+
+    return this.scanMissing(limit);
+  }
+
+  /** `game_term_seen` 全量（几百行，够小） */
+  private async readSeen(): Promise<
+    Array<{ category: string; key: string; count: number; lastSeenAt: Date | null }>
+  > {
+    try {
+      const rows = await this.prisma.client.gameTermSeen.findMany({
+        select: { category: true, key: true, count: true, lastSeenAt: true },
+      });
+      return rows as any[];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 兜底：直接扫库（没跑过 glossary 插件时用） */
+  private async scanMissing(
+    limit: number,
+  ): Promise<Record<string, Array<{ key: string; count: number }>>> {
     const db = this.prisma.client;
     const out: Record<string, Array<{ key: string; count: number }>> = {};
 

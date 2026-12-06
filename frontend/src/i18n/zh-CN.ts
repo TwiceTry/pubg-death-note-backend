@@ -611,7 +611,8 @@ export const zhCN = {
   'glossary.cat.modeKinds': '模式归类',
   'glossary.missing.title': '未收录（库里出现过、字典里没有）',
   'glossary.missing.hint': '新赛季/新模式常见：点一下加进当前分类，填中文名后保存即可 —— 界面会立刻显示中文。',
-  'glossary.missing.addTip': '加到这个分类',
+  'glossary.missing.addTip': '出现 {n} 次 · 点一下加到这个分类',
+  'glossary.missing.lastSeen': '最近 {at}',
 
   // ---------- 活动条 ----------
   'activity.running': '{n} 个任务进行中',

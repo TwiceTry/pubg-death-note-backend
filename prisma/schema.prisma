@@ -699,6 +699,25 @@ model TaskItem {
 /// 为什么是**数据**而不是代码里的常量：这些词随赛季、版本、联动天天变，
 /// 每改一个名字就发一次版不可接受。JSON（`src/game-data-i18n/*.json`）只当
 /// 初始种子与兜底，运行时以本表为准，管理端改完立即生效。
+/// 游戏名词的**出现统计**（由 `glossary` 插件每场累加）。
+///
+/// 和 `game_glossary`（人维护的字典）是两个东西：
+///   字典   「这个 id 该叫什么」—— 人写，改了就生效
+///   统计   「这个 id 出现过几次、首次/末次是哪天」—— 机器写，用来发现新词
+/// 两者一减就是管理端「未收录」清单，而且带时间维度（能看出是不是新赛季冒出来的）。
+model GameTermSeen {
+  id          Int      @id @default(autoincrement())
+  /// maps | gameModes | weapons | teams | matchTypes | modeKinds
+  category    String
+  key         String
+  count       Int      @default(0)
+  firstSeenAt DateTime @map("first_seen_at")
+  lastSeenAt  DateTime @map("last_seen_at")
+
+  @@unique([category, key])
+  @@map("game_term_seen")
+}
+
 model GameGlossary {
   id        Int      @id @default(autoincrement())
   /// maps | gameModes | weapons | teams | matchTypes | modeKinds

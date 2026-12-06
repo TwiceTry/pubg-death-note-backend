@@ -20,7 +20,7 @@
             v-for="m in list"
             :key="m.key"
             class="miss__chip"
-            :title="t('glossary.missing.addTip')"
+            :title="missingTip(m)"
             @click="addMissing(String(cat), m.key)"
           >
             <code>{{ m.key }}</code>
@@ -138,7 +138,9 @@ const origin = reactive<Record<string, Record<string, string>>>({});
 /** 编辑中的值（保存时整类提交） */
 const draft = reactive<Record<string, Record<string, string>>>({});
 
-const missing = ref<Record<string, Array<{ key: string; count: number }>>>({});
+const missing = ref<
+  Record<string, Array<{ key: string; count: number; lastSeenAt?: string }>>
+>({});
 
 const categoryTabs = computed(() =>
   CATEGORIES.map((c) => ({
@@ -179,6 +181,13 @@ const dirtyCount = computed(() => {
   const removed = Object.keys(o).filter((k) => !(k in d)).length;
   return changed + removed;
 });
+
+/** 悬停提示：出现次数 + 最近一次见到（能看出是不是新赛季冒出来的） */
+function missingTip(m: { key: string; count: number; lastSeenAt?: string }): string {
+  const base = t('glossary.missing.addTip', { n: m.count });
+  if (!m.lastSeenAt) return base;
+  return `${base} · ${t('glossary.missing.lastSeen', { at: m.lastSeenAt.slice(5, 16).replace('T', ' ') })}`;
+}
 
 function categoryLabel(c: string): string {
   return t(`glossary.cat.${c}`);

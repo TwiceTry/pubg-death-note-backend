@@ -36,6 +36,7 @@ export const TERMS_FALLBACK: TermsShape = {
     kills: { label: '击杀事件' },
     sniping: { label: '狙击分析' },
     roster: { label: '玩家名册' },
+    glossary: { label: '游戏词表' },
   },
   status: {
     pending: { label: '等待中' },

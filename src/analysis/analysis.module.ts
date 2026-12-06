@@ -11,6 +11,7 @@ import { KillEventAnalyzer } from './plugins/kills/kill-event.analyzer';
 import { RosterAnalyzer } from './plugins/roster/roster.analyzer';
 import { RosterWriterService } from './plugins/roster/roster-writer.service';
 import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
+import { GlossaryAnalyzer } from './plugins/glossary/glossary.analyzer';
 
 /**
  * 赛后分析模块。
@@ -36,6 +37,7 @@ import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
     SnipingAnalyzer,
     RosterAnalyzer,
     RosterWriterService,
+    GlossaryAnalyzer,
     AnalysisRunnerService,
     StagePrefService,
     PluginOverviewService,
