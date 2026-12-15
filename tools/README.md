@@ -11,8 +11,22 @@
 > （不依赖 `dist`）；`prune-prod-deps.mjs` 在 Docker 构建阶段由 Node 运行。
 > `check-telemetry-io.mjs` 仍导入 `dist/telemetry/*.js`，跑前需 `npm run build`。
 > `tools/heap-*.js`、`tools/heap-sample.js` 是 V8 heap snapshot 工具，**仅适用于 Node/V8**，
-> 不能读取 Bun/JSC 进程；Bun 排障请看 `GET /api/v1/pubg/api/memory` 的 `runtime` /
-> `rss` / `cgroup` 与 `tools/mem-monitor.js` 的 RSS 采样（`mem-monitor.js` 的 heap 字段在 Bun 下无意义）。
+> 不能直接连 Bun 进程（Bun inspector 没有 `HeapProfiler` 域）。
+> **Bun 取堆快照**：`bun --inspect=0.0.0.0:9231 src/main.ts` 启动后，连它的 WS
+> 地址发 `Runtime.evaluate`：
+>
+> ```js
+> (async () => {
+>   Bun.gc(true); Bun.gc(true);
+>   const s = Bun.generateHeapSnapshot('v8');   // V8 格式，heap-top.js 可读
+>   await Bun.write('/data/heap.heapsnapshot', s);
+>   return s.length;
+> })()
+> ```
+>
+> 产物可直接用 `node tools/heap-top.js` 统计。示例结果见 `docs/bun-benchmark.md §5`。
+> 日常排障仍看 `GET /api/v1/pubg/api/memory` 的 `runtime` / `rss` / `cgroup`
+> 与 `tools/mem-monitor.js` 的 RSS 采样（`mem-monitor.js` 的 heap 字段在 Bun 下无意义）。
 
 ---
 
