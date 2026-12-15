@@ -1589,6 +1589,26 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 **剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
 都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
 
+#### 2026-12-15 内存审计修复（`docs/memory-audit.md` F1~F5）
+
+Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审计结论已逐项修复；
+**Prisma 计划缓存占比仍需 heap snapshot 复测**（本机无 Bun，仅做了 Node 冒烟）。
+
+| 审计项 | 改法 | 代码 |
+|---|---|---|
+| F1 查询计划缓存未配置、变长查询形状 | `PrismaService` 传 `queryPlanCacheMaxSize`（env `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`，默认 200，0=禁用）；`in`/`OR` 固定分块 + 哨兵补齐（`chunkIdsIn/chunkIntsIn/chunkOrPairs`）；`RosterWriter` 与 `scheduled-task` 的数组式 `$transaction` 改交互式事务（**零 raw SQL**） | `prisma.service.ts`、`common/query-shape.util.ts`、`roster-writer.service.ts`、`scheduled-task.service.ts`、`sniping-ingest.service.ts`、`suspect-state.store.ts` |
+| F2 双重 GC + 采样时序 | GC 唯一责任方收敛到批量边界：新增 `createBatchMemoryCleanup`（flush→release→forceGc→采样），`releaseDetector`/`sweepDetectors` 去掉隐式 `forceGc`；日志打 GC 前/后两组；`drain` 收尾放 `finally`；注释「每 50 场」→ 常量 `PIPELINE_CLEANUP_EVERY=20` | `analysis/batch-memory-cleanup.ts`、`pipeline.service.ts`、`sniping-ingest.service.ts` |
+| F3 批量入口清理不一致 | `TaskRunner.drain` 新增 `batchBoundary` 钩子；pipeline/generation/reparse/sync 全部接入同一助手；`reparseMatchesBatch` 由「完全没有」变为每 20 条 flush+release+GC；`MatchAnalyzer.memoryStats()` 返回 `PluginMemoryStats`（含 `detail`） | `task-runner.service.ts`、`match-task.service.ts`、`generation.service.ts` |
+| F4 狙击缓存清理不全/监控漏报 | `SnipingAnalyzer.memoryStats()` 汇总 rangeCache+matchCache+alarmCache+detectors；`SnipingService.releaseCaches()` 清 matchView；`matchCache`/`alarmCache` 过期即删、`alarmCache` 256 上限、60s sweep 纳入 matchView；`resetTargetState/resetAllTargets` 清对应缓存 | `sniping.analyzer.ts`、`sniping.service.ts`、`sniping-match-view.service.ts` |
+| F5 detector LRU 漏登记 + 死代码 | 新建 detector 后补 `detectorAccess`；`detectorCap()` 暴露上限；删除未使用的 `readStateFile/writeStateFile`；更新 `stateBlob` 过时注释 | `sniping-ingest.service.ts`、`sniping.service.ts` |
+| P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
+
+**未做**：`streamJsonArray` 流式解析保持不接入主流程（P2 F6.2，需单独评估）；
+`MatchPathService` 路径索引（F6.1）留待下一轮。
+
+> 旧结论订正：Prisma 7.10.1 的 query plan cache **有**上限（单条/批量各 1000 条 LRU），
+> 不是 2026-12-03 当时的「不淘汰」；但变长形状仍会持续挤出热点 key 并留下 plan 对象。
+
 #### 游戏名词是**数据**，不是代码（2026-12）
 
 「地图叫什么 / 模式叫什么 / 武器叫什么」这类**随赛季变**的知识，曾经放在

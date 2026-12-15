@@ -181,6 +181,17 @@ export interface AnalysisSummary {
   detail?: Array<{ label: string; n: number }>;
 }
 
+/**
+ * 插件内存占用快照（`/api-memory` 的 `plugins.<name>`）。
+ *
+ * `entries` / `mb` 是汇总值，兼容旧读法；细分项放 `detail`。
+ */
+export interface PluginMemoryStats {
+  entries: number;
+  mb: number;
+  detail?: Record<string, number | string>;
+}
+
 export interface MatchAnalyzer {
   /** 唯一标识，用于日志与开关 */
   readonly name: string;
@@ -377,8 +388,9 @@ export interface MatchAnalyzer {
    * 内存占用（监控用）。
    *
    * 管理端的 /api-monitor 会把各插件的数字并排列出来，排查「谁在涨」。
+   * `entries` / `mb` 是汇总值；细分项放 `detail`（可选），前端只读前两个。
    */
-  memoryStats?(): { entries: number; mb: number };
+  memoryStats?(): PluginMemoryStats;
 
   /**
    * 重置插件状态（rebuild 用）。

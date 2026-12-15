@@ -160,6 +160,11 @@ export class MatchIngestService {
    * 任务结束时释放狙击分析的内存缓存（检测器持有 238MB 的状态对象）。
    * 增量任务跑完 27 场后 RSS 会从 158MB 涨到 1.3GB，且不会自动回落。
    */
+  /** 把所有分析插件的内存状态 flush 到库（批量内存清理 helper 用） */
+  async flushAnalysisStates(): Promise<void> {
+    await this.analysisRunner.flushAllStates();
+  }
+
   releaseSnipingCaches(): void {
     try {
       this.analysisRunner.releaseAllResources();
@@ -247,87 +252,94 @@ export class MatchIngestService {
   ): Promise<void> {
     const events = matchData.telemetryEvents;
 
-    const created =
-      (matchData as any)?.attributes?.createdAt ??
-      (matchData as any)?.data?.attributes?.createdAt;
-    const playedAt = created ? Date.parse(created) : null;
+    // 遥测数组在异常路径也要清空：单场 30MB、几万个事件对象，
+    // 原来 `events.length = 0` 只在成功末尾执行，中途抛错就要等外层引用消失。
+    try {
+      const created =
+        (matchData as any)?.attributes?.createdAt ??
+        (matchData as any)?.data?.attributes?.createdAt;
+      const playedAt = created ? Date.parse(created) : null;
 
-    // 击杀不再硬编码在这里 —— 它是管线里 order=1 的一个 stage
-    // （KillEventAnalyzer）。这样「只跑击杀」「只跑分析」「跑部分插件」
-    // 都是同一个入口 + 不同参数，不用为每种组合写一条分支。
-    // 「本场的关注玩家」：参与这场比赛、且已生成死亡笔记的人。
-    //
-    // **无条件算**：`match` 级插件也可能用（sniping 就是靠它一次扫描多视角），
-    // `match_user` 级插件则靠它决定「对谁调 analyzeForUser」。
-    //
-    // 一条 JOIN 约 1ms —— 为省它加判断反而埋坑：第一版按 hasMatchUserScope
-    // 判断，sniping 从 match_user 改成 match 之后拿到空数组，静默 0ms 跳过。
-    const focus = await this.analysisRunner.resolveFocusUsers(matchId);
+      // 击杀不再硬编码在这里 —— 它是管线里 order=1 的一个 stage
+      // （KillEventAnalyzer）。这样「只跑击杀」「只跑分析」「跑部分插件」
+      // 都是同一个入口 + 不同参数，不用为每种组合写一条分支。
+      // 「本场的关注玩家」：参与这场比赛、且已生成死亡笔记的人。
+      //
+      // **无条件算**：`match` 级插件也可能用（sniping 就是靠它一次扫描多视角），
+      // `match_user` 级插件则靠它决定「对谁调 analyzeForUser」。
+      //
+      // 一条 JOIN 约 1ms —— 为省它加判断反而埋坑：第一版按 hasMatchUserScope
+      // 判断，sniping 从 match_user 改成 match 之后拿到空数组，静默 0ms 跳过。
+      const focus = await this.analysisRunner.resolveFocusUsers(matchId);
 
-    // 任务目标玩家无条件并入（见 opts.focusUserId 的注释）。
-    // 只在他确实参与本场时加：靠 user_matches 判定，避免把别人算进来。
-    if (opts?.focusUserId && !focus.some((f) => f.userId === opts.focusUserId)) {
-      const uid = opts.focusUserId;
-      const joined = await this.prisma.client.userMatch.findUnique({
-        where: { userId_matchId: { userId: uid, matchId } },
-        select: { userId: true },
-      });
-      if (joined) {
-        const u = await this.prisma.client.user.findUnique({
-          where: { pubgId: uid },
-          select: { nickname: true },
+      // 任务目标玩家无条件并入（见 opts.focusUserId 的注释）。
+      // 只在他确实参与本场时加：靠 user_matches 判定，避免把别人算进来。
+      if (
+        opts?.focusUserId &&
+        !focus.some((f) => f.userId === opts.focusUserId)
+      ) {
+        const uid = opts.focusUserId;
+        const joined = await this.prisma.client.userMatch.findUnique({
+          where: { userId_matchId: { userId: uid, matchId } },
+          select: { userId: true },
         });
-        if (u) focus.push({ userId: uid, nickname: u.nickname });
+        if (joined) {
+          const u = await this.prisma.client.user.findUnique({
+            where: { pubgId: uid },
+            select: { nickname: true },
+          });
+          if (u) focus.push({ userId: uid, nickname: u.nickname });
+        }
       }
+
+      const ctx = {
+        matchId,
+        matchData,
+        telemetryEvents: events || [],
+        playedAt: Number.isNaN(playedAt) ? null : playedAt,
+        dataPath: (matchData as any)?.dataPath ?? null,
+        focusUserIds: focus,
+        // 满足类型：runAll 内部会换成「上游插件的输出」
+        deps: {},
+      };
+
+      // 全场事实（击杀、落点、武器……）：一场一次
+      const { outputs } = await this.analysisRunner.runAll(ctx, opts);
+
+      // 按玩家拆的结论（对手是否针对我……）：一场 × 每个关注玩家一次
+      //
+      // 传的是同一份遥测 —— 插件按 ctx.userId 自己过滤，不要重复读盘。
+      for (const u of focus) {
+        await this.analysisRunner.runForMatchUser(
+          {
+            matchId,
+            userId: u.userId,
+            nickname: u.nickname,
+            matchData,
+            telemetryEvents: events || [],
+            playedAt: ctx.playedAt,
+            deps: outputs,
+          },
+          opts,
+          outputs,
+        );
+      }
+
+      // 「已分析」只在跑完整条管线时标记。
+      //
+      // 只跑 kills（比如「只重算击杀事件」）不该标记 —— 分析其实没跑，
+      // 标了之后管理端的「已解析 / 未解析」筛选就失真了。
+      //
+      // 默认按「有没有传 only/skip」判断。但「跑这个玩家启用的全部插件」
+      // 也是完整执行 —— 那时 only 有值，却不该被当成「只跑了一部分」。
+      // 所以允许调用方用 `markAnalyzed: true` 显式覆盖。
+      if (opts?.markAnalyzed ?? (!opts?.only && !opts?.skip)) {
+        await this.markAnalyzed(matchId, matchData);
+      }
+    } finally {
+      // 遥测统一在最后释放（每个 stage 都可能读它）；异常路径也执行
+      if (events) events.length = 0;
     }
-
-    const ctx = {
-      matchId,
-      matchData,
-      telemetryEvents: events || [],
-      playedAt: Number.isNaN(playedAt) ? null : playedAt,
-      dataPath: (matchData as any)?.dataPath ?? null,
-      focusUserIds: focus,
-      // 满足类型：runAll 内部会换成「上游插件的输出」
-      deps: {},
-    };
-
-    // 全场事实（击杀、落点、武器……）：一场一次
-    const { outputs } = await this.analysisRunner.runAll(ctx, opts);
-
-    // 按玩家拆的结论（对手是否针对我……）：一场 × 每个关注玩家一次
-    //
-    // 传的是同一份遥测 —— 插件按 ctx.userId 自己过滤，不要重复读盘。
-    for (const u of focus) {
-      await this.analysisRunner.runForMatchUser(
-        {
-          matchId,
-          userId: u.userId,
-          nickname: u.nickname,
-          matchData,
-          telemetryEvents: events || [],
-          playedAt: ctx.playedAt,
-          deps: outputs,
-        },
-        opts,
-        outputs,
-      );
-    }
-
-    // 「已分析」只在跑完整条管线时标记。
-    //
-    // 只跑 kills（比如「只重算击杀事件」）不该标记 —— 分析其实没跑，
-    // 标了之后管理端的「已解析 / 未解析」筛选就失真了。
-    //
-    // 默认按「有没有传 only/skip」判断。但「跑这个玩家启用的全部插件」
-    // 也是完整执行 —— 那时 only 有值，却不该被当成「只跑了一部分」。
-    // 所以允许调用方用 `markAnalyzed: true` 显式覆盖。
-    if (opts?.markAnalyzed ?? (!opts?.only && !opts?.skip)) {
-      await this.markAnalyzed(matchId, matchData);
-    }
-
-    // 遥测统一在最后释放（每个 stage 都可能读它）
-    if (events) events.length = 0;
   }
 
   /**

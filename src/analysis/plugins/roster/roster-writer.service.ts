@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { DualOutputLoggerService } from '../../../common/dual-output-logger.service';
+import { chunkIdsIn, chunkOrPairs } from '../../../common/query-shape.util';
+
+/**
+ * `in` / `OR` 的固定分块大小。
+ *
+ * 必须和 query-shape.util 的约定一致（长度固定 → SQL 形状固定）。
+ * 100 对 SQLite 的参数上限（999）也安全：OR 分块是 100×(2 列)=200 个参数。
+ */
+const ROSTER_IN_CHUNK = 100;
 
 export interface RosterPlayer {
   pubgId: string;
@@ -75,23 +84,37 @@ export class RosterWriterService {
     const db = this.prisma.client;
     const ids = [...new Set(players.map((p) => p.pubgId))];
 
-    // 一次查完这些人的历史行（通常每人 1~3 行）与 users 现状，避免 N 次单查
-    const [existing, userRows] = await Promise.all([
-      db.nicknameHistory.findMany({
-        where: { pubgId: { in: ids } },
-        select: {
-          id: true,
-          pubgId: true,
-          nickname: true,
-          firstSeenAt: true,
-          lastSeenAt: true,
-        },
-      }),
-      db.user.findMany({
-        where: { pubgId: { in: ids } },
-        select: { pubgId: true, nickname: true },
-      }),
-    ]);
+    // 一次查完这些人的历史行（通常每人 1~3 行）与 users 现状，避免 N 次单查。
+    // `in` 列表固定分块（不足补哨兵）：数组长度进入 Prisma 的 query plan cache key，
+    // 每场人数不同 → 每场一个新 key（见 query-shape.util.ts）。
+    const existing: Array<{
+      id: number;
+      pubgId: string;
+      nickname: string;
+      firstSeenAt: Date;
+      lastSeenAt: Date;
+    }> = [];
+    const userRows: Array<{ pubgId: string; nickname: string | null }> = [];
+    for (const chunk of chunkIdsIn(ids)) {
+      const [e, u] = await Promise.all([
+        db.nicknameHistory.findMany({
+          where: { pubgId: { in: chunk } },
+          select: {
+            id: true,
+            pubgId: true,
+            nickname: true,
+            firstSeenAt: true,
+            lastSeenAt: true,
+          },
+        }),
+        db.user.findMany({
+          where: { pubgId: { in: chunk } },
+          select: { pubgId: true, nickname: true },
+        }),
+      ]);
+      existing.push(...e);
+      userRows.push(...u);
+    }
     const byKey = new Map(existing.map((e) => [keyOf(e.pubgId, e.nickname), e]));
     const userNick = new Map(userRows.map((u) => [u.pubgId, u.nickname]));
 
@@ -174,29 +197,9 @@ export class RosterWriterService {
       );
     }
 
-    const ops: any[] = [];
-    let created = toCreate.length;
-    let updated = toBump.length;
-
-    if (toCreate.length) {
-      ops.push(db.nicknameHistory.createMany({ data: toCreate }));
-    }
-    if (toBump.length) {
-      // 两条 updateMany 分别负责「first 只前移」「last 只后移」。
-      // 不用 `$transaction([...])` 逐条：这里每条本身就是一条语句。
-      ops.push(
-        db.nicknameHistory.updateMany({
-          where: { OR: toBump, firstSeenAt: { gt: seen } },
-          data: { firstSeenAt: seen },
-        }),
-      );
-      ops.push(
-        db.nicknameHistory.updateMany({
-          where: { OR: toBump, lastSeenAt: { lt: seen } },
-          data: { lastSeenAt: seen },
-        }),
-      );
-    }
+    const created = toCreate.length;
+    const updated = toBump.length;
+    let ops = 0;
 
     // `users.nickname`：缺行的批量插入；已存在但昵称变了的按「新名字」分组，
     // 一组一条 updateMany（同名的账号极少，通常 0~2 条语句）。
@@ -215,30 +218,59 @@ export class RosterWriterService {
       }
     }
 
-    if (userCreates.length) {
-      ops.push(db.user.createMany({ data: userCreates }));
-    }
-    for (const [name, idsWithName] of byNewName) {
-      ops.push(
-        db.user.updateMany({
-          where: { pubgId: { in: idsWithName } },
-          data: { nickname: name },
-        }),
-      );
-    }
-
     const usersTouched = userCreates.length +
       [...byNewName.values()].reduce((n, arr) => n + arr.length, 0);
 
-    // 几条语句一起提交（顺序无关：history 先写，users 的取值已在内存里算好）
-    await db.$transaction(ops);
+    /**
+     * 交互式事务（**不是** `$transaction([...])`）。
+     *
+     * ⚠️ 数组式事务会把「batch 里 query 的数量」算进 query plan cache 的 key。
+     * `toCreate / toBump / byNewName` 的数量每场都不同（一场 30~70 人），
+     * 于是每场新增一批 plan 条目 —— 2026-12-03 的堆快照里实测 ~1.7MB/场
+     * （见 docs/architecture.md §8.5；sniper 的 persist 也踩过同一个坑）。
+     *
+     * 交互式事务里每条都是**单条 createMany / updateMany**，循环次数不进 SQL 形状。
+     * 同时 `OR: toBump` / `in: idsWithName` 也按固定大小分块（不足补哨兵）。
+     */
+    const bumpChunks = chunkOrPairs(toBump, ROSTER_IN_CHUNK);
+    await db.$transaction(async (tx) => {
+      if (toCreate.length) {
+        await tx.nicknameHistory.createMany({ data: toCreate });
+        ops++;
+      }
+      // 每条 updateMany 分别负责「first 只前移」「last 只后移」（顺序无关）
+      for (const chunk of bumpChunks) {
+        await tx.nicknameHistory.updateMany({
+          where: { OR: chunk, firstSeenAt: { gt: seen } },
+          data: { firstSeenAt: seen },
+        });
+        await tx.nicknameHistory.updateMany({
+          where: { OR: chunk, lastSeenAt: { lt: seen } },
+          data: { lastSeenAt: seen },
+        });
+        ops += 2;
+      }
+      if (userCreates.length) {
+        await tx.user.createMany({ data: userCreates });
+        ops++;
+      }
+      for (const [name, idsWithName] of byNewName) {
+        for (const chunk of chunkIdsIn(idsWithName, ROSTER_IN_CHUNK)) {
+          await tx.user.updateMany({
+            where: { pubgId: { in: chunk } },
+            data: { nickname: name },
+          });
+          ops++;
+        }
+      }
+    });
 
     return {
       total: players.length,
       created,
       updated,
       users: usersTouched,
-      ops: ops.length,
+      ops,
     };
   }
 }

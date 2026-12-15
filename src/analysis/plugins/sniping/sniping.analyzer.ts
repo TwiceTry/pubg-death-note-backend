@@ -3,7 +3,11 @@ import { Analyzer } from '../../analyzer.registry';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { SnipingService } from '../sniping/sniping.service';
 import { DualOutputLoggerService } from '../../../common/dual-output-logger.service';
-import { MatchAnalysisContext, MatchAnalyzer } from '../../analyzer.interface';
+import {
+  MatchAnalysisContext,
+  MatchAnalyzer,
+  PluginMemoryStats,
+} from '../../analyzer.interface';
 
 /**
  * 狙击行为分析（原 `MatchService.ingestSnipingForMatch`）。
@@ -234,20 +238,47 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   }
 
   /**
-   * 释放检测器 + 范围缓存。
+   * 释放检测器 + rangeCache + matchView 缓存（matchCache / alarmCache）。
    *
    * detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性 ——
    * 但不释放的话，1100 场能把 RSS 顶到 2.3GB（实测）。
+   * 原来这里只清前两个，matchCache（上限 32MB）和 alarmCache 一直留着。
    */
   releaseResources(): void {
-    this.sniping.releaseDetector();
-    this.sniping.clearRangeCache();
+    this.sniping.releaseCaches();
   }
 
-  /** 内存占用（管理端 /api-monitor 用） */
-  memoryStats(): { entries: number; mb: number } {
+  /**
+   * 内存占用（管理端 /api-monitor 用）。
+   *
+   * 原来只报 rangeCache，于是 `/api/memory` 的 `plugins.sniping` 常年 0，
+   * 把 detector / matchCache / alarmCache 全遮住了。`entries`/`mb` 是汇总值
+   * （兼容旧读法），细项放 `detail`。
+   */
+  memoryStats(): PluginMemoryStats {
     const s = this.sniping.memoryStats();
-    return { entries: s.rangeCacheEntries, mb: s.rangeCacheMB };
+    const entries =
+      s.rangeCacheEntries +
+      s.matchCacheEntries +
+      s.alarmCacheEntries +
+      s.detectors;
+    const mb =
+      Math.round((s.rangeCacheMB + s.matchCacheMB + s.alarmCacheMB) * 10) / 10;
+    return {
+      entries,
+      mb,
+      detail: {
+        detectors: s.detectors,
+        detectorsCap: s.detectorsCap,
+        rangeCacheEntries: s.rangeCacheEntries,
+        rangeCacheMB: s.rangeCacheMB,
+        matchCacheEntries: s.matchCacheEntries,
+        matchCacheMB: s.matchCacheMB,
+        matchCacheCap: s.matchCacheCap,
+        alarmCacheEntries: s.alarmCacheEntries,
+        alarmCacheMB: s.alarmCacheMB,
+      },
+    };
   }
 
   /**

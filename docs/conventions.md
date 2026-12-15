@@ -353,3 +353,49 @@ keyPool 的 `PUBG_API_QUOTA_PER_MINUTE` / `PUBG_API_MIN_INTERVAL_MS`。
 没人写进模板 = 没人知道能调。
 
 判断方法：`grep -rn "<VAR>" src --include=*.ts | grep -v env.validation` 为空 ⇒ 它没接线。
+
+## 10. 内存与批量查询约定（2026-12-15 内存审计后）
+
+### 10.1 禁止「长度随业务数据变化」的 Prisma 查询形状
+
+Prisma 的 query plan cache key 由**参数化后的查询结构**生成：`in: [...]` 的占位符
+个数、`OR: [...]` 的条数、`$transaction([...])` 的 batch 语句数都会进入 key。
+长度每场不同 → 每场一个新 key → 缓存被挤出、反复编译，还留下 plan 占堆
+（历史事故见 `architecture.md §8.5`，~1.7MB/场）。
+
+规则（**零 raw SQL**，全部走 Prisma API）：
+
+| 场景 | 做法 |
+|---|---|
+| `in: ids` | 用 `src/common/query-shape.util.ts` 的 `chunkIdsIn` / `chunkIntsIn`：固定分块 + 哨兵补齐 |
+| `OR: [{...}]` | `chunkOrPairs`（固定分块 + 哨兵补齐） |
+| 批量写 | **交互式事务** `$transaction(async tx => { for ... await tx.xxx() })`，**不要** `$transaction(opsArray)`（数组长度会进 key） |
+
+哨兵值不会命中真实数据（字符串 id 非空，数字 id 为正数）。新增查询时先在
+review 时问一句：**这条 SQL 的形状会不会随每场数据量变化？**
+
+### 10.2 GC 责任：只在批量任务边界，插件不 GC
+
+```
+插件（数据层）     只丢自己的引用 / flush 落库          ← 不调用 forceGc
+批量边界（helper） flush → release → forceGc → 采样      ← 唯一 GC 责任方
+定时器 sweep       只清过期条目                          ← 不 GC
+```
+
+- 批量入口统一用 `src/analysis/batch-memory-cleanup.ts` 的
+  `createBatchMemoryCleanup(...)`，配合 `TaskRunner.drain` 的 `batchBoundary` 选项；
+  任务结束（成功/失败/取消）在 `finally` 里再做一次。
+- **不要**在 `releaseResources()` / `releaseDetector()` / `sweepXxx()` 里顺手 `forceGc()`
+  —— 会导致同一周期 full GC 两次、定时器也卡顿。
+- 内存日志一律「先 GC 后采样」：`before = memoryUsage → flush → release → forceGc → after = memoryUsage`。
+- 周期常量：pipeline 20 条、generation `DEATH_NOTE.BATCH_SIZE`(10) + 5s 冷却、
+  reparse 20 条、sync 100 条。
+
+### 10.3 大对象用 `try/finally` 释放
+
+单场 30MB 遥测数组的 `events.length = 0`、detector 的 `state.suspects = {}`
+必须在 `finally` 里做 —— 异常路径同样要释放，不能只在成功末尾。
+
+### 10.4 可调开关
+
+- `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`（默认 200，`0` = 禁用缓存）。

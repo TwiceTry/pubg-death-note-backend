@@ -5,8 +5,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
-import { forceGc } from '../common/runtime.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
+import { createBatchMemoryCleanup } from '../analysis/batch-memory-cleanup';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -114,6 +114,9 @@ const DEFAULT_STAGE_COST = 0.2;
  * 0.2 秒：kills(0.1) 不算、sniping(0.45) 算。
  */
 const COSTLY_STAGE_SECONDS = 0.2;
+
+/** 管线批量内存清理间隔（条 / 场）。内存吃紧时改小，性能优先改大 */
+const PIPELINE_CLEANUP_EVERY = 20;
 
 @Injectable()
 export class PipelineService {
@@ -601,7 +604,18 @@ export class PipelineService {
     let processed = 0;
     let failed = 0;
     let skipped = 0;
-    let sinceFlush = 0;
+
+    /**
+     * 批量内存清理：每 20 条工作项一次 `flush → release → forceGc → 采样日志`，
+     * 结束时（含异常/取消）在 finally 里再做一次兜底。
+     *
+     * 以前这里的注释写「每 50 场」，实际是 `% 20`，而且采样在 `forceGc()` **之前**
+     * —— 日志写「GC 后」但打印的是 GC 前的数。现在统一在 helper 里做。
+     */
+    const cleanup = createBatchMemoryCleanup(this.analysisRunner, this.logger, {
+      every: PIPELINE_CLEANUP_EVERY,
+      label: '管线',
+    });
 
     // 只有「跑分析 + 不重建」时才值得做跳过快筛。
     // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
@@ -617,67 +631,68 @@ export class PipelineService {
         (n) => this.stageCost(n) >= COSTLY_STAGE_SECONDS,
       );
 
-    await this.taskRunner.drain(taskId, async (item) => {
-      try {
-        // ⚡ 先做一次廉价检查（<1ms），命中就**不读遥测**。
-        // 不做这一步的话，跳过一场仍要解压 30MB（实测 430ms）。
-        if (canFastSkip && (await this.isFullyIngested(item.key))) {
-          skipped++;
-          return { status: 'skipped' as const };
-        }
+    let lastClean = -1;
+    try {
+      await this.taskRunner.drain(
+        taskId,
+        async (item) => {
+          try {
+            // ⚡ 先做一次廉价检查（<1ms），命中就**不读遥测**。
+            // 不做这一步的话，跳过一场仍要解压 30MB（实测 430ms）。
+            if (canFastSkip && (await this.isFullyIngested(item.key))) {
+              skipped++;
+              return { status: 'skipped' as const };
+            }
 
-        const data = await this.ingest.getMatchOriginalData(item.key);
-        if (data.telemetryEvents?.length) {
-          await this.ingest.finalizeMatchProcessing(item.key, data, {
-            only: ctx.effectiveStages.length ? ctx.effectiveStages : undefined,
-            skip: params.skip,
-            markAnalyzed: ctx.markAnalyzed,
-          });
-        }
-        processed++;
-        sinceFlush++;
+            const data = await this.ingest.getMatchOriginalData(item.key);
+            if (data.telemetryEvents?.length) {
+              await this.ingest.finalizeMatchProcessing(item.key, data, {
+                only: ctx.effectiveStages.length
+                  ? ctx.effectiveStages
+                  : undefined,
+                skip: params.skip,
+                markAnalyzed: ctx.markAnalyzed,
+              });
+            }
+            processed++;
 
-        // 每 50 场落盘一次进度，并释放 detector + 强制 GC。
-        //
-        // **不加这段内存会一路涨**：实测 1,100 场把 RSS 顶到 2.3GB，
-        // 而机器只有 5.9GB（swap 已吃 2GB）。原因是每场的遥测（30MB）
-        // 和中间对象把堆撑大后不会自己缩回来；Bun/JSC 回收更偏延迟，
-        // 所以显式 GC 必须保留（Bun 用 Bun.gc(true)，Node 用 global.gc()）。
-        //
-        // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
-        if (sinceFlush % 20 === 0) {
-          // 对**所有插件**调生命周期钩子（不再 import 具体插件）
-          await this.analysisRunner.flushAllStates();
-          this.analysisRunner.releaseAllResources();
-          const mu = process.memoryUsage();
-          const mb = (x: number) => Math.round(x / 1024 / 1024);
-          const gcOk = forceGc();
-          this.logger.log(
-            `[管线] ${processed} 场（跳过 ${skipped}）` +
-              `${gcOk ? 'GC 后' : '未 GC（当前运行时无可用 GC）'} ` +
-              `RSS ${mb(mu.rss)}MB / heap ${mb(mu.heapUsed)}MB/${mb(mu.heapTotal)}MB / ` +
-              `external ${mb(mu.external)}MB / arrayBuffers ${mb(mu.arrayBuffers)}MB`,
-          );
-        }
-
-        return { status: 'done' as const };
-      } catch (e) {
-        failed++;
-        this.logger.warn(
-          `[管线] ${item.key} 失败：${(e as Error)?.message ?? e}`,
-        );
-        return { status: 'failed' as const };
+            return { status: 'done' as const };
+          } catch (e) {
+            failed++;
+            this.logger.warn(
+              `[管线] ${item.key} 失败：${(e as Error)?.message ?? e}`,
+            );
+            return { status: 'failed' as const };
+          }
+        },
+        {
+          // 每 N 条由 TaskRunner 统一回调（不再在这里手写 % 20）。
+          // 全是被快筛跳过的场次时不做清理（没分配过遥测，催 GC 只是白花时间）。
+          batchBoundary: {
+            every: cleanup.every,
+            onBoundary: () => {
+              if (processed === lastClean) return;
+              lastClean = processed;
+              return cleanup.hook({ processed, skipped, failed });
+            },
+          },
+        },
+      );
+    } finally {
+      /**
+       * **收尾清理**：循环里只每 20 条清一次，最后不足 20 条的尾巴会丢。
+       *
+       * 实测踩到：跑 5 场任务，`glossary` 的计数一条没进库（buffered 到内存里就结束了）。
+       * 凡是「先攒内存再批量落库」的插件都受影响（狙击的 detector 状态同理），
+       * 所以这里统一在 drain 结束后再 flush 一次。
+       *
+       * 放在 finally 里：失败/取消也要 flush + release + GC（原来只 flush，且不兜底）。
+       * 如果最后一条刚好是边界、已经清过，就不再重复做（`lastClean` 记录）。
+       */
+      if (lastClean !== processed) {
+        await cleanup.hook({ processed, skipped, failed });
       }
-    });
-
-    /**
-     * **收尾 flush**：循环里只每 20 场落一次，最后不足 20 场的尾巴会丢。
-     *
-     * 实测踩到：跑 5 场任务，`glossary` 的计数一条没进库（buffered 到内存里就结束了）。
-     * 凡是「先攒内存再批量落库」的插件都受影响（狙击的 detector 状态同理），
-     * 所以这里统一在 drain 结束后再 flush 一次。
-     */
-    await this.analysisRunner.flushAllStates();
+    }
 
     return {
       success: failed === 0,

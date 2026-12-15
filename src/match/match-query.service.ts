@@ -130,6 +130,7 @@ export class MatchQueryService {
     const cacheKey = `localdetail|${date}`;
     const hit = this.localDetailCache.get(cacheKey);
     if (hit && Date.now() - hit.at < 300000) return hit.rows;
+    if (hit) this.localDetailCache.delete(cacheKey); // 过期即删
 
     const dir = path.join(this.paths.matchDir, date);
     if (!fs.existsSync(dir)) return [];
@@ -182,6 +183,11 @@ export class MatchQueryService {
       return tb - ta;
     });
 
+    // 日期 key 天然有界（最多 179 个），但仍给个硬上限：超过就先淘汰最旧的
+    if (this.localDetailCache.size >= 300) {
+      const oldest = this.localDetailCache.keys().next().value;
+      if (oldest !== undefined) this.localDetailCache.delete(oldest);
+    }
     this.localDetailCache.set(cacheKey, { at: Date.now(), rows: out });
     return out;
   }

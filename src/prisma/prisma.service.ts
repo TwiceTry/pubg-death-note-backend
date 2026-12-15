@@ -66,10 +66,27 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       { timestampFormat: 'unixepoch-ms' },
     );
 
-    this.prisma = new PrismaClient({
+    // ## 查询计划缓存上限
+    //
+    // Prisma 7 默认给**单条**和**批量**各 1000 条 LRU 的 query plan 缓存。每个条目
+    // 会保留 SQL 文本、参数化描述符和编译中间对象；本项目查询高频、多形状
+    // （`in`/`OR` 长度、批量事务条数每场不同），默认上限偏大。
+    //
+    // 历史：2026-12-03 的堆快照里，变长批量事务曾导致 ~1.7MB/场 的 plan 残留
+    // （见 docs/architecture.md §8.5）。现在形状已固定（见 query-shape.util.ts），
+    // 这里再把上限压到 200 以内；内存优先时可设 0（禁用缓存，用 CPU 换内存）。
+    //
+    // 可调：环境变量 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`（0 = 禁用）。
+    const planCacheMaxSize = readPlanCacheMaxSize();
+    // 注：7.10.1 **生成的** `PrismaClientOptions` 类型没暴露 `queryPlanCacheMaxSize`，
+    // 但运行时会读它（`runtime/client.js`：`queryPlanCacheMaxSize: n.queryPlanCacheMaxSize`），
+    // runtime 的 `.d.ts` 里也存在该字段。这里只绕过生成类型的滞后，不是运行时 hack。
+    const clientOptions = {
       adapter,
       transactionOptions: { maxWait: 15000, timeout: 60000 },
-    });
+      queryPlanCacheMaxSize: planCacheMaxSize,
+    } as unknown as ConstructorParameters<typeof PrismaClient>[0];
+    this.prisma = new PrismaClient(clientOptions);
   }
 
   async onModuleInit() {
@@ -285,6 +302,18 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
  *
  * 这里保持旧语义（按 prisma/ 算），`.env` 和运维脚本都不用改。
  */
+/**
+ * 读取 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`；非法值/未设置时用默认 200。
+ * `0` 是合法值（禁用缓存），不能当成 falsy 跳过。
+ */
+function readPlanCacheMaxSize(): number {
+  const raw = process.env.PRISMA_QUERY_PLAN_CACHE_MAX_SIZE;
+  if (raw === undefined || raw === '') return 200;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 200;
+  return Math.floor(n);
+}
+
 function resolveFileUrl(raw: string): string {
   const p = raw.slice('file:'.length);
   if (!p || isAbsolute(p)) return raw;

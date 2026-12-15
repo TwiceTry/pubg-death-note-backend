@@ -12,6 +12,7 @@ import {
   MatchUserContext,
   // MATCH_ANALYZERS 已不再注入（改用 DiscoveryService 自动收集）
   UserAnalysisContext,
+  PluginMemoryStats,
 } from './analyzer.interface';
 
 /**
@@ -362,8 +363,8 @@ export class AnalysisRunnerService implements OnModuleInit {
   }
 
   /** 各插件的内存占用（监控用） */
-  memoryStatsAll(): Record<string, { entries: number; mb: number }> {
-    const out: Record<string, { entries: number; mb: number }> = {};
+  memoryStatsAll(): Record<string, PluginMemoryStats> {
+    const out: Record<string, PluginMemoryStats> = {};
     for (const a of this.analyzers) {
       if (!a.memoryStats) continue;
       try {

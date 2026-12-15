@@ -19,7 +19,7 @@ import type { IngestResult } from './sniping-ingest.service';
  *
  * 本服务负责编排与持久化：
  *  - 目标 = 生成过死亡笔记的玩家（SniperTarget）
- *  - 算法内部状态以 gzip(JSON) 存在 stateBlob，跨进程续算
+ *  - 算法状态按行存在 `sniper_suspect_state`（旧版 gzip stateBlob 文件已废弃）
  *  - 每次 ingest 后写榜单（SniperSuspect）、逐场证据（SniperMatchEvidence）、档位变更（SniperTransition）
  */
 @Injectable()
@@ -75,9 +75,11 @@ export class SnipingService {
    * 查询缓存 2 分钟——榜单结果本就按 60s TTL 失效，多留一分钟给连点。
    */
   private sweepCaches() {
-    // 两个缓存各归各的服务管：rangeCache → Query，detectors → Ingest
+    // 三个缓存各归各的服务管：rangeCache → Query，detectors → Ingest，
+    // matchCache/alarmCache → MatchView（原来漏了后者，过期项永远不删）
     this.query.sweep();
     this.ingest.sweepDetectors();
+    this.matchView.sweepExpired();
   }
 
   /** 主动触发一次 V8 全量 GC（Node 默认不会把空闲页还给 OS） */
@@ -365,11 +367,27 @@ export class SnipingService {
     this.ingest.releaseDetector(targetId);
   }
 
+  /**
+   * 释放本服务持有的**全部**内存缓存：detector + rangeCache + matchView 缓存。
+   *
+   * `releaseResources()`（分析管线调用）走这里 —— 原来只清前两个，
+   * `matchCache`（最多 32MB）和 `alarmCache` 留着。只丢引用，**不触发 GC**：
+   * GC 的唯一责任方是批量任务边界（见 pipeline / batch hook）。
+   */
+  releaseCaches(): void {
+    this.ingest.releaseDetector();
+    this.query.clearRangeCache();
+    this.matchView.clearCaches();
+  }
+
   /** 重置单个 target 的分析结果（keepTransitions 时保留档位变更历史） */
   async resetTargetState(
     targetId: number,
     opts: { keepTransitions?: boolean } = {},
   ): Promise<void> {
+    // 内存缓存也要一起清：重置后 alarmCache 里若还留着旧 ids，
+    // 下次 `alarmIdsOf` 会返回旧值（正确性问题，不只是内存）
+    this.matchView.clearTargetCaches(targetId);
     return this.ingest.resetTargetState(targetId, opts);
   }
 
@@ -378,6 +396,7 @@ export class SnipingService {
     evidence: number;
     suspects: number;
   }> {
+    this.matchView.clearCaches();
     return this.ingest.resetAllTargets();
   }
 
@@ -415,21 +434,28 @@ export class SnipingService {
     rangeCacheEntries: number;
     rangeCacheMB: number;
     detectors: number;
+    detectorsCap: number;
     matchCacheEntries: number;
     matchCacheMB: number;
     matchCacheCap: number;
+    alarmCacheEntries: number;
+    alarmCacheMB: number;
   } {
-    // matchCache / rangeCache 都已搬到独立服务，这里问它们要快照
+    // matchCache / rangeCache / alarmCache 都已搬到独立服务，这里问它们要快照
     const mc = this.matchView.cacheStats();
     const rc = this.query.cacheStats();
+    const ac = this.matchView.alarmCacheStats();
     return {
       rangeCacheEntries: rc.entries,
       rangeCacheMB: rc.mb,
       detectors: this.ingest.detectorCount(),
+      detectorsCap: this.ingest.detectorCap(),
       matchCacheEntries: mc.entries,
       matchCacheMB: mc.mb,
       // 动态算出来的上限（同步近似值，避免 memoryStats 变成 async）
       matchCacheCap: mc.cap,
+      alarmCacheEntries: ac.entries,
+      alarmCacheMB: ac.mb,
     };
   }
 

@@ -51,6 +51,10 @@ export class SnipingMatchViewService {
   private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
   private readonly MATCH_CACHE_TTL_MS = 60_000;
 
+  /** alarm 缓存 TTL 与上限（按 targetId 存 ids[]，无上限会随目标数累积） */
+  private readonly ALARM_CACHE_TTL_MS = 60_000;
+  private readonly ALARM_CACHE_MAX = 256;
+
   // ── 缓存状态 ─────────────────────────────────────────────
   private matchCache = new Map<
     string,
@@ -750,8 +754,10 @@ export class SnipingMatchViewService {
 
   private readMatchCache<T>(key: string): T | null {
     const hit = this.matchCache.get(key);
-    if (hit && Date.now() - hit.at < this.MATCH_CACHE_TTL_MS)
-      return hit.payload as T;
+    if (!hit) return null;
+    if (Date.now() - hit.at < this.MATCH_CACHE_TTL_MS) return hit.payload as T;
+    // 过期就删，不要留到下次写入或进程结束（原来只返回 null，过期对象一直驻留）
+    this.matchCache.delete(key);
     return null;
   }
 
@@ -771,14 +777,83 @@ export class SnipingMatchViewService {
 
   private async alarmIdsOf(targetId: number): Promise<number[]> {
     const hit = this.alarmCache.get(targetId);
-    if (hit && Date.now() - hit.at < 60_000) return hit.ids;
+    if (hit) {
+      if (Date.now() - hit.at < this.ALARM_CACHE_TTL_MS) return hit.ids;
+      this.alarmCache.delete(targetId);
+    }
     const rows = await this.prisma.client.sniperSuspect.findMany({
       where: { targetId, level: 'alarm' },
       select: { id: true },
     });
     const ids = rows.map((r) => r.id);
+    // 上限保护：超了先淘汰最旧的（按 at）
+    while (this.alarmCache.size >= this.ALARM_CACHE_MAX) {
+      let victim: number | null = null;
+      let oldest = Infinity;
+      for (const [id, v] of this.alarmCache) {
+        if (v.at < oldest) {
+          oldest = v.at;
+          victim = id;
+        }
+      }
+      if (victim === null) break;
+      this.alarmCache.delete(victim);
+    }
     this.alarmCache.set(targetId, { at: Date.now(), ids });
     return ids;
+  }
+
+  /**
+   * 清理过期缓存（`SnipingService.sweepCaches()` 每分钟调用）。
+   *
+   * 返回清掉的条数（只用于日志/测试；**不触发 GC** —— GC 由批量边界统一负责）。
+   */
+  sweepExpired(): number {
+    const now = Date.now();
+    let freed = 0;
+    for (const [k, v] of this.matchCache) {
+      if (now - v.at >= this.MATCH_CACHE_TTL_MS) {
+        this.matchCache.delete(k);
+        freed++;
+      }
+    }
+    for (const [id, v] of this.alarmCache) {
+      if (now - v.at >= this.ALARM_CACHE_TTL_MS) {
+        this.alarmCache.delete(id);
+        freed++;
+      }
+    }
+    return freed;
+  }
+
+  /** 清空全部查询缓存（releaseResources / 重建 / 删除目标时调用） */
+  clearCaches(): void {
+    this.matchCache.clear();
+    this.alarmCache.clear();
+    this.capacityStats = null;
+  }
+
+  /** 只清某一个 target 的查询缓存（重置/删除单个目标时用） */
+  clearTargetCaches(targetId: number): void {
+    this.alarmCache.delete(targetId);
+    const marker = `|${targetId}|`;
+    for (const k of this.matchCache.keys()) {
+      if (k.includes(marker)) this.matchCache.delete(k);
+    }
+    this.capacityStats = null;
+  }
+
+  /** alarm 缓存快照（memoryStats 用，同步） */
+  alarmCacheStats(): { entries: number; mb: number } {
+    let bytes = 0;
+    for (const v of this.alarmCache.values()) {
+      // 粗估：数组 + 每个 number 约 8B（只用于监控排序，不值当精确序列化）
+      bytes += v.ids.length * 8;
+    }
+    return {
+      entries: this.alarmCache.size,
+      mb: Math.round((bytes / 1024 / 1024) * 10) / 10,
+    };
   }
 
   /** 供 /pubg/api/memory 读取的内部占用 */
