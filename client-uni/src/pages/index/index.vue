@@ -148,7 +148,15 @@ async function open(nick: string, date = '') {
   if (target) {
     cal.setDate(target);
     try {
-      await store.queryByDate(name, target);
+      /**
+       * `lifetime = true`：KPI（击杀/死亡/场次/吃鸡/AI 击杀）按**全部历史**算，
+       * 列表只显示这一天。
+       *
+       * ⚠️ 这个参数在 uni-app 移植时丢了（老 web 版是 `queryByDate(nickname, latest, true)`），
+       * 后果是首屏 KPI 变成「当天」口径 —— 而 AI 击杀分布极稀（4900 天里只有 150 天有），
+       * 于是「AI 击杀」常年显示 0。
+       */
+      await store.queryByDate(name, target, true);
     } finally {
       booting = false;
     }

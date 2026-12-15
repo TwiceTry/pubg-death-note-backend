@@ -102,10 +102,24 @@ export interface DeathNotePaginatedResponse {
   total: number;
   totalPages: number;
   days: DayMatchGroup[];
-  // 终身/区间汇总统计（由后端按全部日期计算，前端优先使用，避免面板空白）
+  /**
+   * 汇总统计。**三种查询都要给齐这五个**，否则客户端 KPI 面板会出现「有的格子
+   * 有数、有的空格」：
+   *
+   * ```
+   * 分页（page/limit）  累计口径（KPI 与列表不同源，这是刻意的）
+   * 单日（date）        lifetime=1 时累计，否则当天
+   * 区间（startDate）   只算这个区间（与 totalKills 同口径）
+   * ```
+   *
+   * `totalWins` / `totalAIKills` 曾经只在「分页」与「单日 + lifetime」两种情况下
+   * 出现 —— 结果按天查、按区间查时客户端拿到 undefined，「AI 击杀」常年显示 0。
+   */
   totalKills?: number;
   totalDeaths?: number;
   totalMatches?: number;
+  totalWins?: number;
+  totalAIKills?: number;
 }
 
 export interface SniperPlayer {

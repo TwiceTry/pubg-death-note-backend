@@ -479,6 +479,25 @@ export class DeathNoteService {
     const totalKills = dayMatches.reduce((sum, m) => sum + m.kills, 0);
     const totalDeaths = dayMatches.reduce((sum, m) => sum + m.deaths, 0);
 
+    /**
+     * 当天口径的吃鸡数与 AI 击杀数。
+     *
+     * 这两个字段以前只在 `includeLifetime` 分支里出现 —— 于是客户端按天查时
+     * 拿到的是 `undefined`，KPI 面板上的「AI 击杀」只能退回「数当前列表里的
+     * killDetails」，而 AI 击杀分散在 150 多个不同日期里，**当天往往一个都没有**，
+     * 于是常年显示 0（这就是那个「击杀 AI 数常为 0」的 bug）。
+     *
+     * 现在两处都给：当天口径从这里算（零额外查询，killEvents 已经在手上），
+     * 累计口径仍由 `computeLifetimeTotals` 覆盖。
+     */
+    const dayWins = dayMatches.filter((m) => m.won).length;
+    const dayAIKills = killEvents.filter(
+      (e) =>
+        e.killerId === userId &&
+        typeof e.victimId === 'string' &&
+        e.victimId.startsWith('ai'),
+    ).length;
+
     const dayData =
       dayMatches.length > 0
         ? { date, matches: dayMatches, kills: totalKills, deaths: totalDeaths }
@@ -503,11 +522,14 @@ export class DeathNoteService {
       // 默认给「当天」的合计；首屏需要 KPI 显示累计（与分页接口一致），
       // 所以传 includeLifetime 时覆盖成全部历史
       ...(includeLifetime
-        ? await this.computeLifetimeTotals(
-            userId,
-            await this.killEventService.getMatchDates(userId),
-          )
-        : { totalKills, totalDeaths, totalMatches: dayMatches.length }),
+        ? await this.computeLifetimeTotals(userId, allDates)
+        : {
+            totalKills,
+            totalDeaths,
+            totalMatches: dayMatches.length,
+            totalWins: dayWins,
+            totalAIKills: dayAIKills,
+          }),
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -695,6 +717,15 @@ export class DeathNoteService {
       totalKills,
       totalDeaths,
       totalMatches: dayMatches.length,
+      /**
+       * 区间查询原来**完全没有**这两个字段 —— 客户端 KPI 的「吃鸡 / AI 击杀」
+       * 一进区间视图就是空，只能靠兜底数列表，而区间明细里 killDetails 是共享空数组
+       * （见 `EMPTY_DETAILS`），兜底也数不出东西，于是稳定显示 0。
+       *
+       * 口径与上面的 `totalKills` 一致：**只算这个区间**。
+       */
+      totalWins: dayMatches.filter((m) => m.won).length,
+      totalAIKills: await this.countAIKills(userId, startDateTime, endDateTime),
     };
 
     await cache.set(cacheKey, result, this.CACHE_TTL);
@@ -866,6 +897,26 @@ export class DeathNoteService {
     return this.time.dayBounds(dateStr);
   }
 
+  /**
+   * AI 击杀数（`victimId` 以 `ai` 开头）。
+   *
+   * 带时间窗时只数这个区间 —— 区间查询的 KPI 要和它的 `totalKills` 同口径，
+   * 否则「击杀 300 / AI 击杀 277」会让人以为一半都是打 AI。
+   */
+  private async countAIKills(
+    userId: string,
+    from?: Date,
+    to?: Date,
+  ): Promise<number> {
+    const where: Record<string, unknown> = {
+      killerId: userId,
+      victimId: { startsWith: 'ai' },
+    };
+    if (from && to) where.match = { playedAt: { gte: from, lte: to } };
+    const n = await this.prisma.client.killEvent.count({ where: where as any });
+    return Number(n ?? 0);
+  }
+
   private async computeLifetimeTotals(
     userId: string,
     allDates: string[],
@@ -905,16 +956,8 @@ export class DeathNoteService {
     // （之前就是：击杀 2302、吃鸡 0，因为吃鸡是按当前列表算的）。
     const [winRow, aiRow] = await Promise.all([
       this.prisma.client.userMatch.count({ where: { userId, won: true } }),
-      // AI 击杀数。原来是 `lower(victimId) LIKE 'ai%'`。
-      //
-      // 实测 victimId 里所有 `ai` 开头的记录都是**小写**（大写开头的 458 条
-      // 全是 `Monster.Zombie-1`，与 AI 无关），所以 `startsWith: 'ai'`
-      // 与 lower()+LIKE 等价。若将来出现大写 AI_，这里会漏 —— 而那种情况
-      // 在 SQLite 下原本能命中（LIKE 对 ASCII 不敏感），换库后会暴露，
-      // 属于数据本身的规范问题。
-      this.prisma.client.killEvent.count({
-        where: { killerId: userId, victimId: { startsWith: 'ai' } },
-      }),
+      // AI 击杀数，口径统一走 countAIKills
+      this.countAIKills(userId),
     ]);
 
     return {
