@@ -273,9 +273,11 @@ export class SnipingAnalyzer implements MatchAnalyzer {
       detail: {
         detectors: s.detectors,
         detectorsCap: s.detectorsCap,
+        detectorIdleMs: s.detectorIdleMs,
         rangeCacheEntries: s.rangeCacheEntries,
         rangeCacheMB: s.rangeCacheMB,
         rangeCacheCap: s.rangeCacheCap,
+        rangeCacheIdleMs: s.rangeCacheIdleMs,
         matchCacheEntries: s.matchCacheEntries,
         matchCacheMB: s.matchCacheMB,
         matchCacheCap: s.matchCacheCap,

@@ -104,6 +104,9 @@ export class SnipingIngestService {
 
   private readonly detectorAccess = new Map<number, number>();
 
+  /** detector 空闲淘汰阈值（10 分钟；增量任务本身可能跑 4~5 分钟） */
+  private readonly DETECTOR_IDLE_MS = 600_000;
+
   private batchMode = false;
 
   /**
@@ -932,7 +935,7 @@ export class SnipingIngestService {
     const now = Date.now();
     let freed = 0;
     for (const [id, ts] of this.detectorAccess) {
-      if (now - ts > 600_000) {
+      if (now - ts > this.DETECTOR_IDLE_MS) {
         this.detectors.delete(id);
         this.detectorAccess.delete(id);
         freed++;
@@ -949,5 +952,10 @@ export class SnipingIngestService {
   /** detector 上限（memoryStats / limits 展示用） */
   detectorCap(): number {
     return this.DETECTORS_MAX;
+  }
+
+  /** detector 空闲淘汰阈值（毫秒，memoryStats 展示用） */
+  detectorIdleTimeoutMs(): number {
+    return this.DETECTOR_IDLE_MS;
   }
 }

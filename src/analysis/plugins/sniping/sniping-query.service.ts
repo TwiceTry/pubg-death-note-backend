@@ -55,6 +55,8 @@ export class SnipingQueryService {
   private readonly RANGE_CACHE_MAX = 16;
   /** 榜单查询缓存：估算总字节上限 */
   private readonly RANGE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+  /** 空闲淘汰阈值（60s 定时器 sweep，是 TTL 60s 的两倍） */
+  private readonly RANGE_CACHE_IDLE_MS = 120_000;
   /**
    * 榜单查询缓存。
    *
@@ -840,13 +842,19 @@ export class SnipingQueryService {
   /**
    * 缓存占用快照（同步，不触发查询）。给 `SnipingService.memoryStats()` 汇总。
    */
-  cacheStats(): { entries: number; mb: number; cap: number } {
+  cacheStats(): {
+    entries: number;
+    mb: number;
+    cap: number;
+    idleMs: number;
+  } {
     let bytes = 0;
     for (const v of this.rangeCache.values()) bytes += v.bytes;
     return {
       entries: this.rangeCache.size,
       mb: Math.round((bytes / 1024 / 1024) * 10) / 10,
       cap: this.RANGE_CACHE_MAX,
+      idleMs: this.RANGE_CACHE_IDLE_MS,
     };
   }
 
@@ -860,7 +868,7 @@ export class SnipingQueryService {
     const now = Date.now();
     let freed = 0;
     for (const [k, v] of this.rangeCache) {
-      if (now - v.at > 120_000) {
+      if (now - v.at > this.RANGE_CACHE_IDLE_MS) {
         this.rangeCache.delete(k);
         freed++;
       }

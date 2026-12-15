@@ -434,8 +434,10 @@ export class SnipingService {
     rangeCacheEntries: number;
     rangeCacheMB: number;
     rangeCacheCap: number;
+    rangeCacheIdleMs: number;
     detectors: number;
     detectorsCap: number;
+    detectorIdleMs: number;
     matchCacheEntries: number;
     matchCacheMB: number;
     matchCacheCap: number;
@@ -450,6 +452,8 @@ export class SnipingService {
       rangeCacheEntries: rc.entries,
       rangeCacheMB: rc.mb,
       rangeCacheCap: rc.cap,
+      rangeCacheIdleMs: rc.idleMs,
+      detectorIdleMs: this.ingest.detectorIdleTimeoutMs(),
       detectors: this.ingest.detectorCount(),
       detectorsCap: this.ingest.detectorCap(),
       matchCacheEntries: mc.entries,

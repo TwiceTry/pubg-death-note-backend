@@ -1188,7 +1188,7 @@ GET /pubg/api/memory
 | `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
 | `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
 | `plugins.<name>` | `{ entries, mb }` 汇总；插件可另给 `detail` 细项（管理端只读前两个） |
-| `plugins.sniping.detail` | `detectors / detectorsCap / rangeCacheEntries / rangeCacheMB / rangeCacheCap / matchCacheEntries / matchCacheMB / matchCacheCap / alarmCacheEntries / alarmCacheMB` |
+| `plugins.sniping.detail` | `detectors / detectorsCap / detectorIdleMs / rangeCacheEntries / rangeCacheMB / rangeCacheCap / rangeCacheIdleMs / matchCacheEntries / matchCacheMB / matchCacheCap / alarmCacheEntries / alarmCacheMB` |
 | `limits` | 从插件 `detail` 的动态上限读取：`detectors`（8）、`rangeCache`（16）、`matchCache`（按字节预算算）|
 
 > 单位都是 MB（保留一位小数）。`sniping.mb` 只统计缓存估算体积（不含 detector 算法状态），
