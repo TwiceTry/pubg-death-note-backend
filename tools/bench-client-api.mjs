@@ -11,8 +11,8 @@
  *   rangeCache    RANGE_CACHE_MAX=16, MAX_BYTES=32MB, LRU
  *
  * 用法：
- *   node tools/bench-client-api.mjs              # 全流程（会先重启服务）
- *   node tools/bench-client-api.mjs --no-restart # 复用当前进程（不保证真冷启动）
+ *   bun tools/bench-client-api.mjs              # 全流程（会先重启服务）
+ *   bun tools/bench-client-api.mjs --no-restart # 复用当前进程（不保证真冷启动）
  */
 import { execSync } from 'child_process';
 import fs from 'fs';
@@ -95,7 +95,7 @@ function restart() {
     }
   }
   execSync('sleep 4');
-  execSync('setsid nohup env MALLOC_ARENA_MAX=2 node dist/main.js > logs/serve.log 2>&1 < /dev/null &', {
+  execSync('setsid nohup env MALLOC_ARENA_MAX=2 bun src/main.ts > logs/serve.log 2>&1 < /dev/null &', {
     shell: '/bin/bash',
     stdio: 'ignore',
   });

@@ -4,8 +4,10 @@
 #   frontend  管理端 SPA          → /app/public
 #   client    客户端 H5（uni-app）→ /app/public/n
 #   builder   后端编译 + prisma generate（装 devDependencies）
-#   prod-deps 运行期依赖（只有 dependencies，去掉运行期到不了的包）
-#   runtime   最终镜像 = prod-deps + dist + public + 迁移引擎  ← 默认/唯一目标
+#   prod-deps 运行期依赖（只有 dependencies，去掉运行期到不了的包；Node 安装）
+#   runtime   最终镜像 = prod-deps + src/tsconfig + public + 迁移引擎  ← 默认/唯一目标
+#             运行时为 Bun 1.4.5，直接执行 src/main.ts（不构建 dist）；
+#             Node 24 仅用于依赖安装、prisma generate 与前端工具链
 #
 # 构建：docker build -t app .
 # ============================================================
@@ -46,9 +48,11 @@ COPY client-uni ./
 RUN npm run build:h5:server
 
 # ============================================================
-# 2) 后端构建
+# 2) 后端依赖 / Prisma client 生成
 #
-# 必须装 devDependencies —— 编译要用 tsc / nest cli / prisma。
+# 必须装 devDependencies —— prisma generate 需要 prisma CLI。
+# 运行阶段由 Bun 直接执行 src/main.ts（原生转译 TS + emitDecoratorMetadata），
+# 不再执行 `nest build`，运行镜像也不需要 dist。
 # 这里**不再 prune**：运行镜像的 node_modules 由 2b) 单独安装。
 # （prune 删不掉 prisma CLI，见 2b) 的说明）
 # ============================================================
@@ -71,12 +75,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY . .
 
-# nest build 的 assets 配置会复制 ../public，这里先占位。
-# 真正的静态文件由上面的 frontend stage 产出，在运行镜像里单独 COPY。
-RUN mkdir -p public
-
 RUN npx prisma generate
-RUN npm run build
 
 # ============================================================
 # 2b) 运行期依赖
@@ -85,13 +84,14 @@ RUN npm run build
 #   @prisma/client@7 对 prisma CLI 声明了 optional peerDependencies，
 #   而 prisma 又在 devDependencies 里 —— npm 认为 prisma「从生产包可达」，
 #   package-lock 里被打成 dev=false，prune 一律保留（`npm ci --omit=peer`
-#   也拦不住，ci 是照 lock 装的 —— 2026-12-05 实测：容器里 node_modules 仍是
-#   360MB，prisma / studio-core / typescript 一个不少）。
-#   实测多带 131 个包 / 279MB：@prisma/studio-core 42M、prisma CLI 40M、
-#   effect 26M、@prisma/engines 24M、@electric-sql/pglite 22M、typescript 22M、
+#   也拦不住，ci 是照 lock 装的 —— 2026-12 实测：干净 prod-only 安装后 node_modules
+#   仍是约 389MB，prisma / studio-core / typescript 一个不少）。
+#   实测多带 119 个包 / 约 220~243MB：@prisma/studio-core 42M、prisma CLI 40M、
+#   effect 26M、@prisma/engines 24M、@electric-sql/pglite 22M、typescript 22.5M、
 #   @prisma/dev 18M…  全是 `prisma studio` / `prisma dev` 才用得上的。
 #   ⇒ 用 tools/prune-prod-deps.mjs 按 lock 的 dependencies 边重算可达集，
-#     删掉其余（本机实测：留下 177 个包，删掉 443MB）。
+#     删掉其余（完整镜像构建实测：删 119 个包 / 243.2MB，脚本计 node_modules
+#     118.5MB，镜像内 du 83MB）。
 #
 # 代价：镜像里没有 prisma CLI。迁移因此不走 CLI，而是由 tools/migrate-deploy.mjs
 # 直接驱动 schema-engine 二进制 —— 仍然在容器启动时跑，单镜像不变。
@@ -128,21 +128,32 @@ RUN rm -f node_modules/@prisma/client/runtime/query_compiler_* \
 # ============================================================
 # 3) 运行镜像（单镜像：启动时自动跑迁移）
 #
-# 只保留跑起来需要的东西：生产依赖、编译产物、前端静态文件。
+# 只保留跑起来需要的东西：生产依赖、TS 源码与 tsconfig、迁移引擎、前端静态文件。
 # 不装 python3/make/g++（构建期才需要），也不装 prisma CLI —— 迁移改用
 # tools/migrate-deploy.mjs 直接驱动 schema-engine 二进制（运行镜像里那 23MB 的
 # schema-engine-*）。仍然是启动时自动迁移，单镜像单容器不变。
+#
+# 运行时用官方 Bun 1.4.5 slim 镜像（Debian 13 / glibc 2.41）：
+#   prod-deps 在 node:24-slim（Debian 12 / glibc 2.36）编译的 better-sqlite3
+#   原生模块依赖 glibc 向后兼容，可直接加载；安装 ca-certificates 供 PUBG API
+#   HTTPS 使用，openssl 供 schema-engine 使用。
 # ============================================================
-FROM node:24-slim AS runtime
+FROM docker.io/oven/bun:1.4.5-slim AS runtime
 
 WORKDIR /app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tzdata openssl \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends ca-certificates tzdata openssl \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /app/data /app/logs /app/game-data
 
 COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=builder   /app/dist        ./dist
+# 直接运行 TS 源码：src + tsconfig（Nest 依赖注入需要 emitDecoratorMetadata）；
+# 不构建 dist，运行镜像里也没有 dist。
+COPY --from=builder   /app/src          ./src
+COPY --from=builder   /app/tsconfig.json ./tsconfig.json
+# Bun 依据最近的 package.json 判断模块类型/包范围；体积很小，一并复制
+COPY --from=builder   /app/package.json ./package.json
 # 运行期不读 prisma/（client 是生成好的）；留着 schema + migrations 只有 400KB，
 # 便于进容器排障时对齐版本。
 COPY --from=builder   /app/prisma      ./prisma
@@ -155,7 +166,7 @@ COPY --from=builder   /app/tools/migrate-deploy.mjs   ./tools/
 COPY --from=builder   /app/tools/baseline-migrations.mjs ./tools/
 COPY --from=builder   /app/tools/lib       ./tools/lib
 
-# 启动脚本：把 node 参数收进环境变量（NODE_HEAP_MB / NODE_EXPOSE_GC），改配置不用重建镜像
+# 启动脚本：先 bun tools/migrate-deploy.mjs 迁移，再 exec bun src/main.ts
 COPY docker/entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh
 COPY --from=frontend  /app/public      ./public
@@ -166,19 +177,19 @@ ENV TZ=Asia/Shanghai
 ENV NODE_ENV=production
 ENV PORT=3000
 
-# glibc 的内存归还策略。
+# glibc 的内存归还策略（**只作用于 glibc 原生分配**，例如 better-sqlite3/SQLite
+# 等原生库；Bun/JSC 堆由 JSC/mimalloc 管理，不受这三个变量控制）。
 #
-# 容器里 cgroup 按 **RSS** 记账，而 process.memoryUsage() 里的 heapUsed
-# 只统计 JS 对象 —— 实测跑完一次重解析后 heapUsed 27MB、RSS 810MB，
-# 中间那 780MB 是 glibc malloc arena 缓存下来的空闲块，不会被自动归还。
-# 不管的话，容器内存限制会被这些「已释放但没还给系统」的页吃满。
+# Node 时代实测：容器 cgroup 按 RSS 记账，跑完一次重解析后 heapUsed 27MB、RSS 810MB，
+# 中间是 glibc malloc arena 缓存的空闲块不自动归还。以下三个变量对原生分配仍有帮助：
 #
 #   ARENA_MAX=2            多线程各自 arena 是碎片主因，限到 2
 #   MMAP_THRESHOLD=131072  128KB 以上一律走 mmap（默认会动态抬高阈值，
 #                          导致 30MB 的 buffer 反而走 brk、free 后不归还）
 #   TRIM_THRESHOLD=131072  堆顶空闲超 128KB 就收缩
 #
-# 实测（单场重解析后）：峰值 1349MB → 90 秒后回落到 428MB（归还 72%）。
+# Node 实测（单场重解析后）：峰值 1349MB → 90 秒后回落到 428MB（归还 72%）。
+# Bun 下的内存上限请交给容器 cgroup（compose mem_limit），不再有 V8 堆参数。
 ENV MALLOC_ARENA_MAX=2 \
     MALLOC_MMAP_THRESHOLD_=131072 \
     MALLOC_TRIM_THRESHOLD_=131072
@@ -189,24 +200,18 @@ VOLUME ["/app/data", "/app/logs", "/app/game-data"]
 EXPOSE 3000
 
 # 把各目录体积打进构建日志，方便盯住镜像膨胀（不写文件，层是空的）
-RUN du -sh node_modules dist prisma public engines
+RUN du -sh node_modules src prisma public engines
 
 # 启动 = 先迁移、再起服务，和以前一模一样（单镜像、单容器、零额外步骤）。
 # 迁移走 tools/migrate-deploy.mjs（驱动 schema-engine），失败就短路、容器起不来 ——
 # 不会带着半旧表结构跑。细节见 ./docker-entrypoint.sh。
 #
-# ⚠️ 两个 node 参数不是可有可无的，但**值要按机器调**，所以做成环境变量：
+# 运行时内存 / GC 说明（Bun 1.4.5）：
+#   - GC 由内建 Bun.gc(true) 完成（见 src/common/runtime.util.ts），不需要 --expose-gc；
+#   - Bun/JSC 没有 --max-old-space-size，原 NODE_HEAP_MB / NODE_EXPOSE_GC 已移除，
+#     启动脚本检测到旧变量会打印警告并忽略；
+#   - 容器内存上限交给 cgroup（compose mem_limit），排查看 GET /pubg/api/memory：
+#     Bun 下 node.heapSizeLimitMB / totalAvailableMB 为 null，以 rss / cgroup.anonMB 为准。
 #
-#   --expose-gc          代码里每 20 场会调 global.gc()（见 pipeline.service.ts，
-#                        释放 detector 后强制回收）。**不带这个参数时 `global.gc`
-#                        不存在，那次调用会静默跳过** —— 日志照样打印「GC 后」，
-#                        但其实从来没 GC 过。开关：NODE_EXPOSE_GC（默认 1）
-#   --max-old-space-size 不给上限时 V8 按「机器内存」推断老生代上限 —— 容器里读到的
-#                        往往是宿主机总量（32G/64G），于是垃圾攒到 GB 级才回收，
-#                        `docker stats` 就显示 2GB+。实测 120 场 heapUsed 峰值 133MB、
-#                        RSS 峰值 560MB，1536 足够且封死无限增长。
-#                        大小：NODE_HEAP_MB（默认 1536）
-ENV NODE_HEAP_MB=1536 \
-    NODE_EXPOSE_GC=1
-
-CMD ["./docker-entrypoint.sh"]
+# 显式覆盖基础镜像的 ENTRYPOINT，避免 ./docker-entrypoint.sh 被 Bun 镜像默认入口包一层。
+ENTRYPOINT ["./docker-entrypoint.sh"]

@@ -5,24 +5,26 @@ services:
       target: runtime
     container_name: pubg-death-note
     restart: unless-stopped
-    # tini 做 PID 1。不是洁癖：node 直接当 PID 1 时，内核**不投递**只有默认动作的
+    # tini 做 PID 1。不是洁癖：主进程直接当 PID 1 时，内核**不投递**只有默认动作的
     # 信号（SIGTERM 属于此类），`docker stop` 会干等 10 秒再 SIGKILL。
-    # 实测：没有 init → stop 10.17s；有 init → 0.07s。
+    # 实测（Node 时代）：没有 init → stop 10.17s；有 init → 0.07s。
     init: true
     ports:
       - "3000:3000"
     # ⚠️ 内存限制参考（按需开启）：
-    #     本进程（node）实测：空闲 190MB、跑 120 场管线峰值 560MB、GC 后回落 500MB；
-    #     heapUsed 峰值 133MB（GC 后 40MB）。镜像里已带 `--max-old-space-size=1536`
-    #     + `--expose-gc`（见 Dockerfile），所以它不会无限往上长。
-    #     给 2g 是安全的；低于 1GB 会在全量重建时被 OOM killer 打掉。
+    #     运行时是 Bun 1.4.5（JSC）：空闲约 150~160MB，40 场解析峰值约 407MB、
+    #     显式 GC 后稳态约 164MB（Node 实测分别为 ~210MB / 545MB / 544MB）。
+    #     长时间全量重建尚未压测，仍建议先给 2g，稳了再压；低于 1GB 有 OOM 风险。
+    #     Bun/JSC 没有 --max-old-space-size / --expose-gc，内存限制靠 cgroup，
+    #     GC 由代码调用内建 Bun.gc(true)（镜像不再设置 V8 参数）。
     #     mem_limit: 2g
     #
     # ⚠️ 看「内存占用」要看对指标：`docker stats` 的 MEM USAGE **包含 page cache**
     #     （读 game-data 里的 6GB 遥测、SQLite 的 WAL 都会算进去，但那是可回收的）。
-    #     想知道进程真占多少，看 cgroup 的 anon：
+    #     想知道进程真占多少，看 cgroup 的 anon（Bun 下不要看 process.memoryUsage().heapUsed）：
     #       docker exec pubg-death-note sh -c 'grep -E "^(anon|file) " /sys/fs/cgroup/memory.stat'
-    #     或直接问服务：GET /api/v1/pubg/api/memory（返回 rss / heap / 堆上限 / cgroup 分解）
+    #     或直接问服务：GET /api/v1/pubg/api/memory
+    #     （返回 runtime / rss / cgroup 分解；Bun 下 node.heapSizeLimitMB 为 null）
     # 环境变量分两处，别重复写（compose 的 environment 优先级高于 env_file，
     # 同一个变量写两遍 ⇒ 改 .env 不生效，踩过一次）：
     #
@@ -38,14 +40,10 @@ services:
       - LOG_DIR=${LOG_DIR:-/app/logs}
       - GAME_DATA_DIR=${GAME_DATA_DIR:-/app/game-data}
       # MALLOC_ARENA_MAX / MMAP_THRESHOLD / TRIM_THRESHOLD 在镜像 ENV 里
-      # （见 Dockerfile §4.5 的实测），这里不重复
+      # （只影响 glibc 原生分配，见 Dockerfile），这里不重复。
       #
-      # V8 的两个参数走环境变量（改完 `docker compose up -d` 即可，不用重建镜像）：
-      #   NODE_HEAP_MB    老生代上限，默认 1536。小机器可压到 768~1024；
-      #                   全量重建（rebuild: all）建议不低于 1024
-      #   NODE_EXPOSE_GC  1 = 暴露 global.gc（代码每 20 场强制回收一次）。别关
-      - NODE_HEAP_MB=${NODE_HEAP_MB:-1536}
-      - NODE_EXPOSE_GC=${NODE_EXPOSE_GC:-1}
+      # 旧的 NODE_HEAP_MB / NODE_EXPOSE_GC 已废弃：Bun 没有 V8 堆参数，入口脚本
+      # 检测到会打警告并忽略；内存限制用 cgroup（mem_limit），GC 用内建 Bun.gc。
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

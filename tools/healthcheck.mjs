@@ -81,9 +81,9 @@ const KNOWN = [
     hint: '有并发写事务。检查是否把该合并的写拆成了多个 $transaction',
   },
   {
-    re: /JavaScript heap out of memory|Allocation failed/i,
+    re: /JavaScript heap out of memory|Allocation failed|Out of memory/i,
     name: '堆内存耗尽',
-    hint: '查 query plan cache / 数组累积；确认启动带了 --expose-gc',
+    hint: '查 query plan cache / 数组累积；确认 GC 可用（Bun 内建 Bun.gc；Node 需 --expose-gc）',
   },
 ];
 

@@ -11,9 +11,10 @@
  *   `node_modules/prisma` 是 `dev: false` ⇒ prune 一律保留。
  *   `npm ci --omit=peer` 也拦不住（lock 里已是非 dev，ci 按 lock 装）。
  *
- *   实测被拖进来的有 131 个包 / 279MB：@prisma/studio-core、prisma CLI、
- *   effect、@prisma/engines、@electric-sql/pglite、typescript、@prisma/dev、
- *   react-dom、elkjs…… 全是 `prisma studio` / `prisma dev` 才用得上的东西。
+ *   实测被拖进来的有 119 个包 / 约 220~243MB（2026-12 去重 better-sqlite3@12
+ *   后复测；早期约 131 个包 / 279MB）：@prisma/studio-core、prisma CLI、effect、
+ *   @prisma/engines、@electric-sql/pglite、typescript、@prisma/dev、react-dom、
+ *   elkjs…… 全是 `prisma studio` / `prisma dev` 才用得上的东西。
  *
  * 做法：从 package-lock.json 出发，只沿 `dependencies` + `optionalDependencies`
  * 边走（**不走 peer**），得到「运行期可达」的集合，其余目录删掉。
