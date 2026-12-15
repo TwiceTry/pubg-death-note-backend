@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
+import { forceGc } from '../common/runtime.util';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
@@ -640,7 +641,8 @@ export class PipelineService {
         //
         // **不加这段内存会一路涨**：实测 1,100 场把 RSS 顶到 2.3GB，
         // 而机器只有 5.9GB（swap 已吃 2GB）。原因是每场的遥测（30MB）
-        // 和中间对象把 V8 堆撑大后不会自己缩回来。
+        // 和中间对象把堆撑大后不会自己缩回来；Bun/JSC 回收更偏延迟，
+        // 所以显式 GC 必须保留（Bun 用 Bun.gc(true)，Node 用 global.gc()）。
         //
         // detector 是无状态的（suspect 明细逐场写 DB），清掉不影响正确性。
         if (sinceFlush % 20 === 0) {
@@ -649,14 +651,10 @@ export class PipelineService {
           this.analysisRunner.releaseAllResources();
           const mu = process.memoryUsage();
           const mb = (x: number) => Math.round(x / 1024 / 1024);
-          /**
-           * 说清楚**这次到底 GC 了没有**：没带 `--expose-gc` 时那句 `global.gc()`
-           * 是空操作，日志却一直写「GC 后」—— 排查时会以为回收过了（踩过）。
-           */
-          const gcOn = typeof (global as { gc?: () => void }).gc === 'function';
+          const gcOk = forceGc();
           this.logger.log(
             `[管线] ${processed} 场（跳过 ${skipped}）` +
-              `${gcOn ? 'GC 后' : '未 GC（缺 --expose-gc）'} ` +
+              `${gcOk ? 'GC 后' : '未 GC（当前运行时无可用 GC）'} ` +
               `RSS ${mb(mu.rss)}MB / heap ${mb(mu.heapUsed)}MB/${mb(mu.heapTotal)}MB / ` +
               `external ${mb(mu.external)}MB / arrayBuffers ${mb(mu.arrayBuffers)}MB`,
           );

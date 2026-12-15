@@ -9,6 +9,7 @@ import {
 } from 'fs';
 import { dirname, join } from 'path';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { forceGc } from '../../../common/runtime.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot } from './core/online';
 import {
@@ -179,30 +180,18 @@ export class SnipingIngestService {
   /**
    * 主动触发一次 GC。
    *
-   * ## 为什么必须靠启动参数
+   * - **Bun**：直接调用 `Bun.gc(true)`，不需要任何启动参数；
+   * - **Node**：仍需启动时带 `--expose-gc`（本地用 Node 排障时注意）。
    *
-   * 试过三种运行期「打开」的方式，**在 Node 24 上全部无效**：
+   * 试过三种运行期「打开」 `global.gc` 的方式，在 Node 24 上全部无效
+   * （`v8.setFlagsFromString`、`vm.runInNewContext('gc')`、`vm.runInThisContext('gc')`）；
+   * 没带启动参数时静默跳过，所以统一走 `runtime.util.forceGc()`。
    *
-   * ```
-   * v8.setFlagsFromString('--expose-gc')   // 运行期不再生效
-   * vm.runInNewContext('gc')               // 新上下文里没有 gc
-   * vm.runInThisContext('gc')              // 同样 ReferenceError
-   * ```
-   *
-   * 只有启动时带 `--expose-gc`（见 package.json 的 `start:prod`），
-   * `global.gc` 才是函数。没带就静默跳过 —— 功能不受影响，只是内存回收
-   * 交给 V8 自己决定。
-   *
-   * 这个坑的代价：原来的实现**一次都没真正 GC 过**，日志却一直打印
-   * 「已释放 detector 并 GC」，跑 1,400 场 RSS 涨到 1.1GB。
+   * 历史代价：原来的实现一次都没真正 GC 过，日志却一直打印「已释放 detector 并 GC」，
+   * 跑 1,400 场 RSS 涨到 1.1GB。
    */
   private tryGc() {
-    try {
-      const g = (global as { gc?: () => void }).gc;
-      if (typeof g === 'function') g();
-    } catch {
-      /* 没带 --expose-gc 就跳过 */
-    }
+    forceGc();
   }
 
   releaseDetector(targetId?: number) {

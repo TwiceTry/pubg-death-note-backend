@@ -3,6 +3,11 @@ import { getHeapStatistics } from 'v8';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { DualOutputLoggerService } from './common/dual-output-logger.service';
+import {
+  getRuntimeLabel,
+  isBunRuntime,
+  isGcAvailable,
+} from './common/runtime.util';
 import { timezoneMiddleware } from './common/timezone.middleware';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
@@ -181,18 +186,21 @@ async function bootstrap() {
   );
 
   /**
-   * 内存口径自证：容器里「内存涨到 2GB」有一半是这三件事没对齐 ——
-   * 堆上限没设（V8 按宿主机内存推断，垃圾攒着不回收）、
-   * 没带 `--expose-gc`（代码里那次 `global.gc()` 是空操作）、
+   * 内存口径自证：容器里「内存涨到 2GB」通常来自三件事 ——
+   * 运行时堆上限口径不对（Node/V8 看 `--max-old-space-size`，Bun/JSC 无此概念）、
+   * GC 不可用（Bun 内建 `Bun.gc`；Node 没带 `--expose-gc` 时 `global.gc()` 是空操作）、
    * 把 page cache 当成了进程占用。
    *
-   * 这三个数打出来，运维一眼就知道容器有没有按 Dockerfile 的参数在跑。
+   * 启动日志打出运行时、GC 可用性、RSS（以及 Node 的 V8 堆上限），
+   * 方便运维确认容器实际跑在哪个运行时上。
    */
-  const heap = getHeapStatistics();
   const mb = (n: number) => Math.round(n / 1024 / 1024);
+  const isBun = isBunRuntime();
+  const heap = isBun ? null : getHeapStatistics();
   logger.log(
-    `内存基线：堆上限 ${mb(heap.heap_size_limit)}MB · ` +
-      `GC ${typeof (global as { gc?: () => void }).gc === 'function' ? '可用' : '不可用（未带 --expose-gc）'} · ` +
+    `内存基线：运行时 ${getRuntimeLabel()} · ` +
+      (heap ? `堆上限 ${mb(heap.heap_size_limit)}MB · ` : '') +
+      `GC ${isGcAvailable() ? '可用' : '不可用'} · ` +
       `MALLOC_ARENA_MAX=${process.env.MALLOC_ARENA_MAX ?? '默认'} · ` +
       `RSS ${mb(process.memoryUsage().rss)}MB`,
     'Bootstrap',

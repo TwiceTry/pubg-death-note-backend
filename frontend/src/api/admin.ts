@@ -320,6 +320,8 @@ export interface TelemetryPoolStats {
   inflight: number
   crashes: number
   maxOldMb: number
+  /** 运行时是否执行 worker resourceLimits（Bun 下为 false） */
+  limitsEnforced: boolean
 }
 
 export interface TelemetrySetting {

@@ -4,6 +4,7 @@ import { cpus } from 'os';
 import { existsSync } from 'fs';
 import * as path from 'path';
 import { RuntimeSettingService } from '../system/runtime-setting.service';
+import { isBunRuntime } from '../common/runtime.util';
 
 /**
  * 遥测解析 worker 池。
@@ -195,9 +196,20 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
           `（管理端「数据」页可切换）`,
       );
     } else {
+      const isBun = isBunRuntime();
+      const maxOldMb = Number(process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256);
+      if (isBun) {
+        this.logger.warn(
+          'Bun 运行时忽略 worker_threads.resourceLimits：TELEMETRY_WORKER_MAX_OLD_MB ' +
+            '不会限制 worker 堆；启用 worker 时请用容器内存限制并监控 RSS 兜底',
+        );
+      }
       this.logger.log(
         `遥测解析 worker 池：并发 ${this.size}（CPU ${this.cpusCount} 核）${by ? `（${by}）` : ''}，` +
-          `单场上限 ${this.timeoutMs}ms，堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB`,
+          `单场上限 ${this.timeoutMs}ms，` +
+          (isBun
+            ? '堆上限不生效（Bun 忽略 resourceLimits）'
+            : `堆上限 ${maxOldMb}MB`),
       );
     }
   }
@@ -209,9 +221,11 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
     idle: number;
     waiting: number;
     inflight: number;
-    /** worker 异常退出次数（多为堆超限）—— 非 0 说明 `maxOldGenerationSizeMb` 给小了 */
+    /** worker 异常退出次数（Node 下多为堆超限；Bun 下不是 resourceLimits 触发） */
     crashes: number;
     maxOldMb: number;
+    /** 运行时是否执行 worker resourceLimits（Bun 为 false） */
+    limitsEnforced: boolean;
   } {
     return {
       size: this.size,
@@ -221,6 +235,7 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
       inflight: this.pending.size,
       crashes: this.crashes,
       maxOldMb: Number(process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256),
+      limitsEnforced: !isBunRuntime(),
     };
   }
 
@@ -286,7 +301,12 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
     // 降级到主线程 gunzip + JSON.parse（阻塞 600ms/场），而功能看起来完全正常。
     //
     // 所以加一层启动自检（见下方 existsSync），路径错了直接抛出来。
-    const workerPath = path.join(__dirname, 'parser.worker.js');
+    // 2026-12 Bun 迁移后生产直跑 src/main.ts（不构建 dist）：
+    // Bun 的 worker_threads 可直接加载 .ts worker，优先找同目录 parser.worker.ts，
+    // 运行 tsc 产物（dist/telemetry）时回退 parser.worker.js。
+    const workerTs = path.join(__dirname, 'parser.worker.ts');
+    const workerJs = path.join(__dirname, 'parser.worker.js');
+    const workerPath = existsSync(workerTs) ? workerTs : workerJs;
     if (!existsSync(workerPath)) {
       throw new Error(
         `遥测 worker 脚本不存在：${workerPath}。` +
@@ -295,7 +315,7 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
       );
     }
     /**
-     * worker 的堆上限。
+     * worker 的堆上限（**仅 Node/V8 生效**）。
      *
      * 不加限制时 worker 的 V8 堆只增不减（它和主 isolate 各算各的），
      * 处理 30MB 数组时实测 100~150MB 起步，异常情况下能涨到几百 MB，
@@ -304,6 +324,10 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
      * 256MB 是「够用 + 一旦失控立刻暴露」的折中：超限时 worker 以
      * ERR_WORKER_OUT_OF_MEMORY 退出，`TelemetryReaderService` 有降级主线程的兜底，
      * 不会让整场解析失败（但会慢，所以 `stats.crashes` 要盯）。
+     *
+     * **Bun 会忽略 `resourceLimits`**（实测分配 200MB+ 不退出），
+     * 因此生产 Bun 下该上限不生效，只能依赖容器 cgroup 与 RSS 监控；
+     * `stats.limitsEnforced` 会明确返回 false，worker 默认关闭。
      */
     const maxOldMb = Number(process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256);
     const worker = new Worker(workerPath, {
@@ -353,10 +377,12 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
         this.retiring.delete(worker);
       } else if (!this.destroying) {
         this.crashes += 1;
+        const limitNote = isBunRuntime()
+          ? '（Bun 忽略 worker resourceLimits，本次异常退出不是堆上限触发）'
+          : `，堆上限 ${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB —— ` +
+            `若非 0 且持续增长，说明上限给小了，用 TELEMETRY_WORKER_MAX_OLD_MB 调大`;
         this.logger.warn(
-          `[worker 池] 解析 worker 异常退出（第 ${this.crashes} 次），堆上限 ` +
-            `${process.env.TELEMETRY_WORKER_MAX_OLD_MB ?? 256}MB —— ` +
-            `若非 0 且持续增长，说明上限给小了，用 TELEMETRY_WORKER_MAX_OLD_MB 调大`,
+          `[worker 池] 解析 worker 异常退出（第 ${this.crashes} 次）${limitNote}`,
         );
       }
       // 正常退出（terminate）时 already removed
