@@ -1595,11 +1595,11 @@ Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审�
 **Prisma 计划缓存占比仍需 heap snapshot 复测**。
 
 > 验证环境：宿主机没有 `bun` 可执行文件，但本地有 podman 镜像
-> `localhost/pubg-death-note-bun:bench`（`oven/bun:1.4.5-slim`）。已在该镜像里
-> 用独立数据库副本验证：服务启动正常（`runtime.name=bun 1.4.5`、
-> `gcAvailable=true`）、`/pubg/api/memory` 返回 `plugins.sniping.detail`、
-> 管线 100 场任务的 `[管线] … GC 后 …` 日志正常输出（批量清理走的是
-> `Bun.gc(true)`）。未做：全量 4088 场 + heap snapshot 的基线复测。
+> `localhost/pubg-death-note-bun:bench`（`oven/bun:1.4.5-slim`）。
+> **已用全新库做全量复测**（4083 场处理 + 10 场跳过）：GC 后 heapUsed 平均 94MB、
+> 前后 10 点 90→91MB（无斜率），RSS 平均 382MB；结束快照（38.2MB）里 plan cache
+> 相关字符串合计 **3.27MB（≤8.6%）**，不再是 0.5GB 级残留源。
+> 明细与局限见 `bun-benchmark.md §5`。
 
 | 审计项 | 改法 | 代码 |
 |---|---|---|
