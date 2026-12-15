@@ -1123,7 +1123,7 @@ GET /pubg/api/memory
 ```
 
 排查内存问题时看这个 —— RSS 受 GC 与操作系统归还策略影响，看不出到底
-是谁占的，这里直接给 V8 堆与缓存的真实占用。
+是谁占的，这里给运行时信息、进程内存、cgroup 拆分与各缓存占用。
 
 **响应**
 
@@ -1131,6 +1131,7 @@ GET /pubg/api/memory
 {
   "success": true,
   "data": {
+    "runtime": { "name": "bun", "version": "1.4.5", "gcAvailable": true },
     "process": {
       "rss": 197.2,
       "heapTotal": 108.4,
@@ -1138,16 +1139,21 @@ GET /pubg/api/memory
       "external": 7.2,
       "arrayBuffers": 3.7
     },
+    "node": {
+      "heapSizeLimitMB": null,
+      "totalAvailableMB": null,
+      "gcExposed": true,
+      "mallocArenaMax": "2"
+    },
+    "cgroup": { "version": "v2", "limitMB": 2048, "currentMB": 512, "anonMB": 310, "fileMB": 190 },
     "cache": {
       "entries": 16,
       "bytesMB": 18.3,
       "maxEntries": 16,
       "maxBytesMB": 32
     },
-    "sniping": {
-      "rangeCacheEntries": 16,
-      "rangeCacheMB": 8.7,
-      "detectors": 2
+    "plugins": {
+      "sniping": { "entries": 16, "mb": 8.7 }
     },
     "limits": { "detectors": 8, "rangeCache": 16 },
     "uptimeSec": 812
@@ -1157,8 +1163,12 @@ GET /pubg/api/memory
 
 | 字段 | 说明 |
 |---|---|
-| `rss` | 进程常驻内存（含未归还给系统的部分） |
-| `heapUsed` | V8 堆实际使用 —— **排查泄漏主要看这个** |
+| `runtime.name` / `runtime.version` | 实际运行时（`bun` / `node`）与版本 |
+| `runtime.gcAvailable` | 当前运行时能否主动 GC（Bun 看 `Bun.gc`，Node 看 `global.gc`） |
+| `rss` | 进程常驻内存（含未归还给系统的部分），**Bun 下排查内存主要看这个与 `cgroup.anonMB`** |
+| `heapUsed` | Node 下是 V8 堆实际使用；Bun/JSC 下只是 `process.memoryUsage()` 的兼容口径（无分代含义，甚至可能 used > total），**不要当成 V8 堆看** |
+| `node.heapSizeLimitMB` / `totalAvailableMB` | 仅 Node（V8）有值；Bun 下固定返回 `null`（`v8.getHeapStatistics()` 在 JSC 下无意义） |
+| `node.gcExposed` | GC 是否可用；Bun 恒为 `true`（内建 `Bun.gc`，无需启动参数），Node 需 `--expose-gc` |
 | `external` / `arrayBuffers` | Buffer / TypedArray 占的堆外内存 |
 | `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
 | `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
@@ -1493,7 +1503,8 @@ POST /pubg/tasks/cmx8xi98q00006rh0tos5ej4b/continue
 GET /pubg/settings/telemetry
 → { "workerEnabled": false,
     "pool": { "size": 0, "alive": 0, "idle": 0, "waiting": 0,
-              "inflight": 0, "crashes": 0, "maxOldMb": 256 },
+              "inflight": 0, "crashes": 0, "maxOldMb": 256,
+              "limitsEnforced": false },
     "fallbacks": 0,
     "settings": { "telemetry.worker.enabled": "0" } }
 
@@ -1504,6 +1515,7 @@ PUT /pubg/settings/telemetry   { "workerEnabled": true, "by": "admin-ui" }
 - `pool.size = 0` 表示 worker 未启用（默认）；打开后按需起池（第一次解析才 spawn）
 - `fallbacks` 一直涨 = worker 在失败、已降级到主线程
 - `crashes` 只统计**异常退出**；运营主动关闭导致的 `terminate` 不计入
+- `limitsEnforced`：运行时是否真正执行 `resourceLimits` 堆上限。**Bun 下为 `false`**（Bun 忽略该参数，`maxOldMb` 不生效，启用 worker 需靠容器内存限制/RSS 监控兜底）；Node 下为 `true`
 
 为什么做成运行期开关而不是 `.env`：这个取舍依赖机器（核数/磁盘/批量形状），
 写死默认值换台机器就可能错，改 `.env` 又要重启。实测结论见 `architecture.md §8.5`。
@@ -1545,12 +1557,14 @@ GET /pubg/i18n/game-dict/missing?limit=20
 
 ### B2. 内存诊断：`GET /pubg/api/memory`
 
-排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证 node 参数是否生效：
+排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证当前运行时与 GC 是否可用：
 
 ```json
-{ "process": { "rss": 177.9, "heapTotal": 104.7, "heapUsed": 43.3,
+{ "runtime": { "name": "bun", "version": "1.4.5", "gcAvailable": true },
+  "process": { "rss": 177.9, "heapTotal": 104.7, "heapUsed": 43.3,
                "external": 5.7, "arrayBuffers": 0.1 },
-  "node":    { "heapSizeLimitMB": 1216, "gcExposed": true, "mallocArenaMax": "2" },
+  "node":    { "heapSizeLimitMB": null, "totalAvailableMB": null,
+               "gcExposed": true, "mallocArenaMax": "2" },
   "cgroup":  { "version": "v2", "limitMB": 2048, "currentMB": 812,
                "anonMB": 520, "fileMB": 290 },
   "cache":   { "entries": 0, "bytesMB": 0, "maxEntries": 16, "maxBytesMB": 32 },
@@ -1559,16 +1573,18 @@ GET /pubg/i18n/game-dict/missing?limit=20
 
 | 字段 | 怎么读 |
 |---|---|
-| `node.gcExposed` | `false` = 没带 `--expose-gc`，代码里那句 `global.gc()` 是**空操作** |
-| `node.heapSizeLimitMB` | 老生代上限。没设 `--max-old-space-size` 时会按宿主机内存推断成 GB 级 |
+| `runtime.name` / `runtime.version` | 实际运行时。生产为 `bun`，本地 Node 排障为 `node` |
+| `runtime.gcAvailable` / `node.gcExposed` | `false` = 当前运行时无法主动 GC（Bun 内建 `Bun.gc` 恒为 true；Node 没带 `--expose-gc` 时 `global.gc()` 是**空操作**） |
+| `node.heapSizeLimitMB` | **仅 Node**：老生代上限（没设 `--max-old-space-size` 时按宿主机内存推断成 GB 级）；Bun 下为 `null` |
+| `process.heapUsed` | **仅 Node** 可当 V8 堆使用看；Bun/JSC 下口径不同，排查泄漏改看 `rss` 与 `cgroup.anonMB` |
 | `cgroup.anonMB` | 进程真占的（内存紧张时不会自动释放） |
 | `cgroup.fileMB` | page cache（读遥测/DB 产生，**可回收**）。`docker stats` 把它算进去了 |
 | `plugins.*` | 各插件的内存缓存（狙击的范围缓存等） |
 
 `cgroup` 在非容器环境为 `null`（读不到 `/sys/fs/cgroup`）。
 
-堆上限与 GC 开关由容器环境变量控制（`NODE_HEAP_MB` / `NODE_EXPOSE_GC`，
-见 `docker/entrypoint.sh`），改完重启容器即可，不用重建镜像。
+Bun 运行时下没有 V8 堆上限/GC 开关这类启动参数，`NODE_HEAP_MB` / `NODE_EXPOSE_GC`
+不再适用（容器入口与参数改造见 `architecture.md §8.6`）。
 
 ### C. 客户端接口缓存：`GET/DELETE /pubg/cache/client`
 

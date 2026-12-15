@@ -782,3 +782,82 @@ httpAdapter.get('/m/*',     (q, r) => r.sendFile(publicPath + '/m/index.html'));
 用同一份代码 + puppeteer 截图验证布局与字体；真机只剩"导出/上传"那一步。
 这样改一行间距不用再走一次"打包 → 扫码 → 看手机"的循环，
 也顺带解释了为什么不该把绘制逻辑写在组件里。
+
+---
+
+## 9. 运行时与依赖迁移
+
+### 9.1 给已有 lockfile 新增 npm overrides，嵌套旧版本不会自动消失
+
+**现象**：在 `package.json` 加入
+
+```json
+"overrides": {
+  "@prisma/adapter-better-sqlite3": {
+    "better-sqlite3": "^13.2.0"
+  }
+}
+```
+
+后执行 `npm install`，npm 只提示 `up to date`，`node_modules/@prisma/adapter-better-sqlite3/node_modules/better-sqlite3` 仍是 12.11.1，`package-lock.json` 里嵌套条目也原样保留。Bun 启动时依然报 `'better-sqlite3' is not yet supported in Bun`。
+
+**原因**：npm 11（实测 11.16.0）不会因为新增 `overrides` 自动重算已有 lockfile 中的旧解析结果；它认为现有安装仍“满足” lockfile。
+
+**解决**：删除锁文件里嵌套包对应条目（或删除整个 lockfile 重建），再清掉对应 `node_modules` 子目录后 `npm install`：
+
+```bash
+node -e "const fs=require('fs');const p='package-lock.json';const l=JSON.parse(fs.readFileSync(p,'utf8'));delete l.packages['node_modules/@prisma/adapter-better-sqlite3/node_modules/better-sqlite3'];fs.writeFileSync(p,JSON.stringify(l,null,2)+'\n')"
+rm -rf node_modules/@prisma/adapter-better-sqlite3/node_modules
+npm install
+npm ls better-sqlite3 --all   # 必须只剩根 13.2.0，不能有 nested 12.11.1
+```
+
+**可迁移教训**：新增/修改 `overrides` 后不能只看 `npm install` 成功，必须用 `npm ls <pkg> --all` 或检查 `package-lock.json` 的 `packages` 键确认没有旧嵌套条目；CI 里 `npm ci` 只忠实复现 lockfile，不会帮你修正。
+
+### 9.2 Bun 忽略 `NODE_OPTIONS` 里的 `--expose-gc` / `--max-old-space-size`
+
+**现象**：把 `NODE_OPTIONS="--expose-gc --max-old-space-size=1536"` 传给 Bun 1.4.5，`globalThis.gc` 仍是 `undefined`；这两个参数既不生效也不报错。改命令行直接传 `bun --expose-gc` 才有 `global.gc`。
+
+**正确做法**：Bun 有内建 `Bun.gc(true)`，**完全不依赖启动参数**。统一封装成 `forceGc()`（Bun 优先 `Bun.gc(true)`，Node 回退 `global.gc()`），并让它返回 boolean 供调用方按**实际是否执行**打日志，避免出现「日志写 GC 后、实际是空操作」的假象。
+
+**可迁移教训**：运行时切换时，所有依赖「引擎内部标志 / 启动参数」的隐式能力（GC、堆上限、调试器）都要逐项验证其在新运行时的等价 API；不能只看进程没报错就认为参数生效。
+
+### 9.3 Bun 下不要再用 V8 堆指标做内存监控
+
+**现象**：Bun 1.4.5 上 `v8.getHeapStatistics()` 的 `used_heap_size` / `total_heap_size` 经常是 0，`heap_size_limit` 与实际 JSC 堆无对应关系；`process.memoryUsage()` 甚至出现 `heapUsed > heapTotal`。
+
+**正确做法**：接口与日志显式区分运行时——
+- 返回/打印 `runtime.name`、`runtime.version`、`runtime.gcAvailable`；
+- Node 才返回 `heapSizeLimitMB` / `totalAvailableMB`，Bun 下返回 `null` 且**不调用** `getHeapStatistics()`；
+- Bun 排查内存以 `rss`、`cgroup.anonMB`（区分可回收的 `fileMB` page cache）与业务缓存指标为准。
+
+**可迁移教训**：跨运行时监控接口不能只替换进程启动命令，否则页面和日志继续显示几何级失真的数字，比没有指标更误导。保留字段做兼容可以，但必须标明「仅某运行时有效」或返回 null。
+
+### 9.4 Bun 忽略 `worker_threads` 的 `resourceLimits`
+
+**现象**：Bun 1.4.5 能正常加载 `worker_threads` 并执行真实解析，但 `new Worker(..., { resourceLimits: { maxOldGenerationSizeMb: 64 } })` 分配 214MB+ JS 对象仍不报错不退出；Node 会在约 64MB 时以 `ERR_WORKER_OUT_OF_MEMORY` 退出。因此 `TELEMETRY_WORKER_MAX_OLD_MB`、`stats.crashes` 的堆超限告警在 Bun 下失效。
+
+**处理**：不假装参数生效——Bun 下启用 worker 时打印明确 WARN，`stats` 增加 `limitsEnforced: false`，异常退出日志不再归因为堆超限；worker 保持默认关闭（默认设为 0），若开启则以容器 cgroup 内存上限 + RSS 监控兜底。
+
+**可迁移教训**：兼容的 Node API 不等于语义完整。迁移时要针对「有副作用/有约束语义」的 API（`resourceLimits`、引擎参数、GC、调试器）做行为对照实验，并在接口/日志中显式暴露能力差异。
+
+### 9.5 容器基础镜像从 node 换 Bun 时别漏掉这四点
+
+1. **基础镜像自带 `ENTRYPOINT`**：`oven/bun:*` 自带 `/usr/local/bin/docker-entrypoint.sh`，会按参数是否为可执行文件分派。如果 Dockerfile 只写 `CMD ["./docker-entrypoint.sh"]`，会被包一层；显式 `ENTRYPOINT ["./docker-entrypoint.sh"]` 最可控。
+2. **glibc 方向要对**：构建阶段 `node:24-slim` 是 Debian 12（glibc 2.36），Bun slim 是 Debian 13（glibc 2.41）。在旧 glibc 上编译的原生模块（better-sqlite3）可运行在更新 glibc 上；反过来不行。
+3. **补齐运行库与目录**：运行镜像要安装 `ca-certificates`（对外 HTTPS）、`tzdata`、`openssl`（Prisma schema-engine 依赖）；并显式 `mkdir -p /app/data /app/logs /app/game-data`，不要依赖 `VOLUME`/挂载自动建目录（否则生产模式写 `.admin-token` 直接 ENOENT 启动失败——最小复现环境踩到过）。
+4. **迁移引擎平台名会变但可兼容**：Debian 12 下选中的 `schema-engine-debian-openssl-3.0.x` 在 Debian 13 + OpenSSL 3.5 上实测可正常跑完迁移；但必须在最终镜像里实际跑一遍迁移，不能只看构建成功。
+
+**容器验证技巧**：本地完整镜像构建受磁盘限制时，可以用同样的基础镜像 + 同样的 apt 包构建最小镜像，把仓库只读挂载进去跑真实入口脚本（`bun tools/migrate-deploy.mjs` + `exec bun src/main.ts` + 临时 DB/日志目录），即可验证运行时加载、原生模块、迁移引擎、HTTP 接口和停止信号；但最终仍应补一次真实 `docker compose build`。
+
+### 9.6 Bun 直跑 TS 源码（不构建 dist）的三个前提
+
+**结论**：NestJS + Prisma 项目可以直接 `bun src/main.ts`，不需要 `nest build`，但必须同时满足：
+
+1. **工作目录能找到 `tsconfig.json`**：Bun 用 tsconfig 的 `experimentalDecorators` / `emitDecoratorMetadata` 转译 Nest 装饰器。把 `src/main.ts` 从没有 `tsconfig.json` 的目录启动时，会在 `@Get()` 等装饰器报 `TypeError: undefined is not an object (evaluating 'descriptor.value')`；把 `tsconfig.json` 放到 cwd（容器里与 `src/` 一起放 `/app/`）后正常。Bun 不做类型检查，CI 仍应保留 `tsc`/`npm run build`。
+2. **运行时资源不能只靠 tsc assets**：`src` 里的 JSON（如 `src/game-data-i18n/game-data-i18n.json`）要随源码进运行镜像；`__dirname` 相对路径在 `src` 布局下等价成立（`src/main.ts` → `../public` = `/app/public`），但必须重新核对每个 `__dirname` 引用。
+3. **worker 路径要兼容 `.ts`**：`worker_threads` 在 Bun 下可以直接加载 `.ts` worker（实测 `new Worker(.../parser.worker.ts)` 可正常解析），代码应优先找同目录 `parser.worker.ts`、回退 `parser.worker.js`，而不是写死 `.js`——否则 worker 默认关闭时问题会被掩盖，开启后才发现路径不存在。
+
+**可迁移教训**：去掉构建产物前，先盘点三类「隐式依赖 dist 布局」的东西：元数据/配置（tsconfig）、非 TS 静态资源（JSON/模板）、由 `__dirname` 拼接出的文件名（worker/asset）。逐项对源码布局验证，而不是只测 `main.ts` 能起来。
+
+**补测结论（2026-12-15 全量 4088 场）**：编译成 dist JS 再跑 Bun 相比直跑 TS 只快约 2.8%（同步约 8.4%）、RSS 平均/峰值低约 3%，远小于 Node→Bun 的差异；两者长跑内存都约 1~1.2GB、结束后仍有 ~0.8GB。详见 `docs/bun-benchmark.md`。所以直跑 TS 已拿到绝大部分收益，没必要为了几个百分点重新引入构建步骤。

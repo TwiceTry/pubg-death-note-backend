@@ -328,7 +328,7 @@ model NicknameHistory {
 |---|---|---|
 | `docker-compose.yml` | `NODE_ENV` / `TZ` / `DATABASE_URL` / `LOG_DIR` / `GAME_DATA_DIR` | 前两个是「容器身份」（`NODE_ENV` 决定 `.admin-token` 落 `/app/data` 还是 cwd）；后三个是**容器内路径**，必须 `/app/*`，和宿主机目录无关 |
 | `.env` | 密钥 + 一切可调项 | 不进 git、一处生效、改完 `docker compose up -d` 就行 |
-| 镜像 `ENV`（Dockerfile） | 结构性常量：`TZ`/`PORT`/`NODE_ENV`/`MALLOC_*` | 忘了配也能跑；`MALLOC_*` 是内存归还的实测结论，见 architecture.md §4.5 |
+| 镜像 `ENV`（Dockerfile） | 结构性常量：`TZ`/`PORT`/`NODE_ENV`/`MALLOC_*` | 忘了配也能跑；`MALLOC_*` 只作用于 glibc 原生分配（Node 时代内存归还实测结论，见 architecture.md §4.5），Bun/JSC 堆不受其控制 |
 
 容器路径那三项写成 `${VAR:-默认值}`：服务器 `.env` 里没写也照样能起
 （缺 `DATABASE_URL` 会直接过不了启动校验）。
