@@ -92,6 +92,9 @@ export class SnipingAnalyzer implements MatchAnalyzer {
       c.sniperDetectorStats.deleteMany({}),
       c.sniperIngestRun.deleteMany({}),
     ]);
+    // 表清了，内存缓存也要一起丢：否则旧 serializer/detector/matchCache 仍在
+    // 持有已删数据的引用（且 targetId 自增后不会再命中旧 key）
+    this.sniping.releaseCaches();
     return rs.reduce((a, b) => a + b.count, 0);
   }
   // 街机模式没有战术含义（地图小、无限复活）—— 和 analyzeForUser() 里的
@@ -272,6 +275,7 @@ export class SnipingAnalyzer implements MatchAnalyzer {
         detectorsCap: s.detectorsCap,
         rangeCacheEntries: s.rangeCacheEntries,
         rangeCacheMB: s.rangeCacheMB,
+        rangeCacheCap: s.rangeCacheCap,
         matchCacheEntries: s.matchCacheEntries,
         matchCacheMB: s.matchCacheMB,
         matchCacheCap: s.matchCacheCap,

@@ -840,12 +840,13 @@ export class SnipingQueryService {
   /**
    * 缓存占用快照（同步，不触发查询）。给 `SnipingService.memoryStats()` 汇总。
    */
-  cacheStats(): { entries: number; mb: number } {
+  cacheStats(): { entries: number; mb: number; cap: number } {
     let bytes = 0;
     for (const v of this.rangeCache.values()) bytes += v.bytes;
     return {
       entries: this.rangeCache.size,
       mb: Math.round((bytes / 1024 / 1024) * 10) / 10,
+      cap: this.RANGE_CACHE_MAX,
     };
   }
 

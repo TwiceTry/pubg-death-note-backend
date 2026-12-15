@@ -433,6 +433,7 @@ export class SnipingService {
   memoryStats(): {
     rangeCacheEntries: number;
     rangeCacheMB: number;
+    rangeCacheCap: number;
     detectors: number;
     detectorsCap: number;
     matchCacheEntries: number;
@@ -448,6 +449,7 @@ export class SnipingService {
     return {
       rangeCacheEntries: rc.entries,
       rangeCacheMB: rc.mb,
+      rangeCacheCap: rc.cap,
       detectors: this.ingest.detectorCount(),
       detectorsCap: this.ingest.detectorCap(),
       matchCacheEntries: mc.entries,
