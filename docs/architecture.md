@@ -1610,8 +1610,19 @@ Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审�
 | F5 detector LRU 漏登记 + 死代码 | 新建 detector 后补 `detectorAccess`；`detectorCap()` 暴露上限；删除未使用的 `readStateFile/writeStateFile`；更新 `stateBlob` 过时注释 | `sniping-ingest.service.ts`、`sniping.service.ts` |
 | P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
 
-**未做**：`streamJsonArray` 流式解析保持不接入主流程（P2 F6.2，需单独评估）；
-`MatchPathService` 路径索引（F6.1）留待下一轮。
+| F6.1 每场扫 179 个日期目录 | `MatchPathService` 增加「文件名 → 完整路径」索引（按 baseDir 缓存，60s TTL；`saveMatchData` 落盘后即时回填；根目录仍直查，命中项再 `existsSync` 兜底） | `match-path.service.ts` |
+| P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
+
+实测（同一份 `game-data`，220 个 matchId × match+telemetry 两次查找）：
+
+| 实现 | 总耗时 | 均摊 |
+|---|---:|---:|
+| 旧：每次跟 `readdirSync(179 目录)` + `statSync` + `existsSync` | 514.7ms | ~2.34ms/场 |
+| 新：索引 `Map` 查找 + 根目录直查 | 5.2ms | ~0.024ms/场 |
+
+路径结果 220×2 全部一致（含 20 个不存在的 id）。
+
+**未做**：`streamJsonArray` 流式解析保持不接入主流程（P2 F6.2，需单独评估）。
 
 > 旧结论订正：Prisma 7.10.1 的 query plan cache **有**上限（单条/批量各 1000 条 LRU），
 > 不是 2026-12-03 当时的「不淘汰」；但变长形状仍会持续挤出热点 key 并留下 plan 对象。
