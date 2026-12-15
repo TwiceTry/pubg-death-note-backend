@@ -396,6 +396,14 @@ review 时问一句：**这条 SQL 的形状会不会随每场数据量变化？
 单场 30MB 遥测数组的 `events.length = 0`、detector 的 `state.suspects = {}`
 必须在 `finally` 里做 —— 异常路径同样要释放，不能只在成功末尾。
 
-### 10.4 可调开关
+### 10.4 重插件必须实现 releaseResources + memoryStats
+
+判定标准：`costPerMatch >= 0.2`（与 pipeline 的「贵 stage」阈值一致）。
+启动时 `AnalysisRunner` 会跑一次钩子审计（`analyzer-hooks.util.ts`）：
+缺 `releaseResources` 或 `memoryStats` 会在启动日志里 `warn`，不会阻止启动。
+轻插件（无跨场缓存）不要求实现。
+
+### 10.5 可调开关
 
 - `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`（默认 200，`0` = 禁用缓存）。
+  500 场 A/B：0 → 173s / 结束 plan 字符串 0.06MB；200 → 142~147s / 1.23MB（详见 `bun-benchmark.md §5.5`）。

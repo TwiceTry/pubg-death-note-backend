@@ -11,6 +11,8 @@
 > **F1 已用全量复测 + 堆快照定量**（4083 场；GC 后 heap 90→91MB 无斜率，
 > plan cache 相关存活内存 3.27MB / ≤8.6%）—— 明细与局限见
 > `bun-benchmark.md §5`。
+> **F1 缓存 0 vs 200 A/B 已完成**（500 场热态 173s → 142~147s，plan 0.06MB → 1.23MB，见 §5.5）。
+> **F3 契约检查已补**：重插件缺 `releaseResources`/`memoryStats` 时启动 warn。
 
 ---
 

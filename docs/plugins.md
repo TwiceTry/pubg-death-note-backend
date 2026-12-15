@@ -128,6 +128,8 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 
 > ⚠️ 钩子里**不要**调用 `forceGc()` —— GC 由批量边界（`batch-memory-cleanup.ts`）统一负责，
 > 钩子只丢自己的引用 / flush 落库。`memoryStats()` 可返回 `detail` 细分字段（`PluginMemoryStats`）。
+> **重插件**（`costPerMatch >= 0.2`）必须实现 `releaseResources` + `memoryStats`：
+> 启动时 `AnalysisRunner` 会审计并打 warn（`analyzer-hooks.util.ts`）。
 | `resetState({all/targetId})` | rebuild | 数据保持原样（多半不是你想要的） |
 
 框架统一调（`analysisRunner.flushAllStates()` / `releaseAllResources()` / …），

@@ -74,6 +74,8 @@
 
 > `releaseResources()` **只丢引用，不 GC**：GC 的唯一责任方是批量任务边界
 > （`src/analysis/batch-memory-cleanup.ts`，每 20 条 `flush → release → forceGc → 采样`）。
+> **重插件**（`costPerMatch >= 0.2`）必须同时实现 `releaseResources` + `memoryStats`，
+> 否则启动时 `AnalysisRunner` 会打 warn（`analyzer-hooks.util.ts`）。
 > 见 `conventions.md §10`。
 | `resetState({ all } / { targetId })` | rebuild | 数据保持原样（多半不是你想要的） |
 

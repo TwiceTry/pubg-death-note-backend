@@ -1611,6 +1611,8 @@ Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审�
 | P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
 
 | F6.1 每场扫 179 个日期目录 | `MatchPathService` 增加「文件名 → 完整路径」索引（按 baseDir 缓存，60s TTL；`saveMatchData` 落盘后即时回填；根目录仍直查，命中项再 `existsSync` 兜底） | `match-path.service.ts` |
+| F3 插件契约检查 | 启动时审计钩子：`costPerMatch >= 0.2` 的重插件缺 `releaseResources`/`memoryStats` 打 warn（不阻止启动） | `analyzer-hooks.util.ts`、`analysis-runner.service.ts` |
+| F1 缓存 0 vs 200 A/B | 500 场热态：173s → 142~147s（约 −16%），plan 驻留 0.06MB → 1.23MB | `bun-benchmark.md §5.5` |
 | P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
 
 实测（同一份 `game-data`，220 个 matchId × match+telemetry 两次查找）：
