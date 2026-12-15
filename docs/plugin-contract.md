@@ -32,9 +32,9 @@
 | 客户端完整页面 | `clientTab: { key, label, order }` + 前端 `plugins/xxx/` | `ClientLayout` + `registry.ts` | ✅ |
 | 管理端插件页条目 | 自动（读 `all()`） | `PluginsView` | ✅ |
 | 定时任务下拉 | `schedulable: true` | `ScheduledTaskView` | ✅ |
-| 「产出表」展示 | `tables: string[]`（**SQL 表名**） | 插件页 + 数据页总览 | ✅ |
+| 「产出表」声明 | `tables: string[]`（**SQL 表名**） | 插件页（清空边界）+ `purge()` | ✅ |
 | **数据页首屏「总览」**（每插件必有） | 自动（`tables` + 覆盖 + 最近任务） | `GET /pubg/plugins/:name/overview` → `<AdPluginOverview name="x" />` | ✅ |
-| **数据页「按用户查看」** | `outputScope: 'target'` + 返回 `targets[].metrics` | 同上；选中的人同时驱动页面明细 | ✅ |
+| **数据页「按用户查看」** | `outputScope: 'target'` + 返回 `targets[].stats`（与 `stats` 同 key） | 同上；选中的人同时驱动页面明细 | ✅ |
 | 「清空数据」按钮 | `purge(): Promise<number>` | 插件页 + `POST /pipeline/plugins/:name/purge` | ✅ |
 | 全局 / 玩家级开关 | `enabled` + `core` | 两处，减法模型 | ✅ |
 
@@ -407,17 +407,18 @@ targets: [{ userId, nickname, hasNote, metrics: [
 
 ```
 ┌ 狙击分析  [汇总] [andySOSOS]                        [重新解析] ┐
-│  3 个 KPI（汇总口径）                                         │
-│  产出表 chips（一行，仅汇总态）                                │
+│  已分析场次 · 分析覆盖 · 判定数 · 高/中/轻 · 证据 · 最近入库   │
 └──────────────────────────────────────────────────────────────┘
-        ↓ 点 andySOSOS，同一块换成他的指标
+        ↓ 点 andySOSOS，同一块换成他的指标（同 key、同顺序）
 ┌ 狙击分析  [汇总] [andySOSOS]                        [重新解析] ┐
-│  对局 · 跑过狙击 · 高/中/轻 · 证据 · 最近入库                  │
+│  已分析场次 · 分析覆盖 · 判定数 · 高/中/轻 · 证据 · 最近入库   │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 - 用户选择器就是这一块的**标题**（占标题位，不占正文一行）—— 它决定下面数据是谁的
 - 数据块只有**一块位置**，两种内容互斥渲染；不要「上半全库 + 下半某人」
+- **两种口径的指标集合必须完全一致**（同 key、同顺序、同含义）—— 切换时卡片
+  不增不减、位置不跳；这也是「不来回跳」的前提
 - 头部右侧只放「重新解析」；作用域由选择器本身表达，不再额外写一行「作用域：xxx」
   （确认框里会再说一次）
 

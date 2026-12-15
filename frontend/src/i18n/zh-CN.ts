@@ -548,18 +548,11 @@ export const zhCN = {
 
   // ---------- 插件数据页 · 通用总览（AdPluginOverview） ----------
   'pov.reanalyze': '重新解析',
-  'pov.scopeAll': '作用域：全部场次',
-  'pov.scopeUser': '作用域：{name}',
   'pov.reanalyze.allTitle': '重新解析全部场次？',
   'pov.reanalyze.userTitle': '重新解析 {name} 的产出？',
   'pov.reanalyze.msgAll': '将重跑「{stage}」这个环节的全部场次。',
   'pov.reanalyze.msgUser': '只重跑「{stage}」里属于 {name} 的部分。',
   'pov.reanalyze.ok': '已提交：重新解析「{label}」，可在任务页看进度',
-  'pov.title': '{name} 总览',
-  'pov.analyzedMatches': '已分析场次',
-  'pov.coverage': '分析覆盖',
-  'pov.never': '从未',
-  'pov.neverHint': '还没跑过',
   // 通用指标名（三个插件共用；插件专属指标由后端给 label）
   'pov.metric.analyzed': '已分析场次',
   'pov.metric.coverage': '分析覆盖',
@@ -572,10 +565,8 @@ export const zhCN = {
   'pov.metric.nicknames': '昵称记录',
   'pov.metric.lastSeen': '最近出现',
   'pov.allScope': '总览（全部场次）',
-  'pov.byUser': '按用户查看',
   'pov.allUsers': '汇总',
   'pov.noNote': '（未生成笔记）',
-  'pov.pickUser': '选一个死亡笔记用户，看他在这个插件下的产出。',
 
   // ---------- 运行时设置（概览页） ----------
   'rt.title': '运行时设置',

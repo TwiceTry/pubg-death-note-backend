@@ -626,22 +626,22 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 `/admin/data/*` 下每页都按这三层组织，**首屏先给插件总览**，再往下才是明细：
 
 ```
-① 总览    判定/产出数 · 各档位分布 · 分析覆盖（analyzed / total）· 最近一次跑 · 产出表行数
-② 按用户  仅 outputScope === 'target' 的插件：全部 + 每个分析对象（点谁看谁的名单）
-③ 明细    榜单/表，按 ① ② 的选择过滤
+① 总览    outputScope === 'target'：头部「[汇总][昵称…]」+ 一组指标（切人时同 key 换值）
+          outputScope === 'global'：没有选择器，只有一组指标
+② 明细    榜单/表，跟着 ① 的选择过滤（狙击页选中某人后隐藏「在盯谁」列）
 ```
 
 **为什么改**：原来狙击那页一上来就是明细表，页头只有一句「N 条判定 · 覆盖 N 个账号」——
 看不出覆盖多少场、最近跑没跑、哪个玩家是空的，而这些才是「要不要重跑」的依据。
 
-| 页面 | ① 总览 | ② 按用户 | 数据源 |
+| 页面 | ① 总览的指标 | 切换器 | 数据源 |
 |---|---|---|---|
-| 数据 → 昵称（`RosterView`） | 账号数 / 昵称记录 / 覆盖 / 最近任务 | — （`roster` 是 global 插件） | `plugins/roster/overview` + `tasks/nicknames` |
-| 数据 → 狙击（`SnipingDataView`） | 判定数 / 三档分布 / 覆盖 / 最近任务 / 8 张产出表行数 | ✅ 全部 + 各分析对象；选中后隐藏「在盯谁」列 | `plugins/sniping/overview` + `tasks/suspects?target=` |
+| 数据 → 昵称（`RosterView`） | 账号数 / 昵称记录 / 已分析场次 / 最近出现 | — （`roster` 是 global） | `plugins/roster/overview` + `tasks/nicknames` |
+| 数据 → 比赛（`DataSyncView`） | 击杀事件 / 涉及场次 / 已分析场次 | ✅ 他击杀 / 他被杀 / 涉及场次 | `plugins/kills/overview` |
+| 数据 → 狙击（`SnipingDataView`） | 已分析场次 / 覆盖 / 判定数 / 三档 / 证据 / 最近入库 | ✅ 同上 8 项（同 key） | `plugins/sniping/overview` + `tasks/suspects?target=` |
 
-**表不存在用 `-1` 显示**（而不是 0 行）：`kills` 插件原来把 `tables` 写成 Prisma model 名
-`KillEvent`（真实表 `kill_events`），总览上就会显「表不存在」—— 这是代码与库不一致的信号，
-不该被当成「还没跑」。
+**总览是管理端视角**（产出了多少、覆盖多少、最近跑过没），不照抄客户端的「谁在盯我」。
+产出表行数**不进总览** —— 它是排查用的一次性信息，`sniper_*` 有 8 张表，摆上来只会淹掉真指标。
 
 ### 插件页（`/admin/plugins`）：只做管理，不放数据
 
@@ -688,8 +688,6 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 - **两种口径的指标集合完全一致**（同 key、同顺序）—— 切用户时卡片不增不减；
   狙击 8 张、击杀 3 张、名册 4 张
 - 指标是**管理端视角**（产出了多少 / 覆盖多少 / 最近入库），不是客户端的「谁在盯我」
-- **表行数**是一条小字 chips（`产出表 sniper_suspects 152,869 · …`），不做卡片 ——
-  `sniper_*` 有 8 张表，做成 8 个卡片会把上面三个真指标淹掉
 - 用户态的指标名要和总览口径**能区分**：`跑过狙击`（`sniper_ingested`）vs `已分析场次`
   （`user_matches.analyzed_at`），否则两个「已分析」数字对不上，看起来像 bug
 

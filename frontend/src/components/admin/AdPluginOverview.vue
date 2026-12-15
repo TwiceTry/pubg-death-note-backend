@@ -75,7 +75,7 @@
  *
  * ```
  * 通用     tables[] 行数 · coverage · lastTask
- * 按用户   outputScope === 'target' 时才有 targets[].metrics
+ * 按用户   outputScope === 'target' 时才有 targets[].stats（与 stats 同 key）
  * ```
  *
  * 所以**加插件不用改这个组件，也不用改数据页** —— 页面上挂一行
@@ -236,7 +236,7 @@ defineExpose({ reload: load, overview });
   gap: 8px;
 }
 
-/* 小卡片而不是裸数字：一页里有「全库口径」和「某个用户」两排，卡片能把边界框住 */
+/* 小卡片而不是裸数字：一屏里可能同时有多个插件总览，卡片能把各自边界框住 */
 .povkpi {
   min-width: 96px;
   padding: 8px 12px;
@@ -270,31 +270,4 @@ defineExpose({ reload: load, overview });
   color: var(--ink-3, #888);
 }
 
-.pov__users {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--hairline);
-}
-
-.pov__users-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.pov__kpis--user {
-  margin-top: 10px;
-}
-
-.povkpi--user {
-  background: transparent;
-  border-style: dotted;
-}
-
-.pov__hint {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--ink-3, #888);
-}
 </style>
