@@ -7,7 +7,9 @@
 > **修复状态（2026-12-15，分支 `fix/bun-memory-audit`）**：F1~F5 已改代码，
 > 明细见 `architecture.md §8.5「2026-12-15 内存审计修复」` 与 `conventions.md §10`。
 > 未做：F6.1 路径索引、F6.2 流式解析（按要求不接入）。**F1 的 plan cache 占比仍需
-> 在 Bun 环境用 heap snapshot 复测**（本机只有 Node，做了冒烟）。
+> 用 heap snapshot 复测**。Bun 冒烟通过 podman 镜像
+> `localhost/pubg-death-note-bun:bench`（bun 1.4.5）完成：启动、memory 接口、
+> 管线批量清理日志正常；未跑全量 4088 场基线。
 
 ---
 
