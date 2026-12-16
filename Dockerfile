@@ -3,11 +3,11 @@
 #
 #   frontend  管理端 SPA          → /app/public
 #   client    客户端 H5（uni-app）→ /app/public/n
-#   builder   后端编译 + prisma generate（装 devDependencies）
-#   prod-deps 运行期依赖（只有 dependencies，去掉运行期到不了的包；Node 安装）
+#   builder   后端依赖安装 + prisma generate（装 devDependencies；Bun）
+#   prod-deps 运行期依赖（只有 dependencies，删掉运行期到不了的包；Bun）
 #   runtime   最终镜像 = prod-deps + src/tsconfig + public + 迁移引擎  ← 默认/唯一目标
 #             运行时为 Bun 1.4.5，直接执行 src/main.ts（不构建 dist）；
-#             Node 24 仅用于依赖安装、prisma generate 与前端工具链
+#             Node 24 只保留给前端两个 stage（vite / uni-app 工具链）
 #
 # 构建：docker build -t app .
 # ============================================================
@@ -56,7 +56,7 @@ RUN npm run build:h5:server
 # 这里**不再 prune**：运行镜像的 node_modules 由 2b) 单独安装。
 # （prune 删不掉 prisma CLI，见 2b) 的说明）
 # ============================================================
-FROM node:24-slim AS builder
+FROM docker.io/oven/bun:1.4.5-slim AS builder
 
 WORKDIR /app
 
@@ -68,35 +68,36 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
 
-# 先只拷依赖清单，让 npm ci 的缓存不受源码改动影响
-COPY package.json package-lock.json ./
+# 先只拷依赖清单，让 bun install 的缓存不受源码改动影响。
+# 后端包管理器是 Bun（bun.lock 为权威）；前端两个 stage 仍走 npm（Node 工具链）。
+COPY package.json bun.lock ./
 COPY prisma ./prisma/
-RUN npm ci --no-audit --no-fund
+RUN bun install --frozen-lockfile
 
 COPY . .
 
-RUN npx prisma generate
+RUN bunx prisma generate
 
 # ============================================================
 # 2b) 运行期依赖
 #
-# 为什么光靠 `npm prune --omit=dev` / `npm ci --omit=dev` 不够：
+# 为什么光靠 `bun install --production` 不够：
 #   @prisma/client@7 对 prisma CLI 声明了 optional peerDependencies，
 #   而 prisma 又在 devDependencies 里 —— npm 认为 prisma「从生产包可达」，
-#   package-lock 里被打成 dev=false，prune 一律保留（`npm ci --omit=peer`
-#   也拦不住，ci 是照 lock 装的 —— 2026-12 实测：干净 prod-only 安装后 node_modules
-#   仍是约 389MB，prisma / studio-core / typescript 一个不少）。
+#   于是 `bun install --production` 也会把它当生产依赖装进来（peer 边）。
+#   2026-12 实测：干净 prod-only 安装 274 个包 / 410MB，prisma / studio-core /
+#   typescript 一个不少。
 #   实测多带 119 个包 / 约 220~243MB：@prisma/studio-core 42M、prisma CLI 40M、
 #   effect 26M、@prisma/engines 24M、@electric-sql/pglite 22M、typescript 22.5M、
 #   @prisma/dev 18M…  全是 `prisma studio` / `prisma dev` 才用得上的。
-#   ⇒ 用 tools/prune-prod-deps.mjs 按 lock 的 dependencies 边重算可达集，
-#     删掉其余（完整镜像构建实测：删 119 个包 / 243.2MB，脚本计 node_modules
-#     118.5MB，镜像内 du 83MB）。
+#   ⇒ 用 tools/prune-prod-deps.mjs 遍历**已安装目录树**（不依赖锁文件），
+#     从 dependencies + optionalDependencies 边重算运行期可达集并删掉其余。
+#     2026-12 Bun 布局实测：删 131 个包 / 243.2MB，node_modules 127.5MB。
 #
 # 代价：镜像里没有 prisma CLI。迁移因此不走 CLI，而是由 tools/migrate-deploy.mjs
 # 直接驱动 schema-engine 二进制 —— 仍然在容器启动时跑，单镜像不变。
 # ============================================================
-FROM node:24-slim AS prod-deps
+FROM docker.io/oven/bun:1.4.5-slim AS prod-deps
 
 WORKDIR /app
 
@@ -107,12 +108,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
 
-COPY package.json package-lock.json ./
+COPY package.json bun.lock ./
 COPY prisma ./prisma/
 COPY tools/prune-prod-deps.mjs ./tools/
-RUN npm ci --omit=dev --no-audit --no-fund \
- && node tools/prune-prod-deps.mjs --apply \
- && npm cache clean --force
+# --ignore-scripts：root 的 postinstall 是 `prisma generate`，而这一层没有 prisma CLI
+# （devDependencies 不装）。client 生成物由 builder 生成后拷过来，见下方 COPY .prisma。
+RUN bun install --frozen-lockfile --production --ignore-scripts \
+ && bun tools/prune-prod-deps.mjs --apply
 
 # `prisma generate` 的产物（prisma-client-js → node_modules/.prisma/client）
 # 由 builder 生成后拷过来。里面自带 sqlite 的 wasm 查询编译器，约 9MB。
@@ -134,9 +136,9 @@ RUN rm -f node_modules/@prisma/client/runtime/query_compiler_* \
 # schema-engine-*）。仍然是启动时自动迁移，单镜像单容器不变。
 #
 # 运行时用官方 Bun 1.4.5 slim 镜像（Debian 13 / glibc 2.41）：
-#   prod-deps 在 node:24-slim（Debian 12 / glibc 2.36）编译的 better-sqlite3
-#   原生模块依赖 glibc 向后兼容，可直接加载；安装 ca-certificates 供 PUBG API
-#   HTTPS 使用，openssl 供 schema-engine 使用。
+#   prod-deps 现在也用同一个镜像，better-sqlite3 原生模块与运行环境 ABI/glibc
+#   完全一致（不再依赖「Debian 12 编译、Debian 13 加载」的向后兼容）。
+#   安装 ca-certificates 供 PUBG API HTTPS 使用，openssl 供 schema-engine 使用。
 # ============================================================
 FROM docker.io/oven/bun:1.4.5-slim AS runtime
 

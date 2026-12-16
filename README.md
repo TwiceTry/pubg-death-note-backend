@@ -40,22 +40,23 @@
 ### 本地开发
 
 ```bash
-# 1. 安装后端依赖
-npm install
+# 1. 安装后端依赖（Bun 为权威包管理器，bun.lock 已入库）
+bun install
 
 # 2. 配置环境变量
 cp .env.example .env
 # 编辑 .env，填入你的 PUBG_API_KEY_1
 
 # 3. 初始化数据库
-npx prisma migrate deploy
+bun run migrate:deploy
 
 # 4. 构建管理端（→ public/）与客户端 H5（→ public/n/）
-npm run build:web
-npm run build:client:h5
+#    前端沿用 Node 工具链（vite / uni-app），内部仍是 npm，不需要 Bun
+bun run build:web
+bun run build:client:h5
 
 # 5. 启动服务（Bun 直接运行 TS 源码，无需先 build 后端）
-npm run start:dev
+bun run start:dev
 ```
 
 > `start:dev` / `start:prod` 都会显式设 `NODE_ENV` 并带 `bun --env-file=.env`，
@@ -111,10 +112,12 @@ docker compose logs -f
 > 外面（重启即丢）。详见 `docs/conventions.md §9`。
 
 **还是单镜像、单容器、一条命令** —— 迁移在容器启动时自动执行，和以前一样。
-镜像构建阶段（npm ci / `prisma generate` / 前端 Vite）仍使用 Node 24，最终运行镜像基于
-`oven/bun:1.4.5-slim`。**后端运行时由 Bun 直接执行 `src/main.ts`，不需要 `nest build` / `dist`**
-（`npm run build` 仅保留给类型检查、CI 与仍依赖 `dist` 的工具脚本）；本地直接跑生产：
-`npm run start:prod`。
+镜像构建：**后端两个 stage（builder / prod-deps）与最终运行镜像都基于
+`oven/bun:1.4.5-slim`，依赖安装用 `bun install --frozen-lockfile`**；只有前端两个 stage
+（Vite / uni-app）继续用 Node 24 + `npm ci`，因为那套工具链没有换成 Bun 的必要。
+**后端运行时由 Bun 直接执行 `src/main.ts`，不需要 `nest build` / `dist`**
+（`bun run build` 仅保留给类型检查、CI 与仍依赖 `dist` 的工具脚本）；本地直接跑生产：
+`bun run start:prod`。Node 运行时仍受支持：`bun run build && bun run start:node`。
 
 > **新环境和老库都是同一条命令**，没有额外步骤：
 > - `./data` 为空 → 启动时应用基线迁移，建出 24 张表

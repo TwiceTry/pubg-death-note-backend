@@ -7,7 +7,6 @@
   "license": "MIT",
   "engines": {
     "node": ">=24.0.0",
-    "npm": ">=10.0.0",
     "bun": ">=1.4.5"
   },
   "overrides": {
@@ -15,6 +14,11 @@
       "better-sqlite3": "^13.2.0"
     }
   },
+  "trustedDependencies": [
+    "@prisma/engines",
+    "prisma",
+    "unrs-resolver"
+  ],
   "scripts": {
     "build": "nest build",
     "build:web": "npm --prefix frontend run build",
@@ -39,7 +43,9 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "start:mem": "MALLOC_ARENA_MAX=2 bun --env-file=.env --inspect=127.0.0.1:9229 src/main.ts"
+    "start:mem": "MALLOC_ARENA_MAX=2 bun --env-file=.env --inspect=127.0.0.1:9229 src/main.ts",
+    "start:node": "node dist/main",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

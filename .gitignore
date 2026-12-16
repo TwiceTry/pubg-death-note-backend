@@ -148,3 +148,6 @@ prisma/*.db*
 # 一次性产物输出目录（研究扫描的 CSV 曾误提交过）
 /out/
 mon.out
+
+# 后端包管理器是 Bun（bun.lock 为权威）；根目录 npm lock 不再提交
+/package-lock.json

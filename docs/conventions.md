@@ -553,3 +553,26 @@ this.prisma.task.findMany(...)
 - Docker 镜像必须带这个 JSON（它同时是首次启动的种子）
 - `GlossaryAnalyzer` 写的 `game_term_seen` 是**统计**，与词表内容无关，不要混在一起
 - 「词表是数据不是代码」意味着：新增游戏名词不需要改 TS；需要改的是 DB / 种子 JSON
+
+## 14. 包管理器与构建：后端 Bun 权威，前端 Node（2026-12-16）
+
+| 范围 | 包管理器 | 锁文件 | 说明 |
+|---|---|---|---|
+| 后端（根目录） | **Bun** | `bun.lock`（入库） | 根 `package-lock.json` 已删除并 gitignore |
+| 管理端 `frontend/` | npm | `frontend/package-lock.json` | Vite 工具链继续用 Node |
+| 客户端 `client-uni/` | npm | `client-uni/package-lock.json` | uni-app 工具链继续用 Node |
+
+规则：
+
+- **后端装依赖只认 `bun install`**（CI / 镜像用 `bun install --frozen-lockfile`）。
+  不要在根目录跑 `npm install` —— 它会重新生成 `package-lock.json`，与 `bun.lock` 形成双源。
+- **Node 运行时仍然受支持**：`bun run build` 产出 `dist`，`bun run start:node` 用 `node dist/main` 启动
+  （worker 会自动回退 `parser.worker.js`）。这是给「不想用 Bun 跑服务」的场景留的退路，
+  不是主路径。
+- **原生产物永远用 Bun 安装链路构建**（Dockerfile 的 builder / prod-deps 都是 `oven/bun`），
+  前端两个 stage 仍 `node:24-slim` + `npm ci`。
+- 依赖若带安装期脚本（`prisma` / `@prisma/engines` / `unrs-resolver`），必须列进
+  `package.json` 的 `trustedDependencies`，否则 Bun 会拦脚本（`bun pm untrusted` 可查）。
+  `puppeteer` **故意不 trust**：容器里 `PUPPETEER_SKIP_DOWNLOAD=1`，不需要 Chromium。
+- 换依赖/升级版本后：`bun install` → 提交 `bun.lock`；再跑 `bun tools/check-env-contract.mjs`
+  与 `bun run build` 确认没有只存在于 npm 树的隐式依赖。

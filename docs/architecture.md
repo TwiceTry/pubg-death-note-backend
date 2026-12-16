@@ -1105,19 +1105,22 @@ Prisma CLI 依赖树漏进了运行镜像**：
 `@electric-sql/pglite` 22M、`typescript` 22.5M、`@prisma/dev` 18M、
 `react-dom` 7.7M、`elkjs` 7.7M…
 
-**光靠 npm 的开关修不掉**（2026-12-05 实测）：
+**装包器的开关都修不掉**（2026-12 实测）：
 
 | 试过 | 结果 |
 |---|---|
 | `npm prune --omit=dev` | 没用：lock 里 `dev: false`，prune 照留 |
-| `npm ci --omit=dev --omit=peer` | **也没用**：`ci` 是照 lock 装的，peer 只影响解析。干净安装后容器里 `node_modules` 仍是约 389MB，`prisma` / `@prisma/studio-core` / `typescript` 一个不少 |
+| `npm ci --omit=dev --omit=peer` | 也没用：`ci` 照 lock 装，peer 只影响解析（干净安装仍 ~389MB） |
+| `bun install --production` | 同样没用：peer 边照样算生产可达。干净 prod-only 装出 **274 个包 / 410MB**，`prisma` / `@prisma/studio-core` / `typescript` 一个不少 |
 
-所以改成 `tools/prune-prod-deps.mjs`：从 `package-lock.json` 出发，**只沿
-`dependencies` + `optionalDependencies` 边**算「运行期可达」集合（147 个包），
+所以有 `tools/prune-prod-deps.mjs`：**直接遍历已安装的目录树**，只沿
+`dependencies` + `optionalDependencies` 边算「运行期可达」集合（147 个包），
 其余目录删掉。依赖图变了结果自动跟着变，不用维护手写清单。
-（2026-12 去重 `better-sqlite3@12` 后：完整镜像构建实测删除 119 个包 / 243.2MB，
-`node_modules` 脚本计 118.5MB、镜像内 `du` 83MB；本机干净 prod-only 安装测试类似；
-对含 devDependencies 的本地整棵树 dry-run 则是删 760 个包 / 约 443.5MB。）
+2026-12-16 从「解析 `package-lock.json`」改成目录遍历 —— 后端包管理器换成 Bun 后，
+绑死 npm lock 会静默失效；目录遍历对 npm / bun / pnpm 的 hoisting 都成立。
+
+（2026-12 实测：Bun prod-only 树删 **131 个包 / 243.2MB**，`node_modules` 127.5MB；
+含 devDependencies 的本地整棵树 dry-run 则是删 824 个包 / 约 501.6MB。）
 
 现在的分层（**只有一个产出镜像**）：
 
@@ -1125,8 +1128,8 @@ Prisma CLI 依赖树漏进了运行镜像**：
 |---|---|---|
 | `frontend` | 管理端 SPA → `/app/public` | 只拷产物 |
 | `client` | 客户端 H5（uni-app）→ `/app/public/n` | 只拷产物 |
-| `builder` | 仅装依赖 + `prisma generate`（不跑 `nest build`，全量 devDeps） | 拷 `src` / `tsconfig.json` / `prisma` / `.prisma` / `schema-engine` |
-| `prod-deps` | `npm ci --omit=dev` + `prune-prod-deps.mjs --apply` + 从 builder 拷 `.prisma`（Node 24 安装） | 是 |
+| `builder` | `bun install --frozen-lockfile` + `bunx prisma generate`（不跑 `nest build`，全量 devDeps） | 拷 `src` / `tsconfig.json` / `prisma` / `.prisma` / `schema-engine` |
+| `prod-deps` | `bun install --frozen-lockfile --production` + `prune-prod-deps.mjs --apply` + 从 builder 拷 `.prisma`（Bun 安装，与运行镜像同一基础镜像） | 是 |
 | `runtime` | 最终镜像（唯一目标，`oven/bun:1.4.5-slim`） | — |
 
 四处关键改动：
@@ -1162,12 +1165,12 @@ Prisma CLI 依赖树漏进了运行镜像**：
 | | 之前 | 现在 |
 |---|---|---|
 | 运行镜像 | ≈600MB | **≈299MB**（Bun 1.4.5 slim；Node 时代约 355MB） |
-| `node_modules` | 435MB | **83MB**（镜像内 `du`；脚本计 118.5MB） |
+| `node_modules` | 435MB | **82MB**（镜像内 `du`；2026-12-16 Bun 安装 + 裁剪实测） |
 | `src` / `prisma` / `public` | — | 1.5M / 492K / 960K（不再带 `dist`） |
 | `engines/schema-engine-*` | — | 23M（迁移用，CLI 内部同一个二进制） |
 
 **核对用**：`docker image ls` 看总量；构建日志末尾有 `du -sh node_modules src prisma public engines`；
-`node tools/prune-prod-deps.mjs`（不带 `--apply`）现在应报「运行期可达包: 147」。
+`bun tools/prune-prod-deps.mjs`（不带 `--apply`）现在应报「运行期可达：147 个包」。
 
 **验证过**（2026-12-15 Bun 直跑 TS 完整镜像）：
 
