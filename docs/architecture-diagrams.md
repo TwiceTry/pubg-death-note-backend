@@ -376,7 +376,6 @@ erDiagram
     SniperTarget ||--o{ SniperSuspect : targets
     SniperSuspect ||--o{ SniperMatchEvidence : evidence
     Task ||--o{ TaskItem : queue
-    DeathNoteGeneration ||--o| DeathNoteProgress : resume
 
     Task {
         string id PK
@@ -418,7 +417,7 @@ erDiagram
 |---|---|
 | 基础赛事 | `Match` `KillEvent` `UserMatch` `User` `Season` |
 | 狙击 | `SniperTarget` `SniperSuspect` `SniperMatchEvidence` `SniperSuspectState` `SniperTransition` `SniperIngestRun` `SniperIngested` `SniperDetectorStats` |
-| 死亡笔记 | `DeathNoteGeneration` `DeathNoteProgress` |
+| 死亡笔记 | `DeathNoteGeneration`（进度在 `TaskItem`） |
 | 任务系统 | `Task` `TaskItem` `ScheduledTaskConfig` |
 | 运维 | `ApiKey` `ApiStats` `NicknameHistory` `NicknameCheckState` |
 

@@ -1453,7 +1453,7 @@ GET /pubg/admin/logs/read
 | `death_note_generate` | 生成死亡笔记 | 为玩家生成笔记（首次最慢） | `cpu` | ✓ | 管理端按钮 |
 | `death_note_refresh_latest` | 刷新最新场次 | 只刷新 API 返回的场次并重算（保留旧场次） | `cpu` | ✓ | 管理端按钮 |
 | `death_note_incremental_update` | 增量更新 | 只处理新对局 | `cpu` | ✓ | 定时任务（每小时） |
-| `death_note_resume` | 断点续传 | 接着上次中断的生成继续 | `cpu` | ✓ | 启动时自动 |
+| `death_note_resume` | 断点续传 | 从历史任务的 `task_items` 继续上次中断的生成 | `cpu` | ✓ | 启动时自动 |
 
 > **`pipeline_analyze` 取代了原来的 5 个类型**（`reparse_match` / `reparse_user` /
 > `reparse_all` / `reparse_kill_events` / `sniping_rebuild`）。差异现在全在

@@ -173,20 +173,6 @@ model DeathNoteGeneration {
   @@map("death_note_generations")
 }
 
-// 死亡笔记进度表：用于断点续传
-model DeathNoteProgress {
-  userId           String   @id @map("user_id")
-  taskId           String @map("task_id")
-  totalMatches     Int @map("total_matches")
-  processedCount   Int      @default(0) @map("processed_count")
-  processedMatches String @map("processed_matches") // JSON 数组：["match1", "match2", ...]
-  failedMatches    String   @default("[]") @map("failed_matches") // JSON 数组：[{matchId, error, retryCount}]
-  startedAt        DateTime @default(now()) @map("started_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
-
-  @@map("death_note_progress")
-}
-
 // 定时任务配置表
 /// 管线的全局默认配置（单行）。
 ///
@@ -274,9 +260,12 @@ model Task {
   /// SQLite 没有 enum，这里只能是 String；但 `createTask(type: TaskType)`
   /// 和 `@ExecutableTask({ type })` 都用联合类型卡住了，写错会在编译期报错。
   ///
-  /// 当前 7 种：sync_local_matches / nickname_refresh / pipeline_analyze /
-  /// death_note_generate / death_note_force_generate /
+  /// 当前 8 种：sync_local_matches / nickname_refresh / pipeline_analyze /
+  /// daily_incremental_batch / death_note_generate / death_note_refresh_latest /
   /// death_note_incremental_update / death_note_resume
+  ///
+  /// 历史行里还可能看到 `death_note_force_generate`（2026-12-16 更名前的标识），
+  /// 前端用 legacy 映射展示，续跑会把它算进已处理场次。
   ///
   /// 历史教训：这里原来写的是 `death_note_daily_incremental`，
   /// 而代码里实际用的是 `death_note_incremental_update` —— 按注释去查历史任务，

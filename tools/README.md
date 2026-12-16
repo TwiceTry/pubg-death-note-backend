@@ -39,6 +39,10 @@
 | `check-i18n-terms.mjs` | 后端术语表与前端兜底的**键集合**是否一致；`--strict` 另查视图里的硬编码术语 | 加任务类型 / 插件 / 改文案之后 |
 | `check-timestamps.mjs` | 时间戳列的类型审计（整数 vs 日期串、时区口径） | 加表 / 改时间字段之后 |
 | `test-api-contract.mjs` | 接口契约：分页夹紧、非法参数、返回结构（含 `limit=99999`、`page=0` 这类边界） | 改 controller / 分页逻辑之后 |
+| `check-generation-queue.mjs` | 生成队列：失败→重试成功后 TaskItem 终态、永久失败、`retryFailed` 不重置 skipped、续跑跨任务聚合 | 改 `generation.service.ts` / `task-runner` 之后（需先 `npm run build`） |
+| `check-nickname-invariant.mjs` | 昵称不变量：`users.nickname` == 历史最新名、无 `Monster.*`、`first<=last` | 改昵称写入 / 跑完大批量之后 |
+| `check-nickname-equivalence.mjs` | 昵称批量写入 vs 逐条写入逐字段等价、顺序无关、旧名归档不推进时间 | 改 `nickname-write.util.ts` / roster 之后（需先 `npm run build`） |
+| `check-env-contract.mjs` | 环境变量契约：Joi schema / `.env.example` / 代码裸读三方键集合与关键默认值 | 加变量 / 改 `.env.example` 之后 |
 | `healthcheck.mjs` | 服务健康：进程、DB、缓存、任务积压 | 部署后 / 排查"服务是不是活着" |
 
 ## 二、性能与延迟（改性能相关的东西前后各跑一次）

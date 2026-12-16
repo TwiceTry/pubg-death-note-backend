@@ -138,7 +138,7 @@ await runner.drain(taskId, handler, opts);  // 一次取一条，跑完再取下
 | 方法 | 用途 |
 |---|---|
 | `stats(taskId)` | total / done / failed / skipped / pending / running |
-| `retryFailed(taskId)` | 把 failed/skipped 重置为 pending（只补跑失败项） |
+| `retryFailed(taskId)` | 把 **failed** 重置为 pending（`skipped` 是主动跳过，不重跑）；生成流程自动重试走这里 |
 | `reapZombies(taskId)` | 崩溃残留的 `running` 行标 failed |
 
 ### 2.5 暂停 / 继续

@@ -129,7 +129,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 └─────────────────────────────────────────────┘
         ↓ 死亡笔记生成
 ┌─ 死亡笔记域 ────────────────────────────────┐
-│  DeathNoteGeneration · DeathNoteProgress    │
+│  DeathNoteGeneration                        │
 │  NicknameHistory · NicknameCheckState       │
 └─────────────────────────────────────────────┘
         ↓ 分析
@@ -413,7 +413,7 @@ require `@prisma/studio-core` / `@prisma/dev`，见 architecture.md §4.7），�
 |---|---|---|
 | ~~31 个 pubgId 的 `isCurrent` 不是恰好一行~~ | ~~名册页可能显示旧昵称~~ | **已修**（见 §3.3）：改为按 `lastSeenAt` 裁决，存量已全量重算 |
 | `NicknameCheckState` 只覆盖 178 / 138,850 个 id | 巡检只能逐步覆盖 | 设计如此（轮转） |
-| `DeathNoteProgress.processedMatches` 是 JSON 字符串 | 无法用 SQL 查「某场是否处理过」 | 只用于进程内断点续传，不外查 |
+| ~~`DeathNoteProgress.processedMatches` 是 JSON 字符串~~ | ~~无法用 SQL 查「某场是否处理过」~~ | **已删**（2026-12-16）：断点续跑改读 `task_items`（每场一行，状态可 SQL 查） |
 | `Match.dataPath` 指向的文件可能已被清理 | 重解析会失败 | 依赖 `game-data` 目录不删 |
 | ~~迁移链不能在空库上重放~~ | ~~全新环境跑迁移必挂在 `20261202180000_naming_snake_case`：`no such table: task_items`；长跑会直接卡死容器启动~~ | **已修**（2026-12-05）：48 个历史迁移 squash 成基线 `20261205000000_baseline`（`prisma migrate diff --from-empty` 的产物），归档在 `prisma/migrations-archive/`。空库一次建好 |
 | 老库（`db push` 建的）没有 `_prisma_migrations` | 直接启动会报 `P3005 The database schema is not empty` | 一次性基线化：`bun tools/baseline-migrations.mjs --apply`（Node 下可 `node ...`；容器内用 `bun`）。见 §6.1 |

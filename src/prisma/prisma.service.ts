@@ -248,10 +248,6 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.task;
   }
 
-  get deathNoteProgress() {
-    return this.prisma.deathNoteProgress;
-  }
-
   get scheduledTaskConfig() {
     return this.prisma.scheduledTaskConfig;
   }

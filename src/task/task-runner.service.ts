@@ -248,10 +248,18 @@ export class TaskRunner {
     return this.stats(taskId);
   }
 
-  /** 把失败/跳过的项重置为 pending，用于「只重跑失败的」 */
+  /**
+   * 把**失败**的工作项重置为 pending，供调用方再 drain 一轮重试。
+   *
+   * 只重置 `failed`，**不动 `skipped`** —— skipped 是主动跳过的
+   * （管线快筛 / 用户取消后收尾），重试时把它们一起重跑既浪费又违背语义。
+   * （2026-12-16 前这里同时重置 failed+skipped，但全仓无调用方。）
+   *
+   * 返回被重置的条数（= 本轮要重试的数量）。
+   */
   async retryFailed(taskId: string): Promise<number> {
     const r = await this.prisma.client.taskItem.updateMany({
-      where: { taskId, status: { in: ['failed', 'skipped'] } },
+      where: { taskId, status: 'failed' },
       data: {
         status: 'pending',
         error: null,

@@ -13,9 +13,8 @@ import { DualOutputLoggerService } from '../../common/dual-output-logger.service
 import { createBatchMemoryCleanup } from '../../analysis/batch-memory-cleanup';
 import { DEATH_NOTE } from '../../constants';
 import { cache } from '../../common/cache.utils';
-import { DeathNoteGenerationResult, FailedMatch } from './types';
+import { DeathNoteGenerationResult } from './types';
 import type { MatchDataResult } from '../../match/types';
-import { DeathNoteProgressService } from './progress.service';
 import { DeathNoteGenerationService } from './record.service';
 import { UserMatchService } from '../../match/user-match.service';
 import { KillEventService } from '../../match/kill-event.service';
@@ -30,6 +29,23 @@ interface TaskResultMatchInfo {
   matchCount?: number;
 }
 
+/**
+ * 「会往队列里塞 matchId 工作项」的任务类型。
+ *
+ * 断点续跑靠这些任务的 `task_items` 反推「哪些场次已 done」——
+ * `DeathNoteProgress` 已删除（2026-12-16），队列就是唯一进度来源。
+ *
+ * 含旧标识 `death_note_force_generate`：历史任务行里仍可能存在，
+ * 续跑时不能漏掉它已经处理过的场次。
+ */
+const GENERATION_TASK_TYPES = [
+  'death_note_generate',
+  'death_note_refresh_latest',
+  'death_note_force_generate',
+  'death_note_incremental_update',
+  'death_note_resume',
+] as const;
+
 // ============================================================
 // 服务实现
 // ============================================================
@@ -40,7 +56,6 @@ export class DeathNoteGeneratorService {
     private readonly matchService: MatchService,
     private readonly userService: UserService,
     private readonly taskService: TaskService,
-    private readonly progressService: DeathNoteProgressService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly userMatchService: UserMatchService,
     private readonly prisma: PrismaService,
@@ -336,9 +351,6 @@ export class DeathNoteGeneratorService {
       userId,
       matchesToProcess,
       false,
-      undefined,
-      undefined,
-      [],
       opts?.stages,
     );
 
@@ -366,27 +378,24 @@ export class DeathNoteGeneratorService {
   }
 
   /**
-   * 断点续传（服务启动时自动调用）
+   * 断点续传（服务启动时自动调用）。
    *
-   * 功能说明：
-   * - 服务重启时自动恢复未完成的死亡笔记生成任务
-   * - 从进度记录中恢复已处理的比赛列表
-   * - 继续处理剩余的比赛
-   * - 支持失败重试机制
+   * ## 进度从哪来
    *
-   * 执行流程：
-   * 1. 获取进度记录
-   * 2. 获取用户最新比赛列表
-   * 3. 计算剩余未处理的比赛
-   * 4. 处理剩余比赛
-   * 5. 重试失败的比赛
-   * 6. 更新生成状态
-   * 7. 清理进度记录
-   * 8. 清除缓存
+   * 旧实现读 `DeathNoteProgress`（每 10 场落一次 JSON）。那张表已删除 ——
+   * 现在**唯一进度来源是 `task_items`**：历史生成任务里每场一行，
+   * status 是 done / failed / pending / skipped。
    *
-   * @param userId - PUBG 玩家 ID
-   * @returns 生成结果，包含用户信息和处理统计
-   * @throws Error 当没有进度记录时抛出异常
+   * 流程：
+   * 1. 汇总该用户所有「生成类任务」的 `task_items`：
+   *    - `done`（含 `skipped`）= 已处理，不再重跑
+   *    - `failed` / `pending` = 待处理（即使已不在 API 列表里也补上，旧的失败重试语义）
+   * 2. 用最新 API 列表减去已处理 → 剩余场次
+   * 3. 走与正常生成完全相同的 `processMatchesWithRetry`（队列 + 重试）
+   * 4. 标记 isGenerated + 清缓存
+   *
+   * @throws 当该用户没有任何生成任务的 `task_items`（说明不是「跑到一半」，
+   *         而是刚 init 还没开始生成）—— Bootstrap 会跳过并等用户手动触发。
    */
   @ExecutableTask({
     type: 'death_note_resume',
@@ -398,33 +407,45 @@ export class DeathNoteGeneratorService {
     }),
   })
   async resumeGeneration(userId: string): Promise<DeathNoteGenerationResult> {
-    // 步骤 1：获取进度记录
-    const progress = await this.progressService.getProgress(userId);
-
-    if (!progress) {
-      throw new Error(`No progress record for user ${userId}`);
+    const resumeState = await this.collectResumeState(userId);
+    if (!resumeState) {
+      throw new Error(
+        `No resumable generation queue for user ${userId} (no task_items)`,
+      );
     }
 
-    // 步骤 2：获取用户最新比赛列表
     const allMatches = await this.matchService.getUserMatchHistory(userId);
-    const processedIds = new Set<string>(progress.processedMatches);
-    const remainingMatches = allMatches.filter((id) => !processedIds.has(id));
+    const doneKeys = resumeState.doneKeys;
+
+    // 剩余 = API 最新列表里未 done 的 + 历史队列里 failed/pending 的
+    // （后者可能已不在 API 列表里，但按旧语义仍要重试一次）
+    const remaining: string[] = [];
+    const seen = new Set<string>();
+    for (const id of allMatches) {
+      if (doneKeys.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      remaining.push(id);
+    }
+    for (const key of resumeState.unfinishedKeys) {
+      if (doneKeys.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      remaining.push(key);
+    }
+
+    const processedBefore = allMatches.filter((id) =>
+      doneKeys.has(id),
+    ).length;
 
     this.logger.log(
-      `Resuming user ${userId}: ${remainingMatches.length} matches remaining (out of ${allMatches.length} total)`,
+      `Resuming user ${userId}: ${remaining.length} matches remaining ` +
+        `(out of ${allMatches.length} total, ${processedBefore} already done)`,
     );
 
-    // 步骤 3-4：处理剩余比赛并重试失败（从断点恢复）
     const { processedCount } = await this.processMatchesWithRetry(
       userId,
-      remainingMatches,
-      false,
-      processedIds,
-      progress.processedCount,
-      progress.failedMatches,
+      remaining,
     );
 
-    // 步骤 5-8：完成生成、清理进度、清除缓存
     const generation = await this.generationService.findByUserId(userId);
 
     if (!generation) {
@@ -443,7 +464,7 @@ export class DeathNoteGeneratorService {
     const nickname = await this.finalizeAndCleanup(userId);
 
     this.logger.log(
-      `Death note generation resumed and completed for user ${userId}. Processed ${processedCount} matches.`,
+      `Death note generation resumed and completed for user ${userId}. Processed ${processedCount} matches this run.`,
     );
 
     return {
@@ -451,8 +472,58 @@ export class DeathNoteGeneratorService {
       nickname,
       isGenerated: true,
       totalMatches: allMatches.length,
-      processedMatches: processedCount,
+      processedMatches: processedBefore + processedCount,
     };
+  }
+
+  /**
+   * 是否还有可续跑的生成队列（Bootstrap 用）。
+   *
+   * 只有「生成过、但没做完」的用户才自动续跑。刚 `init` 出来的玩家虽然
+   * `isGenerated=false`，但没有 `task_items` —— 不应在启动时自动开始下载几千场。
+   */
+  async hasResumableGeneration(userId: string): Promise<boolean> {
+    return (await this.collectResumeState(userId)) !== null;
+  }
+
+  /**
+   * 汇总该用户所有生成类任务的 `task_items`，得到续跑所需的两个集合。
+   *
+   * 为什么跨任务聚合：生成/续跑每次都是新 Task（新 taskId），
+   * 队列行不会继承。只看最新一个任务会漏掉更早任务里已 done 的场次。
+   */
+  private async collectResumeState(userId: string): Promise<{
+    doneKeys: Set<string>;
+    unfinishedKeys: string[];
+  } | null> {
+    const items = await this.prisma.client.taskItem.findMany({
+      where: {
+        task: {
+          userId,
+          type: { in: [...GENERATION_TASK_TYPES] },
+        },
+      },
+      select: { key: true, status: true },
+    });
+    if (!items.length) return null;
+
+    const doneKeys = new Set<string>();
+    const unfinished: string[] = [];
+    const seenUnfinished = new Set<string>();
+
+    for (const item of items) {
+      // skipped = 主动跳过（管线快筛 / 取消后的收尾），视为「已处理」
+      if (item.status === 'done' || item.status === 'skipped') {
+        doneKeys.add(item.key);
+      }
+    }
+    for (const item of items) {
+      if (doneKeys.has(item.key) || seenUnfinished.has(item.key)) continue;
+      seenUnfinished.add(item.key);
+      unfinished.push(item.key);
+    }
+
+    return { doneKeys, unfinishedKeys: unfinished };
   }
 
   // ============================================================
@@ -583,202 +654,130 @@ export class DeathNoteGeneratorService {
   // ============================================================
 
   /**
-   * 处理比赛列表并重试失败的比赛
+   * 处理比赛列表并重试失败的比赛。
    *
-   * 功能说明：
-   * - 封装 processMatchList + retryFailedMatches 的通用流程
-   * - 返回处理结果统计
+   * ## 状态只有一处：`task_items`
    *
-   * @param userId - 用户 ID
-   * @param matchIds - 待处理的比赛 ID 列表
-   * @param forceReparse - 是否强制重新解析
-   * @param initialProcessedIds - 初始已处理 ID 集合（断点续传时使用）
-   * @param initialProcessedCount - 初始已处理数量（断点续传时使用）
-   * @param initialFailedMatches - 初始失败列表（断点续传时使用）
-   * @returns 处理结果，包含成功处理数量
+   * 入队（`TaskRunner.enqueue`）→ `drain` 逐条消费，每条结果直接写
+   * `task_items.status`（done / failed）。重试**不再**在内存里另跑一遍：
+   *
+   * ```
+   * drain → 还有 failed ？
+   *   ├─ 否：结束
+   *   └─ 是：TaskRunner.retryFailed() 把 failed 重置成 pending → 再 drain
+   *          （最多 DEATH_NOTE.MAX_RETRY_COUNT 轮）
+   * ```
+   *
+   * 这样「重试成功」会真实地把 `task_items.status` 从 failed 改成 done ——
+   * 任务进度 / 断点续跑 / 管理端统计读到的是同一份状态。
+   * （2026-12-16 前是 `retryFailedMatches` 在内存里直接调 `processSingleMatch`，
+   * 成功了也不改 TaskItem，导致两套状态不一致；见 `coexistence-audit.md` H2。）
+   *
+   * ## 续跑
+   *
+   * 不再写 `DeathNoteProgress`（已删除）。启动时 `resumeGeneration` 从历史任务的
+   * `task_items` 反推哪些场次已 done、哪些还没做。
    */
   private async processMatchesWithRetry(
     userId: string,
     matchIds: string[],
     forceReparse = false,
-    initialProcessedIds?: Set<string>,
-    initialProcessedCount?: number,
-    initialFailedMatches: FailedMatch[] = [],
     /** 这个玩家实际要跑的 stage（不传 = 全部）；见 StagePrefService */
     stages?: string[],
   ): Promise<{ processedCount: number }> {
-    const failedMatches: FailedMatch[] = [...initialFailedMatches];
-
-    // 处理比赛列表
-    await this.processMatchList(
-      userId,
-      matchIds,
-      failedMatches,
-      initialProcessedIds,
-      initialProcessedCount,
-      forceReparse,
-      stages,
-    );
-
-    // 重试失败的比赛
-    getCurrentTaskContext()?.checkCancelled();
-
-    if (failedMatches.length > 0) {
-      this.logger.log(`Retrying ${failedMatches.length} failed matches...`);
-      await this.retryFailedMatches(userId, failedMatches, stages);
-    }
-
-    // 计算成功处理数量
-    const successfullyProcessed =
-      matchIds.length +
-      (initialProcessedCount ?? 0) -
-      failedMatches.filter((m) => m.retryCount >= DEATH_NOTE.MAX_RETRY_COUNT)
-        .length;
-
-    return { processedCount: successfullyProcessed };
-  }
-
-  /**
-   * 完成生成并清理
-   *
-   * 功能说明：
-   * - 封装 finalizeGeneration + cleanupProgress + invalidateDeathNoteCache 的通用流程
-   * - 返回用户昵称
-   *
-   * @param userId - 用户 ID
-   * @returns 用户昵称
-   */
-  private async finalizeAndCleanup(userId: string): Promise<string> {
-    await this.finalizeGeneration(userId);
-    await this.progressService.cleanupProgress(userId);
-    return this.invalidateDeathNoteCache(userId);
-  }
-
-  /**
-   * 处理比赛列表
-   *
-   * 功能说明：
-   * - 遍历比赛 ID 列表，逐个处理比赛
-   * - 实时更新任务进度（百分比）
-   * - 定期保存进度记录（用于断点续传）
-   * - 收集失败的比赛信息（用于后续重试）
-   *
-   * 进度计算逻辑：
-   * - processedCount 记录已尝试处理的比赛数量（无论成功或失败）
-   * - 进度百分比 = (已尝试数 / 总数) × 100%
-   * - 这样确保即使所有比赛都失败，进度也能达到 100%
-   *
-   * 参数说明：
-   * @param userId - 用户 ID
-   * @param matchIds - 待处理的比赛 ID 列表
-   * @param failedMatches - 失败比赛收集数组（会被修改）
-   * @param initialProcessedIds - 初始已处理 ID 集合（断点续传时使用）
-   * @param initialProcessedCount - 初始已处理数量（断点续传时使用）
-   * @param forceReparse - 是否强制重新解析（忽略本地缓存）
-   */
-  private async processMatchList(
-    userId: string,
-    matchIds: string[],
-    failedMatches: FailedMatch[],
-    initialProcessedIds?: Set<string>,
-    initialProcessedCount?: number,
-    forceReparse = false,
-    stages?: string[],
-  ): Promise<void> {
     const context = getCurrentTaskContext();
     const taskId = context?.taskId;
-    let processedCount = initialProcessedCount ?? 0;
-    const totalMatches = matchIds.length;
-    const processedIds = initialProcessedIds ?? new Set<string>();
-
-    // 批处理计数器：每 BATCH_SIZE 场做一次内存回收 + 冷却
-    let sinceBatch = 0;
-
-    // 入队 → 逐条消费（TaskRunner 统一负责暂停/取消/进度/重启续跑）
-    //
-    // 保留原有的三件额外逻辑：
-    //   · 每 BATCH_SIZE 场释缓内存 + 冷却（实测 27 场后 RSS 达 2214MB）
-    //   · 每 HEARTBEAT_INTERVAL 场存一次断点（death_note_resume 靠它恢复）
-    //   · 失败项收集后交给 retryFailedMatches 重试
     const queueOwner = taskId ?? `dn:${userId}`;
+    const totalMatches = matchIds.length;
+
+    let sinceBatch = 0;
+    let attempted = 0; // 本次尝试处理的数量（只用于批处理日志）
+    let retryRound = 0;
+
+    const handler = async (item: { key: string }) => {
+      try {
+        // 重试轮强制从 API 重新拉取（与旧的 retryFailedMatches 语义一致）
+        await this.processSingleMatch(
+          userId,
+          item.key,
+          forceReparse || retryRound > 0,
+          stages,
+        );
+        sinceBatch++;
+        if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
+          sinceBatch = 0;
+          await this.onBatchBoundary(attempted, totalMatches);
+        }
+        attempted++;
+        return { status: 'done' as const };
+      } catch (error) {
+        // 取消异常必须抛出（TaskRunner 会中断），其余记为失败交给队列重试
+        if (isTaskCancelled(error)) throw error;
+
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        this.logger.error(`Error processing match ${item.key}:`, error);
+        attempted++;
+        return { status: 'failed' as const, error: errorMessage };
+      }
+    };
+
     await this.taskRunner.enqueue(
       queueOwner,
       matchIds.map((matchId) => ({ key: matchId })),
     );
 
     try {
-      await this.taskRunner.drain(
-        queueOwner,
-        async (item) => {
-          try {
-            await this.processSingleMatch(
-              userId,
-              item.key,
-              forceReparse,
-              stages,
-            );
-            processedIds.add(item.key);
+      let stats = await this.taskRunner.drain(queueOwner, handler, {
+        phase: '生成死亡笔记',
+      });
 
-            sinceBatch++;
-            if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
-              sinceBatch = 0;
-              await this.onBatchBoundary(processedCount, totalMatches);
-            }
-
-            processedCount++;
-            if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
-              await this.progressService.saveProgress(
-                userId,
-                taskId,
-                processedIds,
-                processedCount,
-                failedMatches,
-                totalMatches,
-              );
-            }
-            return { status: 'done' as const };
-          } catch (error) {
-            // 取消异常必须抛出（TaskRunner 会中断），其余计入失败
-            if (isTaskCancelled(error)) throw error;
-
-            const errorMessage =
-              error instanceof Error ? error.message : String(error);
-            this.logger.error(`Error processing match ${item.key}:`, error);
-            failedMatches.push({
-              matchId: item.key,
-              error: errorMessage,
-              retryCount: 0,
-            });
-            processedCount++;
-            return { status: 'failed' as const, error: errorMessage };
-          }
-        },
-        { phase: '生成死亡笔记' },
-      );
+      while (stats.failed > 0 && retryRound < DEATH_NOTE.MAX_RETRY_COUNT) {
+        retryRound++;
+        getCurrentTaskContext()?.checkCancelled();
+        const reset = await this.taskRunner.retryFailed(queueOwner);
+        if (reset === 0) break;
+        this.logger.log(
+          `Retrying ${reset} failed matches (attempt ${retryRound}/${DEATH_NOTE.MAX_RETRY_COUNT})`,
+        );
+        stats = await this.taskRunner.drain(queueOwner, handler, {
+          phase: '生成死亡笔记',
+        });
+      }
 
       // 收尾：最后不足一批的也要清理一次
-      if (sinceBatch > 0)
-        await this.onBatchBoundary(processedCount, totalMatches);
+      if (sinceBatch > 0) {
+        await this.onBatchBoundary(attempted, totalMatches);
+      }
+
+      if (stats.failed > 0) {
+        this.logger.warn(
+          `${stats.failed} matches still failed after ${retryRound} retries`,
+        );
+      }
+
+      return { processedCount: stats.done };
     } finally {
       // 无论成功 / 失败 / 取消都要 flush + release + GC（原来没有兜底）
       try {
-        await this.memoryCleanup().hook({ processed: processedCount });
+        await this.memoryCleanup().hook({ processed: attempted });
       } catch (e) {
         this.logger.warn(
           `收尾清理失败（不影响任务）：${(e as Error)?.message ?? e}`,
         );
       }
     }
+  }
 
-    // 存一次最终进度（无论成功失败，续跑时都能知道停在哪）
-    await this.progressService.saveProgress(
-      userId,
-      taskId,
-      processedIds,
-      processedCount,
-      failedMatches,
-      totalMatches,
-    );
+  /**
+   * 完成生成并清理。
+   *
+   * 现在只做两件事：标记 `isGenerated` + 让死亡笔记缓存失效。
+   * 旧 `DeathNoteProgress` 的 cleanup 已删除（队列 task_items 是唯一进度来源）。
+   */
+  private async finalizeAndCleanup(userId: string): Promise<string> {
+    await this.finalizeGeneration(userId);
+    return this.invalidateDeathNoteCache(userId);
   }
 
   /**
@@ -878,64 +877,6 @@ export class DeathNoteGeneratorService {
       // 否则 sniping 拿不到 focus、一场都不分析（详见 finalizeMatchProcessing 的注释）
       focusUserId: userId,
     });
-  }
-
-  /**
-   * 重试失败的比赛
-   */
-  private async retryFailedMatches(
-    userId: string,
-    failedMatches: FailedMatch[],
-    stages?: string[],
-  ): Promise<void> {
-    const matchesToRetry = failedMatches.filter(
-      (m) => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT,
-    );
-
-    if (matchesToRetry.length === 0) {
-      this.logger.log(`No failed matches to retry (all exceeded max retries)`);
-      return;
-    }
-
-    const currentAttempt = (matchesToRetry[0]?.retryCount ?? 0) + 1;
-    this.logger.log(
-      `Retrying ${matchesToRetry.length} failed matches (attempt ${currentAttempt}/${DEATH_NOTE.MAX_RETRY_COUNT})`,
-    );
-
-    for (const failedMatch of matchesToRetry) {
-      getCurrentTaskContext()?.checkCancelled();
-
-      try {
-        this.logger.log(`Retrying match ${failedMatch.matchId}...`);
-        await this.processSingleMatch(
-          userId,
-          failedMatch.matchId,
-          true,
-          stages,
-        );
-        this.logger.log(`Successfully retried match ${failedMatch.matchId}`);
-      } catch (error) {
-        if (isTaskCancelled(error)) throw error;
-
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        this.logger.error(
-          `Retry failed for match ${failedMatch.matchId}:`,
-          error,
-        );
-        failedMatch.retryCount++;
-        failedMatch.error = errorMessage;
-      }
-    }
-
-    const stillFailed = failedMatches.filter(
-      (m) => m.retryCount < DEATH_NOTE.MAX_RETRY_COUNT && m.error,
-    );
-    if (stillFailed.length > 0) {
-      this.logger.warn(
-        `${stillFailed.length} matches still failed after retry: ${stillFailed.map((m) => m.matchId).join(', ')}`,
-      );
-    }
   }
 
   // ============================================================

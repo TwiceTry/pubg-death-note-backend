@@ -94,18 +94,12 @@ UserMatch   userId + matchId（联合唯一）+ ranking + won + analyzedAt
 **这是「哪些玩家有死亡笔记」的唯一真相源**。定时增量任务、
 名册分类统计（`death_note` 类别）都读它。
 
-### 2.2 `DeathNoteProgress` — 断点续传
+### 2.2 断点续传 — 用 `TaskItem`，不再有 `DeathNoteProgress`
 
-```
-userId, taskId, totalMatches, processedCount
-processedMatches  JSON 数组 ["match1", ...]
-failedMatches     JSON 数组 [{matchId, error, retryCount}]
-```
-
-一场全量生成要拉几千场，中途断掉（API 限流、进程重启）不从头来。
-
-**用 JSON 数组而不是子表**：这里只关心「哪些已完成」，
-不需要按 matchId 查，做成子表反而多一次 JOIN。
+> 2026-12-16 起旧 `death_note_progress` 表已删除（`coexistence-audit.md` H2）。
+> 每场一行落在 `task_items`（`task_id` + `key=matchId` + `status`），
+> 已 done 的跳过、failed/pending 的继续。「哪些已完成」可以直接用 SQL 查，
+> 不再是一个 JSON 数组。
 
 ### 2.3 `NicknameHistory` — 昵称历史
 

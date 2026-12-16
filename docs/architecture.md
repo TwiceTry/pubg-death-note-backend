@@ -520,7 +520,6 @@ private readonly logger: DualOutputLoggerService,
 | | `match/user-match.service` | 玩家 × 对局关联 |
 | | `match/season.service` | 赛季 id（一个月刷一次） |
 | **死亡笔记·写** | `death-note/generation/generation.service` | 生成编排（遍历比赛 → 分析 → 写笔记） |
-| | `death-note/generation/progress.service` | 断点续传 |
 | | `death-note/generation/record.service` | 玩家清单（`isGenerated` 标记） |
 | **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（uni-app H5，挂在 `/n/*`；`/m/*` 301 到 `/n/`） |
 
@@ -833,13 +832,15 @@ llr = max(llr_top1, llr_joint) + llr_drop        单位 nats（二项对数似�
 3. 拉玩家最近 N 场 matchId（PUBG API，受 key 池限流）
         ↓
 4. 逐场下载 + 入库（同 3.2 的单场逻辑）
-   · 每场处理完写 DeathNoteProgress（断点续传）
+   · 每场处理完把 task_items 状态写成 done（断点续传靠它）
         ↓
 5. 全部完成后 isGenerated=true
 ```
 
-**断点续传**：`DeathNoteProgress.processedMatches` 是 JSON 数组，
-中途断掉（限流/重启）不从头来。
+**断点续传**：进度只在 `task_items`（每场一行，status=done/failed/pending）。
+启动时 `resumeGeneration` 汇总该用户历史生成任务的队列行，
+已 done 的跳过、failed/pending 的继续跑 —— 中途断掉（限流/重启）不从头来。
+（旧 `DeathNoteProgress` 表已于 2026-12-16 删除，见 `coexistence-audit.md` H2。）
 
 ---
 

@@ -135,27 +135,7 @@ export interface SniperStatsResult {
   snipers: SniperPlayerInfo[];
 }
 
-// ============================================================
-// 进度跟踪相关类型
-// ============================================================
 
-/** 失败比赛信息 */
-export interface FailedMatch {
-  matchId: string;
-  error: string;
-  retryCount: number;
-}
-
-/** 死亡笔记进度数据 */
-export interface DeathNoteProgressData {
-  userId: string;
-  taskId: string;
-  totalMatches: number;
-  processedCount: number;
-  processedMatches: string[];
-  failedMatches: FailedMatch[];
-  updatedAt: Date;
-}
 
 // ============================================================
 // 用户比赛相关类型

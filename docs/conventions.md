@@ -457,3 +457,42 @@ review 时问一句：**这条 SQL 的形状会不会随每场数据量变化？
 
 - `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`（默认 200，`0` = 禁用缓存）。
   500 场 A/B：0 → 173s / 结束 plan 字符串 0.06MB；200 → 142~147s / 1.23MB（详见 `bun-benchmark.md §5.5`）。
+
+## 11. 任务进度与重试（2026-12-16 起）
+
+### 11.1 进度只存 `task_items`
+
+**不要新建并行的进度表**（旧 `DeathNoteProgress` 已删除，见
+`coexistence-audit.md` H2）。一个任务要断点续跑，就给它 `TaskRunner.enqueue`
+出 `task_items`（每场/每个玩家一行），状态只有：
+
+```
+pending → running → done | failed | skipped
+```
+
+- **续跑**：汇总历史任务的 `task_items` —— `done/skipped` 视为已处理，
+  `failed/pending` 继续跑（`generation.service.ts` 的 `collectResumeState`）
+- **跳过** `skipped` 是主动行为（管线快筛 / 取消后收尾），**不参与重试**
+- 判断「值不值得自动续跑」：**看有没有 `task_items`**。
+  `isGenerated=false` 不够 —— `init` 新建的玩家也是 false，但不应替他自动下载几千场
+
+### 11.2 重试走 `TaskRunner.retryFailed`，不要自己再跑一遍
+
+```ts
+drain(...) → stats.failed > 0
+  → taskRunner.retryFailed(taskId)   // failed → pending
+  → drain(...)                        // 最多 MAX_RETRY_COUNT 轮
+```
+
+理由：重试成功必须把 `task_items.status` 真正改回 `done`。在内存里
+再调一次 `processSingleMatch`（2026-12-16 前的 `retryFailedMatches` 做法）
+只会让「队列状态」和「实际结果」分叉，任务列表 / 续跑 / 统计各读各的。
+
+### 11.3 回归脚本
+
+```bash
+npm run build && node tools/check-generation-queue.mjs
+```
+
+覆盖：失败→重试成功（TaskItem 终态 done）、永久失败、`retryFailed` 不重置
+`skipped`、续跑跨任务聚合、刚 init 的玩家不被续跑。
