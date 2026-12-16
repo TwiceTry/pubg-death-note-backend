@@ -28,6 +28,32 @@
 
 **优先处理顺序建议**：H1 昵称 → H2 生成队列/进度/重试 → H3 强制生成契约 → H13 环境加载/路径一致性 → H10 `clean.sh` 危险脚本 → H4/H5 任务类型与定时兼容 → H6/H7/H8/H11 实现收敛与死代码清理 → H12 文档口径统一。
 
+### 收敛状态（2026-12-16 收尾，全部已处理）
+
+> 本审计 13 项已全部落地，按 7 个批次提交在 `fix/coexistence-p0`。
+> 每项都有一条**可复跑**的验收命令（静态检查；标「需 Bun」的用 `bun` 执行，
+> 标「需服务」的先启动服务；生成物相关的先 `npm run build`）。
+
+| 项 | 结论 | 提交 | 验收 |
+|---|---|---|---|
+| **H1** 昵称三套写入 → 唯一内核 | 共享 `nickname-write.util.ts`；删死方法；不变量/等价脚本 | `318ff1a` | `node tools/check-nickname-invariant.mjs`、`node tools/check-nickname-equivalence.mjs` |
+| **H2** 生成队列/进度/重试 | `task_items` 唯一状态；重试走 `TaskRunner.retryFailed`；删 `DeathNoteProgress` + 迁移删表 | `eeecfce` | `node tools/check-generation-queue.mjs`（10 项断言） |
+| **H3** `death_note_force_generate` 改名/文案/路由 | `death_note_refresh_latest` + `POST /api/v1/pubg/tasks/death-note/refresh-latest/:nickname`（旧 `force-generate` 路由带 `Deprecation` 兼容） | `d50f7f5` | `node tools/check-i18n-terms.mjs` + 接口冒烟 |
+| **H4** 任务类型/标签多副本 | 由后端 `TASK_META` 生成前端 `task-meta.generated.ts`；删 `sniping_rebuild` 死分支 | `f16da81` | `node tools/gen-task-meta.mjs --check`、`node tools/check-i18n-terms.mjs` |
+| **H5** 定时任务旧 type 寻址/旧路由 | `SCHEDULED_TYPE_META` 元信息单表 + `dispatchConfig()` + `resolveConfigRef()`；旧路由加 `Deprecation` 头 | `f16da81` | `node tools/check-api-shape.mjs`（需服务）+ `curl -i -X POST .../daily-incremental/run` 看响应头 |
+| **H6** 遥测四套读取/嗅探 | `codec.ts` 唯一嗅探（含 `sniffFileCodec`）+ `parseTelemetryJson` 唯一解析；删流式死分支 | `da8fa84` | `bun tools/check-telemetry-io.mjs`（需 Bun） |
+| **H7** Prisma 双接口/伪 PG/查询形状 | 统一 `.client`（删 16 个旧 getter）；删 PG 适配层；`padIdsIn/padIntsIn` + 读侧分块 | `e424d61` | `node tools/check-query-shape.mjs` + `tsc --noEmit` |
+| **H8** 响应信封多副本 | 单一 `successResponse()`；迁移手写旧格式；兼容层清单与退场条件 | `72d5980` | `node tools/check-api-shape.mjs`（需服务） |
+| **H9** 死文件/孤立注释 | 删 4 个死文件 + 死方法；清 91 行孤立 JSDoc；旧状态清理写退场期 | `72d5980` | `grep -rn "AppController\|error\.utils\|logging\.utils" src`（应为空）+ `node tools/check-api-shape.mjs` |
+| **H10** `build.sh` / `clean.sh` 危险脚本 | 两个脚本已删除（用户决策：不需要） | `d50f7f5` | `ls build.sh clean.sh`（应不存在） |
+| **H11** 研究/生产算法分叉 | 明确「研究=前沿、生产=稳定子集」；契约文件断言 + 研究侧 `FORK.md` | `da8fa84` | `node tools/check-algo-fork.mjs` |
+| **H12** 文档口径漂移 | 昵称权威、词表双源、迁移状态、响应样例全部对齐 | `72d5980` | `node tools/check-i18n-terms.mjs` + 文档检索 `isCurrent`（仅剩「不要用」的规则） |
+| **H13** 环境变量/.env 多套加载 | Bun `--env-file=.env` + `envFilePath` + `.env.example`/`deploy/.env.docker.example` 分离 + Joi 补键 | `d50f7f5` | `node tools/check-env-contract.mjs` |
+
+> 收尾时顺带发现并修掉一处 H7 遗漏：`sniping-query` / `sniping-match-view` 两处
+> `loadCurrentNicknames(this.prisma, …)` 未取 `.client`，删 getter 后 `/sniping/.../board`
+> 报 500。已在 `72d5980` 修复并冒烟验证。
+
 ---
 
 ## 1. 高风险发现（两套都在执行，可能产生不一致）
