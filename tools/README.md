@@ -9,7 +9,8 @@
 > **运行时说明（2026-12 Bun 迁移）**：生产运行时、容器入口与 `npm run` 运维脚本
 > （`migrate:deploy` / `health` / `stats`）均使用 **Bun 1.4.5**，且直接执行 `src/main.ts`
 > （不依赖 `dist`）；`prune-prod-deps.mjs` 在 Docker 构建阶段由 Node 运行。
-> `check-telemetry-io.mjs` 仍导入 `dist/telemetry/*.js`，跑前需 `npm run build`。
+> `check-telemetry-io.mjs` 自 2026-12-16 起**直接 import `src/telemetry/*.ts`**，
+> 用 `bun tools/check-telemetry-io.mjs` 跑（Node 无法执行 TS，会直接提示退出）。
 > `tools/heap-*.js`、`tools/heap-sample.js` 是 V8 heap snapshot 工具，**仅适用于 Node/V8**，
 > 不能直接连 Bun 进程（Bun inspector 没有 `HeapProfiler` 域）。
 > **Bun 取堆快照**：`bun --inspect=0.0.0.0:9231 src/main.ts` 启动后，连它的 WS

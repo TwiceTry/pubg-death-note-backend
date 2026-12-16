@@ -1220,8 +1220,14 @@ export async function incrementalUpdate(nickname: string): Promise<CreateTaskRes
   return pick(await res.json())
 }
 
-export async function forceGenerate(nickname: string): Promise<CreateTaskResponse> {
-  const res = await apiFetch(`/tasks/death-note/force-generate/${encodeURIComponent(nickname)}`, { method: 'POST' })
+/**
+ * 刷新官方接口最新返回的场次并重算（保留本地旧场次）。
+ *
+ * 2026-12-16 由 `forceGenerate`（`/force-generate`）更名 —— 旧路由仍在服务端
+ * 保留一版（带 `Deprecation` 头），但新代码走新路径。
+ */
+export async function refreshLatestMatches(nickname: string): Promise<CreateTaskResponse> {
+  const res = await apiFetch(`/tasks/death-note/refresh-latest/${encodeURIComponent(nickname)}`, { method: 'POST' })
   if (res.status === 400) {
     const data = await res.json()
     throw new Error(data.message || data.error || '操作失败')

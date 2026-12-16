@@ -82,8 +82,11 @@ telemetry-stream.ts (extractMatchSignals) → 流式：createZstdDecompress / cr
 ### 检查脚本（退出码即结论）
 
 ```bash
-node tools/check-telemetry-io.mjs
+bun tools/check-telemetry-io.mjs
 ```
+
+> 2026-12-16 起脚本直接 `import src/telemetry/*.ts`（不再依赖 `dist/`，生产镜像里
+> 本来就没有 `dist`）。Node 无法执行 TS，用 Node 跑会直接提示并以 2 退出。
 
 断言 5 条：
 

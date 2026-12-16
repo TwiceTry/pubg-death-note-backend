@@ -58,6 +58,10 @@ npm run build:client:h5
 npm run start:dev
 ```
 
+> `start:dev` / `start:prod` 都会显式设 `NODE_ENV` 并带 `bun --env-file=.env`，
+> 所以**只读根目录 `.env` 一份**（Bun 默认还会读 `.env.local` / `.env.<mode>`，
+> 已被 `--env-file` 屏蔽）。验证环境变量接线：`bun tools/check-env-contract.mjs`。
+
 启动后访问：
 - 客户端: `http://localhost:3000/n/`（落地页：项目介绍 + 推荐玩家入口）
 - 某个玩家的笔记: `http://localhost:3000/n/玩家昵称`
@@ -89,8 +93,8 @@ uni-app 版（`/m/`）数据已通，但页面排布还没 1:1 对齐，移植�
 ### Docker 部署
 
 ```bash
-# 1. 配置环境变量
-cp .env.example .env
+# 1. 配置环境变量（用**容器专用**模板，不是本地那份）
+cp deploy/.env.docker.example .env
 vim .env  # 填入 PUBG_API_KEY_1
 
 # 2. 构建并启动（容器启动时自动跑迁移，失败就不起服务；运行时为 Bun 1.4.5）
@@ -100,6 +104,11 @@ docker compose up -d
 # 3. 查看日志
 docker compose logs -f
 ```
+
+> 为什么不复用 `.env.example`：容器身份那 5 项（`NODE_ENV` / `TZ` /
+> `DATABASE_URL` / `LOG_DIR` / `GAME_DATA_DIR`）由 `docker-compose.yml` 以**固定
+> 字面量**给出，本地模板里的 `file:./dev.db` 一旦被 compose 插值就会把库带到数据卷
+> 外面（重启即丢）。详见 `docs/conventions.md §9`。
 
 **还是单镜像、单容器、一条命令** —— 迁移在容器启动时自动执行，和以前一样。
 镜像构建阶段（npm ci / `prisma generate` / 前端 Vite）仍使用 Node 24，最终运行镜像基于
@@ -155,9 +164,12 @@ docker compose logs -f
 │   └── migrations/                 # 数据库迁移
 ├── Dockerfile
 ├── docker-compose.yml
-├── .env.example
-└── clean.sh                        # 清理脚本
+└── .env.example                    # 本地开发模板（容器部署见 deploy/.env.docker.example）
 ```
+
+> 旧版根目录的 `build.sh` / `clean.sh` 已移除（2026-12-16）：`clean.sh` 会连带删除
+> `game-data/`（PUBG 官方已不再保留的唯一遥测副本），误执行不可恢复。
+> 现行唯一流程见下节「构建 / 启动 / 清理」。
 
 ## 环境变量
 

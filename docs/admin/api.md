@@ -169,15 +169,21 @@ POST /pubg/tasks/death-note/incremental/:nickname
 
 只拉最近的对局（约 100 场）。
 
-### 1.6 强制重新生成
+### 1.6 刷新最新场次
 
 ```
-POST /pubg/tasks/death-note/force-generate/:nickname
+POST /pubg/tasks/death-note/refresh-latest/:nickname
 ```
 
-忽略已有记录，重新全量拉取。
+只对 **PUBG API 当前返回的场次**强制作一次重新下载 + 重解析；本地已有但 API
+不再返回的旧场次**保留不动**（不会全量重下载）。
 
-> ⚠️ 管理端「拉取」按钮已移除，此接口保留但前端不再调用。
+任务类型 `death_note_refresh_latest`（2026-12-16 由 `death_note_force_generate` 更名）。
+
+> **兼容**：旧路径 `POST /pubg/tasks/death-note/force-generate/:nickname` 仍可用，
+> 响应带 `Deprecation: true` 头 + `Link: rel="successor-version"`。
+> 退场条件：管理端与外部调用方全部切到新路径后删除（历史任务行里的旧 type
+> 仅作展示兜底，不需要数据迁移）。
 
 ### 1.7 删除玩家
 
@@ -1380,7 +1386,7 @@ GET /pubg/admin/logs/read
 | POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家（不拉数据） |
 | POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成（走 API 拉取） |
 | POST | `/pubg/tasks/death-note/incremental/:nickname` | 增量更新 |
-| POST | `/pubg/tasks/death-note/force-generate/:nickname` | 强制重新生成 |
+| POST | `/pubg/tasks/death-note/refresh-latest/:nickname` | 刷新最新场次（旧 `force-generate` 仍兼容） |
 | DELETE | `/pubg/tasks/death-note/:nickname` | 删除玩家 |
 
 ### 任务数据查询（8）
@@ -1445,7 +1451,7 @@ GET /pubg/admin/logs/read
 | `daily_incremental_batch` | 定时增量（总） | cron 触发的聚合任务：给每个玩家建一条子任务，自己只写汇总 | `db` | ✗ | 定时任务 |
 | `nickname_refresh` | 昵称巡检 | 拉最新昵称 | `io` | ✓ | 定时任务 |
 | `death_note_generate` | 生成死亡笔记 | 为玩家生成笔记（首次最慢） | `cpu` | ✓ | 管理端按钮 |
-| `death_note_force_generate` | 重新生成 | 重新下载遥测再重算 | `cpu` | ✓ | 管理端按钮 |
+| `death_note_refresh_latest` | 刷新最新场次 | 只刷新 API 返回的场次并重算（保留旧场次） | `cpu` | ✓ | 管理端按钮 |
 | `death_note_incremental_update` | 增量更新 | 只处理新对局 | `cpu` | ✓ | 定时任务（每小时） |
 | `death_note_resume` | 断点续传 | 接着上次中断的生成继续 | `cpu` | ✓ | 启动时自动 |
 

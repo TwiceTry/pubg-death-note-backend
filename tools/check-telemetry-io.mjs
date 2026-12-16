@@ -24,8 +24,25 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const io = await import(path.join(ROOT, 'dist/telemetry/io.js'));
-const codec = await import(path.join(ROOT, 'dist/telemetry/codec.js'));
+
+/**
+ * 直接 import TS 源码（2026-12-16 起）。
+ *
+ * 原来读 `dist/telemetry/*.js`，但生产镜像已不再构建 `dist`（Bun 直跑 TS），
+ * 于是这个脚本在镜像里根本跑不起来。`io.ts` / `codec.ts` 是纯函数模块
+ * （不依赖 Nest DI），Bun 能直接执行 —— 用 `bun tools/check-telemetry-io.mjs`。
+ *
+ * Node 跑不了 TS，所以下面显式提示。
+ */
+if (!process.versions.bun) {
+  console.error(
+    '请用 Bun 运行：bun tools/check-telemetry-io.mjs\n' +
+      '（脚本直接 import src/telemetry/*.ts；Node 无法执行 TS 源码）',
+  );
+  process.exit(2);
+}
+const io = await import(path.join(ROOT, 'src/telemetry/io.ts'));
+const codec = await import(path.join(ROOT, 'src/telemetry/codec.ts'));
 
 const dir = mkdtempSync(path.join(tmpdir(), 'pdn-io-'));
 let failed = 0;

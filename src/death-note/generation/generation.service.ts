@@ -176,17 +176,17 @@ export class DeathNoteGeneratorService {
   }
 
   @ExecutableTask({
-    type: 'death_note_force_generate',
+    type: 'death_note_refresh_latest',
     getUserId: (args) => args[0] as string,
     forceCancelRunningTask: true,
     async: true,
     buildResult: (result) => ({
       success: true,
-      message: `Force generation completed. Total: ${(result as DeathNoteGenerationResult)?.totalMatches ?? 0} matches.`,
+      message: `Refresh latest matches completed. Total: ${(result as DeathNoteGenerationResult)?.totalMatches ?? 0} matches.`,
       ...(result as Record<string, unknown>),
     }),
   })
-  async forceGenerateDeathNote(
+  async refreshLatestMatches(
     userId: string,
   ): Promise<DeathNoteGenerationResult> {
     // ⚠️ 语义已变更：不再"推倒重建"，改为「只刷新 API 返回的那些比赛」。

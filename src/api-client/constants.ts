@@ -41,21 +41,6 @@ export const USER_CACHE_EXPIRY_MS = 24 * 60 * 60 * 1000;
 export const SEASON_CACHE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
 
 // ==========================================
-// 任务类型常量
-// ==========================================
-
-/**
- * 任务类型枚举
- */
-export enum PubgTaskType {
-  REPARSE_MATCH = 'reparse_match',
-  REPARSE_USER = 'reparse_user',
-  REPARSE_ALL = 'reparse_all',
-  DEATH_NOTE_GENERATE = 'death_note_generate',
-  DEATH_NOTE_FORCE_GENERATE = 'death_note_force_generate',
-}
-
-// ==========================================
 // 验证规则常量
 // ==========================================
 

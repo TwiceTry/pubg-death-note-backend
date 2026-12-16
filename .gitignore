@@ -38,11 +38,19 @@ Thumbs.db
 !.vscode/extensions.json
 
 # dotenv environment variable files
+#
+# 2026-12-16：Bun 会自动加载 `.env.local` / `.env.<NODE_ENV>` / `.env.<NODE_ENV>.local`，
+# 而 Nest 的 ConfigModule 只读 `.env`。启动脚本已统一 `bun --env-file=.env` 屏蔽，
+# 但为了不让人误把 mode 文件提交进来造成环境串扰，这里把它们全部忽略。
+# （`.env.example` / `deploy/.env.docker.example` 是模板，必须保留。）
 .env
-.env.development.local
-.env.test.local
-.env.production.local
 .env.local
+.env.development
+.env.development.local
+.env.test
+.env.test.local
+.env.production
+.env.production.local
 
 # Admin token file
 .admin-token

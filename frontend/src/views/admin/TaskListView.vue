@@ -358,6 +358,8 @@ const TYPE_GROUPS: Record<string, string[]> = {
   deathnote: [
     'daily_incremental_batch',
     'death_note_generate',
+    'death_note_refresh_latest',
+    // 更名前的标识：历史任务行仍要能归到「死亡笔记」分组
     'death_note_force_generate',
     'death_note_incremental_update',
     'death_note_resume',
@@ -683,9 +685,14 @@ function localizeMessage(msg: string): string {
     [/^All telemetry reparse completed$/i, '全部遥测重解析完成'],
     [/^Local match sync completed: (\S+)$/i, '本地数据同步完成：$1'],
     [/^No local match files found$/i, '没有可同步的本地文件'],
+    // 新文案（2026-12-16 更名后）与旧文案都认：旧任务行的 message 已落库
+    [
+      /^Refresh latest matches completed\. Total: (\d+) matches?\.$/i,
+      '刷新最新场次完成，共 $1 场',
+    ],
     [
       /^Force generation completed\. Total: (\d+) matches?\.$/i,
-      '重新拉取完成，共 $1 场',
+      '刷新最新场次完成，共 $1 场',
     ],
     [/^Incremental update completed.*$/i, '增量更新完成'],
   ];

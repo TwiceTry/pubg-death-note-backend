@@ -16,8 +16,21 @@ import { AppBootstrapService } from './bootstrap/app-bootstrap.service';
 
 @Module({
   imports: [
+    /**
+     * 只认根目录 `.env` 一份（2026-12-16 统一）。
+     *
+     * 为什么显式写 `envFilePath`：不写时 `@nestjs/config` 的默认值虽然是 `.env`，
+     * 但**生产运行时是 Bun**，Bun 自己还会自动加载 `.env.local` / `.env.<NODE_ENV>` /
+     * `.env.<NODE_ENV>.local`。同一份配置在 Bun 直跑和 Node/Jest 下就会不一致
+     * （实测：有 `.env.production.local` 时 Bun 读到它，Node 完全看不到）。
+     *
+     * 现在启动脚本统一加 `bun --env-file=.env`（实测会**屏蔽**其余层），
+     * 这里再显式声明一次，保证即便有人直接 `bun src/main.ts` 也不会多读。
+     * 详见 `docs/conventions.md` §11 与 `docs/coexistence-audit.md` H13。
+     */
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: '.env',
       validationSchema: envSchema,
       validationOptions: {
         allowUnknown: true,

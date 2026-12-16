@@ -330,14 +330,49 @@ model NicknameHistory {
 | `.env` | 密钥 + 一切可调项 | 不进 git、一处生效、改完 `docker compose up -d` 就行 |
 | 镜像 `ENV`（Dockerfile） | 结构性常量：`TZ`/`PORT`/`NODE_ENV`/`MALLOC_*` | 忘了配也能跑；`MALLOC_*` 只作用于 glibc 原生分配（Node 时代内存归还实测结论，见 architecture.md §4.5），Bun/JSC 堆不受其控制 |
 
-容器路径那三项写成 `${VAR:-默认值}`：服务器 `.env` 里没写也照样能起
-（缺 `DATABASE_URL` 会直接过不了启动校验）。
+容器路径那三项自 **2026-12-16** 起是**固定字面量**（不再写 `${VAR:-默认值}`）：
+compose 会先拿项目目录的 `.env` 做插值，本地 `.env` 的 `DATABASE_URL=file:./dev.db`
+会把容器内的 `/app/data/dev.db` 覆盖成容器 cwd 下的 `./dev.db` —— 库落在数据卷外面，
+重启即丢。实测踩过（`docs/coexistence-audit.md` H13.3）。
+
+因此 env 模板分成两份，互不复用：
+
+| 模板 | 用于 | 关键差异 |
+|---|---|---|
+| `.env.example` | 本地开发 | `NODE_ENV=development`、`DATABASE_URL=file:./dev.db`、`LOG_DIR=./logs`、`GAME_DATA_DIR=./game-data` |
+| `deploy/.env.docker.example` | 容器部署 | **只填密钥与调参**，不写路径/身份项（那 5 项由 compose 固定） |
+
+### 9.0 只认一份 `.env`（2026-12-16 统一）
+
+`bun` 会自动加载 `.env.local` / `.env.<NODE_ENV>` / `.env.<NODE_ENV>.local`，
+而 Nest 的 `ConfigModule` 只读 `.env` —— 同一份配置在 Bun 直跑和 Node/Jest 下
+可能不同（实测：存在 `.env.production.local` 时 Bun 读到它，Node 完全看不到，
+`NODE_ENV` 因此不同，`.admin-token` 落到不同目录）。
+
+现在的约束：
+
+1. 所有 `bun` 启动脚本都带 `--env-file=.env`。实测该参数会**彻底屏蔽**其余层
+   （且文件缺失不报错，裸机首次启动不需要预置 `.env`）。
+2. `ConfigModule.forRoot({ envFilePath: '.env' })` 显式声明，双保险。
+3. `.gitignore` 忽略 `.env.local` / `.env.development[.local]` / `.env.test[.local]` /
+   `.env.production[.local]`，防止环境串扰。
+4. `main.ts` 的 `ADMIN_TOKEN_FILE` 不再在模块顶层读 `NODE_ENV`（改函数内计算），
+   启动时打一行脱敏诊断：运行时 / NODE_ENV / DB 路径形态 / token 来源；
+   若检测到额外 env 文件存在则 `warn`。
 
 ### 9.2 新增一个变量
 
 1. 加到 `.env.example`（带注释说明单位/取值/容器与本地差异）
 2. 加到 `src/config/env.validation.ts` 的 `envSchema`（有默认值就给默认值）
 3. **不要**动 `docker-compose.yml`
+4. 跑 `bun tools/check-env-contract.mjs` —— 它会比对「Joi schema / `.env.example` /
+   代码裸读的 `process.env.*`」三方键集合，并检查几个关键默认值是否一致
+   （Joi 默认值会回写 `process.env`，两边不一致等于偷偷改行为）。
+
+工具专用变量（`ADMIN_TOKEN` / `PROBE_TOKEN` / `BASE_URL` / `API_BASE` 等）不进
+schema，但要在脚本里优先读与后端同名的 `ADMIN_API_TOKEN` / `API_BASE`，旧名兼容
+并打 `[deprecated]` 提示（`tools/healthcheck.mjs`、`latency-probe.mjs`、
+`test-api-contract.mjs` 已改）。
 
 ### 9.3 删掉过 7 个「假变量」
 

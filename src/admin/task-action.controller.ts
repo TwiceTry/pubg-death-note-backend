@@ -11,7 +11,9 @@ import {
   HttpStatus,
   UseGuards,
   Body,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { MatchService } from '../match/match.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserService } from '../user/user.service';
@@ -484,14 +486,38 @@ export class TaskActionController {
   }
 
   /**
-   * 创建死亡笔记强制生成任务
-   * 如果用户有正在运行的任务，先终止再开始
-   * POST /api/v1/pubg/tasks/death-note/force-generate/:nickname
+   * 刷新「官方接口最新返回的场次」并重算（**不**全量重下载）。
+   *
+   * `POST /api/v1/pubg/tasks/death-note/refresh-latest/:nickname`
+   *
+   * 语义（2026-12-16 从 `force-generate` 更名）：只对 PUBG API 当前返回的场次
+   * 强制作一次重新下载 + 解析；本地已有但 API 不再返回的旧场次**保留不动**。
+   * 旧路径 `death-note/force-generate/:nickname` 仍保留为别名（响应带
+   * `Deprecation: true` 头），退场条件见 `docs/admin/api.md`。
    */
+  @Post('death-note/refresh-latest/:nickname')
+  async createDeathNoteRefreshLatestTask(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
+    return this.runRefreshLatest(nickname);
+  }
 
+  /** @deprecated 用 `refresh-latest`；保留一版供旧调用方过渡 */
   @Post('death-note/force-generate/:nickname')
   async createDeathNoteForceGenerateTask(
     @Param('nickname') nickname: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Record<string, any>> {
+    res.setHeader('Deprecation', 'true');
+    res.setHeader(
+      'Link',
+      '</api/v1/pubg/tasks/death-note/refresh-latest/>; rel="successor-version"',
+    );
+    return this.runRefreshLatest(nickname);
+  }
+
+  private async runRefreshLatest(
+    nickname: string,
   ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
@@ -505,13 +531,13 @@ export class TaskActionController {
       );
     }
 
-    const result = (await this.pubgDeathNoteService.forceGenerateDeathNote(
+    const result = (await this.pubgDeathNoteService.refreshLatestMatches(
       userId,
     )) as unknown as AsyncTaskResult;
 
     return this.taskCreatedResponse(
       result.taskId,
-      'Death note force generation task created',
+      'Death note refresh-latest task created',
     );
   }
 

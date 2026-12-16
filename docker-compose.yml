@@ -33,12 +33,17 @@ services:
     #   会直接过不了 env 校验）。
     #   .env = 每个部署的取值（密钥、调参），见 .env.example。
     environment:
-      # NODE_ENV 别让 .env 改：它决定 .admin-token 落在 /app/data 还是 cwd
+      # 容器身份，**固定字面量**（2026-12-16 起不再用 ${VAR:-...} 插值）。
+      #
+      # 为什么去掉插值：compose 会先拿项目目录的 `.env` 做 `${VAR:-默认值}` 替换，
+      # 而本地 `.env` 里写的是 `DATABASE_URL=file:./dev.db` —— 那会把容器内的
+      # `/app/data/dev.db` 覆盖成容器 cwd 下的 `./dev.db`，**落在数据卷外面**
+      # （重启即丢，且备份脚本扫不到）。实测踩过。
       - NODE_ENV=production
       - TZ=Asia/Shanghai
-      - DATABASE_URL=${DATABASE_URL:-file:/app/data/dev.db}
-      - LOG_DIR=${LOG_DIR:-/app/logs}
-      - GAME_DATA_DIR=${GAME_DATA_DIR:-/app/game-data}
+      - DATABASE_URL=file:/app/data/dev.db
+      - LOG_DIR=/app/logs
+      - GAME_DATA_DIR=/app/game-data
       # MALLOC_ARENA_MAX / MMAP_THRESHOLD / TRIM_THRESHOLD 在镜像 ENV 里
       # （只影响 glibc 原生分配，见 Dockerfile），这里不重复。
       #

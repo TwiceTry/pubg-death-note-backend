@@ -29,7 +29,7 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   pipeline_analyze: '重跑分析',
   nickname_refresh: '昵称巡检',
   death_note_generate: '生成死亡笔记',
-  death_note_force_generate: '重新生成',
+  death_note_refresh_latest: '刷新最新场次',
   death_note_incremental_update: '增量更新',
   death_note_resume: '断点续传',
 }
@@ -46,6 +46,8 @@ export const LEGACY_TASK_TYPE_LABELS: Record<string, string> = {
   reparse_all: '全量重解析',
   reparse_kill_events: '重解析击杀',
   sniping_rebuild: '重建狙击分析',
+  /** 2026-12-16 更名前的标识（历史任务行仍会出现） */
+  death_note_force_generate: '刷新最新场次（旧标识）',
 }
 
 /**

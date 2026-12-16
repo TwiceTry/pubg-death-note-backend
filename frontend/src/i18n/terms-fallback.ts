@@ -28,7 +28,7 @@ export const TERMS_FALLBACK: TermsShape = {
     pipeline_analyze: { label: '重跑分析', hint: '按范围重跑分析环节：可只跑某几项，也可先清空再算' },
     nickname_refresh: { label: '昵称巡检', hint: '向官方接口核对昵称：更新当前昵称与改名历史' },
     death_note_generate: { label: '生成死亡笔记', hint: '下载全部对局并生成笔记（首次最慢）' },
-    death_note_force_generate: { label: '重新生成', hint: '重新下载全部对局遥测再重算（最慢，慎用）' },
+    death_note_refresh_latest: { label: '刷新最新场次', hint: '只刷新官方接口最新返回的场次并重算，保留本地旧场次' },
     death_note_incremental_update: { label: '增量更新', hint: '只处理新出现的对局（已有场次不重算）' },
     death_note_resume: { label: '断点续传', hint: '服务重启后接着上次中断的生成继续' },
   },
