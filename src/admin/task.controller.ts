@@ -29,7 +29,7 @@ const nicknamesCache = new Map<string, { at: number; value: any }>();
  * 任务**状态管理**：列表、详情、取消/暂停/恢复，以及单段查询。
  *
  * ⚠️ `@Get(':taskId')` 是单段通配，会匹配任何单段路径。
- * 同文件里 `list` / `active` / `types` / `latest` / `overview` /
+ * 同文件里 `list` / `active` / `types` / `overview` /
  * `suspects` / `local-matches` / `nicknames` 都排在它**前面**，
  * 靠源码顺序保证静态路由先命中 —— 调整顺序会让它们全部 404。
  */

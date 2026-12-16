@@ -9,9 +9,9 @@ import {
   isGcAvailable,
 } from './common/runtime.util';
 import { timezoneMiddleware } from './common/timezone.middleware';
-import { join } from 'path';
+import { dirname, join, resolve } from 'path';
 import { randomBytes } from 'crypto';
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import compression from 'compression';
 
 // ============================================================
@@ -28,9 +28,25 @@ import compression from 'compression';
  * `.env.local` / `.env.<NODE_ENV>`）和 Node/Jest 下就会得出不同结论。
  */
 function adminTokenFile(): string {
-  return process.env.NODE_ENV === 'production'
-    ? join('/app/data', '.admin-token')
-    : join(process.cwd(), '.admin-token');
+  /**
+   * 优先级：
+   *   1. `ADMIN_TOKEN_FILE`（显式指定；容器与主机都可用）
+   *   2. `NODE_ENV=production` **且** 容器数据目录 `/app/data` 存在
+   *      → `/app/data/.admin-token`（Docker volume，重建后 token 不变）
+   *   3. `<cwd>/.admin-token`（本地 / 主机）
+   *
+   * 为什么不能只判断 `NODE_ENV`：验收（`docs/acceptance-2026-12-16.md` §6.2）
+   * 在主机上以 production 模式启动时，`/app/data` 不存在也建不了，
+   * 硬编码路径会让 token 写入 ENOENT，服务直接起不来。
+   */
+  const explicit = process.env.ADMIN_TOKEN_FILE?.trim();
+  if (explicit) return resolve(explicit);
+
+  if (process.env.NODE_ENV === 'production') {
+    const containerDir = '/app/data';
+    if (existsSync(containerDir)) return join(containerDir, '.admin-token');
+  }
+  return join(process.cwd(), '.admin-token');
 }
 
 /**
@@ -88,7 +104,19 @@ function logRuntimeDiagnostics(logger: DualOutputLoggerService): void {
  * 路径在**调用时**才计算（见 `adminTokenFile()` 的注释：不能在模块顶层读 NODE_ENV）。
  */
 function loadOrGenerateAdminToken(logger: DualOutputLoggerService): string {
-  const tokenFile = adminTokenFile();
+  let tokenFile = adminTokenFile();
+  try {
+    // 自定义路径可能是多级目录（如 /var/lib/app/keys），顺手建出来
+    mkdirSync(dirname(tokenFile), { recursive: true });
+  } catch (e) {
+    const fallback = join(process.cwd(), '.admin-token');
+    logger.warn(
+      `token 目录不可写（${tokenFile}）：${(e as Error)?.message ?? e}；` +
+        `退回 ${fallback}`,
+      'Bootstrap',
+    );
+    tokenFile = fallback;
+  }
 
   if (process.env.ADMIN_API_TOKEN) {
     writeFileSync(tokenFile, process.env.ADMIN_API_TOKEN);

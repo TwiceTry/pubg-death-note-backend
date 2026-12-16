@@ -79,6 +79,11 @@ export const envSchema = Joi.object({
   ADMIN_API_TOKEN: Joi.string()
     .optional()
     .description('管理端 API 鉴权 Token（未配置时自动生成随机 Token）'),
+  ADMIN_TOKEN_FILE: Joi.string()
+    .optional()
+    .description(
+      'Token 落盘路径。默认：容器 production → /app/data/.admin-token；其它 → <cwd>/.admin-token',
+    ),
 
   // 遥测解析 worker（默认关闭，走主线程直读；管理端也能切）
   TELEMETRY_WORKERS: Joi.number()
