@@ -589,15 +589,15 @@ SnipingService（facade，controller 只认它）
 所以只能由 Ingest 独占，其他服务要用数据必须走方法调用。
 
 ```
-core/                 算法本体（9 文件 / 3,337 行）
+core/                 算法本体（8 文件 / 3,052 行）
   online.ts      1,401 行   在线检测器：LLR 累积、档位判定、状态快照
   coalive.ts       541 行   共处时段计算（100 米内同场多久）
-  telemetry-stream 424 行   遥测流解析（从原始 JSON 提取信号）
+  telemetry-stream 308 行   遥测信号提取（内存事件 → MatchSignals）
   types.ts         284 行   信号与状态类型
   sprt.ts          226 行   SPRT（序贯概率比检验）
-  maxstat.ts       170 行   滑动窗口极值
   constants.ts     123 行   阈值、先验
   interfaces.ts     86 行   对外接口
+  p0.ts             83 行   先验/后验换算
   p0.ts             82 行   零假设表 v2（`P0_MODEL_VERSION`，冻结、发版才重生成）
 ```
 
@@ -1600,11 +1600,22 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 |---|---|---|
 | 定位 | 前沿实现 + 实验工具（`cli.ts` 2237 行、`dataset.ts`、`p0-*.ts`） | 线上跑的稳定子集 |
 | 落后是问题吗 | — | **不是**，是预期状态 |
-| 怎么查差异 | `node research/sniping/tools/diff-core.mjs`（`-v` 看具体行） | 同左 |
+| 怎么查差异 | `node tools/check-algo-fork.mjs`（研究目录不在时自动跳过）；研究目录内 `tools/diff-core.mjs -v` 可看逐行 | 同左 |
+| 必须一致 | `interfaces.ts` / `types.ts` 是契约：两边不同 = 同一份遥测两种数据结构，脚本会红 | 提交前 |
 
-当前差异（2026-12-16 实测）：分叉 5 个文件（`online.ts` 445 行、`coalive.ts` 149、
-`telemetry-stream.ts` 46、`constants.ts` 17、`sprt.ts` 8）、仅研究 14 个、仅生产 1 个
-（`p0.ts`）、同步 2 个（`interfaces.ts` / `types.ts`）。
+当前差异（2026-12-16 基线，以 `node tools/check-algo-fork.mjs` 输出为准）：分叉 5 个文件
+（`online.ts` 403 行、`coalive.ts` 138、`telemetry-stream.ts` 131、`constants.ts` 15、
+`sprt.ts` 7）、仅研究 14 个、仅生产 1 个（`p0.ts`）、同步 2 个
+（`interfaces.ts` / `types.ts`）。
+
+**规则**（研究目录 `FORK.md` 的摘要，因为 `/research` 不入库，关键约定留在这里）：
+
+- 同步方向只有 research → 生产；禁止把生产代码反向覆盖回研究
+- 算法改动先落 research，移植时在 commit 里写明「阈值是否变化 / 用哪批数据复核」
+- 不要整份复制；两边都要的逻辑抽成纯函数（`interfaces.ts` / `types.ts` 就是这种角色）
+- `constants.ts`（阈值）改动必须在 `docs/` 留记录
+- 生产侧新增算法文件 → 在 `tools/check-algo-fork.mjs` 的 `PROD_ONLY_OK` 登记原因
+- 研究侧旧实验产物按 `research/sniping/archive/` 归档，不要堆根目录
 
 > 研究目录被 `.gitignore` 排除（`/research`），其 README 与归档约定不随仓库走 ——
 > 关键结论因此也在本节留一份。归档规范见 `research/sniping/archive/README.md`：
@@ -1648,7 +1659,8 @@ Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审�
 
 路径结果 220×2 全部一致（含 20 个不存在的 id）。
 
-**未做**：`streamJsonArray` 流式解析保持不接入主流程（P2 F6.2，需单独评估）。
+**已删除（2026-12-16 H6）**：`streamJsonArray` 流式解析 —— 无生产调用方，却是第四份容器嗅探。
+将来要做 P2 F6.2（降峰值），复用 `codec.sniffFileCodec/gzipStream/zstdStream` 重写，不要再加一套魔数判断。
 
 > 旧结论订正：Prisma 7.10.1 的 query plan cache **有**上限（单条/批量各 1000 条 LRU），
 > 不是 2026-12-03 当时的「不淘汰」；但变长形状仍会持续挤出热点 key 并留下 plan 对象。

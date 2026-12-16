@@ -1,16 +1,20 @@
-// src/sniping/telemetry-stream.ts
+// 遥测信号提取（从「内存里的事件数组」到 MatchSignals）。
 //
-// 遥测文件的流式解析器。
+// ## 历史：这里曾经还有一套流式解析
 //
-// 背景：单场遥测 40~50MB / 5 万+ 事件，若整体 JSON.parse 会瞬间占用数百 MB 内存，
-// 批量检测时必然 OOM。这里实现一个"极简 JSON 数组流式切分器"：
-//   - 逐块读取（1MB），用状态机扫描顶层数组元素
-//   - 每读完一个完整对象立即 JSON.parse 并回调，随后丢弃
-//   - 内存占用恒定在 ~1 个块 + 单个事件
-// 只支持 PUBG 遥测的实际形态（顶层是对象数组），不追求通用 JSON 解析能力。
+// 2026-12 之前这个文件自带 `streamJsonArray()`：逐块读文件、状态机切分顶层数组、
+// 每读完一个对象就 parse —— 目的是把单场 40~50MB 的峰值降下来（P2 F6.2）。
+// 但它需要**第四份**容器嗅探实现（`sniffFile`），而且 `extractMatchSignals` 的
+// `filePath` 分支在生产管线里从来没有调用方（管线在 `saveMatchData` 时
+// `telemetryEvents` 已在内存里，直接传 events）。
+//
+// 2026-12-16（coexistence-audit H6）删除：
+// · 三份嗅探（codec / io / 这里）→ 现在只有 `telemetry/codec.ts` 一处
+// · 四套「读文件→解压→parse」→ 现在 io 的同步/异步 + worker 共用 `parseTelemetryJson`
+//
+// 将来若真要接入流式解析以降低峰值，请**复用** `codec.sniffFileCodec()` 与
+// `codec.gzipStream()/zstdStream()`，不要再写第四份魔数判断。
 
-import { closeSync, createReadStream, openSync, readSync } from 'fs';
-import { gzipStream, sniff, zstdStream } from '../../../../telemetry/codec';
 import { ISnipingTelemetryEvent } from './interfaces';
 import { MatchSignals, PosSample } from './types';
 
@@ -19,134 +23,16 @@ export function isBotId(accountId: string | null | undefined): boolean {
   return !!accountId && accountId.toLowerCase().startsWith('ai.');
 }
 
-/**
- * 流式读取 JSON 数组，逐个产出元素。
- *
- * @param filePath 遥测文件路径
- * @param signal   用于任务取消
- */
-/**
- * 读文件头的魔数判断容器（只读前 4 字节）。
- *
- * 判据统一走 `telemetry/codec.ts` —— 原来这里只认 gzip（`1f 8b`），
- * 而 2026-12 之后盘上全是 zstd，传入 `.zst` 会把二进制直接喂给状态机。
- */
-function sniffFile(filePath: string): 'plain' | 'gzip' | 'zstd' {
-  let fd: number | null = null;
-  try {
-    fd = openSync(filePath, 'r');
-    const buf = Buffer.alloc(4);
-    const n = readSync(fd, buf, 0, 4, 0);
-    return sniff(n > 0 ? buf.subarray(0, n) : Buffer.alloc(0));
-  } catch {
-    return 'plain';
-  } finally {
-    if (fd !== null) closeSync(fd);
-  }
-}
-
-export async function* streamJsonArray(
-  filePath: string,
-  signal?: AbortSignal,
-): AsyncGenerator<ISnipingTelemetryEvent> {
-  // 遥测以「紧凑 JSON + zstd」保存（2026-12 起；更早是 gzip，再早是明文），
-  // 三种都按魔数识别 —— 明文历史文件同样可读。
-  const codec = sniffFile(filePath);
-  const raw = createReadStream(filePath, { highWaterMark: 1 << 20 });
-  const stream = (
-    codec === 'zstd' ? raw.pipe(zstdStream()) : codec === 'gzip' ? raw.pipe(gzipStream()) : raw
-  ).setEncoding('utf8');
-
-  let buffer = '';
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  let elementStart = -1;
-  /**
-   * 跨块的续扫起点。
-   * 当上一块中留有一个未闭合的对象时，它的 '{' 已经让 depth=1，
-   * 下一块必须从下标 1 开始扫描，否则会把同一个 '{' 再算一次，depth 永远回不到 0。
-   */
-  let startAt = 0;
-
-  try {
-    for await (const chunk of stream) {
-      if (signal?.aborted) {
-        throw new DOMException('Task was cancelled', 'AbortError');
-      }
-
-      buffer += chunk as string;
-      const parsed: ISnipingTelemetryEvent[] = [];
-      const length = buffer.length;
-
-      for (let i = startAt; i < length; i++) {
-        const code = buffer.charCodeAt(i);
-
-        if (inString) {
-          if (escaped) escaped = false;
-          else if (code === 92)
-            escaped = true; // \
-          else if (code === 34) inString = false; // "
-          continue;
-        }
-
-        if (code === 34) {
-          inString = true;
-        } else if (code === 123) {
-          // {
-          if (depth === 0) elementStart = i;
-          depth++;
-        } else if (code === 125) {
-          // }
-          depth--;
-          if (depth === 0 && elementStart >= 0) {
-            parsed.push(JSON.parse(buffer.slice(elementStart, i + 1)));
-            elementStart = -1;
-          }
-        }
-      }
-
-      // 只保留未解析完的残片，避免字符串反复拼接的内存复制开销
-      if (elementStart >= 0) {
-        // 残片以元素自身的 '{' 开头，下一块从下标 1 继续扫，
-        // 因此这里必须把扫描状态"回拨"到该 '{' 之后，而不是沿用块尾状态
-        buffer = buffer.slice(elementStart);
-        elementStart = 0;
-        depth = 1;
-        inString = false;
-        escaped = false;
-        startAt = 1;
-      } else {
-        buffer = '';
-        depth = 0;
-        inString = false;
-        escaped = false;
-        startAt = 0;
-      }
-
-      for (const event of parsed) {
-        yield event;
-      }
-    }
-  } finally {
-    stream.destroy();
-  }
-}
-
 interface ExtractOptions {
   matchId: string;
-  /** 从文件流式解析（与 events 二选一） */
-  filePath?: string;
   /**
-   * 已有的事件序列（与 filePath 二选一）。
-   * 上游 pubg 流程在 saveMatchData 时 telemetryEvents 已在内存里，
-   * 走这个入口可省掉一次 30MB+ 的读盘与解析。
+   * 事件序列。上游 pubg 流程在 `saveMatchData` 时 `telemetryEvents` 已在内存里，
+   * 直接传进来，不做二次读盘。
    */
-  events?:
+  events:
     Iterable<ISnipingTelemetryEvent> | AsyncIterable<ISnipingTelemetryEvent>;
   /** 需要保留"攻击/载具"细节的账号（嫌疑人 + 目标），其他人的位置仍然全部保留 */
   interesting: Set<string>;
-  signal?: AbortSignal;
 }
 
 /** 从内存中的事件数组解析（产品侧流水线用，避免二次读盘） */
@@ -193,9 +79,7 @@ export async function extractMatchSignals(
     else signals.positions.set(pid, [sample]);
   };
 
-  const source =
-    opts.events ?? streamJsonArray(opts.filePath as string, opts.signal);
-  for await (const event of source) {
+  for await (const event of opts.events) {
     signals.eventCount++;
     const t = event._D ? Date.parse(event._D) : NaN;
     if (Number.isNaN(t)) continue;

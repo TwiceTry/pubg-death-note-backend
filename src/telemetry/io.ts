@@ -1,12 +1,4 @@
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  readSync,
-  renameSync,
-  writeFileSync,
-} from 'fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { gunzip, zstdCompress, zstdDecompress } from 'zlib';
 import { assertReadableContainer, decompressSync, sniff, zstdWriteParams } from './codec';
@@ -57,11 +49,6 @@ export function telemetryWritePath(filePath: string): string {
   return base + ZST_EXT;
 }
 
-/** 按魔数判断容器 —— 转调 `codec.sniff`（保留旧名字，避免大范围改调用点） */
-export function sniffTelemetryCodec(buf: Buffer): TelemetryCodec {
-  return sniff(buf);
-}
-
 /**
  * 解析实际存在的遥测文件路径。
  *
@@ -79,36 +66,6 @@ export function resolveTelemetryFile(filePath: string): string | null {
   if (existsSync(gz)) return gz;
   if (existsSync(base)) return base;
   return null;
-}
-
-/** 判断文件是否为 zstd 帧（读前 4 字节） */
-export function isZstdFile(filePath: string): boolean {
-  let fd: number | null = null;
-  try {
-    fd = openSync(filePath, 'r');
-    const buf = Buffer.alloc(4);
-    const n = readSync(fd, buf, 0, 4, 0);
-    return n === 4 && sniff(buf) === 'zstd';
-  } catch {
-    return false;
-  } finally {
-    if (fd !== null) closeSync(fd);
-  }
-}
-
-/** 判断文件是否为 gzip（只读前 2 字节，不整文件加载） */
-export function isGzipFile(filePath: string): boolean {
-  let fd: number | null = null;
-  try {
-    fd = openSync(filePath, 'r');
-    const buf = Buffer.alloc(2);
-    const n = readSync(fd, buf, 0, 2, 0);
-    return n === 2 && sniff(buf) === 'gzip';
-  } catch {
-    return false;
-  } finally {
-    if (fd !== null) closeSync(fd);
-  }
 }
 
 /**
@@ -144,12 +101,35 @@ export async function writeTelemetryFile(
   return { raw, stored: packed.length, path: target };
 }
 
-/** 读取遥测（自动定位 .zst / .gz / 明文；按魔数判断容器） */
+/**
+ * 解压后的文本 → 事件数组。**全项目唯一 `JSON.parse(遥测)` 的地方**
+ * （主线程同步/异步、worker 都调这里，2026-12-16 H6）。
+ *
+ * 包一层是为了在 parse 失败时带上长度与上下文 —— 原生的
+ * `Unexpected token` 不带任何信息，只能靠二分定位是哪一场。
+ */
+export function parseTelemetryJson(text: string): unknown[] {
+  try {
+    return JSON.parse(text) as unknown[];
+  } catch (e) {
+    throw new Error(
+      `遥测 JSON 解析失败（${text.length} 字符）：${(e as Error)?.message ?? e}`,
+    );
+  }
+}
+
+/**
+ * 同步读取遥测（自动定位 .zst / .gz / 明文；按魔数判断容器）。
+ *
+ * @internal 生产读路径是 `TelemetryReaderService.read()`（异步 / worker）。
+ * 这个同步版**只给 `tools/check-telemetry-io.mjs` 做同步/异步一致性对照**，
+ * 不要在业务代码里新增调用。
+ */
 export function readTelemetryFile(filePath: string): unknown[] {
   const target = resolveTelemetryFile(filePath) ?? filePath;
   const buf = readFileSync(target);
   assertReadableContainer(buf);
-  return JSON.parse(decompressSync(buf).toString('utf-8')) as unknown[];
+  return parseTelemetryJson(decompressSync(buf).toString('utf-8'));
 }
 
 /**
@@ -215,5 +195,5 @@ export async function readTelemetryFileAsync(
       : codec === 'gzip'
         ? await gunzipAsync(buf)
         : buf;
-  return JSON.parse(raw.toString('utf-8')) as unknown[];
+  return parseTelemetryJson(raw.toString('utf-8'));
 }

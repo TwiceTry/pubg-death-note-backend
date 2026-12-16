@@ -1,6 +1,7 @@
 import { parentPort } from 'worker_threads';
 import { readFile } from 'fs/promises';
 import { assertReadableContainer, decompressSync } from './codec';
+import { parseTelemetryJson } from './io';
 
 /**
  * 遥测解析 worker。
@@ -127,7 +128,8 @@ port.on('message', async (req: ParseRequest) => {
     const text = raw.toString('utf-8');
     tick('t3');
 
-    const events = JSON.parse(text) as unknown[];
+    // 唯一 JSON.parse 入口（与主线程 readTelemetryFileAsync 共用）
+    const events = parseTelemetryJson(text);
     tick('t4');
 
     // READ_PROFILE=1 时附带分段耗时（默认 undefined，响应结构与原来一致）。
