@@ -21,6 +21,7 @@ import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
+import { successResponse } from '../common/api-response';
 
 const nicknamesCache = new Map<string, { at: number; value: any }>();
 
@@ -52,16 +53,6 @@ export class TaskController {
    * @param message 可选的成功消息
    * @returns 标准成功响应对象
    */
-  private successResponse(
-    data: Record<string, any>,
-    message?: string,
-  ): Record<string, any> {
-    return {
-      success: true,
-      ...(message && { message }),
-      ...data,
-    };
-  }
 
   /**
    * 统一分页返回形状。
@@ -133,12 +124,10 @@ export class TaskController {
     message: string = 'Task created successfully',
   ): Record<string, any> {
     this.logger.log(`Created task: ${taskId} ${message}`);
-    return {
-      success: true,
+    return successResponse(
+      { taskId, statusUrl: `/api/v1/pubg/tasks/${taskId}` },
       message,
-      taskId,
-      statusUrl: `/api/v1/pubg/tasks/${taskId}`,
-    };
+    );
   }
 
   // ============================================================
@@ -155,7 +144,7 @@ export class TaskController {
     const rows = await this.pubgMatchService.getLocalMatchStats();
     const sum = (k: string) =>
       rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
-    return this.successResponse({
+    return successResponse({
       items: rows,
       totalDates: rows.length,
       totalFiles: sum('matchFiles'),
@@ -217,7 +206,7 @@ export class TaskController {
     const cacheKey = `nicknames:${kw}:${changedOnly}:${p}:${l}`;
     const cached = nicknamesCache.get(cacheKey);
     if (cached && Date.now() - cached.at < 60_000)
-      return this.successResponse(cached.value);
+      return successResponse(cached.value);
 
     const t0 = Date.now();
     // 主查询直接走 users（一行一个账号），不再对 16 万行历史表做 GROUP BY。
@@ -277,7 +266,7 @@ export class TaskController {
     };
     nicknamesCache.set(cacheKey, { at: Date.now(), value: payload });
     if (nicknamesCache.size > 200) nicknamesCache.clear();
-    return this.successResponse(payload);
+    return successResponse(payload);
   }
 
   /** 某个 id 的全部昵称（含当前） */
@@ -317,7 +306,7 @@ export class TaskController {
     // 把记录数当人数（target 越多偏差越大）。
     const levels = await this.countSuspectLevels(prisma);
 
-    return this.successResponse({
+    return successResponse({
       players,
       matches,
       targets,
@@ -412,7 +401,7 @@ export class TaskController {
         select: { id: true },
       });
       if (!t) {
-        return this.successResponse({
+        return successResponse({
           items: [],
           page: p,
           pageSize: l,
@@ -467,7 +456,7 @@ export class TaskController {
       rows.map((r: any) => r.suspectUserId),
     );
 
-    return this.successResponse({
+    return successResponse({
       items: rows.map((r: any) => ({
         id: r.id,
         targetId: r.targetId,
@@ -533,7 +522,7 @@ export class TaskController {
         }),
     );
 
-    return this.successResponse({
+    return successResponse({
       ...this.paged(tasks, pageNum, pageSize, result.total ?? 0),
       // 状态计数供页签显示，不属于分页语义
       counts: result.counts,
@@ -552,7 +541,7 @@ export class TaskController {
   @Get('active')
   async activeTasks(): Promise<Record<string, any>> {
     const items = await this.taskService.getActiveTasks();
-    return this.successResponse({ items, count: items.length });
+    return successResponse({ items, count: items.length });
   }
 
   /**
@@ -588,7 +577,7 @@ export class TaskController {
         },
       );
     }
-    return this.successResponse(
+    return successResponse(
       { task: r.task },
       '已取消，执行侧会在下一个检查点停止',
     );
@@ -626,7 +615,7 @@ export class TaskController {
         },
       );
     }
-    return this.successResponse(
+    return successResponse(
       { task: r.task },
       '已暂停，当前这一项跑完后停止',
     );
@@ -660,7 +649,7 @@ export class TaskController {
         },
       );
     }
-    return this.successResponse({ task: r.task }, '已继续');
+    return successResponse({ task: r.task }, '已继续');
   }
 
   /**
@@ -674,7 +663,7 @@ export class TaskController {
 
   @Get('types')
   getTaskTypes(): Record<string, any> {
-    return this.successResponse({
+    return successResponse({
       // 直接从 TASK_META 派生 —— 那是「有哪些任务类型」的唯一来源
       types: listTaskMeta(),
       scheduler: this.scheduler.snapshot(),
@@ -695,7 +684,7 @@ export class TaskController {
   ): Promise<Record<string, any>> {
     const paused = body?.paused !== false;
     this.scheduler.setGlobalPaused(paused);
-    return this.successResponse(
+    return successResponse(
       { globalPaused: paused },
       paused ? '已全局暂停' : '已全局恢复',
     );
@@ -727,7 +716,7 @@ export class TaskController {
     const children =
       task.childCount > 0 ? await this.taskService.listChildren(taskId) : [];
 
-    return this.successResponse({
+    return successResponse({
       task: {
         ...task,
         phase: phase?.phase,

@@ -114,6 +114,11 @@ export class SnipingIngestService {
    *
    * 该设计已被 `sniper_suspect_state` 按行存储取代（状态常驻内存、逐场写库），
    * 只保留 `removeStateFile` 在 reset 时删掉老版本留下的 `.state.gz`。
+   *
+   * **退场条件（明确写在这里，避免被当成仍在使用的实现）**：
+   * 确认 `GAME_DATA_DIR/analysis-state/` 下不再有 `*.state.gz`（2026-03-31 前复查）
+   * 后，删除 `stateDir` / `stateFilePath` / `removeStateFile` 三个成员与
+   * `existsSync/unlinkSync` 的 import。
    */
   private get stateDir(): string {
     return join(process.env.GAME_DATA_DIR || './game-data', 'analysis-state');

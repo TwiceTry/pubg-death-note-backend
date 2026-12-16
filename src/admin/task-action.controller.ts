@@ -31,6 +31,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { validateNickname } from '../common/validation.utils';
 import type { AsyncTaskResult } from './task.types';
+import { successResponse } from '../common/api-response';
 
 /**
  * 任务**触发入口**：重解析、同步、重建、死亡笔记生成。
@@ -64,16 +65,6 @@ export class TaskActionController {
    * @param message 可选的成功消息
    * @returns 标准成功响应对象
    */
-  private successResponse(
-    data: Record<string, any>,
-    message?: string,
-  ): Record<string, any> {
-    return {
-      success: true,
-      ...(message && { message }),
-      ...data,
-    };
-  }
 
   /**
    * 统一分页返回形状。
@@ -145,12 +136,10 @@ export class TaskActionController {
     message: string = 'Task created successfully',
   ): Record<string, any> {
     this.logger.log(`Created task: ${taskId} ${message}`);
-    return {
-      success: true,
+    return successResponse(
+      { taskId, statusUrl: `/api/v1/pubg/tasks/${taskId}` },
       message,
-      taskId,
-      statusUrl: `/api/v1/pubg/tasks/${taskId}`,
-    };
+    );
   }
 
   // ============================================================
@@ -190,7 +179,7 @@ export class TaskActionController {
       this.stagePref.globalEnabled(),
       this.stagePref.disabledCounts(),
     ]);
-    return this.successResponse({
+    return successResponse({
       stages: this.stagePref.all(),
       enabledStages,
       // 每个插件被多少玩家单独关掉了（「插件」页用来显示影响面）
@@ -211,7 +200,7 @@ export class TaskActionController {
     const saved = await this.stagePref.setGlobalEnabled(
       Array.isArray(body?.enabledStages) ? body.enabledStages : [],
     );
-    return this.successResponse({ enabledStages: saved });
+    return successResponse({ enabledStages: saved });
   }
 
   /**
@@ -238,7 +227,7 @@ export class TaskActionController {
     }
 
     const enabled = new Set(await this.stagePref.globalEnabled());
-    return this.successResponse({
+    return successResponse({
       stages: this.stagePref.all().filter((s) => enabled.has(s.name)),
       disabledStages: await this.stagePref.disabledFor(userId),
     });
@@ -275,7 +264,7 @@ export class TaskActionController {
       userId,
       Array.isArray(body?.disabledStages) ? body.disabledStages : [],
     );
-    return this.successResponse({ disabledStages: saved });
+    return successResponse({ disabledStages: saved });
   }
 
   /**
@@ -305,7 +294,7 @@ export class TaskActionController {
 
     try {
       const deleted = await this.stagePref.purgePlugin(name);
-      return this.successResponse({ plugin: name, deleted });
+      return successResponse({ plugin: name, deleted });
     } catch (e) {
       throw new HttpException(
         {
@@ -383,7 +372,7 @@ export class TaskActionController {
   ): Promise<Record<string, any>> {
     try {
       const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
-      return this.successResponse(
+      return successResponse(
         r,
         `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`,
       );
@@ -561,7 +550,7 @@ export class TaskActionController {
       .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
     const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);
-    return this.successResponse({ ...result, nickname });
+    return successResponse({ ...result, nickname });
   }
 
   /**
@@ -579,7 +568,7 @@ export class TaskActionController {
   ): Promise<Record<string, any>> {
     try {
       const result = await this.pipeline.continueTask(taskId);
-      return this.successResponse({ result }, '已开始续跑剩余工作项');
+      return successResponse({ result }, '已开始续跑剩余工作项');
     } catch (e) {
       this.fail(
         HttpStatus.CONFLICT,

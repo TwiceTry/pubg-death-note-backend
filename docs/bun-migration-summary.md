@@ -7,7 +7,8 @@
 - 全量实测三方对比：[`bun-benchmark.md`](bun-benchmark.md)（Node / Bun TS / Bun JS）
 - 内存代码审计：[`memory-audit.md`](memory-audit.md)（只读审计、含精确行号与路线）
 - 迁移过程与原理：[`architecture.md §8.6`](architecture.md)、踩坑记录：[`lessons.md §9`](lessons.md)
-- 当前分支：`feat/bun-migration`（改动尚未提交）
+- 分支状态（2026-12-16）：`feat/bun-migration` 已合并回 `dev` 并推送；内存审计修复在
+  `fix/bun-memory-audit`，并存收敛在 `fix/coexistence-p0`（分批提交，已入库）
 
 ---
 

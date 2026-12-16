@@ -23,6 +23,7 @@ import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { validateNickname, validateUserId } from '../common/validation.utils';
+import { successResponse } from '../common/api-response';
 
 /**
  * 任务的**数据查询**：玩家、场次、嫌疑人、死亡笔记列表。
@@ -55,16 +56,6 @@ export class TaskDataController {
    * @param message 可选的成功消息
    * @returns 标准成功响应对象
    */
-  private successResponse(
-    data: Record<string, any>,
-    message?: string,
-  ): Record<string, any> {
-    return {
-      success: true,
-      ...(message && { message }),
-      ...data,
-    };
-  }
 
   /**
    * 统一分页返回形状。
@@ -136,12 +127,10 @@ export class TaskDataController {
     message: string = 'Task created successfully',
   ): Record<string, any> {
     this.logger.log(`Created task: ${taskId} ${message}`);
-    return {
-      success: true,
+    return successResponse(
+      { taskId, statusUrl: `/api/v1/pubg/tasks/${taskId}` },
       message,
-      taskId,
-      statusUrl: `/api/v1/pubg/tasks/${taskId}`,
-    };
+    );
   }
 
   // ============================================================
@@ -156,7 +145,7 @@ export class TaskDataController {
   @Get('local-matches/:date')
   async localMatchDetail(@Param('date') date: string) {
     const rows = await this.pubgMatchService.getLocalMatchDetail(date);
-    return this.successResponse({ date, items: rows });
+    return successResponse({ date, items: rows });
   }
 
   /**
@@ -195,7 +184,7 @@ export class TaskDataController {
     ]);
     // isCurrent 不再是表上的列：和 users.nickname 比一下就成了
     const current = user?.nickname ?? null;
-    return this.successResponse({
+    return successResponse({
       pubgId,
       items: rows.map((r) => ({
         nickname: r.nickname,
@@ -262,7 +251,7 @@ export class TaskDataController {
         },
       );
 
-    return this.successResponse({
+    return successResponse({
       nickname: user.name,
       userId: user.id,
       // 统一列表/分页字段
@@ -287,7 +276,7 @@ export class TaskDataController {
   async getDeathNoteList(): Promise<Record<string, any>> {
     const deathNotes = await this.pubgDeathNoteService.getAllDeathNotes();
     // 统一列表字段名 items（原 data）
-    return this.successResponse({
+    return successResponse({
       items: deathNotes,
       total: deathNotes.length,
     });
@@ -318,7 +307,7 @@ export class TaskDataController {
       featured,
       typeof body?.order === 'number' ? body.order : undefined,
     );
-    return this.successResponse(
+    return successResponse(
       r,
       featured ? '已加入首页推荐' : '已从首页推荐移除',
     );
@@ -341,7 +330,7 @@ export class TaskDataController {
    */
   @Get('pipeline/stages')
   async listPipelineStages() {
-    return this.successResponse({ stages: this.pipeline.stages() });
+    return successResponse({ stages: this.pipeline.stages() });
   }
 }
 

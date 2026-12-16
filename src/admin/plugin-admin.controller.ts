@@ -14,6 +14,7 @@ import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { PluginOverviewService } from '../analysis/plugin-overview.service';
 import { PipelineService } from '../match/pipeline.service';
 import { StagePrefService } from '../analysis/stage-pref.service';
+import { successResponse } from '../common/api-response';
 
 /**
  * 插件数据页的**总览**（管理端，需 token）。
@@ -35,7 +36,7 @@ export class PluginAdminController {
   @Get(':name/overview')
   async getOverview(@Param('name') name: string): Promise<Record<string, any>> {
     try {
-      return { success: true, data: await this.overview.overview(name) };
+      return successResponse(await this.overview.overview(name));
     } catch (e) {
       const err = e as Error & { status?: number };
       /**
@@ -122,18 +123,17 @@ export class PluginAdminController {
       taskId?: string;
     };
 
-    return {
-      success: true,
-      data: {
+    return successResponse(
+      {
         taskId: result.taskId,
         plugin: name,
         label: stage.label,
         user: user ?? null,
         rebuild,
       },
-      message: user
+      user
         ? `已提交：重新解析 ${user} 的「${stage.label}」`
         : `已提交：重新解析全部「${stage.label}」`,
-    };
+    );
   }
 }

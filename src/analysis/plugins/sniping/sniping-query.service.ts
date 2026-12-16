@@ -780,7 +780,7 @@ export class SnipingQueryService {
   ): Promise<Array<Record<string, any>>> {
     if (!rows.length) return rows;
     const uids = [...new Set(rows.map((r) => r.suspectUserId).filter(Boolean))];
-    const map = await loadCurrentNicknames(this.prisma, uids as string[]);
+    const map = await loadCurrentNicknames(this.prisma.client, uids as string[]);
     for (const r of rows) r.nickname = map.get(r.suspectUserId as string) ?? '';
     return rows;
   }

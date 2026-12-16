@@ -513,7 +513,7 @@ export class SnipingMatchViewService {
 
     // 昵称不在 suspects 表里了 —— 一次批量取回
     const nameMap = await loadCurrentNicknames(
-      this.prisma,
+      this.prisma.client,
       rows.map((r) => r.suspect.suspectUserId),
     );
 

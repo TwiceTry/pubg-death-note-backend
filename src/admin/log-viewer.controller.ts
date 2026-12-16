@@ -10,6 +10,7 @@ import {
 import * as fs from 'fs';
 import * as path from 'path';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
+import { successResponse } from '../common/api-response';
 
 /**
  * 日志查看。
@@ -64,7 +65,7 @@ export class LogViewerController {
         latest: files.length ? files[0].date : null,
       };
     });
-    return { success: true, channels: list };
+    return successResponse({ channels: list });
   }
 
   /**
@@ -90,14 +91,13 @@ export class LogViewerController {
 
     const files = this.listFiles(channel as Channel);
     if (!files.length) {
-      return {
-        success: true,
+      return successResponse({
         channel,
         date: null,
         total: 0,
         lines: [],
         format: CHANNEL_META[channel]?.format ?? 'text',
-      };
+      });
     }
 
     const target = date ? files.find((f) => f.date === date) : files[0];
@@ -137,8 +137,7 @@ export class LogViewerController {
     const start = Math.max(end - limit, 0);
     const slice = lines.slice(start, end);
 
-    return {
-      success: true,
+    return successResponse({
       channel,
       date: target.date,
       size: target.size,
@@ -149,7 +148,7 @@ export class LogViewerController {
       end,
       hasMore: start > 0,
       lines: slice,
-    };
+    });
   }
 
   /**

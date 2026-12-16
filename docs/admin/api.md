@@ -1705,8 +1705,8 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 
 → { "success": true,
     "data": { "taskId": "cmx…", "plugin": "sniping", "label": "狙击分析",
-              "user": "andySOSOS", "rebuild": "analysis" },
-    "message": "已提交：重新解析 andySOSOS 的「狙击分析」" }
+              "user": "andySOSOS", "rebuild": "analysis",
+              "message": "已提交：重新解析 andySOSOS 的「狙击分析」" } }
 ```
 
 实际落库的任务参数：
@@ -1723,3 +1723,32 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 |---|---|---|
 | 插件不存在 | 404 | `PLUGIN_NOT_FOUND` |
 | 用户没有对局/不是分析目标 | 404 | `找不到昵称为「x」的分析目标`（`pipeline.validate` 抛） |
+
+---
+
+## 附录 · 兼容层清单与退场条件（2026-12-16）
+
+历史兼容**只允许**出现在下表里；新代码不要再加「第二套格式/第二个参数名」。
+每一项都写了怎么判断可以删。
+
+| 兼容项 | 位置 | 现状 | 退场条件 |
+|---|---|---|---|
+| 全局响应包装的 4 条分支 | `src/main.ts` 的 `res.json` 覆写 | ①已是 `{success,data}` 放行 ②Nest 异常（`statusCode`）放行 ③旧 `{success,...}` 剥出重包 ④普通对象整体包 `data` | 所有 controller 都改用 `successResponse()`（`src/common/api-response.ts`）且没有普通对象返回后，删掉 ③④ 两条 |
+| `pageSize` 查询参数 | `GET /death-note/.../matches` | 与 `limit` 同义，前端传了两年 | `client-uni` 发版确认不再传 `pageSize` 后删除（只留 `limit`） |
+| `/m/*` → `/n/*` 301 | `src/main.ts` | 旧分享链接的 entry | **永久保留**：外链无法改，删了等于让老链接 404 |
+| `POST /admin/scheduled/daily-incremental/run` | `scheduled-task.controller.ts` | 已标 `Deprecation`（H5），响应带 `Link: rel="successor-version"` | 外部 cron 脚本全部切到 `POST /admin/scheduled/tasks/:id/run` 后删除 |
+| `death_note_force_generate` 历史任务类型 | 任务列表展示 | 只读展示（`LEGACY_TASK_TYPE_LABELS`），不再产生 | 库里查不到该 type 的任务行后可从展示兜底里删 |
+| `death_note_progress` 表 | 已删除（迁移 `20261216000000`） | — | 已完成 |
+| `sniper_*.state.gz` 旧状态文件 | `sniping-ingest.service.ts` 的 `removeStateFile` | 只在 reset 时顺手清理 | `GAME_DATA_DIR/analysis-state/` 无 `*.state.gz` 后删除三个成员（2026-03-31 前复查） |
+
+> `getPlayerByNickname()` 不是 HTTP 兼容层，而是「旧调用名 + 新查询接口」的内部包装，
+> 仍有 3 处调用；等调用方都换成 `getPlayersByNicknames()` 后可删。
+
+### 响应信封
+
+```
+成功：{ "success": true, "data": { ... } }     message 放在 data 里
+失败：HTTP 4xx/5xx + { "statusCode", "error", "message" }（Nest 异常，包装器有意放行）
+```
+
+运行时校验：`node tools/check-api-shape.mjs`（服务需已启动）。

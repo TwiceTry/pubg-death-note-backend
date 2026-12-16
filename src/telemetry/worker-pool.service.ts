@@ -118,7 +118,9 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
     // 原来一律 `Math.min(configured||2, cpus-1)`，2 核机器上永远只有 1 个。
     // 现在允许显式覆盖，只做一个硬上限（防止误设成 100 把内存打爆）。
     //
-    // ### ⚠️ 实测：2 个 worker 对 reparse_all 是有害的
+    // ### ⚠️ 实测：2 个 worker 对「跑分析的全量重解析」是有害的
+    // （下表是 2026-11 的实验记录，当时的临时任务类型叫 `reparse_all`，
+    //   现在是 `pipeline_analyze` + `{ scope:"all" }`）
     //
     // | 任务 | 1 worker | 2 workers |
     // |---|---|---|

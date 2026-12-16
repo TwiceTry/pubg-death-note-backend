@@ -204,20 +204,6 @@ export class UserService {
   // ============================================================
 
   /**
-   * 创建或更新用户信息 —— **已并入 `NicknameService.record()`**。
-   *
-   * 保留这个方法只为兼容可能的外部脚本（仓库内已无调用方）。
-   * 不要让新代码直接调它：只写 `users` 会让昵称出现「两份、互相不一致」，
-   * 统一入口是 `NicknameService.record()`（users 记最新 + history 追加）。
-   *
-   * @deprecated 用 `nicknameService.record(id, name)`
-   */
-  async createOrUpdateUser(userInfo: { id: string; name: string }) {
-    await this.nicknameService.record(userInfo.id, userInfo.name);
-    return this.prisma.client.user.findUnique({ where: { pubgId: userInfo.id } });
-  }
-
-  /**
    * 根据昵称查询用户（返回完整用户记录）
    *
    * 功能说明：
@@ -244,16 +230,6 @@ export class UserService {
   async deleteUser(pubgId: string) {
     return this.prisma.client.user.delete({ where: { pubgId } });
   }
-
-  /**
-   * 更新用户昵称 —— **已删除（2026-12-16）**。
-   *
-   * 原来这里直接 `prisma.user.update({ nickname })`，只改 `users` 不写
-   * `nickname_history`，等于绕过「users.nickname = 历史里 lastSeenAt 最大的名字」
-   * 这条不变量。仓库内无调用方，保留它只会让人以为可以这么改。
-   *
-   * 改昵称一律走 `NicknameService.record()` / `recordMany()`。
-   */
 
   // ============================================================
   // 私有方法 - 缓存管理

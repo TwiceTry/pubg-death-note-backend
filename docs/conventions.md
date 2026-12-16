@@ -205,9 +205,11 @@ Prisma 模型字段保持 camelCase，用 `@map` / `@@map` 映射。
 ```prisma
 model NicknameHistory {
   pubgId      String   @map("pubg_id")
-  isCurrent   Boolean  @map("is_current")
+  nickname    String
   firstSeenAt DateTime @map("first_seen_at")
+  lastSeenAt  DateTime @map("last_seen_at")
 
+  @@unique([pubgId, nickname])
   @@map("nickname_history")
 }
 ```
@@ -535,3 +537,19 @@ this.prisma.task.findMany(...)
 
 原生 SQL 仍走 `rawQuery` / `rawExecute`（仅 SQLite，`?` 占位符）；
 能放进 `$transaction([...])` 数组的 PrismaPromise 用 `this.prisma.client.$transaction`。
+
+## 13. 游戏词表：DB 为准，JSON 只作种子/兜底（2026-12-16 明确）
+
+`game_glossary`（SQLite 表）与 `src/game-data-i18n/game-data-i18n.json` 是**受控双源**：
+
+| 角色 | 谁 | 规则 |
+|---|---|---|
+| **权威** | DB `game_glossary` | 运行时优先读它；管理端 `GET/PUT /pubg/i18n/game-dict` 改的也是它 |
+| **种子 / 紧急兜底** | 镜像内的 `game-data-i18n.json` | DB 空（新库、测试环境）或读库失败时用；**不要**在代码里硬编码词条 |
+
+约定：
+
+- 改词条走管理端接口/DB，**不要**改 JSON 期望线上生效（JSON 是发布产物的一部分，改了要重新发版）
+- Docker 镜像必须带这个 JSON（它同时是首次启动的种子）
+- `GlossaryAnalyzer` 写的 `game_term_seen` 是**统计**，与词表内容无关，不要混在一起
+- 「词表是数据不是代码」意味着：新增游戏名词不需要改 TS；需要改的是 DB / 种子 JSON
