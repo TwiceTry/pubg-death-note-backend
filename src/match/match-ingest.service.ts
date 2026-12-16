@@ -12,6 +12,7 @@ import { KillEventWriterService } from '../analysis/plugins/kills/kill-event-wri
 import { cache } from '../common/cache.utils';
 import type { TelemetryEvent } from '../telemetry/types';
 import type { MatchDataResult } from './types';
+import { chunkIdsIn } from '../common/query-shape.util';
 
 /**
  * 比赛域的**写入侧**：读取原始数据 → 入库 → 触发分析。
@@ -214,10 +215,16 @@ export class MatchIngestService {
         if (pid) uids.push(pid);
       }
       if (!uids.length) return;
-      const r = await this.prisma.userMatch.updateMany({
-        where: { matchId, userId: { in: uids } },
-        data: { analyzedAt: new Date() },
-      });
+      // 分块：一场最多 100 名参赛者，但大小队/自定义房间可能更多
+      let count = 0;
+      for (const chunk of chunkIdsIn(uids)) {
+        const r = await this.prisma.client.userMatch.updateMany({
+          where: { matchId, userId: { in: chunk } },
+          data: { analyzedAt: new Date() },
+        });
+        count += r.count;
+      }
+      const r = { count };
       // 0 行在「API 下载路径」上是正常的：那时 userMatch 还没建，
       // 调用方随后会再标记一次。这里只在 debug 级别留痕，避免刷屏。
       void r;
@@ -442,7 +449,7 @@ export class MatchIngestService {
    * @returns 保存后的比赛记录
    */
   async saveMatch(matchId: string, matchData: MatchDataResult): Promise<any> {
-    return this.prisma.match.upsert({
+    return this.prisma.client.match.upsert({
       where: { id: matchId },
       update: {
         gameMode: matchData.attributes.gameMode,

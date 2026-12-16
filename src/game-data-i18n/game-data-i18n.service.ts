@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
+import { chunkIdsIn } from '../common/query-shape.util';
 
 export interface GameDataI18n {
   /** 地图 id → 中文名 */
@@ -156,9 +157,12 @@ export class GameDataI18nService implements OnModuleInit {
     const db = this.prisma.client;
 
     if (toRemove.length) {
-      await db.gameGlossary.deleteMany({
-        where: { category, key: { in: toRemove } },
-      });
+      // 分块：词表是人手工维护的，但导入整表时可能有上千条
+      for (const chunk of chunkIdsIn(toRemove)) {
+        await db.gameGlossary.deleteMany({
+          where: { category, key: { in: chunk } },
+        });
+      }
     }
     // 逐条 upsert：条数是「人手工改的」，几十条的量级，不值得为它写 raw SQL
     for (const row of toWrite) {

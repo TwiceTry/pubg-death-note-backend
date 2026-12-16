@@ -43,6 +43,7 @@
 | `check-nickname-invariant.mjs` | 昵称不变量：`users.nickname` == 历史最新名、无 `Monster.*`、`first<=last` | 改昵称写入 / 跑完大批量之后 |
 | `check-nickname-equivalence.mjs` | 昵称批量写入 vs 逐条写入逐字段等价、顺序无关、旧名归档不推进时间 | 改 `nickname-write.util.ts` / roster 之后（需先 `npm run build`） |
 | `check-env-contract.mjs` | 环境变量契约：Joi schema / `.env.example` / 代码裸读三方键集合与关键默认值 | 加变量 / 改 `.env.example` 之后 |
+| `check-query-shape.mjs` | Prisma 查询形状：变长 `in`/`OR` 必须分块/补齐，或有 `// qs-allow:` 理由 | 加查询 / 改分页逻辑之后 |
 | `gen-task-meta.mjs` | 由后端 `TASK_META` 生成前端 `task-meta.generated.ts`；`--check` 只校验不写 | 改任务名 / 加任务类型之后 |
 | `healthcheck.mjs` | 服务健康：进程、DB、缓存、任务积压 | 部署后 / 排查"服务是不是活着" |
 

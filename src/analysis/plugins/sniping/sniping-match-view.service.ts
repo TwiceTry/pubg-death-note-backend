@@ -4,6 +4,7 @@ import { KillEventQueryService } from '../kills/kill-event-query.service';
 import { TimeUtil } from '../../../common/time.util';
 import { loadCurrentNicknames } from '../../../user/nickname-history.util';
 import { estimateSize } from '../../../common/cache.utils';
+import { padIdsIn, padIntsIn } from '../../../common/query-shape.util';
 
 /**
  * 狙击域的**按场视图**查询。
@@ -103,8 +104,9 @@ export class SnipingMatchViewService {
     targetId: number,
     levels: string[] = ['alarm', 'watch'],
   ): Promise<string[]> {
+    // 档位只有 3 个，补齐到固定长度（不拆块：结果是完整集合）
     const rows = await this.prisma.client.sniperSuspect.findMany({
-      where: { targetId, level: { in: levels } },
+      where: { targetId, level: { in: padIdsIn(levels, 3) } },
       select: { suspectUserId: true },
     });
     return rows.map((r) => r.suspectUserId).filter(Boolean);
@@ -166,7 +168,11 @@ export class SnipingMatchViewService {
             alarmIds.length
               ? this.prisma.client.sniperMatchEvidence.groupBy({
                   by: ['matchId'],
-                  where: { ...w, suspectId: { in: alarmIds } },
+                  // alarm 集合受 ALARM_CACHE_MAX 限制，补齐到固定长度
+                  where: {
+                    ...w,
+                    suspectId: { in: padIntsIn(alarmIds, this.ALARM_CACHE_MAX) },
+                  },
                   _count: { _all: true },
                 })
               : Promise.resolve(
@@ -249,7 +255,7 @@ export class SnipingMatchViewService {
     to?: string,
     offset = 0,
   ): Promise<Array<Record<string, any>>> {
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
@@ -319,6 +325,7 @@ export class SnipingMatchViewService {
     //
     // 数据量：limit 场 × 每场约 45 行，默认 100 场约 4500 行，可接受。
     const evRows = await this.prisma.client.sniperMatchEvidence.findMany({
+      // qs-allow: 当前页 limit 场（≤200）
       where: { targetId, matchId: { in: ids } },
       select: {
         matchId: true,
@@ -332,10 +339,12 @@ export class SnipingMatchViewService {
     });
     const [matchRows, umRows] = await Promise.all([
       this.prisma.client.match.findMany({
+        // qs-allow: 当前页 limit 场（≤200）
         where: { id: { in: ids } },
         select: { id: true, mapName: true, gameMode: true, matchType: true },
       }),
       this.prisma.client.userMatch.findMany({
+        // qs-allow: 当前页 limit 场（≤200）
         where: { matchId: { in: ids }, userId: me },
         select: { matchId: true, ranking: true, won: true },
       }),
@@ -462,7 +471,7 @@ export class SnipingMatchViewService {
     // 后者会让 SQLite 选错驱动表：先扫 13.2 万个 suspect，再逐个去 evidence 里
     // 按 (suspectId, matchId) 查找 —— 实测 309ms，而单场只有 34 行。
     // 用 targetId_matchId_idx 直接定位这 34 行，2ms。
-    const rows = await this.prisma.sniperMatchEvidence.findMany({
+    const rows = await this.prisma.client.sniperMatchEvidence.findMany({
       where: { targetId, matchId },
       select: {
         suspectId: true,
@@ -493,7 +502,7 @@ export class SnipingMatchViewService {
     if (!rows.length) return null;
 
     // 击杀距离/武器在 killEvent 里（证据表没存）
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
@@ -576,7 +585,7 @@ export class SnipingMatchViewService {
     >(cacheKey);
     if (cached) return cached;
 
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
@@ -611,7 +620,7 @@ export class SnipingMatchViewService {
     }
 
     // 预警 / 观察档嫌疑人产生的证据所在场次
-    const sus = await this.prisma.sniperSuspect.findMany({
+    const sus = await this.prisma.client.sniperSuspect.findMany({
       where: { targetId, level: { in: ['alarm', 'watch'] } },
       select: { id: true, level: true },
     });
@@ -621,7 +630,8 @@ export class SnipingMatchViewService {
     if (sus.length) {
       // 反向查：suspectId 只有一两百个，matchId 有三千多——IN 列表长度差 20 倍，
       // SQLite 对超长 IN 会退化成全表扫（实测这一步占 200ms+）
-      const ev = await this.prisma.sniperMatchEvidence.findMany({
+      const ev = await this.prisma.client.sniperMatchEvidence.findMany({
+        // qs-allow: 当前页 suspects（≤limit）
         where: { targetId, suspectId: { in: sus.map((x) => x.id) } },
         select: { matchId: true, suspectId: true },
       });
@@ -661,7 +671,7 @@ export class SnipingMatchViewService {
    * 实测 2.85s/次，是 status 接口变慢的唯一原因。
    */
   async analyzedMatchCount(targetId: number): Promise<number> {
-    const row = await this.prisma.sniperTarget.findUnique({
+    const row = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { processedMatches: true },
     });

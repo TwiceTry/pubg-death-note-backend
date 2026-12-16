@@ -196,7 +196,7 @@ export class SnipingAnalyzer implements MatchAnalyzer {
       }
     >
   > {
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { userId: ctx.userId },
       select: { id: true },
     });

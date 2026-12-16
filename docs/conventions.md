@@ -417,12 +417,27 @@ Prisma 的 query plan cache key 由**参数化后的查询结构**生成：`in: 
 
 | 场景 | 做法 |
 |---|---|
-| `in: ids` | 用 `src/common/query-shape.util.ts` 的 `chunkIdsIn` / `chunkIntsIn`：固定分块 + 哨兵补齐 |
+| `in: ids`（**可拆多次查询**） | `chunkIdsIn` / `chunkIntsIn`：固定分块 + 哨兵补齐，循环合并结果 |
+| `in: ids`（**不能拆**：分页 / `orderBy` / `distinct` / 聚合） | `padIdsIn` / `padIntsIn`：补齐到固定长度，调用方保证 `length <= size` |
 | `OR: [{...}]` | `chunkOrPairs`（固定分块 + 哨兵补齐） |
 | 批量写 | **交互式事务** `$transaction(async tx => { for ... await tx.xxx() })`，**不要** `$transaction(opsArray)`（数组长度会进 key） |
 
 哨兵值不会命中真实数据（字符串 id 非空，数字 id 为正数）。新增查询时先在
 review 时问一句：**这条 SQL 的形状会不会随每场数据量变化？**
+
+**命名约定**：分块循环里的变量用 `chunk` / `xxxChunk` / `batch` / `paddedXxx`，
+扫描脚本据此识别「已定长」。
+
+**确有上界**（当前页 ids、单日目录文件数、批量候选 ≤ batch）的查询，在该行上方写
+`// qs-allow: 理由` 显式放行 —— 理由留在代码里，而不是靠记忆。
+
+**自动检查**：
+
+```bash
+node tools/check-query-shape.mjs
+```
+
+新增长度不固定的 `in` / `OR` 且未分块/未放行 → 非 0 退出。
 
 ### 10.2 GC 责任：只在批量任务边界，插件不 GC
 
@@ -496,3 +511,27 @@ npm run build && node tools/check-generation-queue.mjs
 
 覆盖：失败→重试成功（TaskItem 终态 done）、永久失败、`retryFailed` 不重置
 `skipped`、续跑跨任务聚合、刚 init 的玩家不被续跑。
+
+## 12. 数据访问统一 `prisma.client.<model>`（2026-12-16 起）
+
+`PrismaService` 原来既暴露 `.client`（完整 PrismaClient），又维护了 16 个
+model 转发 getter（`.user` / `.task` / `.sniperSuspect` …），而新模型
+（`taskItem` / `apiKey` / `gameGlossary`）根本没有 getter —— 「推荐写法」不明。
+2026-12-16（coexistence-audit H7）已：
+
+- 把全部调用点迁到 `this.prisma.client.<model>`（140 处），删掉旧 getter
+- 删掉不可达的 PostgreSQL 适配层（`isPostgres` / `adaptPlaceholders`）；
+  **本项目只支持 SQLite**，原生 SQL 用 `?` 占位符
+
+**规则**：
+
+```ts
+// ✅ 唯一写法
+this.prisma.client.task.findMany(...)
+
+// ❌ 已删除
+this.prisma.task.findMany(...)
+```
+
+原生 SQL 仍走 `rawQuery` / `rawExecute`（仅 SQLite，`?` 占位符）；
+能放进 `$transaction([...])` 数组的 PrismaPromise 用 `this.prisma.client.$transaction`。

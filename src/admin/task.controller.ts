@@ -181,7 +181,8 @@ export class TaskController {
     @Query('search') search?: string,
     @Query('changedOnly') changedOnly?: string,
   ): Promise<Record<string, any>> {
-    const prisma = (this.pubgMatchService as any).prisma;
+    // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
+    const prisma = (this.pubgMatchService as any).prisma.client;
     const p = Math.max(Number(page) || 1, 1);
     const l = Math.min(Number(limit) || 50, 200);
     const offset = (p - 1) * l;
@@ -203,11 +204,12 @@ export class TaskController {
       //
       // 原来是相关子查询 `(SELECT COUNT(*) ... ) > 1`。Prisma 用
       // groupBy + having 表达（实测 533 组，51ms vs 旧 134ms，结果一致）。
-      const dup = await prisma.client.nicknameHistory.groupBy({
+      const dup = await prisma.nicknameHistory.groupBy({
         by: ['pubgId'],
         _count: { _all: true },
         having: { pubgId: { _count: { gt: 1 } } },
       });
+      // qs-allow: dup 来自当前页（≤50 条）
       conditions.push({ pubgId: { in: dup.map((d) => d.pubgId) } });
     }
     const where = { AND: conditions };
@@ -224,22 +226,23 @@ export class TaskController {
     // 的领域，且我们明确不维护「users 最后一次写入时间」），按 id 排至少保证
     // 翻页稳定、且走主键。
     const [rows, total] = await Promise.all([
-      prisma.client.user.findMany({
+      prisma.user.findMany({
         where,
         select: { pubgId: true, nickname: true },
         orderBy: { pubgId: 'asc' },
         skip: offset,
         take: l,
       }),
-      prisma.client.user.count({ where }),
+      prisma.user.count({ where }),
     ]);
     const totalRow = [{ n: total }];
 
     // 昵称数只对当前页这 50 条算，不扫全表
     const ids = rows.map((r: any) => r.pubgId);
     const countRows = ids.length
-      ? await prisma.client.nicknameHistory.groupBy({
+      ? await prisma.nicknameHistory.groupBy({
           by: ['pubgId'],
+          // qs-allow: 当前页 ids（≤50 条）
           where: { pubgId: { in: ids } },
           _count: { _all: true },
         })
@@ -250,6 +253,7 @@ export class TaskController {
 
     const checks = ids.length
       ? await prisma.nicknameCheckState.findMany({
+          // qs-allow: 当前页 ids（≤50 条）
           where: { pubgId: { in: ids } },
         })
       : [];
@@ -289,7 +293,8 @@ export class TaskController {
 
   @Get('overview')
   async overview(): Promise<Record<string, any>> {
-    const prisma = (this.pubgMatchService as any).prisma;
+    // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
+    const prisma = (this.pubgMatchService as any).prisma.client;
 
     const [players, matches, targets, runningTasks] = await Promise.all([
       prisma.deathNoteGeneration.count({ where: { isGenerated: true } }),
@@ -389,7 +394,8 @@ export class TaskController {
     /** 按死亡笔记用户过滤（昵称）。不传 = 跨 target 汇总 */
     @Query('target') target?: string,
   ): Promise<Record<string, any>> {
-    const prisma = (this.pubgMatchService as any).prisma;
+    // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
+    const prisma = (this.pubgMatchService as any).prisma.client;
     const p = Math.max(1, Number(page) || 1);
     const l = Math.min(200, Math.max(1, Number(limit) || 50));
 

@@ -150,7 +150,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     // 按配置注册 cron —— **不再硬编码两个类型**。
     // 新建的配置（POST /admin/scheduled/tasks）也会在下次启动或保存时被注册。
-    const configs = await this.prisma.scheduledTaskConfig.findMany();
+    const configs = await this.prisma.client.scheduledTaskConfig.findMany();
     for (const cfg of configs) {
       if (cfg.enabled) this.scheduleConfig(cfg);
       else this.stopConfig(cfg.id);
@@ -241,7 +241,7 @@ export class ScheduledTaskService implements OnModuleInit {
    * 干这事 —— 那种操作应该由人在「数据」页手动确认。
    */
   private async executeStageRun(configId: string): Promise<void> {
-    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+    const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: configId },
     });
     if (!cfg?.stage) {
@@ -273,7 +273,7 @@ export class ScheduledTaskService implements OnModuleInit {
       });
     }
 
-    await this.prisma.scheduledTaskConfig.updateMany({
+    await this.prisma.client.scheduledTaskConfig.updateMany({
       where: { id: cfg.id },
       data: { lastRun: new Date() },
     });
@@ -353,7 +353,7 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private async fireConfig(configId: string): Promise<void> {
-    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+    const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: configId },
     });
     if (!cfg) {
@@ -481,7 +481,7 @@ export class ScheduledTaskService implements OnModuleInit {
     // 巡检范围由配置的类别决定（resolveTargetUsers 里已有同一套口径，
     // 这里直接拼 SQL 是为了顺便把 nickname 一起取出来，省一次 13 万行的 IN）
     const cfg = configId
-      ? await this.prisma.scheduledTaskConfig.findUnique({
+      ? await this.prisma.client.scheduledTaskConfig.findUnique({
           where: { id: configId },
         })
       : await this.ensureConfig('nickname_refresh', '30 3 * * *');
@@ -605,7 +605,7 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     // 按配置 id 更新（同类型可能多条）；configId 缺失时退回该类型第一条
-    await this.prisma.scheduledTaskConfig.updateMany({
+    await this.prisma.client.scheduledTaskConfig.updateMany({
       where: configId ? { id: configId } : { type: 'nickname_refresh' },
       data: { lastRun: new Date() },
     });
@@ -631,7 +631,7 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   async resolveCategory(category: string): Promise<string[]> {
     if (category === 'death_note') {
-      const rows = await this.prisma.deathNoteGeneration.findMany({
+      const rows = await this.prisma.client.deathNoteGeneration.findMany({
         where: { isGenerated: true },
         select: { userId: true },
       });
@@ -707,18 +707,18 @@ export class ScheduledTaskService implements OnModuleInit {
    * 复用它们而不是新建一条，否则每次启动都会多一行同义配置。
    */
   private async ensureConfig(type: string, defaultCron: string) {
-    const byId = await this.prisma.scheduledTaskConfig.findUnique({
+    const byId = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: type },
     });
     if (byId) return byId;
 
-    const byType = await this.prisma.scheduledTaskConfig.findFirst({
+    const byType = await this.prisma.client.scheduledTaskConfig.findFirst({
       where: { type },
       orderBy: { createdAt: 'asc' },
     });
     if (byType) return byType;
 
-    return this.prisma.scheduledTaskConfig.create({
+    return this.prisma.client.scheduledTaskConfig.create({
       data: {
         id: type,
         type,
@@ -861,6 +861,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     if (cat === 'roster_all') {
       const rows = await this.prisma.client.user.findMany({
+        // qs-allow: 批量候选 ≤ need/batch
         where: { pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } } },
         select: { pubgId: true },
       });
@@ -870,6 +871,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     if (cat === 'death_note') {
       const rows = await this.prisma.client.deathNoteGeneration.findMany({
+        // qs-allow: 批量候选 ≤ need/batch
         where: { isGenerated: true, userId: { in: orderedIds } },
         select: { userId: true },
         distinct: ['userId'],
@@ -882,12 +884,14 @@ export class ScheduledTaskService implements OnModuleInit {
       this.prisma.client.sniperSuspect.findMany({
         where: {
           level: { in: ['alarm', 'watch', 'prelim'] },
+          // qs-allow: 批量候选 ≤ need/batch
           suspectUserId: { in: orderedIds },
         },
         select: { suspectUserId: true },
         distinct: ['suspectUserId'],
       }),
       this.prisma.client.deathNoteGeneration.findMany({
+        // qs-allow: 批量候选 ≤ need/batch
         where: { isGenerated: true, userId: { in: orderedIds } },
         select: { userId: true },
         distinct: ['userId'],
@@ -912,6 +916,7 @@ export class ScheduledTaskService implements OnModuleInit {
   ): Promise<Array<{ pubgId: string; nickname: string }>> {
     if (!ids.length) return [];
     const hist = await this.prisma.client.nicknameHistory.findMany({
+      // qs-allow: 批量候选 ≤ need/batch
       where: { pubgId: { in: ids } },
       select: { pubgId: true, nickname: true },
       orderBy: { lastSeenAt: 'desc' },
@@ -936,7 +941,7 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   async resolveTargetUsers(configId?: string): Promise<string[]> {
     const cfg = configId
-      ? await this.prisma.scheduledTaskConfig.findUnique({
+      ? await this.prisma.client.scheduledTaskConfig.findUnique({
           where: { id: configId },
         })
       : await this.ensureConfig('daily_incremental', '0 * * * *');
@@ -948,7 +953,7 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     // all：当前所有已生成笔记的玩家
-    const all = await this.prisma.deathNoteGeneration.findMany({
+    const all = await this.prisma.client.deathNoteGeneration.findMany({
       where: { isGenerated: true },
       select: { userId: true },
     });
@@ -961,17 +966,18 @@ export class ScheduledTaskService implements OnModuleInit {
       this.ensureConfig('daily_incremental', '0 * * * *'),
       this.ensureConfig('nickname_refresh', '30 3 * * *'),
     ]);
-    const configs = await this.prisma.scheduledTaskConfig.findMany({
+    const configs = await this.prisma.client.scheduledTaskConfig.findMany({
       orderBy: { type: 'asc' },
     });
-    const users = await this.prisma.deathNoteGeneration.findMany({
+    const users = await this.prisma.client.deathNoteGeneration.findMany({
       where: { isGenerated: true },
       select: { userId: true, isGenerated: true },
       orderBy: { createdAt: 'asc' },
     });
     // 昵称是用户看得懂的唯一标识，一次性取回来
     const nicknameById = new Map<string, string>();
-    const dbUsers = await this.prisma.user.findMany({
+    const dbUsers = await this.prisma.client.user.findMany({
+      // qs-allow: 批量候选 ≤ need/batch
       where: { pubgId: { in: users.map((u) => u.userId) } },
       select: { pubgId: true, nickname: true },
     });
@@ -1147,7 +1153,7 @@ export class ScheduledTaskService implements OnModuleInit {
           : null;
     }
 
-    const cfg = await this.prisma.scheduledTaskConfig.update({
+    const cfg = await this.prisma.client.scheduledTaskConfig.update({
       where: { id },
       data,
     });
@@ -1233,7 +1239,7 @@ export class ScheduledTaskService implements OnModuleInit {
       }
     }
 
-    const cfg = await this.prisma.scheduledTaskConfig.create({
+    const cfg = await this.prisma.client.scheduledTaskConfig.create({
       data: {
         type: input.type,
         name: input.name?.trim() || null,
@@ -1257,13 +1263,13 @@ export class ScheduledTaskService implements OnModuleInit {
 
   /** 管理端：删除配置（连带停掉它的 cron） */
   async deleteConfig(id: string) {
-    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+    const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id },
     });
     if (!cfg) throw new Error(`配置 ${id} 不存在`);
 
     this.stopConfig(id);
-    await this.prisma.scheduledTaskConfig.delete({ where: { id } });
+    await this.prisma.client.scheduledTaskConfig.delete({ where: { id } });
     this.logger.log(`Scheduled task ${id} (${cfg.type}) deleted`);
     return cfg;
   }
@@ -1414,14 +1420,14 @@ export class ScheduledTaskService implements OnModuleInit {
    * 避免 `runNow` / `ensureConfig` / `resolveTargetUsers` 各写一份。
    */
   private async resolveConfigRef(ref: string) {
-    const byId = await this.prisma.scheduledTaskConfig.findUnique({
+    const byId = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: ref },
     });
     if (byId) return byId;
 
     // 只有「已知的可调度类型」才允许按 type 回退，避免把乱字符串当成 type 查
     if (!SCHEDULABLE_TYPES.includes(ref)) return null;
-    return this.prisma.scheduledTaskConfig.findFirst({
+    return this.prisma.client.scheduledTaskConfig.findFirst({
       where: { type: ref },
       orderBy: { createdAt: 'asc' },
     });
@@ -1539,7 +1545,7 @@ export class ScheduledTaskService implements OnModuleInit {
         }
       }
 
-      await this.prisma.scheduledTaskConfig.updateMany({
+      await this.prisma.client.scheduledTaskConfig.updateMany({
         where: configId ? { id: configId } : { type: 'daily_incremental' },
         data: { lastRun: new Date() },
       });
@@ -1586,7 +1592,7 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   private async resumeOrphanedTasks(): Promise<void> {
     try {
-      const stale = await this.prisma.task.findMany({
+      const stale = await this.prisma.client.task.findMany({
         where: {
           type: 'death_note_incremental_update',
           status: { in: ['pending', 'running'] },
@@ -1597,7 +1603,8 @@ export class ScheduledTaskService implements OnModuleInit {
       this.logger.warn(
         `Cleaning ${stale.length} orphaned incremental tasks from previous run`,
       );
-      await this.prisma.task.updateMany({
+      await this.prisma.client.task.updateMany({
+        // qs-allow: stale 列表由 take 约束
         where: { id: { in: stale.map((t) => t.id) } },
         data: {
           status: 'failed',

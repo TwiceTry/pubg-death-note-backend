@@ -1,7 +1,8 @@
 // src/task/task.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { TaskType } from './task.types';
+import { TaskType, TASK_TYPES } from './task.types';
+import { padIdsIn } from '../common/query-shape.util';
 import { safeJsonParse } from '../common/safe-json';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TASK } from '../constants';
@@ -119,7 +120,7 @@ export class TaskService {
     userId?: string,
     opts: { parentId?: string } = {},
   ): Promise<string> {
-    const task = await this.prisma.task.create({
+    const task = await this.prisma.client.task.create({
       data: {
         type,
         userId,
@@ -181,7 +182,7 @@ export class TaskService {
       updateData.completedAt = new Date();
     }
 
-    await this.prisma.task.update({
+    await this.prisma.client.task.update({
       where: { id: taskId },
       data: updateData,
     });
@@ -275,7 +276,7 @@ export class TaskService {
       ? Math.max(0, Math.min(100, progress))
       : 0;
 
-    await this.prisma.task.update({
+    await this.prisma.client.task.update({
       where: { id: taskId },
       data: { progress: safeProgress, heartbeat: new Date() },
     });
@@ -293,7 +294,7 @@ export class TaskService {
   async updateHeartbeat(taskId: string): Promise<void> {
     if (await this.isTaskCancelled(taskId)) return;
 
-    await this.prisma.task.update({
+    await this.prisma.client.task.update({
       where: { id: taskId },
       data: { heartbeat: new Date() },
     });
@@ -308,7 +309,7 @@ export class TaskService {
    * 同一批比赛被解析两遍。
    */
   async getRunningTask(userId: string): Promise<TaskInfo | null> {
-    const task = await this.prisma.task.findFirst({
+    const task = await this.prisma.client.task.findFirst({
       where: {
         userId,
         status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] },
@@ -325,7 +326,7 @@ export class TaskService {
    * @returns 取消的任务数量
    */
   async cancelRunningTasks(userId: string): Promise<number> {
-    const result = await this.prisma.task.updateMany({
+    const result = await this.prisma.client.task.updateMany({
       where: {
         userId,
         status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] },
@@ -359,7 +360,7 @@ export class TaskService {
       }
     >
   > {
-    const tasks = await this.prisma.task.findMany({
+    const tasks = await this.prisma.client.task.findMany({
       where: { status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] } },
       orderBy: { createdAt: 'asc' },
       take: 50,
@@ -415,7 +416,7 @@ export class TaskService {
     taskId: string,
     paused: boolean,
   ): Promise<{ ok: boolean; reason?: string; task?: TaskInfo }> {
-    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+    const task = await this.prisma.client.task.findUnique({ where: { id: taskId } });
     if (!task) return { ok: false, reason: 'not_found' };
 
     // 只有还在跑的才谈得上暂停；已完成/失败/取消的没有可暂停的东西
@@ -430,7 +431,7 @@ export class TaskService {
       };
     }
 
-    const updated = await this.prisma.task.update({
+    const updated = await this.prisma.client.task.update({
       where: { id: taskId },
       data: { paused },
     });
@@ -452,7 +453,7 @@ export class TaskService {
     type: TaskType,
     opts: { params?: unknown; userId?: string } = {},
   ): Promise<string> {
-    const task = await this.prisma.task.create({
+    const task = await this.prisma.client.task.create({
       data: {
         type,
         userId: opts.userId ?? null,
@@ -478,7 +479,7 @@ export class TaskService {
     parentId: string,
     delta: number,
   ): Promise<void> {
-    await this.prisma.task
+    await this.prisma.client.task
       .update({
         where: { id: parentId },
         data: { childCount: { increment: delta } },
@@ -495,7 +496,7 @@ export class TaskService {
    * 子任务不会触发父刷新，父任务会永远卡在 `childDone=0`。
    */
   private async notifyParent(taskId: string): Promise<void> {
-    const self = await this.prisma.task
+    const self = await this.prisma.client.task
       .findUnique({ where: { id: taskId }, select: { parentId: true } })
       .catch(() => null);
     if (self?.parentId) await this.refreshParent(self.parentId);
@@ -518,7 +519,7 @@ export class TaskService {
    * 而大玩家还在 0%，父进度几乎不动，看不出「已经有进展了」。
    */
   async refreshParent(parentId: string): Promise<void> {
-    const children = await this.prisma.task.findMany({
+    const children = await this.prisma.client.task.findMany({
       where: { parentId },
       select: { status: true, progress: true },
     });
@@ -555,7 +556,7 @@ export class TaskService {
     );
 
     const finished = !active.length;
-    await this.prisma.task
+    await this.prisma.client.task
       .update({
         where: { id: parentId },
         data: {
@@ -571,7 +572,7 @@ export class TaskService {
       .catch(() => undefined);
 
     // 多层嵌套：这一层聚合完，继续往上冒泡
-    const parent = await this.prisma.task
+    const parent = await this.prisma.client.task
       .findUnique({ where: { id: parentId }, select: { parentId: true } })
       .catch(() => null);
     if (parent?.parentId) await this.refreshParent(parent.parentId);
@@ -579,7 +580,7 @@ export class TaskService {
 
   /** 某个任务的直接子任务（任务详情页展开用） */
   async listChildren(parentId: string): Promise<TaskInfo[]> {
-    const rows = await this.prisma.task.findMany({
+    const rows = await this.prisma.client.task.findMany({
       where: { parentId },
       orderBy: { createdAt: 'asc' },
     });
@@ -592,7 +593,7 @@ export class TaskService {
     | { ok: true; task: TaskInfo }
     | { ok: false; reason: 'not_found' | 'already_finished'; task?: TaskInfo }
   > {
-    const task = await this.prisma.task.findUnique({ where: { id: taskId } });
+    const task = await this.prisma.client.task.findUnique({ where: { id: taskId } });
     if (!task) return { ok: false, reason: 'not_found' };
 
     const info = this.mapTaskToInfo(task);
@@ -605,7 +606,7 @@ export class TaskService {
 
     // 取消父任务时，正在跑的子任务也要停 —— 否则界面显示「已取消」，
     // 后台还在写数据。
-    const children = await this.prisma.task.findMany({
+    const children = await this.prisma.client.task.findMany({
       where: {
         parentId: taskId,
         status: { in: [TaskStatus.PENDING, TaskStatus.RUNNING] },
@@ -613,7 +614,7 @@ export class TaskService {
       select: { id: true },
     });
     for (const c of children) {
-      await this.prisma.task.update({
+      await this.prisma.client.task.update({
         where: { id: c.id },
         data: { status: TaskStatus.CANCELLED, completedAt: new Date() },
       });
@@ -625,7 +626,7 @@ export class TaskService {
       );
     }
 
-    const updated = await this.prisma.task.update({
+    const updated = await this.prisma.client.task.update({
       where: { id: taskId },
       data: { status: TaskStatus.CANCELLED, completedAt: new Date() },
     });
@@ -660,7 +661,7 @@ export class TaskService {
    * @returns 任务状态
    */
   private async getTaskStatus(taskId: string): Promise<TaskStatus | null> {
-    const task = await this.prisma.task.findUnique({
+    const task = await this.prisma.client.task.findUnique({
       where: { id: taskId },
       select: { status: true },
     });
@@ -765,7 +766,7 @@ export class TaskService {
   ): Promise<number> {
     const threshold = new Date(Date.now() - timeoutMs);
 
-    const staleTasks = await this.prisma.task.findMany({
+    const staleTasks = await this.prisma.client.task.findMany({
       where: {
         status: TaskStatus.RUNNING,
         OR: [
@@ -778,8 +779,9 @@ export class TaskService {
     });
 
     if (staleTasks.length > 0) {
-      await this.prisma.task.updateMany({
+      await this.prisma.client.task.updateMany({
         where: {
+          // qs-allow: stale 列表由 take 约束
           id: { in: staleTasks.map((t) => t.id) },
         },
         data: {
@@ -795,12 +797,13 @@ export class TaskService {
     // 卡住的 PENDING 也要清：它们从未开始（进程在入队后崩了），
     // 原来只处理 RUNNING，导致这类任务永远堆在开头的"进行中"里。
     // 判据用 createdAt —— pending 阶段还没有 startedAt。
-    const stalePending = await this.prisma.task.findMany({
+    const stalePending = await this.prisma.client.task.findMany({
       where: { status: TaskStatus.PENDING, createdAt: { lt: threshold } },
       select: { id: true },
     });
     if (stalePending.length > 0) {
-      await this.prisma.task.updateMany({
+      await this.prisma.client.task.updateMany({
+        // qs-allow: stale 列表由 take 约束
         where: { id: { in: stalePending.map((t) => t.id) } },
         data: {
           status: TaskStatus.FAILED,
@@ -850,7 +853,7 @@ export class TaskService {
     //   30 天内   归档（不显示，但能查到）
     //   30 天后   真删
     const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
-    const r = await this.prisma.task.deleteMany({
+    const r = await this.prisma.client.task.deleteMany({
       where: {
         status: {
           in: [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED],
@@ -885,7 +888,7 @@ export class TaskService {
    * @returns 删除行数
    */
   async trimByType(type: TaskType, keep: number): Promise<number> {
-    const stale = await this.prisma.task.findMany({
+    const stale = await this.prisma.client.task.findMany({
       where: {
         type,
         parentId: null, // 只裁顶层；子任务跟着父一起走
@@ -908,7 +911,8 @@ export class TaskService {
     //
     // 真正的删除交给 `purgeOldTasks`（30 天前的一次性清掉），
     // 归档表不会无限涨。
-    const r = await this.prisma.task.updateMany({
+    const r = await this.prisma.client.task.updateMany({
+      // qs-allow: stale 列表由 take 约束
       where: { id: { in: stale.map((t) => t.id) } },
       data: { archived: true },
     });
@@ -943,7 +947,7 @@ export class TaskService {
     taskProgress.clear(taskId);
 
     if (result.success) {
-      await this.prisma.task.update({
+      await this.prisma.client.task.update({
         where: { id: taskId },
         data: {
           status: TaskStatus.COMPLETED,
@@ -966,7 +970,7 @@ export class TaskService {
    * @returns 任务信息
    */
   async getTask(taskId: string): Promise<TaskInfo | null> {
-    const task = await this.prisma.task.findUnique({
+    const task = await this.prisma.client.task.findUnique({
       where: { id: taskId },
     });
 
@@ -1003,7 +1007,9 @@ export class TaskService {
     if (topLevelOnly) where.parentId = null;
 
     if (types && types.length > 0) {
-      where.type = { in: types };
+      // 补齐到 TASK_TYPES.length（哨兵不命中）：这里**不能拆块** ——
+      // 外层有分页/orderBy，拆块会破坏全局排序。类型数量天然 ≤ TASK_TYPES.length。
+      where.type = { in: padIdsIn(types, TASK_TYPES.length) };
     }
     // 按状态筛：1363 条历史失败会把正常任务淹掉，必须能只看某一类
     if (status && status !== 'all') {
@@ -1011,13 +1017,13 @@ export class TaskService {
     }
 
     const [tasks, total] = await Promise.all([
-      this.prisma.task.findMany({
+      this.prisma.client.task.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
       }),
-      this.prisma.task.count({ where }),
+      this.prisma.client.task.count({ where }),
     ]);
 
     // 各状态的条数（给页签上的数字用）。
@@ -1027,7 +1033,7 @@ export class TaskService {
     // 保留 parentId / type：数字要反映「当前类型下的各状态分布」。
     const countWhere: any = { ...where };
     delete countWhere.status;
-    const grouped = await this.prisma.task.groupBy({
+    const grouped = await this.prisma.client.task.groupBy({
       by: ['status'],
       where: countWhere,
       _count: { _all: true },
@@ -1046,6 +1052,7 @@ export class TaskService {
     if (tasks.length) {
       const rows = await this.prisma.client.taskItem.groupBy({
         by: ['taskId', 'status'],
+        // qs-allow: tasks 列表来自当前页
         where: { taskId: { in: tasks.map((t) => t.id) } },
         _count: { _all: true },
       });
@@ -1091,7 +1098,7 @@ export class TaskService {
       result: string | null;
     }>
   > {
-    return this.prisma.task.findMany({
+    return this.prisma.client.task.findMany({
       where: {
         status: TaskStatus.COMPLETED,
         type: { contains: 'death_note' },

@@ -125,7 +125,7 @@ export class KillEventWriterService {
         )
       : uniqueEvents;
 
-    await this.prisma.$transaction(async (tx) => {
+    await this.prisma.client.$transaction(async (tx) => {
       // 先清后写：重跑一场必须得到一样的结果（幂等由这里保证，
       // 而不是靠「以前写过就不写」）
       await tx.killEvent.deleteMany({

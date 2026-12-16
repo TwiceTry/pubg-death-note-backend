@@ -142,6 +142,7 @@ export class MatchQueryService {
     const dbSet = new Set<string>();
     if (ids.length) {
       const rows = await this.prisma.client.match.findMany({
+        // qs-allow: 单个日期目录内的文件数
         where: { id: { in: ids } },
         select: { id: true },
       });
@@ -224,7 +225,7 @@ export class MatchQueryService {
    * @returns 是否存在
    */
   async existsInDatabase(matchId: string): Promise<boolean> {
-    const match = await this.prisma.match.findUnique({
+    const match = await this.prisma.client.match.findUnique({
       where: { id: matchId },
       select: { id: true },
     });

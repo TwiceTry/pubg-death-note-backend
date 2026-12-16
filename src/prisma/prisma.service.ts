@@ -73,8 +73,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     // （`in`/`OR` 长度、批量事务条数每场不同），默认上限偏大。
     //
     // 历史：2026-12-03 的堆快照里，变长批量事务曾导致 ~1.7MB/场 的 plan 残留
-    // （见 docs/architecture.md §8.5）。现在形状已固定（见 query-shape.util.ts），
-    // 这里再把上限压到 200 以内；内存优先时可设 0（禁用缓存，用 CPU 换内存）。
+    // （见 docs/architecture.md §8.5）。
+    //
+    // 现状（2026-12-16 订正）：**主要写入路径**已固定形状（`query-shape.util.ts`），
+    // 读侧仍有少量按分页/批次有界的动态 `in`（见 `conventions.md §10.1` 与
+    // `tools/check-query-shape.mjs` 的显式放行）。所以这里把上限压到 200 以内；
+    // 内存优先时可设 0（禁用缓存，用 CPU 换内存）。
     //
     // 可调：环境变量 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`（0 = 禁用）。
     const planCacheMaxSize = readPlanCacheMaxSize();
@@ -161,35 +165,24 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$disconnect();
   }
 
-  /** 当前数据源是不是 PostgreSQL（决定占位符是 `?` 还是 `$n`） */
-  private get isPostgres(): boolean {
-    const url = process.env.DATABASE_URL || '';
-    return url.startsWith('postgresql://') || url.startsWith('postgres://');
-  }
-
   /**
-   * 把 `?` 占位符转成 PostgreSQL 的 `$1, $2, ...`。
+   * ⚠️ **本项目只支持 SQLite**（2026-12-16 起明确）。
    *
-   * 业务层统一写 `?`（SQLite / MySQL 风格）。换到 PG 时如果逐处改这 37 个
-   * raw SQL 会很容易漏 —— 在这里做一次转换，所有调用点零改动。
+   * 原来这里有 `isPostgres` + `adaptPlaceholders` 的 PostgreSQL 适配层，但构造函数
+   * 硬编码 `new PrismaBetterSqlite3(...)` —— URL 是 postgres 时在连接前就按 SQLite
+   * 处理，那段分支永远走不到。留着只会让人以为「换库零改动」（coexistence-audit H7）。
    *
-   * 前提：SQL 里 `?` 只作为占位符出现，不作为字面量。本项目所有 raw SQL
-   * 都符合（没有在字符串常量里放问号）。
+   * 原生 SQL 里统一用 `?` 占位符（SQLite 风格）。真要换库时，这是需要整体重新
+   * 设计的事（迁移、类型映射、并发模型），不是这里转一下占位符能解决的。
    */
-  private adaptPlaceholders(sql: string): string {
-    if (!this.isPostgres) return sql;
-    let i = 0;
-    return sql.replace(/\?/g, () => `$${++i}`);
-  }
-
   /**
-   * 原生查询。用于聚合类查询——Prisma 的 groupBy 无法一次拿回
-   * "分组计数 + 组内最大值 + 组内字符串聚合"，拆成两次往返要多花 20ms+。
+   * 原生查询（**仅 SQLite**，占位符用 `?`）。
    *
-   * 业务层写 `?` 占位符即可，换库时由 adaptPlaceholders 自动适配。
+   * 用于聚合类查询——Prisma 的 groupBy 无法一次拿回
+   * "分组计数 + 组内最大值 + 组内字符串聚合"，拆成两次往返要多花 20ms+。
    */
   async rawQuery<T = any>(sql: string, ...params: any[]): Promise<T> {
-    const q = this.adaptPlaceholders(sql);
+    const q = sql;
     try {
       return await this.prisma.$queryRawUnsafe<T>(q, ...params);
     } catch (e) {
@@ -202,12 +195,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** 原生写入（UPSERT 等 Prisma 表达不了的语句）。同样自动适配占位符。 */
+  /** 原生写入（UPSERT 等 Prisma 表达不了的语句）。**仅 SQLite**，`?` 占位符。 */
   rawExecute(sql: string, ...params: any[]): Promise<number> {
-    return this.prisma.$executeRawUnsafe(
-      this.adaptPlaceholders(sql),
-      ...params,
-    );
+    return this.prisma.$executeRawUnsafe(sql, ...params);
   }
 
   /**
@@ -220,73 +210,13 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.prisma;
   }
 
-  get user() {
-    return this.prisma.user;
-  }
-
-  get match() {
-    return this.prisma.match;
-  }
-
-  get killEvent() {
-    return this.prisma.killEvent;
-  }
-
-  get season() {
-    return this.prisma.season;
-  }
-
-  get userMatch() {
-    return this.prisma.userMatch;
-  }
-
-  get deathNoteGeneration() {
-    return this.prisma.deathNoteGeneration;
-  }
-
-  get task() {
-    return this.prisma.task;
-  }
-
-  get scheduledTaskConfig() {
-    return this.prisma.scheduledTaskConfig;
-  }
-
-  get apiStats() {
-    return this.prisma.apiStats;
-  }
-
-  get sniperTarget() {
-    return this.prisma.sniperTarget;
-  }
-
-  get sniperSuspect() {
-    return this.prisma.sniperSuspect;
-  }
-
-  get sniperMatchEvidence() {
-    return this.prisma.sniperMatchEvidence;
-  }
-
-  get sniperTransition() {
-    return this.prisma.sniperTransition;
-  }
-
-  get nicknameHistory() {
-    return this.prisma.nicknameHistory;
-  }
-
-  get nicknameCheckState() {
-    return this.prisma.nicknameCheckState;
-  }
-
-  get sniperIngestRun() {
-    return this.prisma.sniperIngestRun;
-  }
-
-  get $transaction() {
-    return this.prisma.$transaction.bind(this.prisma);
-  }
+  /**
+   * 旧的 model 转发 getter 已于 2026-12-16 删除（coexistence-audit H7）。
+   *
+   * 统一写法：`this.prisma.client.<model>` —— 与 PrismaClient 完全一致，
+   * 新模型（`taskItem` / `apiKey` / `gameGlossary` …）本来就只有这一条路径，
+   * 保留一半 getter 只会让人以为还有第二种推荐写法。
+   */
 }
 /**
  * 把 `file:./xxx.db` 解析成绝对路径。

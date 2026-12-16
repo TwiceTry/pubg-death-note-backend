@@ -53,6 +53,34 @@ export function chunkIntsIn(
   return chunkFixed(ids, size, PAD_NUMBER);
 }
 
+/**
+ * 把「长度有上界」的 id 列表**补齐**到固定长度（不切块）。
+ *
+ * 用于**不能拆成多次查询**的位置 —— 分页 / `orderBy` / `distinct` / 聚合
+ * 依赖单条查询的全局语义，拆块会改变结果。调用方必须保证 `ids.length <= size`
+ * （超过会抛错：说明「有上界」这个假设已经不成立，应该改成 chunk 循环）。
+ *
+ * 典型：任务类型筛选（≤ TASK_TYPES.length）、档位筛选（≤3）、alarm id 集合。
+ */
+export function padIdsIn(ids: readonly string[], size: number): string[] {
+  if (ids.length > size) {
+    throw new Error(`padIdsIn: ${ids.length} 个 > 上界 ${size}，应改用 chunkIdsIn`);
+  }
+  const out = [...ids];
+  while (out.length < size) out.push(PAD_STRING);
+  return out;
+}
+
+/** 数字版 `padIdsIn`（不足补 -1） */
+export function padIntsIn(ids: readonly number[], size: number): number[] {
+  if (ids.length > size) {
+    throw new Error(`padIntsIn: ${ids.length} 个 > 上界 ${size}，应改用 chunkIntsIn`);
+  }
+  const out = [...ids];
+  while (out.length < size) out.push(PAD_NUMBER);
+  return out;
+}
+
 /** `OR: [{ pubgId, nickname }, ...]` 这类对象数组的固定分块 */
 export function chunkOrPairs(
   pairs: Array<{ pubgId: string; nickname: string }>,

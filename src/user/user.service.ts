@@ -36,7 +36,7 @@ export class UserService {
   ): Promise<{ id: string; name: string }> {
     try {
       // 1. 尝试从数据库获取
-      let user = await this.prisma.user.findFirst({
+      let user = await this.prisma.client.user.findFirst({
         where: { nickname },
       });
 
@@ -141,7 +141,7 @@ export class UserService {
   async getUserById(userId: string): Promise<{ id: string; name: string }> {
     try {
       // 1. 尝试从数据库获取
-      let user = await this.prisma.user.findFirst({
+      let user = await this.prisma.client.user.findFirst({
         where: { pubgId: userId },
       });
 
@@ -192,7 +192,7 @@ export class UserService {
    * @returns 用户 ID，未找到时返回 null
    */
   async getUserIdByNickname(nickname: string): Promise<string | null> {
-    const user = await this.prisma.user.findFirst({
+    const user = await this.prisma.client.user.findFirst({
       where: { nickname },
       select: { pubgId: true },
     });
@@ -214,7 +214,7 @@ export class UserService {
    */
   async createOrUpdateUser(userInfo: { id: string; name: string }) {
     await this.nicknameService.record(userInfo.id, userInfo.name);
-    return this.prisma.user.findUnique({ where: { pubgId: userInfo.id } });
+    return this.prisma.client.user.findUnique({ where: { pubgId: userInfo.id } });
   }
 
   /**
@@ -228,7 +228,7 @@ export class UserService {
    * @returns 用户记录，未找到时返回 null
    */
   async findUserByNickname(nickname: string) {
-    return this.prisma.user.findFirst({
+    return this.prisma.client.user.findFirst({
       where: { nickname },
     });
   }
@@ -242,7 +242,7 @@ export class UserService {
    * @param pubgId - PUBG 用户 ID
    */
   async deleteUser(pubgId: string) {
-    return this.prisma.user.delete({ where: { pubgId } });
+    return this.prisma.client.user.delete({ where: { pubgId } });
   }
 
   /**

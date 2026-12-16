@@ -351,6 +351,7 @@ export class PipelineService {
     let evidence = 0;
     let transitions = 0;
     if (targetIds.length) {
+      // qs-allow: sniper targets，量级小
       const inTargets = { in: targetIds };
       [suspects, evidence, transitions] = await Promise.all([
         this.prisma.client.sniperSuspect.count({

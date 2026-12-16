@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { UserService } from '../../user/user.service';
 import { NicknameService } from '../../user/nickname.service';
+import { chunkIdsIn } from '../../common/query-shape.util';
 import { DeathNoteStatusResult, DeathNoteOverview } from './types';
 
 /** `account.b1a0753c8b3a464d…` → `account.b1a0753c…`（列表昵称缺失时的兜底） */
@@ -29,7 +30,7 @@ export class DeathNoteGenerationService {
    * @returns 死亡笔记生成记录，不存在时返回 null
    */
   async findByUserId(userId: string) {
-    return this.prisma.deathNoteGeneration.findUnique({
+    return this.prisma.client.deathNoteGeneration.findUnique({
       where: { userId },
     });
   }
@@ -40,7 +41,7 @@ export class DeathNoteGenerationService {
    * @returns 死亡笔记生成记录列表，按更新时间倒序
    */
   async findAll() {
-    return this.prisma.deathNoteGeneration.findMany({
+    return this.prisma.client.deathNoteGeneration.findMany({
       orderBy: { updatedAt: 'desc' },
     });
   }
@@ -87,7 +88,7 @@ export class DeathNoteGenerationService {
     userId: string,
     data: { isGenerated?: boolean; dailyIncrementalEnabled?: boolean },
   ) {
-    return this.prisma.deathNoteGeneration.create({
+    return this.prisma.client.deathNoteGeneration.create({
       data: {
         userId,
         isGenerated: data.isGenerated ?? false,
@@ -104,7 +105,7 @@ export class DeathNoteGenerationService {
    * @returns 更新后的记录
    */
   async updateIsGenerated(userId: string, isGenerated: boolean) {
-    return this.prisma.deathNoteGeneration.update({
+    return this.prisma.client.deathNoteGeneration.update({
       where: { userId },
       data: { isGenerated },
     });
@@ -121,7 +122,7 @@ export class DeathNoteGenerationService {
    * @returns 更新后的记录
    */
   async reset(userId: string) {
-    return this.prisma.deathNoteGeneration.update({
+    return this.prisma.client.deathNoteGeneration.update({
       where: { userId },
       data: { isGenerated: false },
     });
@@ -134,7 +135,7 @@ export class DeathNoteGenerationService {
    * @returns 删除结果
    */
   async deleteByUserId(userId: string) {
-    return this.prisma.deathNoteGeneration.deleteMany({
+    return this.prisma.client.deathNoteGeneration.deleteMany({
       where: { userId },
     });
   }
@@ -162,7 +163,7 @@ export class DeathNoteGenerationService {
       );
     }
 
-    const latestTask = await this.prisma.task.findFirst({
+    const latestTask = await this.prisma.client.task.findFirst({
       where: { userId, type: { contains: 'death_note' } },
       orderBy: { createdAt: 'desc' },
       select: { status: true, progress: true, type: true },
@@ -198,13 +199,13 @@ export class DeathNoteGenerationService {
     featured: boolean,
     order?: number,
   ): Promise<{ userId: string; featured: boolean; featuredOrder: number }> {
-    const gen = await this.prisma.deathNoteGeneration.findUnique({
+    const gen = await this.prisma.client.deathNoteGeneration.findUnique({
       where: { userId },
     });
     if (!gen) {
       throw new Error(`没有这个玩家的死亡笔记记录：${userId}`);
     }
-    const updated = await this.prisma.deathNoteGeneration.update({
+    const updated = await this.prisma.client.deathNoteGeneration.update({
       where: { userId },
       data: {
         featured,
@@ -231,7 +232,7 @@ export class DeathNoteGenerationService {
       lastUpdateTime: Date | null;
     }>
   > {
-    const gens = await this.prisma.deathNoteGeneration.findMany({
+    const gens = await this.prisma.client.deathNoteGeneration.findMany({
       where: { featured: true, isGenerated: true },
       orderBy: [{ featuredOrder: 'asc' }, { updatedAt: 'desc' }],
       take: limit,
@@ -239,17 +240,24 @@ export class DeathNoteGenerationService {
     if (gens.length === 0) return [];
 
     const userIds = gens.map((g) => g.userId);
-    const [users, counts] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { pubgId: { in: userIds } },
-        select: { pubgId: true, nickname: true },
-      }),
-      this.prisma.userMatch.groupBy({
-        by: ['userId'],
-        where: { userId: { in: userIds } },
-        _count: { _all: true },
-      }),
-    ]);
+    // `in` 固定分块（不足补哨兵）：避免 query plan cache 随人数抖动
+    const users: Array<{ pubgId: string; nickname: string | null }> = [];
+    const counts: Array<{ userId: string; _count: { _all: number } }> = [];
+    for (const chunk of chunkIdsIn(userIds)) {
+      const [u, c] = await Promise.all([
+        this.prisma.client.user.findMany({
+          where: { pubgId: { in: chunk } },
+          select: { pubgId: true, nickname: true },
+        }),
+        this.prisma.client.userMatch.groupBy({
+          by: ['userId'],
+          where: { userId: { in: chunk } },
+          _count: { _all: true },
+        }),
+      ]);
+      users.push(...u);
+      counts.push(...c);
+    }
 
     const nickMap = new Map(users.map((u) => [u.pubgId, u.nickname]));
     const countMap = new Map(counts.map((c) => [c.userId, c._count._all]));
@@ -265,7 +273,7 @@ export class DeathNoteGenerationService {
   }
 
   async getAllOverviews(): Promise<DeathNoteOverview[]> {
-    const generations = await this.prisma.deathNoteGeneration.findMany({
+    const generations = await this.prisma.client.deathNoteGeneration.findMany({
       orderBy: { updatedAt: 'desc' },
     });
 
@@ -276,26 +284,40 @@ export class DeathNoteGenerationService {
     const userIds = generations.map((g) => g.userId);
 
     // 注意：这里不再查 users 表取昵称 —— 统一走 NicknameService（history 优先）
-    const [firstTasks, latestTasks] = await Promise.all([
-      this.prisma.task.findMany({
-        where: { userId: { in: userIds } },
-        orderBy: { createdAt: 'asc' },
-        distinct: ['userId'],
-        select: { userId: true, createdAt: true },
-      }),
-      this.prisma.task.findMany({
-        where: { userId: { in: userIds } },
-        orderBy: { createdAt: 'desc' },
-        distinct: ['userId'],
-        select: {
-          userId: true,
-          status: true,
-          progress: true,
-          type: true,
-          completedAt: true,
-        },
-      }),
-    ]);
+    // `in` 固定分块（不足补哨兵）：概览一次覆盖全部玩家，人数会变。
+    // 分块后 distinct/orderBy 按块各自生效 —— userId 在块间不重叠，语义等价。
+    const firstTasks: Array<{ userId: string | null; createdAt: Date }> = [];
+    const latestTasks: Array<{
+      userId: string | null;
+      status: string;
+      progress: number;
+      type: string;
+      completedAt: Date | null;
+    }> = [];
+    for (const chunk of chunkIdsIn(userIds)) {
+      const [f, l] = await Promise.all([
+        this.prisma.client.task.findMany({
+          where: { userId: { in: chunk } },
+          orderBy: { createdAt: 'asc' },
+          distinct: ['userId'],
+          select: { userId: true, createdAt: true },
+        }),
+        this.prisma.client.task.findMany({
+          where: { userId: { in: chunk } },
+          orderBy: { createdAt: 'desc' },
+          distinct: ['userId'],
+          select: {
+            userId: true,
+            status: true,
+            progress: true,
+            type: true,
+            completedAt: true,
+          },
+        }),
+      ]);
+      firstTasks.push(...f);
+      latestTasks.push(...l);
+    }
 
     // 昵称统一经 NicknameService 取（users.nickname 权威，history 兜底）
     const userMap = await this.nicknameService.currentNames(

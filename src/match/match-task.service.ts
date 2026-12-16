@@ -231,9 +231,9 @@ export class MatchTaskService {
     // 补齐了数据的待生成玩家 → 标记为已生成
     let promoted = 0;
     for (const uid of pendingUsers) {
-      const n = await this.prisma.userMatch.count({ where: { userId: uid } });
+      const n = await this.prisma.client.userMatch.count({ where: { userId: uid } });
       if (!n) continue;
-      await this.prisma.deathNoteGeneration.updateMany({
+      await this.prisma.client.deathNoteGeneration.updateMany({
         where: { userId: uid },
         data: { isGenerated: true },
       });
@@ -459,6 +459,7 @@ export class MatchTaskService {
         const rows = await this.prisma.client.match.findMany({
           where: {
             id: { in: batch },
+            // qs-allow: 已生成笔记的玩家，量级小且由配置决定
             userMatches: { some: { userId: { in: userIds } } },
           },
           select: { id: true },

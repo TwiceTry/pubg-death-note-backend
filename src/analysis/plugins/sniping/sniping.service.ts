@@ -488,7 +488,7 @@ export class SnipingService {
     isGenerated: boolean;
   }> {
     try {
-      const user = await this.prisma.user.findFirst({
+      const user = await this.prisma.client.user.findFirst({
         where: { nickname: { equals: nickname } },
         select: { pubgId: true },
       });
@@ -496,11 +496,11 @@ export class SnipingService {
         return { hasDeathNote: false, matchCount: 0, isGenerated: false };
 
       const [gen, matchCount] = await Promise.all([
-        this.prisma.deathNoteGeneration.findUnique({
+        this.prisma.client.deathNoteGeneration.findUnique({
           where: { userId: user.pubgId },
           select: { isGenerated: true },
         }),
-        this.prisma.userMatch.count({ where: { userId: user.pubgId } }),
+        this.prisma.client.userMatch.count({ where: { userId: user.pubgId } }),
       ]);
       return {
         hasDeathNote: !!gen,
@@ -517,7 +517,7 @@ export class SnipingService {
     // 必须显式 select：stateBlob 有 20.9MB，全字段读一次要 170ms，
     // 而每个狙击接口都会先查 target —— 这是之前所有接口 ~180ms 底噪的根因。
     // 实测：全字段 190ms / 排除 stateBlob 11.8ms / 只 id 0.4ms。
-    return this.prisma.sniperTarget.findFirst({
+    return this.prisma.client.sniperTarget.findFirst({
       where: { nickname: { equals: nickname } },
       select: {
         id: true,

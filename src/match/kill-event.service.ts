@@ -10,6 +10,7 @@ import {
 import type { MatchGroup, DayMatchGroup } from './types';
 import { UserMatchService } from './user-match.service';
 import { TimeUtil } from '../common/time.util';
+import { chunkIdsIn } from '../common/query-shape.util';
 
 @Injectable()
 export class KillEventService {
@@ -35,7 +36,7 @@ export class KillEventService {
    * @returns 击杀事件列表
    */
   async findByUserId(userId: string) {
-    return this.prisma.killEvent.findMany({
+    return this.prisma.client.killEvent.findMany({
       where: {
         OR: [{ killerId: userId }, { victimId: userId }],
       },
@@ -73,7 +74,7 @@ export class KillEventService {
     endDate: Date,
   ) {
     // 分别查询击杀事件和死亡事件，避免 OR 条件导致全表扫描
-    const killerEvents = await this.prisma.killEvent.findMany({
+    const killerEvents = await this.prisma.client.killEvent.findMany({
       where: {
         killerId: userId,
         match: {
@@ -96,7 +97,7 @@ export class KillEventService {
       orderBy: { timestamp: 'desc' },
     });
 
-    const victimEvents = await this.prisma.killEvent.findMany({
+    const victimEvents = await this.prisma.client.killEvent.findMany({
       where: {
         victimId: userId,
         match: {
@@ -149,7 +150,7 @@ export class KillEventService {
    * @returns 击杀事件列表
    */
   async findByKillerAndVictim(killerId: string, victimId: string) {
-    return this.prisma.killEvent.findMany({
+    return this.prisma.client.killEvent.findMany({
       where: {
         killerId,
         victimId,
@@ -202,7 +203,7 @@ export class KillEventService {
       where.victimName = victimName;
     }
 
-    return this.prisma.killEvent.findMany({
+    return this.prisma.client.killEvent.findMany({
       where,
       include: {
         match: {
@@ -267,7 +268,7 @@ export class KillEventService {
       where.killerId = targetKillerId;
     }
 
-    return this.prisma.killEvent.findMany({
+    return this.prisma.client.killEvent.findMany({
       where,
       select: {
         killerId: true,
@@ -302,7 +303,7 @@ export class KillEventService {
       where.victimId = targetVictimId;
     }
 
-    return this.prisma.killEvent.findMany({
+    return this.prisma.client.killEvent.findMany({
       where,
       select: {
         victimId: true,
@@ -343,7 +344,7 @@ export class KillEventService {
       };
     }
 
-    return this.prisma.killEvent.count({ where });
+    return this.prisma.client.killEvent.count({ where });
   }
 
   /**
@@ -374,7 +375,7 @@ export class KillEventService {
       };
     }
 
-    return this.prisma.killEvent.count({ where });
+    return this.prisma.client.killEvent.count({ where });
   }
 
   // ============================================================
@@ -417,10 +418,16 @@ export class KillEventService {
     const matchIds = myMatches.map((r) => r.matchId);
     if (!matchIds.length) return [];
 
-    const matches = await this.prisma.client.match.findMany({
-      where: { id: { in: matchIds } },
-      select: { playedAt: true },
-    });
+    // 分块：这个玩家所有击杀过的场次可能有几千条
+    const matches: Array<{ playedAt: Date }> = [];
+    for (const chunk of chunkIdsIn(matchIds)) {
+      matches.push(
+        ...(await this.prisma.client.match.findMany({
+          where: { id: { in: chunk } },
+          select: { playedAt: true },
+        })),
+      );
+    }
     const daySet = new Set<string>();
     for (const m of matches) {
       // 按配置时区分天。原来用 toISOString 是 UTC 口径，与其它按天统计不一致
@@ -629,7 +636,7 @@ export class KillEventService {
     userId: string,
     generationCreatedAt: Date,
   ): Promise<DeathNoteDataResult> {
-    const user = await this.prisma.user.findFirst({
+    const user = await this.prisma.client.user.findFirst({
       where: { pubgId: userId },
     });
 
@@ -670,7 +677,7 @@ export class KillEventService {
     userId: string,
     generationCreatedAt: Date,
   ): Promise<DeathNoteDataGroupedResult> {
-    const user = await this.prisma.user.findFirst({
+    const user = await this.prisma.client.user.findFirst({
       where: { pubgId: userId },
     });
 

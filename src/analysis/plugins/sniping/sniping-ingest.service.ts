@@ -128,7 +128,7 @@ export class SnipingIngestService {
   async flushState(targetId: number) {
     const det = this.detectors.get(targetId);
     if (!det) return;
-    await this.prisma.sniperTarget.update({
+    await this.prisma.client.sniperTarget.update({
       where: { id: targetId },
       data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
     });
@@ -180,11 +180,11 @@ export class SnipingIngestService {
     const removed: Record<string, number> = {};
 
     // 证据和嫌疑人是「分析结果」，一起清。
-    const [ev, su] = await this.prisma.$transaction([
-      this.prisma.sniperMatchEvidence.deleteMany({
+    const [ev, su] = await this.prisma.client.$transaction([
+      this.prisma.client.sniperMatchEvidence.deleteMany({
         where: { suspect: { targetId } },
       }),
-      this.prisma.sniperSuspect.deleteMany({ where: { targetId } }),
+      this.prisma.client.sniperSuspect.deleteMany({ where: { targetId } }),
     ]);
     removed.evidence = ev.count;
     removed.suspects = su.count;
@@ -195,7 +195,7 @@ export class SnipingIngestService {
     // 是**时间线**（「这个人什么时候从 normal 升到 watch」），
     // 重算一次就抹掉等于数据丢失。
     if (!opts.keepTransitions) {
-      const tr = await this.prisma.sniperTransition.deleteMany({
+      const tr = await this.prisma.client.sniperTransition.deleteMany({
         where: { targetId },
       });
       removed.transitions = tr.count;
@@ -208,7 +208,7 @@ export class SnipingIngestService {
       where: { targetId },
     });
     this.removeStateFile(targetId);
-    await this.prisma.sniperTarget.update({
+    await this.prisma.client.sniperTarget.update({
       where: { id: targetId },
       data: { stateBlob: null, processedMatches: 0, lastIngestAt: null },
     });
@@ -223,16 +223,16 @@ export class SnipingIngestService {
     evidence: number;
     suspects: number;
   }> {
-    const targets = await this.prisma.sniperTarget.findMany({
+    const targets = await this.prisma.client.sniperTarget.findMany({
       select: { id: true },
     });
     let evidence = 0;
     let suspects = 0;
     for (const t of targets) {
-      const beforeEv = await this.prisma.sniperMatchEvidence.count({
+      const beforeEv = await this.prisma.client.sniperMatchEvidence.count({
         where: { suspect: { targetId: t.id } },
       });
-      const beforeSu = await this.prisma.sniperSuspect.count({
+      const beforeSu = await this.prisma.client.sniperSuspect.count({
         where: { targetId: t.id },
       });
       await this.resetTargetState(t.id);
@@ -243,7 +243,7 @@ export class SnipingIngestService {
   }
 
   async ensureTarget(userId: string, nickname: string) {
-    return this.prisma.sniperTarget.upsert({
+    return this.prisma.client.sniperTarget.upsert({
       where: { userId },
       create: { userId, nickname },
       update: { nickname },
@@ -257,7 +257,7 @@ export class SnipingIngestService {
       return cached;
     }
 
-    const row = await this.prisma.sniperTarget.findUnique({
+    const row = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true, nickname: true },
     });
@@ -551,7 +551,7 @@ export class SnipingIngestService {
     // Prisma query plan cache key（见 query-shape.util.ts）。
     const prev: Array<{ suspectUserId: string; level: string }> = [];
     for (const chunk of chunkIdsIn(pids, 200)) {
-      const rows = await this.prisma.sniperSuspect.findMany({
+      const rows = await this.prisma.client.sniperSuspect.findMany({
         where: { targetId, suspectUserId: { in: chunk } },
         select: { suspectUserId: true, level: true },
       });
@@ -601,7 +601,7 @@ export class SnipingIngestService {
     //
     // 交互式事务里每条都是**单条 upsert/update/create**，shape 恒定 → 缓存命中。
     let built!: Awaited<ReturnType<typeof this.buildPersistBatch>>;
-    await this.prisma.$transaction(async (tx) => {
+    await this.prisma.client.$transaction(async (tx) => {
       built = await this.buildPersistBatch(
         tx,
         targetId,
@@ -694,7 +694,7 @@ export class SnipingIngestService {
 
     // 档位变更（只为真正变化的少数人生成写入操作）
     const transOps: Array<
-      ReturnType<typeof this.prisma.sniperTransition.create>
+      ReturnType<typeof this.prisma.client.sniperTransition.create>
     > = [];
     for (const s of touched) {
       const before = prevLevel.get(s.userId) ?? 'normal';
@@ -769,7 +769,7 @@ export class SnipingIngestService {
   ): Promise<void> {
     const pidsInBatch = touched.map((x) => x.userId);
     for (const chunk of chunkIdsIn(pidsInBatch, 200)) {
-      await this.prisma.sniperSuspect.updateMany({
+      await this.prisma.client.sniperSuspect.updateMany({
         where: {
           targetId,
           suspectUserId: { in: chunk },
@@ -777,7 +777,7 @@ export class SnipingIngestService {
         },
         data: { lastSeenAt: seen },
       });
-      await this.prisma.sniperSuspect.updateMany({
+      await this.prisma.client.sniperSuspect.updateMany({
         where: {
           targetId,
           suspectUserId: { in: chunk },
@@ -871,7 +871,7 @@ export class SnipingIngestService {
     const suspects: Array<{ id: number; suspectUserId: string }> = [];
     for (const chunk of chunkIdsIn(pids, 200)) {
       suspects.push(
-        ...(await this.prisma.sniperSuspect.findMany({
+        ...(await this.prisma.client.sniperSuspect.findMany({
           where: { targetId, suspectUserId: { in: chunk } },
           select: { id: true, suspectUserId: true },
         })),
@@ -904,7 +904,7 @@ export class SnipingIngestService {
         50,
       )) {
         existing.push(
-          ...(await this.prisma.sniperMatchEvidence.findMany({
+          ...(await this.prisma.client.sniperMatchEvidence.findMany({
             where: {
               suspectId: { in: suspectChunk },
               matchId: { in: matchChunk },
@@ -918,7 +918,7 @@ export class SnipingIngestService {
     const fresh = data.filter((d) => !seen.has(`${d.suspectId}:${d.matchId}`));
     if (!fresh.length) return 0;
 
-    const res = await this.prisma.sniperMatchEvidence.createMany({
+    const res = await this.prisma.client.sniperMatchEvidence.createMany({
       data: fresh,
     });
     return res.count;

@@ -180,14 +180,15 @@ export class TaskDataController {
   async nicknameHistory(
     @Param('pubgId') pubgId: string,
   ): Promise<Record<string, any>> {
-    const prisma = (this.pubgMatchService as any).prisma;
+    // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
+    const prisma = (this.pubgMatchService as any).prisma.client;
     const [rows, user] = await Promise.all([
-      prisma.client.nicknameHistory.findMany({
+      prisma.nicknameHistory.findMany({
         where: { pubgId },
         select: { nickname: true, firstSeenAt: true, lastSeenAt: true },
         orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
       }),
-      prisma.client.user.findUnique({
+      prisma.user.findUnique({
         where: { pubgId },
         select: { nickname: true },
       }),
@@ -232,7 +233,8 @@ export class TaskDataController {
       .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
 
-    const prisma = (this.pubgMatchService as any).prisma;
+    // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
+    const prisma = (this.pubgMatchService as any).prisma.client;
     const target = await prisma.sniperTarget.findUnique({
       where: { userId: user.id },
       select: { id: true },

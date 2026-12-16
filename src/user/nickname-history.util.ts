@@ -31,6 +31,8 @@
  *
  * 返回的 Map 里没有这个 id = 真的一次都没见过，调用方自己降级显示。
  */
+import { chunkIdsIn } from '../common/query-shape.util';
+
 export async function loadCurrentNicknames(
   client: any,
   pubgIds: readonly string[],
@@ -39,21 +41,27 @@ export async function loadCurrentNicknames(
   const ids = [...new Set(pubgIds.filter(Boolean))];
   if (!ids.length) return out;
 
-  const users = (await client.user.findMany({
-    where: { pubgId: { in: ids } },
-    select: { pubgId: true, nickname: true },
-  })) as Array<{ pubgId: string; nickname: string }>;
-  for (const u of users) if (u.nickname) out.set(u.pubgId, u.nickname);
+  // `in` 固定分块（不足补哨兵）：调用方给的 id 数量随页面/批次变化，
+  // 不分块会让 Prisma 的 query plan cache key 跟着长度抖动。
+  for (const chunk of chunkIdsIn(ids)) {
+    const users = (await client.user.findMany({
+      where: { pubgId: { in: chunk } },
+      select: { pubgId: true, nickname: true },
+    })) as Array<{ pubgId: string; nickname: string }>;
+    for (const u of users) if (u.nickname) out.set(u.pubgId, u.nickname);
+  }
 
   const missing = ids.filter((id) => !out.has(id));
   if (missing.length > 0) {
     // 按 lastSeenAt 倒序取，同一个 id 先到的那行就是最新的
-    const rows = (await client.nicknameHistory.findMany({
-      where: { pubgId: { in: missing } },
-      orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
-      select: { pubgId: true, nickname: true },
-    })) as Array<{ pubgId: string; nickname: string }>;
-    for (const r of rows) if (!out.has(r.pubgId)) out.set(r.pubgId, r.nickname);
+    for (const chunk of chunkIdsIn(missing)) {
+      const rows = (await client.nicknameHistory.findMany({
+        where: { pubgId: { in: chunk } },
+        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+        select: { pubgId: true, nickname: true },
+      })) as Array<{ pubgId: string; nickname: string }>;
+      for (const r of rows) if (!out.has(r.pubgId)) out.set(r.pubgId, r.nickname);
+    }
   }
 
   return out;
