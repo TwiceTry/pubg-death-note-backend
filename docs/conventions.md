@@ -240,8 +240,23 @@ model NicknameHistory {
 - 代码标识（`kills` / `deaths` / `sniping`）不翻译，只翻「给人看的字」
 - **`nickname_history` 不许再出现「当前」标志位**（`isCurrent` 已删）：
   当前昵称只在 `users.nickname`。历史表只追加，不裁决
-- **昵称只经 `NicknameService`**：读 `currentNames()` / `currentName()`，写 `record()`。
-  不要把 `users.nickname` 当数据源（它是过渡期副本，且和 `nickname_history` 会不一致）
+- **`users.nickname` 是「当前昵称」的读权威**（一个账号一行）；`nickname_history`
+  是追加式历史 + 兜底。不变量：
+
+  ```
+  users.nickname == nickname_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
+  ```
+
+- **写入只经共享内核**：`src/user/nickname-write.util.ts` 的 `planNicknameWrites()`。
+  三个调用点：`NicknameService.record()/recordMany()`（单条/少量）、
+  `RosterWriterService`（每场全场玩家，批量 SQL）、`ScheduledTask`（昵称巡检）。
+  **不要**再在业务层直接写 `users` 或 `nickname_history`（历史教训见
+  `coexistence-audit.md` H1：三套独立实现，改一处漏两处）
+- **读**走 `NicknameService.currentNames()/currentName()`（内部 `loadCurrentNicknames`，
+  users 优先、历史兜底）。直接 `prisma.user.findFirst({nickname})` 只允许出现在
+  「按昵称反查 id」这种**不需要历史兜底**的场景（`getUserByNickname` / `getUserIdByNickname`）
+- **校验**：`node tools/check-nickname-invariant.mjs`（全库一致性）、
+  `node tools/check-nickname-equivalence.mjs`（批量 vs 逐条等价）
 - **页面标题也要写**：每个页面 `usePageTitle(() => t('title.xxx', ...))`，
   不要指望 `pages.json` 的 `navigationBarTitleText`（它是静态 JSON，跟不了语言；
   H5 的 `<title>` 更是永远不变）

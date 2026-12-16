@@ -62,7 +62,7 @@ export class UserService {
               return latestUserInfo;
             }
 
-            // 5. 记一次「这个 id 现在叫这个名字」（history 为准，users 双写）
+            // 5. 记一次「这个 id 现在叫这个名字」（统一走 NicknameService：users 是当前名权威，history 追加）
             await this.nicknameService.record(
               user.pubgId,
               latestUserInfo.name,
@@ -153,7 +153,7 @@ export class UserService {
             // 3. 调用 API 获取最新信息
             const latestUserInfo = await this.pubgApi.getPlayerById(userId);
 
-            // 4. 记一次当前昵称（history 为准，users 双写）
+            // 4. 记一次当前昵称（统一走 NicknameService：users 是当前名权威，history 追加）
             await this.nicknameService.record(userId, latestUserInfo.name);
             user = { ...user, nickname: latestUserInfo.name };
           } catch (error) {
@@ -171,7 +171,7 @@ export class UserService {
       // 6. 数据库未命中，调用 API
       const userInfo = await this.pubgApi.getPlayerById(userId);
 
-      // 7. 落库：history 为准（isCurrent）+ 过渡期双写 users
+      // 7. 落库：users 记当前名 + history 追加（isCurrent 早已删除）
       await this.nicknameService.record(userInfo.id, userInfo.name);
 
       return userInfo;
@@ -246,20 +246,14 @@ export class UserService {
   }
 
   /**
-   * 更新用户昵称
+   * 更新用户昵称 —— **已删除（2026-12-16）**。
    *
-   * 功能说明：
-   * - 直接更新数据库中的用户昵称
+   * 原来这里直接 `prisma.user.update({ nickname })`，只改 `users` 不写
+   * `nickname_history`，等于绕过「users.nickname = 历史里 lastSeenAt 最大的名字」
+   * 这条不变量。仓库内无调用方，保留它只会让人以为可以这么改。
    *
-   * @param pubgId - PUBG 用户 ID
-   * @param nickname - 新昵称
+   * 改昵称一律走 `NicknameService.record()` / `recordMany()`。
    */
-  async updateUserNickname(pubgId: string, nickname: string) {
-    return this.prisma.user.update({
-      where: { pubgId },
-      data: { nickname },
-    });
-  }
 
   // ============================================================
   // 私有方法 - 缓存管理

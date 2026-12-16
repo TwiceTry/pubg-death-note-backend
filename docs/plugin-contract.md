@@ -150,7 +150,7 @@ targetIds = user_matches WHERE match_id = ?     // 本场我们追踪的玩家
 
 ### 3.1.1 为什么 `nickname_history` 是公共表
 
-它的写入方只有 `roster` 一个（和 `KillEvent` 只由 `kills` 写同理），
+它的批量写入方只有 `roster` 一个（和 `KillEvent` 只由 `kills` 写同理），
 但读取方遍布全系统：
 
 ```
@@ -165,6 +165,11 @@ targetIds = user_matches WHERE match_id = ?     // 本场我们追踪的玩家
 （历史：这段写入原来寄生在 `sniping-ingest` 里，只覆盖「接触过的人」，
 关掉 sniping 昵称就停更。2026-11 抽成 `roster` 插件，改从
 `LogMatchStart` 采全场。）
+
+> **规则实现只有一处**：`src/user/nickname-write.util.ts` 的 `planNicknameWrites()`。
+> `roster`（批量）、`NicknameService.record()`（单条/巡检）都调它 ——
+> 2026-12-16 之前是三套独立实现（`coexistence-audit.md` H1），改规则极易漏改。
+> 不变量与校验命令见 `conventions.md §7.6`。
 
 ### 3.1.2 昵称：只存 id，不存副本
 

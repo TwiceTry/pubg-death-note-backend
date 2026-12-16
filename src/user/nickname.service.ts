@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { chunkIdsIn } from '../common/query-shape.util';
 import { loadCurrentNicknames } from './nickname-history.util';
+import {
+  planNicknameWrites,
+  type HistoryRow,
+  type NicknameObservation,
+} from './nickname-write.util';
 
 /**
  * 昵称的唯一读写入口。
@@ -62,41 +68,98 @@ export class NicknameService {
     nickname: string,
     at: Date = new Date(),
   ): Promise<void> {
-    const id = (pubgId || '').trim();
-    const name = (nickname || '').trim();
-    if (!id || !name) return;
+    await this.recordMany([{ pubgId, nickname, at }]);
+  }
+
+  /**
+   * 批量记录（语义与 `record()` 完全一致，只是共用一次查询）。
+   *
+   * 规则本身不在这里 —— 在 `nickname-write.util.ts` 的 `planNicknameWrites()`，
+   * 与 `RosterWriterService`（大批量）和 `ScheduledTask`（巡检）共用同一份，
+   * 避免三处各写一遍「firstSeen 只前移 / lastSeen 只后移 / 当前名取最新」。
+   */
+  async recordMany(
+    observations: NicknameObservation[],
+    opts: { archiveOnly?: NicknameObservation[] } = {},
+  ): Promise<void> {
+    const clean = observations.filter(
+      (o) => (o.pubgId ?? '').trim() && (o.nickname ?? '').trim(),
+    );
+    const archiveOnly = (opts.archiveOnly ?? []).filter(
+      (o) => (o.pubgId ?? '').trim() && (o.nickname ?? '').trim(),
+    );
+    if (!clean.length && !archiveOnly.length) return;
 
     const db = this.prisma.client;
+    const ids = [
+      ...new Set(
+        [...clean, ...archiveOnly].map((o) => (o.pubgId ?? '').trim()),
+      ),
+    ];
 
-    // 1) 历史行：先保证存在（更新用空 payload，时间在下面按 min/max 推）
-    await db.nicknameHistory.upsert({
-      where: { pubgId_nickname: { pubgId: id, nickname: name } },
-      update: {},
-      create: { pubgId: id, nickname: name, firstSeenAt: at, lastSeenAt: at },
-    });
+    // 只取这些 id 的**全部**历史行：当前名裁决需要看完整历史，
+    // 不能只看本次涉及的那几对
+    const existing: HistoryRow[] = [];
+    for (const chunk of chunkIdsIn(ids)) {
+      existing.push(
+        ...(await db.nicknameHistory.findMany({
+          where: { pubgId: { in: chunk } },
+          select: {
+            id: true,
+            pubgId: true,
+            nickname: true,
+            firstSeenAt: true,
+            lastSeenAt: true,
+          },
+        })),
+      );
+    }
 
-    // 2) 只前移 firstSeenAt、只后移 lastSeenAt —— 带条件更新，天然幂等
-    await db.nicknameHistory.updateMany({
-      where: { pubgId: id, nickname: name, firstSeenAt: { gt: at } },
-      data: { firstSeenAt: at },
-    });
-    await db.nicknameHistory.updateMany({
-      where: { pubgId: id, nickname: name, lastSeenAt: { lt: at } },
-      data: { lastSeenAt: at },
-    });
+    const plan = planNicknameWrites(existing, clean, { archiveOnly });
 
-    // 3) 当前昵称 = 历史里 lastSeenAt 最大的那行（并列取后插入的）
-    const newest = await db.nicknameHistory.findFirst({
-      where: { pubgId: id },
-      orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, nickname: true },
-    });
-    if (newest) {
-      // `users` 是「最新昵称」的权威表：任何见过的账号都该有一行
+    // 0) 只归档（旧名）：存在即跳过，不存在则以观测时刻建行，**不参与当前名裁决**
+    if (plan.toEnsure.length) {
+      await db.nicknameHistory.createMany({
+        data: plan.toEnsure.map((e) => ({
+          pubgId: e.pubgId,
+          nickname: e.nickname,
+          firstSeenAt: e.at,
+          lastSeenAt: e.at,
+        })),
+      });
+    }
+
+    // 1) 新建行
+    if (plan.toCreate.length) {
+      await db.nicknameHistory.createMany({ data: plan.toCreate });
+    }
+
+    // 2) 只前移 / 只后移（带条件更新，天然幂等；重放老比赛不会拉回时间轴）
+    for (const pair of plan.toBump) {
+      await db.nicknameHistory.updateMany({
+        where: {
+          pubgId: pair.pubgId,
+          nickname: pair.nickname,
+          firstSeenAt: { gt: pair.firstSeenAt },
+        },
+        data: { firstSeenAt: pair.firstSeenAt },
+      });
+      await db.nicknameHistory.updateMany({
+        where: {
+          pubgId: pair.pubgId,
+          nickname: pair.nickname,
+          lastSeenAt: { lt: pair.lastSeenAt },
+        },
+        data: { lastSeenAt: pair.lastSeenAt },
+      });
+    }
+
+    // 3) 当前昵称 → users（权威表；任何见过的账号都该有一行）
+    for (const [pubgId, name] of plan.currentName) {
       await db.user.upsert({
-        where: { pubgId: id },
-        update: { nickname: newest.nickname },
-        create: { pubgId: id, nickname: newest.nickname },
+        where: { pubgId },
+        update: { nickname: name },
+        create: { pubgId, nickname: name },
       });
     }
   }

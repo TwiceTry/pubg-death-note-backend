@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { DualOutputLoggerService } from '../../../common/dual-output-logger.service';
 import { chunkIdsIn, chunkOrPairs } from '../../../common/query-shape.util';
+import { planNicknameWrites } from '../../../user/nickname-write.util';
 
 /**
  * `in` / `OR` 的固定分块大小。
@@ -33,7 +34,6 @@ export interface RosterSaveResult {
 const BOT_PREFIX = 'Monster.';
 
 const isBot = (pubgId: string) => pubgId.startsWith(BOT_PREFIX);
-const keyOf = (pubgId: string, nickname: string) => `${pubgId}\u0000${nickname}`;
 
 /**
  * 遥测 → 昵称表（`nickname_history` + `users.nickname`）。
@@ -115,26 +115,19 @@ export class RosterWriterService {
       existing.push(...e);
       userRows.push(...u);
     }
-    const byKey = new Map(existing.map((e) => [keyOf(e.pubgId, e.nickname), e]));
     const userNick = new Map(userRows.map((u) => [u.pubgId, u.nickname]));
-
-    /**
-     * 每个 id 的「最新昵称」候选。
-     *
-     * 从历史行起算，本场写入再覆盖一次 —— 这样重放老比赛时，
-     * 旧名字不会盖掉更新的名字（比的是 `lastSeenAt`，不是写入顺序）。
-     */
-    const newest = new Map<string, { name: string; at: number }>();
-    const bump = (pubgId: string, name: string, at: number) => {
-      const cur = newest.get(pubgId);
-      if (!cur || at >= cur.at) newest.set(pubgId, { name, at });
-    };
-    for (const e of existing) bump(e.pubgId, e.nickname, e.lastSeenAt.getTime());
 
     /**
      * 写入策略：**批量，而不是逐人一条**。
      *
-     * ## 为什么改
+     * ## 规则不在这里
+     *
+     * 「firstSeen 只前移 / lastSeen 只后移 / 当前名取 lastSeenAt 最大（并列取 id 更大）」
+     * 的唯一实现是 `src/user/nickname-write.util.ts` 的 `planNicknameWrites()` ——
+     * `NicknameService.record()`（单条）和 `ScheduledTask` 的昵称巡检共用同一份。
+     * 这里只负责把计划**批量**落库（2026-12-16 统一，见 coexistence-audit H1）。
+     *
+     * ## 为什么必须批量
      *
      * 原来每人一条 `create/update`（一场 30–70 条）+ 每人一条 `user.upsert`，
      * 一场比赛 ~140 条 Prisma 语句。每条要过一遍查询编译器、驻留 8–9KB 产物，
@@ -156,46 +149,11 @@ export class RosterWriterService {
      * `createMany` + 2 条 `updateMany` + `users` 的 `createMany` + 按名字分组的
      * `updateMany`（通常 0~2 条）≈ **4~5 条/场**。
      */
-    const toCreate: Array<{
-      pubgId: string;
-      nickname: string;
-      firstSeenAt: Date;
-      lastSeenAt: Date;
-    }> = [];
-    /** 需要在库里推进时间戳的 (id, name) 对；实际改不改由 where 条件裁决 */
-    const toBump: Array<{ pubgId: string; nickname: string }> = [];
-    const handled = new Set<string>();
-
-    for (const p of players) {
-      const k = keyOf(p.pubgId, p.nickname);
-      if (handled.has(k)) continue; // 同一场重复出现（罕见）时保持幂等
-      handled.add(k);
-
-      const prev = byKey.get(k);
-      if (!prev) {
-        toCreate.push({
-          pubgId: p.pubgId,
-          nickname: p.nickname,
-          firstSeenAt: seen,
-          lastSeenAt: seen,
-        });
-        bump(p.pubgId, p.nickname, seen.getTime());
-        continue;
-      }
-
-      // JS 侧只判断「要不要把它放进待更新名单」，真正的单调裁决在 where 里
-      if (
-        prev.firstSeenAt.getTime() > seen.getTime() ||
-        prev.lastSeenAt.getTime() < seen.getTime()
-      ) {
-        toBump.push({ pubgId: p.pubgId, nickname: p.nickname });
-      }
-      bump(
-        p.pubgId,
-        p.nickname,
-        Math.max(prev.lastSeenAt.getTime(), seen.getTime()),
-      );
-    }
+    const plan = planNicknameWrites(
+      existing,
+      players.map((p) => ({ pubgId: p.pubgId, nickname: p.nickname, at: seen })),
+    );
+    const { toCreate, toBump } = plan;
 
     const created = toCreate.length;
     const updated = toBump.length;
@@ -203,18 +161,21 @@ export class RosterWriterService {
 
     // `users.nickname`：缺行的批量插入；已存在但昵称变了的按「新名字」分组，
     // 一组一条 updateMany（同名的账号极少，通常 0~2 条语句）。
+    //
+    // ⚠️ 机器人（`Monster.*`）**不写 users**：它们出现在遥测里但不是玩家，
+    // 写进 users 会让「玩家数」失真。历史表则保留（那是原始观测）。
     const userCreates: Array<{ pubgId: string; nickname: string }> = [];
     const byNewName = new Map<string, string[]>();
-    for (const [pubgId, cur] of newest) {
+    for (const [pubgId, curName] of plan.currentName) {
       if (isBot(pubgId)) continue;
       const prev = userNick.get(pubgId);
-      if (prev === cur.name) continue;
+      if (prev === curName) continue;
       if (prev === undefined) {
-        userCreates.push({ pubgId, nickname: cur.name });
+        userCreates.push({ pubgId, nickname: curName });
       } else {
-        const bucket = byNewName.get(cur.name) ?? [];
+        const bucket = byNewName.get(curName) ?? [];
         bucket.push(pubgId);
-        byNewName.set(cur.name, bucket);
+        byNewName.set(curName, bucket);
       }
     }
 
@@ -232,7 +193,13 @@ export class RosterWriterService {
      * 交互式事务里每条都是**单条 createMany / updateMany**，循环次数不进 SQL 形状。
      * 同时 `OR: toBump` / `in: idsWithName` 也按固定大小分块（不足补哨兵）。
      */
-    const bumpChunks = chunkOrPairs(toBump, ROSTER_IN_CHUNK);
+    // 注意：这里所有观测的时间都是同一个 `seen`（一场比赛一个时间点），
+    // 所以 OR 分块用 `seen` 做谓词边界是对的；若将来改成「跨场批量」，
+    // 必须按 pair 各自的时间分桶，不能再用单个 `seen`。
+    const bumpChunks = chunkOrPairs(
+      toBump.map((b) => ({ pubgId: b.pubgId, nickname: b.nickname })),
+      ROSTER_IN_CHUNK,
+    );
     await db.$transaction(async (tx) => {
       if (toCreate.length) {
         await tx.nicknameHistory.createMany({ data: toCreate });

@@ -9,6 +9,7 @@ import { PipelineService } from '../match/pipeline.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
+import { NicknameService } from '../user/nickname.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { safeJsonStringArray } from '../common/safe-json';
 
@@ -71,6 +72,8 @@ export class ScheduledTaskService implements OnModuleInit {
     private pipeline: PipelineService,
     // user 级插件（scope: 'user'）走这个，不经过按场管线
     private analysisRunner: AnalysisRunnerService,
+    // 昵称写入的唯一入口（2026-12-16 起巡检也走它，不再自己写两张表）
+    private nicknameService: NicknameService,
   ) {}
 
   async onModuleInit() {
@@ -452,72 +455,37 @@ export class ScheduledTaskService implements OnModuleInit {
 
         changed++;
         this.logger.log(`Nickname changed: ${r.nickname} -> ${cur}`);
-        // 交互式事务：每一步单独执行，出错能准确定位到是哪个操作
-        // （数组式 $transaction 里混用 raw 和 upsert 时，报错会归到第一个元素上，
-        //  之前那个 "Argument nickname is missing" 就是这么误导的）
-        await this.prisma.client.$transaction(async (tx) => {
-          const now = new Date();
 
-          // 1) 旧名归档：只确保记录存在，**不动 lastSeenAt**。
-          //
-          //    原来这里写 `update: { lastSeenAt: new Date() }`，把旧名的
-          //    最后使用时间刷成了「巡检时刻」——但语义上它是「最后一次用这个
-          //    昵称打比赛的时间」。刷成 now 的后果是：旧名和新名的时间戳完全相同，
-          //    按时间裁决谁是当前昵称时就分不出高低，只能靠 id 兜底。
-          await tx.nicknameHistory.upsert({
-            where: {
-              pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname },
-            },
-            create: {
-              pubgId: r.pubgId,
-              nickname: r.nickname,
-              firstSeenAt: now,
-              lastSeenAt: now,
-            },
-            update: {},
-          });
+        const now = new Date();
 
-          // 2) 新名：lastSeenAt = now（首次观察到的时刻）
-          //    天然晚于旧名的最后一场比赛时间，所以下面的按时间裁决一定选它。
-          await tx.nicknameHistory.upsert({
-            where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
-            create: {
-              pubgId: r.pubgId,
-              nickname: cur,
-              firstSeenAt: now,
-              lastSeenAt: now,
-            },
-            update: { lastSeenAt: now },
-          });
+        // 昵称写入统一走共享内核（2026-12-16）：
+        //
+        //   observations: 新名，时间 = 巡检时刻（官方接口确认的「当前叫这个名字」）
+        //   archiveOnly:  旧名，**只归档不推进时间** —— 它的 lastSeenAt 语义是
+        //                 「最后一次用这个名字打比赛的时间」，被巡检时刻刷掉的话
+        //                 新旧名时间戳相同，当前名裁决只能靠 id 兜底（2026-11 踩过）。
+        //
+        // 规则实现见 `src/user/nickname-write.util.ts`，与
+        // `NicknameService.record()`（单条）和 `RosterWriterService`（批量）共用。
+        await this.nicknameService.recordMany(
+          [{ pubgId: r.pubgId, nickname: cur, at: now }],
+          { archiveOnly: [{ pubgId: r.pubgId, nickname: r.nickname, at: now }] },
+        );
 
-          // 3) 当前昵称写进 users。
-          //    巡检是「官方接口确认改名」这个权威来源 —— 它说的就是当前名，
-          //    不需要再按时间裁决（那是 isCurrent 时代的做法）。
-          await tx.user.upsert({
-            where: { pubgId: r.pubgId },
-            update: { nickname: cur },
-            create: { pubgId: r.pubgId, nickname: cur },
-          });
-
-          // 4) 原来这里要把新名字同步回 `sniper_suspects.nickname`。
-          //    那份副本已经删了 —— 榜单/证据读的时候按 suspectUserId
-          //    批量查 nickname_history，改名天然生效，不用任何同步。
-
-          // 5) 巡检状态
-          await tx.nicknameCheckState.upsert({
-            where: { pubgId: r.pubgId },
-            create: {
-              pubgId: r.pubgId,
-              nickname: cur,
-              changedAt: new Date(),
-              changeCount: 1,
-            },
-            update: {
-              nickname: cur,
-              changedAt: new Date(),
-              changeCount: { increment: 1 },
-            },
-          });
+        // 巡检状态（改名次数/时间线，与昵称表无关）
+        await this.prisma.client.nicknameCheckState.upsert({
+          where: { pubgId: r.pubgId },
+          create: {
+            pubgId: r.pubgId,
+            nickname: cur,
+            changedAt: now,
+            changeCount: 1,
+          },
+          update: {
+            nickname: cur,
+            changedAt: now,
+            changeCount: { increment: 1 },
+          },
         });
       }
     }
