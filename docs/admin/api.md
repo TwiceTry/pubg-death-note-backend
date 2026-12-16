@@ -1003,13 +1003,18 @@ POST /admin/scheduled/tasks/:id/run
 > 「已有任务在跑」不是失败，是冲突：前端应该提示「等它跑完」，
 > 而不是弹一个红色的「操作失败」。
 
-### 3.4 立即执行日增量（旧接口）
+### 3.4 立即执行日增量（旧接口，已废弃）
 
 ```
 POST /admin/scheduled/daily-incremental/run
 ```
 
-> 保留兼容，新代码建议用 5.3。
+> **@deprecated**：新代码用 `POST /admin/scheduled/tasks/:id/run`（传配置 id，
+> 或继续传 `daily_incremental` 这个 type —— `:id` 两者都接受）。
+>
+> 兼容期行为：响应带 `Deprecation: true` 头 + `Link: rel="successor-version"`，
+> body 里 `deprecated: true` / `successor: '/api/v1/pubg/admin/scheduled/tasks/:id/run'`。
+> 退场条件：外部 cron 脚本全部切到新路径后删除（本仓库前端已不再调用它）。
 
 ---
 
@@ -1405,7 +1410,7 @@ GET /pubg/admin/logs/read
 | GET | `/admin/scheduled/tasks` | 定时配置 |
 | PUT | `/admin/scheduled/tasks/:type` | 更新配置 |
 | POST | `/admin/scheduled/tasks/:type/run` | 立即执行 |
-| POST | `/admin/scheduled/daily-incremental/run` | 执行日增量 |
+| POST | `/admin/scheduled/daily-incremental/run` | 执行日增量（**已废弃**，带 `Deprecation` 头） |
 
 ### API 监控（7）
 

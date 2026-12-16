@@ -334,9 +334,18 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 | `stage_run` | 自定 | 定期补跑某个分析环节（只补没分析过的场次，不清空重算） |
 
 `stage_run` 只能选「全局启用 + 声明了 `schedulable`」的插件 —— 没启用的跑了没意义，
-没声明 `schedulable` 的不能安全重复跑。这三类是 `SCHEDULABLE_TYPES`；**`type` 不再唯一**：
-主键是 `id`，同一类型可以配多条（例如两个不同时间窗的增量计划），
-配置里另有 `stage` 与 `recentDays` 两个字段。
+没声明 `schedulable` 的不能安全重复跑。**`type` 不再唯一**：主键是 `id`，
+同一类型可以配多条（例如两个不同时间窗的增量计划），配置里另有 `stage` 与 `recentDays`。
+
+**元信息只有一处**（2026-12-16，coexistence-audit H5）：`SCHEDULED_TYPE_META`
+声明每种配置类型的 `label` / 实际产生的 `taskType` / 可选范围 / 防重入标志 / 执行入口；
+`SCHEDULABLE_TYPES` 与 `TASK_SCOPES` 都从它派生。cron 触发与手动触发统一走
+`dispatchConfig()`，加类型只改这张表。
+
+**寻址**：`POST admin/scheduled/tasks/:id/run` 的 `:id` 先按配置 id 查，
+查不到再当**旧 type**（`daily_incremental` 等）取该类型第一条配置 —— 统一在
+`resolveConfigRef()`。旧路由 `daily-incremental/run` 已废弃（响应带
+`Deprecation` 头），见 `api.md §3.4`。
 
 ### 4.3 作用范围（scopeType 两层）
 
@@ -462,6 +471,10 @@ private computeNextRun(cron: string, enabled: boolean): Date | null {
 | `reparse_all` | `{ scope: 'all' }` |
 | `reparse_kill_events` | `{ scope: …, stages: ['kills'] }` |
 | `sniping_rebuild` | `{ scope: …, stages: ['sniping'], rebuild: 'analysis' }` |
+
+> 上表只是**参数对照**：这些旧类型已不再作为任务类型产生
+> （`useTaskPolling` 里对应的死分支 2026-12-16 已删）；历史任务行仅靠
+> `LEGACY_TASK_TYPE_LABELS` 显示中文名。
 
 `rebuild` 三档（最容易搞错的地方）：
 

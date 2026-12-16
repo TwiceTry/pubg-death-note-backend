@@ -8,8 +8,10 @@ import {
   Param,
   Post,
   Put,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { ScheduledTaskService } from './scheduled-task.service';
 
@@ -147,13 +149,26 @@ export class ScheduledTaskController {
     );
   }
 
-  /** 兼容旧入口（外部 cron 调用） */
+  /**
+   * 兼容旧入口（外部 cron 脚本仍可能调）。
+   *
+   * @deprecated 用 `POST /admin/scheduled/tasks/:id/run`（传配置 id，
+   * 或仍可传 `daily_incremental` 这个 type）。旧路径保留一版，响应带
+   * `Deprecation` 头；退场条件见 `docs/admin/api.md`。
+   */
   @Post('daily-incremental/run')
-  async runDailyIncremental() {
+  async runDailyIncremental(@Res({ passthrough: true }) res: Response) {
+    res.setHeader('Deprecation', 'true');
+    res.setHeader(
+      'Link',
+      '</api/v1/pubg/admin/scheduled/tasks>; rel="successor-version"',
+    );
     const r = await this.scheduled.runNow('daily_incremental');
     return {
       success: r.started,
       started: r.started,
+      deprecated: true,
+      successor: '/api/v1/pubg/admin/scheduled/tasks/:id/run',
       message: r.started
         ? '定时增量已启动'
         : `未启动：${(r as any).reason ?? '已有增量任务在运行'}`,

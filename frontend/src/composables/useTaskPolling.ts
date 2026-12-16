@@ -125,10 +125,8 @@ export function formatTaskResult(task: Task): string {
     case 'death_note_resume':
     case 'death_note_incremental_update':
       return msg || `生成完成：${r.processedMatches ?? '?'} 场`
-    // 历史类型：`sniping_rebuild` 已被 `pipeline_analyze` 取代，不再产生；
-    // 旧任务行仍可能走到这里，保留文案兜底
-    case 'sniping_rebuild':
-      return msg || `重建完成：${r.processed ?? '?'} 场`
+    // `sniping_rebuild` 已被 `pipeline_analyze` 取代、不再产生，
+    // 旧任务行统一走下面的 default（有 message 就显示 message）
     default:
       return msg || '已完成'
   }

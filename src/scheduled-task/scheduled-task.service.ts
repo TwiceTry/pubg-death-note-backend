@@ -25,27 +25,90 @@ import { safeJsonStringArray } from '../common/safe-json';
  *   昵称巡检对三类都成立，但 roster_all 一轮要 25 小时（见 README 里的额度账）
  *   重建狙击分析是全局操作，不需要选人
  */
-/** 可以按 cron 调度的任务类型。加新类型时改这里 + fireConfig 的分发 + 前端文案。 */
-const SCHEDULABLE_TYPES = [
-  'daily_incremental',
-  'nickname_refresh',
+/**
+ * 三种「可按 cron 调度」的配置类型 —— **唯一元信息表**。
+ *
+ * 2026-12-16（coexistence-audit H5）之前同一套映射散在四处：
+ *
+ * ```
+ * SCHEDULABLE_TYPES        允许的类型
+ * TASK_SCOPES              允许的范围（给管理端下拉）
+ * fireConfig 的 if/else    类型 → 执行哪个方法
+ * runNow 的 if/else        同上（复制一遍）
+ * ```
+ *
+ * 加一种定时任务要改四处、漏一处就「能建不能跑」。现在上表是唯一声明，
+ * 下面几个常量都从它派生；分发统一走 `dispatchConfig()`。
+ */
+const SCHEDULED_TYPE_META: Record<
+  string,
+  {
+    /** 管理端展示名 */
+    label: string;
+    /** 实际产生的任务记录类型（任务页看到的就是它） */
+    taskType: string;
+    /** 是否允许在管理端按玩家范围执行 */
+    userSelectable: boolean;
+    /** 允许的玩家类别（成员每次执行时现查，不存名单） */
+    categories: string[];
+    /**
+     * 执行入口（ScheduledTaskService 的方法名）。
+     * 用名字而不是函数引用，避免对象初始化顺序问题。
+     */
+    handler: 'executeDailyIncremental' | 'refreshNicknamesTask' | 'executeStageRun';
+    /** 是否已经有同名任务在跑（用于防重入） */
+    runningKind?: 'daily_incremental' | 'nickname_refresh';
+  }
+> = {
+  daily_incremental: {
+    label: '定时增量',
+    taskType: 'daily_incremental_batch',
+    userSelectable: true,
+    categories: ['death_note'],
+    handler: 'executeDailyIncremental',
+    runningKind: 'daily_incremental',
+  },
+  nickname_refresh: {
+    label: '昵称巡检',
+    taskType: 'nickname_refresh',
+    userSelectable: false,
+    categories: ['sniper_leveled', 'death_note', 'roster_all'],
+    handler: 'refreshNicknamesTask',
+    runningKind: 'nickname_refresh',
+  },
   // 跑某个分析插件（补漏）。插件必须声明 schedulable。
-  'stage_run',
-];
+  stage_run: {
+    label: '按插件补跑',
+    taskType: 'pipeline_analyze',
+    userSelectable: false,
+    categories: [],
+    handler: 'executeStageRun',
+  },
+};
+
+/** 可以按 cron 调度的任务类型 */
+const SCHEDULABLE_TYPES = Object.keys(SCHEDULED_TYPE_META);
 
 /** 作用范围可选的玩家类别（成员每次执行时现查，不存名单） */
 const SCOPE_CATEGORIES = ['death_note', 'sniper_leveled', 'roster_all'];
 
+/**
+ * 给管理端下拉用：type → 可选范围。
+ *
+ * 只包含**有玩家范围概念**的类型（`stage_run` 按插件/全部场次跑，
+ * 没有类别下拉；保持它不出现在这里，与 2026-12-16 之前的接口一致）。
+ */
 const TASK_SCOPES: Record<
   string,
   { categories: string[]; userSelectable: boolean }
-> = {
-  daily_incremental: { categories: ['death_note'], userSelectable: true },
-  nickname_refresh: {
-    categories: ['sniper_leveled', 'death_note', 'roster_all'],
-    userSelectable: false,
-  },
-};
+> = Object.fromEntries(
+  Object.entries(SCHEDULED_TYPE_META)
+    .filter(([, meta]) => meta.categories.length > 0)
+    .map(([type, meta]) => [
+      type,
+      { categories: meta.categories, userSelectable: meta.userSelectable },
+    ]),
+);
 
 const USER_INCREMENTAL_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -302,15 +365,48 @@ export class ScheduledTaskService implements OnModuleInit {
       return;
     }
 
-    if (cfg.type === 'daily_incremental') {
-      await this.executeDailyIncremental(cfg.id);
-    } else if (cfg.type === 'nickname_refresh') {
-      await this.refreshNicknamesTask(800, cfg.id);
-    } else if (cfg.type === 'stage_run') {
-      await this.executeStageRun(cfg.id);
-    } else {
-      this.logger.warn(`[定时任务] 未知类型「${cfg.type}」，跳过`);
+    const r = await this.dispatchConfig(cfg, { wait: true });
+    if (!r.started) {
+      this.logger.warn(
+        `[定时任务] ${cfg.id}（${cfg.type}）未执行：${r.reason ?? 'unknown'}`,
+      );
     }
+  }
+
+  /**
+   * 按配置类型分发到具体执行入口 —— **唯一的分发点**。
+   *
+   * `fireConfig`（cron 触发）与 `runNow`（手动触发）都走这里：
+   * 原来两处各写一遍 if/else，加类型时容易漏。防重入检查也集中在这里。
+   */
+  private async dispatchConfig(
+    cfg: { id: string; type: string },
+    opts: { wait: boolean },
+  ): Promise<{ started: boolean; reason?: string }> {
+    const meta = SCHEDULED_TYPE_META[cfg.type];
+    if (!meta) return { started: false, reason: 'unknown-type' };
+
+    if (meta.runningKind && this.isRunning(meta.runningKind)) {
+      return { started: false, reason: 'already-running' };
+    }
+
+    const run = (): Promise<unknown> => {
+      switch (meta.handler) {
+        case 'executeDailyIncremental':
+          return this.executeDailyIncremental(cfg.id);
+        case 'refreshNicknamesTask':
+          // 走任务化入口，手动/定时触发都会在任务页留下记录
+          return this.refreshNicknamesTask(800, cfg.id);
+        case 'executeStageRun':
+          // pipeline.run 自带 @ExecutableTask，任务页能看到 pipeline_analyze 记录
+          return this.executeStageRun(cfg.id);
+      }
+    };
+
+    const p = run();
+    if (opts.wait) await p;
+    else void p;
+    return { started: true };
   }
 
   /**
@@ -931,7 +1027,9 @@ export class ScheduledTaskService implements OnModuleInit {
           // 现算，不存库：cron 可能被改、enabled 可能被关、进程可能停机 ——
           // 落库的 nextRun 一秒后就可能是错的。它本来就是 cron + now 的纯函数。
           nextRun: this.computeNextRun(c.cron, c.enabled),
-          running: this.isRunning(c.type),
+          running: SCHEDULED_TYPE_META[c.type]?.runningKind
+            ? this.isRunning(SCHEDULED_TYPE_META[c.type].runningKind!)
+            : false,
           // 这次会实际覆盖多少人（现算，让用户配完就知道影响面）
           scopeCount: await this.countScope(c, disabledUsers),
         })),
@@ -972,9 +1070,9 @@ export class ScheduledTaskService implements OnModuleInit {
     }
   }
 
-  private isRunning(type: string): boolean {
-    if (type === 'daily_incremental') return this.dailyIncrementalRunning;
-    if (type === 'nickname_refresh') return this.nicknameRefreshRunning;
+  private isRunning(kind: 'daily_incremental' | 'nickname_refresh'): boolean {
+    if (kind === 'daily_incremental') return this.dailyIncrementalRunning;
+    if (kind === 'nickname_refresh') return this.nicknameRefreshRunning;
     return false;
   }
 
@@ -1295,46 +1393,38 @@ export class ScheduledTaskService implements OnModuleInit {
     }
   }
 
-  /** 管理端：立即执行一次（不等待完成） */
   /**
-   * 管理端：立即执行一次（不等待完成）。按 **id** 定位配置。
+   * 管理端：立即执行一次（不等待完成）。
    *
-   * 兼容：传进来的是旧的 type 时，退化成「取该类型的第一条配置」——
-   * 老调用方（外部 cron 脚本）不会突然 404。
+   * `ref` 的解析统一走 `resolveConfigRef()`：**先按配置 id**，
+   * 找不到再当作**旧 type**（历史/外部 cron 脚本仍传 `daily_incremental`）。
+   * 返回 `unknown-config` 时 controller 会 404；`already-running` → 409。
    */
-  async runNow(idOrType: string) {
-    let cfg = await this.prisma.scheduledTaskConfig.findUnique({
-      where: { id: idOrType },
-    });
-    if (!cfg) {
-      cfg = await this.prisma.scheduledTaskConfig.findFirst({
-        where: { type: idOrType },
-        orderBy: { createdAt: 'asc' },
-      });
-    }
+  async runNow(ref: string) {
+    const cfg = await this.resolveConfigRef(ref);
     if (!cfg) return { started: false, reason: 'unknown-config' };
+    return this.dispatchConfig(cfg, { wait: false });
+  }
 
-    if (cfg.type === 'daily_incremental') {
-      if (this.dailyIncrementalRunning) {
-        return { started: false, reason: 'already-running' };
-      }
-      void this.executeDailyIncremental(cfg.id);
-      return { started: true };
-    }
-    if (cfg.type === 'nickname_refresh') {
-      if (this.nicknameRefreshRunning) {
-        return { started: false, reason: 'already-running' };
-      }
-      // 走任务化入口，手动触发也会在任务页留下记录
-      void this.refreshNicknamesTask(800, cfg.id);
-      return { started: true };
-    }
-    if (cfg.type === 'stage_run') {
-      // pipeline.run 自带 @ExecutableTask，任务页能看到 pipeline_analyze 记录
-      void this.executeStageRun(cfg.id);
-      return { started: true };
-    }
-    return { started: false, reason: 'unknown-type' };
+  /**
+   * 解析「配置 id 或旧 type」—— **唯一实现**。
+   *
+   * 历史原因：老配置的 `id` 恰好等于 `type`（`daily_incremental`），
+   * 外部 cron 脚本也一直传 type。2026-12-16（H5）把它收敛到一个方法，
+   * 避免 `runNow` / `ensureConfig` / `resolveTargetUsers` 各写一份。
+   */
+  private async resolveConfigRef(ref: string) {
+    const byId = await this.prisma.scheduledTaskConfig.findUnique({
+      where: { id: ref },
+    });
+    if (byId) return byId;
+
+    // 只有「已知的可调度类型」才允许按 type 回退，避免把乱字符串当成 type 查
+    if (!SCHEDULABLE_TYPES.includes(ref)) return null;
+    return this.prisma.scheduledTaskConfig.findFirst({
+      where: { type: ref },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   async executeDailyIncremental(configId?: string) {
