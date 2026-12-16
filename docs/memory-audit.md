@@ -4,6 +4,16 @@
 > 审计范围：`src/` 全部 119 个文件 + `@prisma/client` / `better-sqlite3` 适配层行为；结合本次 Bun 全量实测（4088 场）与历史 Node 记录。
 > 目标：找出「重复实例 / 重复创建 / 跨场累积 / 批次清理缺失 / 测量失真」等导致内存占用偏高的代码设计，并给出可执行建议。
 
+> **修复状态（2026-12-15，分支 `fix/bun-memory-audit`）**：F1~F5 已改代码，
+> 明细见 `architecture.md §8.5「2026-12-15 内存审计修复」` 与 `conventions.md §10`。
+> 未做：F6.2 流式解析（按要求不接入；F6.1 路径索引已补：`MatchPathService` 文件名索引，
+> 220 场 ×2 查找 514.7ms → 5.2ms）。
+> **F1 已用全量复测 + 堆快照定量**（4083 场；GC 后 heap 90→91MB 无斜率，
+> plan cache 相关存活内存 3.27MB / ≤8.6%）—— 明细与局限见
+> `bun-benchmark.md §5`。
+> **F1 缓存 0 vs 200 A/B 已完成**（500 场热态 173s → 142~147s，plan 0.06MB → 1.23MB，见 §5.5）。
+> **F3 契约检查已补**：重插件缺 `releaseResources`/`memoryStats` 时启动 warn。
+
 ---
 
 ## 0. 结论摘要

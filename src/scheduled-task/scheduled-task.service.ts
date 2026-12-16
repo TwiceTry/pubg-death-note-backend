@@ -523,17 +523,21 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     // 统一回写巡检时间（没改名的也要记，否则下轮还是它）
+    //
+    // ⚠️ 用**交互式事务**而不是 `$transaction(checkedIds.map(...))`：
+    // 数组式事务会把 batch 内语句数算进 Prisma 的 query plan cache key，
+    // 而 checkedIds 长度每轮不同 → 每轮新增一堆 plan 条目（见 query-shape.util.ts）。
     if (checkedIds.length) {
       const now = new Date();
-      await this.prisma.$transaction(
-        checkedIds.map((id) =>
-          this.prisma.nicknameCheckState.upsert({
+      await this.prisma.client.$transaction(async (tx) => {
+        for (const id of checkedIds) {
+          await tx.nicknameCheckState.upsert({
             where: { pubgId: id },
             create: { pubgId: id, nickname: '', lastCheckedAt: now },
             update: { lastCheckedAt: now },
-          }),
-        ),
-      );
+          });
+        }
+      });
     }
 
     // 按配置 id 更新（同类型可能多条）；configId 缺失时退回该类型第一条

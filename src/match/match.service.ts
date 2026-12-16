@@ -115,6 +115,10 @@ export class MatchService {
     return this.ingest.fetchMatchDataFromApi(matchId);
   }
 
+  async flushAnalysisStates(): Promise<void> {
+    return this.ingest.flushAnalysisStates();
+  }
+
   releaseSnipingCaches(): void {
     return this.ingest.releaseSnipingCaches();
   }

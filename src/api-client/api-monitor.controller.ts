@@ -132,6 +132,18 @@ export class ApiMonitorController {
     // Bun 下不调用 v8.getHeapStatistics()，避免返回误导性数值
     const heap = isBun ? null : getHeapStatistics();
 
+    const plugins = this.analysisRunner.memoryStatsAll();
+    const snDetail = (plugins.sniping?.detail ?? {}) as Record<string, unknown>;
+    const num = (v: unknown, fallback: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const limits = {
+      detectors: num(snDetail.detectorsCap, 8),
+      rangeCache: num(snDetail.rangeCacheCap, 16),
+      matchCache: num(snDetail.matchCacheCap, 0),
+    };
+
     return {
       runtime: {
         name: isBun ? 'bun' : 'node',
@@ -174,8 +186,9 @@ export class ApiMonitorController {
         maxEntries: cache.stats().maxEntries,
         maxBytesMB: mb(cache.stats().maxBytes),
       },
-      plugins: this.analysisRunner.memoryStatsAll(),
-      limits: { detectors: 8, rangeCache: 16 },
+      plugins,
+      // 上限从插件的 memoryStats.detail 动态取（不再手写 8/16，改常量后接口不会说谎）
+      limits,
       uptimeSec: Math.round(process.uptime()),
     };
   }

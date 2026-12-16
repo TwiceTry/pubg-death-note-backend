@@ -1153,9 +1153,24 @@ GET /pubg/api/memory
       "maxBytesMB": 32
     },
     "plugins": {
-      "sniping": { "entries": 16, "mb": 8.7 }
+      "sniping": {
+        "entries": 164,
+        "mb": 9.1,
+        "detail": {
+          "detectors": 1,
+          "detectorsCap": 8,
+          "rangeCacheEntries": 16,
+          "rangeCacheMB": 8.2,
+          "rangeCacheCap": 16,
+          "matchCacheEntries": 47,
+          "matchCacheMB": 0.9,
+          "matchCacheCap": 48,
+          "alarmCacheEntries": 100,
+          "alarmCacheMB": 0.0
+        }
+      }
     },
-    "limits": { "detectors": 8, "rangeCache": 16 },
+    "limits": { "detectors": 8, "rangeCache": 16, "matchCache": 48 },
     "uptimeSec": 812
   }
 }
@@ -1172,11 +1187,12 @@ GET /pubg/api/memory
 | `external` / `arrayBuffers` | Buffer / TypedArray 占的堆外内存 |
 | `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
 | `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
-| `sniping.rangeCacheEntries` | 榜单查询缓存条数（上限 16） |
-| `sniping.rangeCacheMB` | 榜单查询缓存估算体积（上限 32MB） |
-| `sniping.detectors` | 常驻的算法检测器实例数（上限 8） |
+| `plugins.<name>` | `{ entries, mb }` 汇总；插件可另给 `detail` 细项（管理端只读前两个） |
+| `plugins.sniping.detail` | `detectors / detectorsCap / detectorIdleMs / rangeCacheEntries / rangeCacheMB / rangeCacheCap / rangeCacheIdleMs / matchCacheEntries / matchCacheMB / matchCacheCap / alarmCacheEntries / alarmCacheMB` |
+| `limits` | 从插件 `detail` 的动态上限读取：`detectors`（8）、`rangeCache`（16）、`matchCache`（按字节预算算）|
 
-> 单位都是 MB（保留一位小数）。
+> 单位都是 MB（保留一位小数）。`sniping.mb` 只统计缓存估算体积（不含 detector 算法状态），
+> `entries` 是 rangeCache+matchCache+alarmCache 条数+detector 实例数之和。
 
 ### 4.2 最近请求明细
 

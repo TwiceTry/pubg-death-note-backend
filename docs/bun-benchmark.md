@@ -326,3 +326,100 @@
 - 历史 Node 文档记录：`docs/admin/api.md`、`docs/admin/backend.md`、`docs/architecture.md`、`docs/telemetry-io.md`
 
 > `/tmp/pubg-bun-bench/`、`/tmp/pubg-bun-bench-js/` 为临时目录，系统清理前如需长期保留请另存；核心指标已记录在本文件。
+
+---
+
+## 5. 内存审计修复后的复测（2026-12-15，F1 查询计划缓存）
+
+**目的**：`docs/memory-audit.md` F1 的猜测是「Prisma query plan cache 仍保留约 0.5GB 堆」。
+在 F1~F5 修复（`58a00b9`，分支 `fix/bun-memory-audit`）之后，用同一镜像做全量复测并用堆快照定量。
+
+### 5.1 环境与流程
+
+| 项 | 值 |
+|---|---|
+| 运行时 | `localhost/pubg-death-note-bun:bench`（`oven/bun:1.4.5-slim`），`bun src/main.ts`（未构建 dist） |
+| 数据库 | **全新库**（`tools/migrate-deploy.mjs` 应用 3 个迁移），仅 1 个已生成死亡笔记的玩家 `andySOSOS` |
+| 数据 | 当前 `game-data`（只读挂载，4892 个 match/telemetry 文件） |
+| 流程 | `POST /pubg/tasks/sync-local-matches` → 同步完成后自动接力 `pipeline_analyze`（`rebuild=none`） |
+| 结果 | 同步 4892 场；解析 4083 场处理 + 10 场跳过；**16:00:07 → 16:27:06 ≈ 27 分钟**，与 27 分 18 秒基线一致 |
+| 数据量 | `matches` 4895 / `kill_events` 7040 / `sniper_ingested` 4086 / `sniper_suspects` 159,136 / `sniper_evidence` 187,040 |
+
+### 5.2 GC 点内存曲线（205 个采样点，全部取在 `forceGc()` 之后）
+
+| 指标 | RSS | heapUsed |
+|---|---:|---:|
+| 平均 | 382MB | 94MB |
+| 最大 | 465MB | 118MB |
+| 最小 | 308MB | 44MB |
+| 前 10 点平均 | 352MB | 90MB |
+| 后 10 点平均 | 367MB | **91MB** |
+
+**结论**：GC 后堆从 90MB 到 91MB，**没有每场线性增长**（对比 2026-12-03 的 1003KB/场、
+2026-12-15 修复前的 ~0.5GB 残留）。修复前的基准里「GC 点 RSS 平均 994MB / 最大 1241MB」，
+本次是 382MB / 465MB；注意口径已改为「GC 后采样」，这个差值同时包含口径修正与泄漏修复。
+
+### 5.3 堆快照与 plan cache 占比
+
+任务结束后在进程内执行 `Bun.gc(true)` ×2，然后：
+
+```js
+// Bun 没有 HeapProfiler 域，用 --inspect + Runtime.evaluate 在进程内取
+const s = Bun.generateHeapSnapshot('v8');
+await Bun.write('/data/heap.heapsnapshot', s);   // V8 格式，38.2MB
+```
+
+`tools/heap-top.js` + 按字符串特征聚合（`self_size`，38.2MB = 快照可见的存活对象）：
+
+| 分类 | 大小 | 占总堆 |
+|---|---:|---:|
+| `plan:paramParts`（`stringChunk`/`parameter`/`param` 等） | 1.26MB | 3.3% |
+| `plan:batchPayload`（`{"modelName":…}` 批处理载荷） | 1.17MB | 3.1% |
+| `plan:sqlFragment`（`` `main`.`xxx` `` 片段） | 0.75MB | 2.0% |
+| `plan:sqlText`（`SELECT/INSERT/UPDATE` 全文） | 0.09MB | 0.2% |
+| **合计（上限）** | **3.27MB** | **8.6%** |
+
+其他热点只是运行时代码本身：`Object` 7.0MB、`FunctionCodeBlock` 6.3MB、
+WASM 字符串 4.2MB、`ModuleRecord` 3.9MB、`ArrayBuffer` 3.2MB。
+
+**判定**：修复后 plan cache 相关的存活内存约 **3.3MB（≤8.6%）**，**不再是 0.5GB 级的残留源**；
+固定查询形状（`chunkIdsIn/chunkOrPairs` + 交互式事务）与 `queryPlanCacheMaxSize=200`
+的上限共同把 cache 限制在可控范围。
+
+### 5.4 局限（引用这些数字时请一起看）
+
+- **单次运行**；快照取在任务结束、连续两次 full GC 之后，代表「静置存活堆」，
+  不是运行峰值（峰值发生阶段见 1.4 的 1s 采样）。
+- `plan:paramParts` 是字符串名匹配（如 `stringChunk`），可能包含非 plan 用途的实例，
+  因此 8.6% 是**上限**，真实占比只会更低。
+- plan cache 上限 200（单条/批量各一个 LRU）。`0 vs 200` 的对照见 §5.5（500 场）。
+
+### 5.5 计划缓存 0 vs 200 的 A/B（500 场）
+
+同一份库（4890 场）+ 同一批 500 场（本地有 match/telemetry 文件），先删掉这 500 场的
+`sniper_ingested` 标记强制重算，再跑默认阶段（roster/kills/sniping/glossary）：
+
+| 轮次 | `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE` | 库状态 | 耗时 |
+|---|---|---:|---:|
+| A | 0 | 冷（30 分钟内未跑） | 198s |
+| A' | 0 | 热（紧接着） | 173s |
+| B | 200 | 热 | 147s |
+| B' | 200 | 热 | **142s** |
+
+热态下 **173s → 142~147s（约 −16%~18%）**，说明缓存确实省掉重复编译；
+A（198s）与 A'（173s）的差主要是文件/DB page cache 冷热，不是缓存。
+
+结束后各取一份快照（`Bun.gc(true)` ×2）：
+
+| 轮次 | 快照总存活 | plan 相关字符串 | 占比 |
+|---|---:|---:|---:|
+| A（cache=0） | 28.1MB | 0.06MB | 0.2% |
+| B（cache=200） | 35.8MB | 1.23MB | 3.4% |
+
+**结论**：允许缓存时只多驻留约 **1.2MB/500 场**（且被 200 条 LRU 封顶），换来约 16%
+的 CPU 时间；把默认值设 200 是合理折中。若内存吃紧仍可设 0，代价是重算期间约 15~20% 的耗时。
+
+> 局限：每档只有 1~2 次运行，DB 状态在 A/B 间略有差异（B 重跑时证据行已存在、去重后写入更少）；
+> 结论看数量级与一致方向，不做精确百分比承诺。
+- 复现路径：全新库 + `game-data` 只读挂载 + `sync-local-matches`；快照通过
+  `podman run --inspect=0.0.0.0:9231` + `Runtime.evaluate` 写盘（脚本见本节 5.3）。

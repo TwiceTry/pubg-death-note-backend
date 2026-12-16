@@ -10,6 +10,7 @@ import {
   isTaskCancelled,
 } from '../../task/task.decorator';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
+import { createBatchMemoryCleanup } from '../../analysis/batch-memory-cleanup';
 import { DEATH_NOTE } from '../../constants';
 import { cache } from '../../common/cache.utils';
 import { DeathNoteGenerationResult, FailedMatch } from './types';
@@ -347,7 +348,9 @@ export class DeathNoteGeneratorService {
     // 释放狙击分析的状态缓存并触发 GC：
     // 实测增量 27 场后 RSS 从 158MB 涨到 1281MB 且 5 分钟内不回落，
     // 其中 249MB 是检测器状态，870MB 是 V8 未归还的堆。
-    this.matchService.releaseSnipingCaches();
+    // 走统一清理助手（flush → release → forceGc）：原来只 release，
+    // GC 是 releaseDetector 里隐式触发的，F2 去掉隐式 GC 后必须显式做。
+    await this.memoryCleanup().hook({ processed: processedCount });
 
     this.logger.log(
       `Incremental update completed for user ${userId}. Processed ${processedCount} matches.`,
@@ -703,53 +706,69 @@ export class DeathNoteGeneratorService {
       matchIds.map((matchId) => ({ key: matchId })),
     );
 
-    await this.taskRunner.drain(
-      queueOwner,
-      async (item) => {
-        try {
-          await this.processSingleMatch(userId, item.key, forceReparse, stages);
-          processedIds.add(item.key);
-
-          sinceBatch++;
-          if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
-            sinceBatch = 0;
-            await this.onBatchBoundary(processedCount, totalMatches);
-          }
-
-          processedCount++;
-          if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
-            await this.progressService.saveProgress(
+    try {
+      await this.taskRunner.drain(
+        queueOwner,
+        async (item) => {
+          try {
+            await this.processSingleMatch(
               userId,
-              taskId,
-              processedIds,
-              processedCount,
-              failedMatches,
-              totalMatches,
+              item.key,
+              forceReparse,
+              stages,
             );
+            processedIds.add(item.key);
+
+            sinceBatch++;
+            if (sinceBatch >= DEATH_NOTE.BATCH_SIZE) {
+              sinceBatch = 0;
+              await this.onBatchBoundary(processedCount, totalMatches);
+            }
+
+            processedCount++;
+            if (processedCount % DEATH_NOTE.HEARTBEAT_INTERVAL === 0) {
+              await this.progressService.saveProgress(
+                userId,
+                taskId,
+                processedIds,
+                processedCount,
+                failedMatches,
+                totalMatches,
+              );
+            }
+            return { status: 'done' as const };
+          } catch (error) {
+            // 取消异常必须抛出（TaskRunner 会中断），其余计入失败
+            if (isTaskCancelled(error)) throw error;
+
+            const errorMessage =
+              error instanceof Error ? error.message : String(error);
+            this.logger.error(`Error processing match ${item.key}:`, error);
+            failedMatches.push({
+              matchId: item.key,
+              error: errorMessage,
+              retryCount: 0,
+            });
+            processedCount++;
+            return { status: 'failed' as const, error: errorMessage };
           }
-          return { status: 'done' as const };
-        } catch (error) {
-          // 取消异常必须抛出（TaskRunner 会中断），其余计入失败
-          if (isTaskCancelled(error)) throw error;
+        },
+        { phase: '生成死亡笔记' },
+      );
 
-          const errorMessage =
-            error instanceof Error ? error.message : String(error);
-          this.logger.error(`Error processing match ${item.key}:`, error);
-          failedMatches.push({
-            matchId: item.key,
-            error: errorMessage,
-            retryCount: 0,
-          });
-          processedCount++;
-          return { status: 'failed' as const, error: errorMessage };
-        }
-      },
-      { phase: '生成死亡笔记' },
-    );
-
-    // 收尾：最后不足一批的也要清理一次
-    if (sinceBatch > 0)
-      await this.onBatchBoundary(processedCount, totalMatches);
+      // 收尾：最后不足一批的也要清理一次
+      if (sinceBatch > 0)
+        await this.onBatchBoundary(processedCount, totalMatches);
+    } finally {
+      // 无论成功 / 失败 / 取消都要 flush + release + GC（原来没有兜底）
+      try {
+        await this.memoryCleanup().hook({ processed: processedCount });
+      } catch (e) {
+        this.logger.warn(
+          `收尾清理失败（不影响任务）：${(e as Error)?.message ?? e}`,
+        );
+      }
+    }
 
     // 存一次最终进度（无论成功失败，续跑时都能知道停在哪）
     await this.progressService.saveProgress(
@@ -759,6 +778,22 @@ export class DeathNoteGeneratorService {
       processedCount,
       failedMatches,
       totalMatches,
+    );
+  }
+
+  /**
+   * 统一的内存清理助手：flush 所有插件状态 → release 资源 → forceGc → 采样日志。
+   *
+   * 拆分出这个方法是为了让「批处理边界」和「任务结束」用同一套动作。
+   */
+  private memoryCleanup() {
+    return createBatchMemoryCleanup(
+      {
+        flushAllStates: () => this.matchService.flushAnalysisStates(),
+        releaseAllResources: () => this.matchService.releaseSnipingCaches(),
+      },
+      this.logger,
+      { every: DEATH_NOTE.BATCH_SIZE, label: '生成' },
     );
   }
 
@@ -773,8 +808,9 @@ export class DeathNoteGeneratorService {
     processedCount: number,
     totalMatches: number,
   ): Promise<void> {
+    // 说明：清理与日志在 memoryCleanup() 里；下面保留原有的冷却与提示
     try {
-      this.matchService.releaseSnipingCaches();
+      await this.memoryCleanup().hook({ processed: processedCount });
     } catch (e) {
       this.logger.warn(
         `批处理释放缓存失败（不影响任务）：${(e as Error)?.message ?? e}`,

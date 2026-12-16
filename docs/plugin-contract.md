@@ -71,6 +71,12 @@
 | `flushState()` | 跑批每 N 场 / 批量结束 / 退出前 | **进程被杀会丢一截内存状态** |
 | `releaseResources()` | 跑批每 N 场 / rebuild 前 | 内存不缩回，大数据量下 OOM |
 | `memoryStats()` | 管理端 `GET /pubg/api/memory` | 监控里看不到这个插件 |
+
+> `releaseResources()` **只丢引用，不 GC**：GC 的唯一责任方是批量任务边界
+> （`src/analysis/batch-memory-cleanup.ts`，每 20 条 `flush → release → forceGc → 采样`）。
+> **重插件**（`costPerMatch >= 0.2`）必须同时实现 `releaseResources` + `memoryStats`，
+> 否则启动时 `AnalysisRunner` 会打 warn（`analyzer-hooks.util.ts`）。
+> 见 `conventions.md §10`。
 | `resetState({ all } / { targetId })` | rebuild | 数据保持原样（多半不是你想要的） |
 
 **为什么要有这一层**：这些操作的对象是「所有插件」，但以前只能对着具体插件写：

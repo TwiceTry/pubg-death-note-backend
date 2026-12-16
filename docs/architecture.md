@@ -1589,6 +1589,46 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 **剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
 都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
 
+#### 2026-12-15 内存审计修复（`docs/memory-audit.md` F1~F5）
+
+Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审计结论已逐项修复；
+**Prisma 计划缓存占比仍需 heap snapshot 复测**。
+
+> 验证环境：宿主机没有 `bun` 可执行文件，但本地有 podman 镜像
+> `localhost/pubg-death-note-bun:bench`（`oven/bun:1.4.5-slim`）。
+> **已用全新库做全量复测**（4083 场处理 + 10 场跳过）：GC 后 heapUsed 平均 94MB、
+> 前后 10 点 90→91MB（无斜率），RSS 平均 382MB；结束快照（38.2MB）里 plan cache
+> 相关字符串合计 **3.27MB（≤8.6%）**，不再是 0.5GB 级残留源。
+> 明细与局限见 `bun-benchmark.md §5`。
+
+| 审计项 | 改法 | 代码 |
+|---|---|---|
+| F1 查询计划缓存未配置、变长查询形状 | `PrismaService` 传 `queryPlanCacheMaxSize`（env `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`，默认 200，0=禁用）；`in`/`OR` 固定分块 + 哨兵补齐（`chunkIdsIn/chunkIntsIn/chunkOrPairs`）；`RosterWriter` 与 `scheduled-task` 的数组式 `$transaction` 改交互式事务（**零 raw SQL**） | `prisma.service.ts`、`common/query-shape.util.ts`、`roster-writer.service.ts`、`scheduled-task.service.ts`、`sniping-ingest.service.ts`、`suspect-state.store.ts` |
+| F2 双重 GC + 采样时序 | GC 唯一责任方收敛到批量边界：新增 `createBatchMemoryCleanup`（flush→release→forceGc→采样），`releaseDetector`/`sweepDetectors` 去掉隐式 `forceGc`；日志打 GC 前/后两组；`drain` 收尾放 `finally`；注释「每 50 场」→ 常量 `PIPELINE_CLEANUP_EVERY=20` | `analysis/batch-memory-cleanup.ts`、`pipeline.service.ts`、`sniping-ingest.service.ts` |
+| F3 批量入口清理不一致 | `TaskRunner.drain` 新增 `batchBoundary` 钩子；pipeline/generation/reparse/sync 全部接入同一助手；`reparseMatchesBatch` 由「完全没有」变为每 20 条 flush+release+GC；`MatchAnalyzer.memoryStats()` 返回 `PluginMemoryStats`（含 `detail`） | `task-runner.service.ts`、`match-task.service.ts`、`generation.service.ts` |
+| F4 狙击缓存清理不全/监控漏报 | `SnipingAnalyzer.memoryStats()` 汇总 rangeCache+matchCache+alarmCache+detectors；`SnipingService.releaseCaches()` 清 matchView；`matchCache`/`alarmCache` 过期即删、`alarmCache` 256 上限、60s sweep 纳入 matchView；`resetTargetState/resetAllTargets` 清对应缓存 | `sniping.analyzer.ts`、`sniping.service.ts`、`sniping-match-view.service.ts` |
+| F5 detector LRU 漏登记 + 死代码 | 新建 detector 后补 `detectorAccess`；`detectorCap()` 暴露上限；删除未使用的 `readStateFile/writeStateFile`；更新 `stateBlob` 过时注释 | `sniping-ingest.service.ts`、`sniping.service.ts` |
+| P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
+
+| F6.1 每场扫 179 个日期目录 | `MatchPathService` 增加「文件名 → 完整路径」索引（按 baseDir 缓存，60s TTL；`saveMatchData` 落盘后即时回填；根目录仍直查，命中项再 `existsSync` 兜底） | `match-path.service.ts` |
+| F3 插件契约检查 | 启动时审计钩子：`costPerMatch >= 0.2` 的重插件缺 `releaseResources`/`memoryStats` 打 warn（不阻止启动） | `analyzer-hooks.util.ts`、`analysis-runner.service.ts` |
+| F1 缓存 0 vs 200 A/B | 500 场热态：173s → 142~147s（约 −16%），plan 驻留 0.06MB → 1.23MB | `bun-benchmark.md §5.5` |
+| P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
+
+实测（同一份 `game-data`，220 个 matchId × match+telemetry 两次查找）：
+
+| 实现 | 总耗时 | 均摊 |
+|---|---:|---:|
+| 旧：每次跟 `readdirSync(179 目录)` + `statSync` + `existsSync` | 514.7ms | ~2.34ms/场 |
+| 新：索引 `Map` 查找 + 根目录直查 | 5.2ms | ~0.024ms/场 |
+
+路径结果 220×2 全部一致（含 20 个不存在的 id）。
+
+**未做**：`streamJsonArray` 流式解析保持不接入主流程（P2 F6.2，需单独评估）。
+
+> 旧结论订正：Prisma 7.10.1 的 query plan cache **有**上限（单条/批量各 1000 条 LRU），
+> 不是 2026-12-03 当时的「不淘汰」；但变长形状仍会持续挤出热点 key 并留下 plan 对象。
+
 #### 游戏名词是**数据**，不是代码（2026-12）
 
 「地图叫什么 / 模式叫什么 / 武器叫什么」这类**随赛季变**的知识，曾经放在
