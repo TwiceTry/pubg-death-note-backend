@@ -184,7 +184,7 @@ JSON.parse  372ms   ← 纯 CPU，主线程完全停摆
    │  （阻塞 ~300–450ms）        │
 ```
 
-实测（8 场固定样本，`node tools/bench-telemetry-io.mjs --variant all`）：
+实测（Node 24 下 8 场固定样本，`node tools/bench-telemetry-io.mjs --variant all`；2026-12 Bun 迁移后主线程单场解析进一步降到约 150ms，见 architecture.md §8.6）：
 
 | 做法 | 墙钟/场 | 主线程阻塞/场 | 最长单次停顿 |
 |---|---:|---:|---:|
@@ -202,6 +202,11 @@ worker 端到端减内部分段 388~419ms。
 worker 的意义是「阻塞点集中、可预期，且读盘/解压/parse 不占主线程」，
 不是「省掉阻塞」。
 
+> **2026-12 Bun 迁移后**：`worker_threads` 在 Bun 下可正常加载解析，但 **Bun 忽略
+> `resourceLimits`**（堆上限不生效，`stats.limitsEnforced=false`，启用时日志会 WARN）；
+> 同时 Bun 主线程直读（JSON.parse 约快 3 倍）进一步拉大与 worker 的差距，worker 仍
+> **默认关闭**。若开启需用容器 cgroup / RSS 监控兜底，见 architecture.md §8.5、§8.6。
+
 ### 回传口径：不过滤
 
 试过三种粒度，差 2ms：
@@ -217,8 +222,7 @@ parse 完全一致（SHA256 校验过），零信息损失，也不用担心以�
 
 ### 内存
 
-worker 有独立的 V8 堆，30MB 事件数组不再挤占主线程。
-主进程 RSS 从 549MB 升到约 800MB（多出的是 worker 堆），仍远低于 1.5GB 的 OOM 线。
+Node 下 worker 有独立的 V8 堆，30MB 事件数组不再挤占主线程；主进程 RSS 从 549MB 升到约 800MB（多出的是 worker 堆），仍低于 1.5GB 的 OOM 线。**Bun 下该 `resourceLimits` 堆上限不生效**（Bun 忽略），默认 worker 关闭时主线程 + GC 的 RSS 更低（40 场解析峰值约 407MB、GC 后约 164MB），因此生产仍不建议开启 worker。
 
 > 实现：`src/telemetry/reader.service.ts` + `telemetry-parser.worker.ts`，
 > 说明见 `admin/backend.md` 与 `architecture-diagrams.md` 图 1。
@@ -274,7 +278,7 @@ page=1 350ms → page=2 49ms → page=3 51ms → page=1 3.4ms（103×）
 **被挤掉之后的代价**：`SimpleCache` 满后回源 337ms（vs 命中 9.1ms，37×）——
 这个数字才决定容量该开多大。
 
-基准脚本：`node tools/bench-client-api.mjs`
+基准脚本：`bun tools/bench-client-api.mjs`（脚本会按生产运行时用 bun 重启服务；历史数据为 Node 24 下测得）
 
 ---
 

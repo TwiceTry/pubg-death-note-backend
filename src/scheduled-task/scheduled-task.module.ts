@@ -6,6 +6,7 @@ import { ApiClientModule } from '../api-client/api-client.module';
 import { TaskModule } from '../task/task.module';
 import { MatchModule } from '../match/match.module';
 import { AnalysisModule } from '../analysis/analysis.module';
+import { UserModule } from '../user/user.module';
 
 @Module({
   imports: [
@@ -17,6 +18,8 @@ import { AnalysisModule } from '../analysis/analysis.module';
     MatchModule,
     // 插件开关（StagePrefService）：每个玩家跑哪些 stage
     AnalysisModule,
+    // 昵称写入的唯一入口（NicknameService）：巡检不再自己写两张表
+    UserModule,
   ],
   controllers: [ScheduledTaskController],
   providers: [ScheduledTaskService],

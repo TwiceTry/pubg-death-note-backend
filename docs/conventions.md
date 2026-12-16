@@ -205,9 +205,11 @@ Prisma 模型字段保持 camelCase，用 `@map` / `@@map` 映射。
 ```prisma
 model NicknameHistory {
   pubgId      String   @map("pubg_id")
-  isCurrent   Boolean  @map("is_current")
+  nickname    String
   firstSeenAt DateTime @map("first_seen_at")
+  lastSeenAt  DateTime @map("last_seen_at")
 
+  @@unique([pubgId, nickname])
   @@map("nickname_history")
 }
 ```
@@ -240,8 +242,23 @@ model NicknameHistory {
 - 代码标识（`kills` / `deaths` / `sniping`）不翻译，只翻「给人看的字」
 - **`nickname_history` 不许再出现「当前」标志位**（`isCurrent` 已删）：
   当前昵称只在 `users.nickname`。历史表只追加，不裁决
-- **昵称只经 `NicknameService`**：读 `currentNames()` / `currentName()`，写 `record()`。
-  不要把 `users.nickname` 当数据源（它是过渡期副本，且和 `nickname_history` 会不一致）
+- **`users.nickname` 是「当前昵称」的读权威**（一个账号一行）；`nickname_history`
+  是追加式历史 + 兜底。不变量：
+
+  ```
+  users.nickname == nickname_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
+  ```
+
+- **写入只经共享内核**：`src/user/nickname-write.util.ts` 的 `planNicknameWrites()`。
+  三个调用点：`NicknameService.record()/recordMany()`（单条/少量）、
+  `RosterWriterService`（每场全场玩家，批量 SQL）、`ScheduledTask`（昵称巡检）。
+  **不要**再在业务层直接写 `users` 或 `nickname_history`（历史教训见
+  `coexistence-audit.md` H1：三套独立实现，改一处漏两处）
+- **读**走 `NicknameService.currentNames()/currentName()`（内部 `loadCurrentNicknames`，
+  users 优先、历史兜底）。直接 `prisma.user.findFirst({nickname})` 只允许出现在
+  「按昵称反查 id」这种**不需要历史兜底**的场景（`getUserByNickname` / `getUserIdByNickname`）
+- **校验**：`node tools/check-nickname-invariant.mjs`（全库一致性）、
+  `node tools/check-nickname-equivalence.mjs`（批量 vs 逐条等价）
 - **页面标题也要写**：每个页面 `usePageTitle(() => t('title.xxx', ...))`，
   不要指望 `pages.json` 的 `navigationBarTitleText`（它是静态 JSON，跟不了语言；
   H5 的 `<title>` 更是永远不变）
@@ -328,16 +345,51 @@ model NicknameHistory {
 |---|---|---|
 | `docker-compose.yml` | `NODE_ENV` / `TZ` / `DATABASE_URL` / `LOG_DIR` / `GAME_DATA_DIR` | 前两个是「容器身份」（`NODE_ENV` 决定 `.admin-token` 落 `/app/data` 还是 cwd）；后三个是**容器内路径**，必须 `/app/*`，和宿主机目录无关 |
 | `.env` | 密钥 + 一切可调项 | 不进 git、一处生效、改完 `docker compose up -d` 就行 |
-| 镜像 `ENV`（Dockerfile） | 结构性常量：`TZ`/`PORT`/`NODE_ENV`/`MALLOC_*` | 忘了配也能跑；`MALLOC_*` 是内存归还的实测结论，见 architecture.md §4.5 |
+| 镜像 `ENV`（Dockerfile） | 结构性常量：`TZ`/`PORT`/`NODE_ENV`/`MALLOC_*` | 忘了配也能跑；`MALLOC_*` 只作用于 glibc 原生分配（Node 时代内存归还实测结论，见 architecture.md §4.5），Bun/JSC 堆不受其控制 |
 
-容器路径那三项写成 `${VAR:-默认值}`：服务器 `.env` 里没写也照样能起
-（缺 `DATABASE_URL` 会直接过不了启动校验）。
+容器路径那三项自 **2026-12-16** 起是**固定字面量**（不再写 `${VAR:-默认值}`）：
+compose 会先拿项目目录的 `.env` 做插值，本地 `.env` 的 `DATABASE_URL=file:./dev.db`
+会把容器内的 `/app/data/dev.db` 覆盖成容器 cwd 下的 `./dev.db` —— 库落在数据卷外面，
+重启即丢。实测踩过（`docs/coexistence-audit.md` H13.3）。
+
+因此 env 模板分成两份，互不复用：
+
+| 模板 | 用于 | 关键差异 |
+|---|---|---|
+| `.env.example` | 本地开发 | `NODE_ENV=development`、`DATABASE_URL=file:./dev.db`、`LOG_DIR=./logs`、`GAME_DATA_DIR=./game-data` |
+| `deploy/.env.docker.example` | 容器部署 | **只填密钥与调参**，不写路径/身份项（那 5 项由 compose 固定） |
+
+### 9.0 只认一份 `.env`（2026-12-16 统一）
+
+`bun` 会自动加载 `.env.local` / `.env.<NODE_ENV>` / `.env.<NODE_ENV>.local`，
+而 Nest 的 `ConfigModule` 只读 `.env` —— 同一份配置在 Bun 直跑和 Node/Jest 下
+可能不同（实测：存在 `.env.production.local` 时 Bun 读到它，Node 完全看不到，
+`NODE_ENV` 因此不同，`.admin-token` 落到不同目录）。
+
+现在的约束：
+
+1. 所有 `bun` 启动脚本都带 `--env-file=.env`。实测该参数会**彻底屏蔽**其余层
+   （且文件缺失不报错，裸机首次启动不需要预置 `.env`）。
+2. `ConfigModule.forRoot({ envFilePath: '.env' })` 显式声明，双保险。
+3. `.gitignore` 忽略 `.env.local` / `.env.development[.local]` / `.env.test[.local]` /
+   `.env.production[.local]`，防止环境串扰。
+4. `main.ts` 的 `ADMIN_TOKEN_FILE` 不再在模块顶层读 `NODE_ENV`（改函数内计算），
+   启动时打一行脱敏诊断：运行时 / NODE_ENV / DB 路径形态 / token 来源；
+   若检测到额外 env 文件存在则 `warn`。
 
 ### 9.2 新增一个变量
 
 1. 加到 `.env.example`（带注释说明单位/取值/容器与本地差异）
 2. 加到 `src/config/env.validation.ts` 的 `envSchema`（有默认值就给默认值）
 3. **不要**动 `docker-compose.yml`
+4. 跑 `bun tools/check-env-contract.mjs` —— 它会比对「Joi schema / `.env.example` /
+   代码裸读的 `process.env.*`」三方键集合，并检查几个关键默认值是否一致
+   （Joi 默认值会回写 `process.env`，两边不一致等于偷偷改行为）。
+
+工具专用变量（`ADMIN_TOKEN` / `PROBE_TOKEN` / `BASE_URL` / `API_BASE` 等）不进
+schema，但要在脚本里优先读与后端同名的 `ADMIN_API_TOKEN` / `API_BASE`，旧名兼容
+并打 `[deprecated]` 提示（`tools/healthcheck.mjs`、`latency-probe.mjs`、
+`test-api-contract.mjs` 已改）。
 
 ### 9.3 删掉过 7 个「假变量」
 
@@ -353,3 +405,174 @@ keyPool 的 `PUBG_API_QUOTA_PER_MINUTE` / `PUBG_API_MIN_INTERVAL_MS`。
 没人写进模板 = 没人知道能调。
 
 判断方法：`grep -rn "<VAR>" src --include=*.ts | grep -v env.validation` 为空 ⇒ 它没接线。
+
+## 10. 内存与批量查询约定（2026-12-15 内存审计后）
+
+### 10.1 禁止「长度随业务数据变化」的 Prisma 查询形状
+
+Prisma 的 query plan cache key 由**参数化后的查询结构**生成：`in: [...]` 的占位符
+个数、`OR: [...]` 的条数、`$transaction([...])` 的 batch 语句数都会进入 key。
+长度每场不同 → 每场一个新 key → 缓存被挤出、反复编译，还留下 plan 占堆
+（历史事故见 `architecture.md §8.5`，~1.7MB/场）。
+
+规则（**零 raw SQL**，全部走 Prisma API）：
+
+| 场景 | 做法 |
+|---|---|
+| `in: ids`（**可拆多次查询**） | `chunkIdsIn` / `chunkIntsIn`：固定分块 + 哨兵补齐，循环合并结果 |
+| `in: ids`（**不能拆**：分页 / `orderBy` / `distinct` / 聚合） | `padIdsIn` / `padIntsIn`：补齐到固定长度，调用方保证 `length <= size` |
+| `OR: [{...}]` | `chunkOrPairs`（固定分块 + 哨兵补齐） |
+| 批量写 | **交互式事务** `$transaction(async tx => { for ... await tx.xxx() })`，**不要** `$transaction(opsArray)`（数组长度会进 key） |
+
+哨兵值不会命中真实数据（字符串 id 非空，数字 id 为正数）。新增查询时先在
+review 时问一句：**这条 SQL 的形状会不会随每场数据量变化？**
+
+**命名约定**：分块循环里的变量用 `chunk` / `xxxChunk` / `batch` / `paddedXxx`，
+扫描脚本据此识别「已定长」。
+
+**确有上界**（当前页 ids、单日目录文件数、批量候选 ≤ batch）的查询，在该行上方写
+`// qs-allow: 理由` 显式放行 —— 理由留在代码里，而不是靠记忆。
+
+**自动检查**：
+
+```bash
+node tools/check-query-shape.mjs
+```
+
+新增长度不固定的 `in` / `OR` 且未分块/未放行 → 非 0 退出。
+
+### 10.2 GC 责任：只在批量任务边界，插件不 GC
+
+```
+插件（数据层）     只丢自己的引用 / flush 落库          ← 不调用 forceGc
+批量边界（helper） flush → release → forceGc → 采样      ← 唯一 GC 责任方
+定时器 sweep       只清过期条目                          ← 不 GC
+```
+
+- 批量入口统一用 `src/analysis/batch-memory-cleanup.ts` 的
+  `createBatchMemoryCleanup(...)`，配合 `TaskRunner.drain` 的 `batchBoundary` 选项；
+  任务结束（成功/失败/取消）在 `finally` 里再做一次。
+- **不要**在 `releaseResources()` / `releaseDetector()` / `sweepXxx()` 里顺手 `forceGc()`
+  —— 会导致同一周期 full GC 两次、定时器也卡顿。
+- 内存日志一律「先 GC 后采样」：`before = memoryUsage → flush → release → forceGc → after = memoryUsage`。
+- 周期常量：pipeline 20 条、generation `DEATH_NOTE.BATCH_SIZE`(10) + 5s 冷却、
+  reparse 20 条、sync 100 条。
+
+### 10.3 大对象用 `try/finally` 释放
+
+单场 30MB 遥测数组的 `events.length = 0`、detector 的 `state.suspects = {}`
+必须在 `finally` 里做 —— 异常路径同样要释放，不能只在成功末尾。
+
+### 10.4 重插件必须实现 releaseResources + memoryStats
+
+判定标准：`costPerMatch >= 0.2`（与 pipeline 的「贵 stage」阈值一致）。
+启动时 `AnalysisRunner` 会跑一次钩子审计（`analyzer-hooks.util.ts`）：
+缺 `releaseResources` 或 `memoryStats` 会在启动日志里 `warn`，不会阻止启动。
+轻插件（无跨场缓存）不要求实现。
+
+### 10.5 可调开关
+
+- `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`（默认 200，`0` = 禁用缓存）。
+  500 场 A/B：0 → 173s / 结束 plan 字符串 0.06MB；200 → 142~147s / 1.23MB（详见 `bun-benchmark.md §5.5`）。
+
+## 11. 任务进度与重试（2026-12-16 起）
+
+### 11.1 进度只存 `task_items`
+
+**不要新建并行的进度表**（旧 `DeathNoteProgress` 已删除，见
+`coexistence-audit.md` H2）。一个任务要断点续跑，就给它 `TaskRunner.enqueue`
+出 `task_items`（每场/每个玩家一行），状态只有：
+
+```
+pending → running → done | failed | skipped
+```
+
+- **续跑**：汇总历史任务的 `task_items` —— `done/skipped` 视为已处理，
+  `failed/pending` 继续跑（`generation.service.ts` 的 `collectResumeState`）
+- **跳过** `skipped` 是主动行为（管线快筛 / 取消后收尾），**不参与重试**
+- 判断「值不值得自动续跑」：**看有没有 `task_items`**。
+  `isGenerated=false` 不够 —— `init` 新建的玩家也是 false，但不应替他自动下载几千场
+
+### 11.2 重试走 `TaskRunner.retryFailed`，不要自己再跑一遍
+
+```ts
+drain(...) → stats.failed > 0
+  → taskRunner.retryFailed(taskId)   // failed → pending
+  → drain(...)                        // 最多 MAX_RETRY_COUNT 轮
+```
+
+理由：重试成功必须把 `task_items.status` 真正改回 `done`。在内存里
+再调一次 `processSingleMatch`（2026-12-16 前的 `retryFailedMatches` 做法）
+只会让「队列状态」和「实际结果」分叉，任务列表 / 续跑 / 统计各读各的。
+
+### 11.3 回归脚本
+
+```bash
+npm run build && node tools/check-generation-queue.mjs
+```
+
+覆盖：失败→重试成功（TaskItem 终态 done）、永久失败、`retryFailed` 不重置
+`skipped`、续跑跨任务聚合、刚 init 的玩家不被续跑。
+
+## 12. 数据访问统一 `prisma.client.<model>`（2026-12-16 起）
+
+`PrismaService` 原来既暴露 `.client`（完整 PrismaClient），又维护了 16 个
+model 转发 getter（`.user` / `.task` / `.sniperSuspect` …），而新模型
+（`taskItem` / `apiKey` / `gameGlossary`）根本没有 getter —— 「推荐写法」不明。
+2026-12-16（coexistence-audit H7）已：
+
+- 把全部调用点迁到 `this.prisma.client.<model>`（140 处），删掉旧 getter
+- 删掉不可达的 PostgreSQL 适配层（`isPostgres` / `adaptPlaceholders`）；
+  **本项目只支持 SQLite**，原生 SQL 用 `?` 占位符
+
+**规则**：
+
+```ts
+// ✅ 唯一写法
+this.prisma.client.task.findMany(...)
+
+// ❌ 已删除
+this.prisma.task.findMany(...)
+```
+
+原生 SQL 仍走 `rawQuery` / `rawExecute`（仅 SQLite，`?` 占位符）；
+能放进 `$transaction([...])` 数组的 PrismaPromise 用 `this.prisma.client.$transaction`。
+
+## 13. 游戏词表：DB 为准，JSON 只作种子/兜底（2026-12-16 明确）
+
+`game_glossary`（SQLite 表）与 `src/game-data-i18n/game-data-i18n.json` 是**受控双源**：
+
+| 角色 | 谁 | 规则 |
+|---|---|---|
+| **权威** | DB `game_glossary` | 运行时优先读它；管理端 `GET/PUT /pubg/i18n/game-dict` 改的也是它 |
+| **种子 / 紧急兜底** | 镜像内的 `game-data-i18n.json` | DB 空（新库、测试环境）或读库失败时用；**不要**在代码里硬编码词条 |
+
+约定：
+
+- 改词条走管理端接口/DB，**不要**改 JSON 期望线上生效（JSON 是发布产物的一部分，改了要重新发版）
+- Docker 镜像必须带这个 JSON（它同时是首次启动的种子）
+- `GlossaryAnalyzer` 写的 `game_term_seen` 是**统计**，与词表内容无关，不要混在一起
+- 「词表是数据不是代码」意味着：新增游戏名词不需要改 TS；需要改的是 DB / 种子 JSON
+
+## 14. 包管理器与构建：后端 Bun 权威，前端 Node（2026-12-16）
+
+| 范围 | 包管理器 | 锁文件 | 说明 |
+|---|---|---|---|
+| 后端（根目录） | **Bun** | `bun.lock`（入库） | 根 `package-lock.json` 已删除并 gitignore |
+| 管理端 `frontend/` | npm | `frontend/package-lock.json` | Vite 工具链继续用 Node |
+| 客户端 `client-uni/` | npm | `client-uni/package-lock.json` | uni-app 工具链继续用 Node |
+
+规则：
+
+- **后端装依赖只认 `bun install`**（CI / 镜像用 `bun install --frozen-lockfile`）。
+  不要在根目录跑 `npm install` —— 它会重新生成 `package-lock.json`，与 `bun.lock` 形成双源。
+- **Node 运行时仍然受支持**：`bun run build` 产出 `dist`，`bun run start:node` 用 `node dist/main` 启动
+  （worker 会自动回退 `parser.worker.js`）。这是给「不想用 Bun 跑服务」的场景留的退路，
+  不是主路径。
+- **原生产物永远用 Bun 安装链路构建**（Dockerfile 的 builder / prod-deps 都是 `oven/bun`），
+  前端两个 stage 仍 `node:24-slim` + `npm ci`。
+- 依赖若带安装期脚本（`prisma` / `@prisma/engines` / `unrs-resolver`），必须列进
+  `package.json` 的 `trustedDependencies`，否则 Bun 会拦脚本（`bun pm untrusted` 可查）。
+  `puppeteer` **故意不 trust**：容器里 `PUPPETEER_SKIP_DOWNLOAD=1`，不需要 Chromium。
+- 换依赖/升级版本后：`bun install` → 提交 `bun.lock`；再跑 `bun tools/check-env-contract.mjs`
+  与 `bun run build` 确认没有只存在于 npm 树的隐式依赖。

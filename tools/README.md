@@ -5,6 +5,29 @@
 >
 > 2026-12-04 清理过一次：删掉 14 个一次性脚本（研究评估 / 已删接口的冒烟 / 一次性对照 /
 > 已被任务系统取代的 CLI），研究类脚本统一留在 `research/sniping/tools/`。
+>
+> **运行时说明（2026-12 Bun 迁移）**：生产运行时、容器入口与 `npm run` 运维脚本
+> （`migrate:deploy` / `health` / `stats`）均使用 **Bun 1.4.5**，且直接执行 `src/main.ts`
+> （不依赖 `dist`）；`prune-prod-deps.mjs` 在 Docker 构建阶段由 Node 运行。
+> `check-telemetry-io.mjs` 自 2026-12-16 起**直接 import `src/telemetry/*.ts`**，
+> 用 `bun tools/check-telemetry-io.mjs` 跑（Node 无法执行 TS，会直接提示退出）。
+> `tools/heap-*.js`、`tools/heap-sample.js` 是 V8 heap snapshot 工具，**仅适用于 Node/V8**，
+> 不能直接连 Bun 进程（Bun inspector 没有 `HeapProfiler` 域）。
+> **Bun 取堆快照**：`bun --inspect=0.0.0.0:9231 src/main.ts` 启动后，连它的 WS
+> 地址发 `Runtime.evaluate`：
+>
+> ```js
+> (async () => {
+>   Bun.gc(true); Bun.gc(true);
+>   const s = Bun.generateHeapSnapshot('v8');   // V8 格式，heap-top.js 可读
+>   await Bun.write('/data/heap.heapsnapshot', s);
+>   return s.length;
+> })()
+> ```
+>
+> 产物可直接用 `node tools/heap-top.js` 统计。示例结果见 `docs/bun-benchmark.md §5`。
+> 日常排障仍看 `GET /api/v1/pubg/api/memory` 的 `runtime` / `rss` / `cgroup`
+> 与 `tools/mem-monitor.js` 的 RSS 采样（`mem-monitor.js` 的 heap 字段在 Bun 下无意义）。
 
 ---
 
@@ -16,6 +39,14 @@
 | `check-i18n-terms.mjs` | 后端术语表与前端兜底的**键集合**是否一致；`--strict` 另查视图里的硬编码术语 | 加任务类型 / 插件 / 改文案之后 |
 | `check-timestamps.mjs` | 时间戳列的类型审计（整数 vs 日期串、时区口径） | 加表 / 改时间字段之后 |
 | `test-api-contract.mjs` | 接口契约：分页夹紧、非法参数、返回结构（含 `limit=99999`、`page=0` 这类边界） | 改 controller / 分页逻辑之后 |
+| `check-generation-queue.mjs` | 生成队列：失败→重试成功后 TaskItem 终态、永久失败、`retryFailed` 不重置 skipped、续跑跨任务聚合 | 改 `generation.service.ts` / `task-runner` 之后（需先 `npm run build`） |
+| `check-nickname-invariant.mjs` | 昵称不变量：`users.nickname` == 历史最新名、无 `Monster.*`、`first<=last` | 改昵称写入 / 跑完大批量之后 |
+| `check-nickname-equivalence.mjs` | 昵称批量写入 vs 逐条写入逐字段等价、顺序无关、旧名归档不推进时间 | 改 `nickname-write.util.ts` / roster 之后（需先 `npm run build`） |
+| `check-env-contract.mjs` | 环境变量契约：Joi schema / `.env.example` / 代码裸读三方键集合与关键默认值 | 加变量 / 改 `.env.example` 之后 |
+| `check-query-shape.mjs` | Prisma 查询形状：变长 `in`/`OR` 必须分块/补齐，或有 `// qs-allow:` 理由 | 加查询 / 改分页逻辑之后 |
+| `check-algo-fork.mjs` | 研究/生产算法副本：`interfaces.ts`/`types.ts` 必须一致、生产侧不能多出未登记算法文件（`/research` 不在时自动跳过） | 改 `core/` 算法 / 移植研究结论之后 |
+| `check-api-shape.mjs` | 响应信封：代表端点必须是 `{success,data}`，404 走 Nest 异常格式（需服务已启动 + `.admin-token`） | 改 controller / 响应包装之后 |
+| `gen-task-meta.mjs` | 由后端 `TASK_META` 生成前端 `task-meta.generated.ts`；`--check` 只校验不写 | 改任务名 / 加任务类型之后 |
 | `healthcheck.mjs` | 服务健康：进程、DB、缓存、任务积压 | 部署后 / 排查"服务是不是活着" |
 
 ## 二、性能与延迟（改性能相关的东西前后各跑一次）
@@ -80,4 +111,4 @@ LD_LIBRARY_PATH=~/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu \
 |---|---|
 | `migrate-deploy.mjs` | 容器启动时跑的迁移（= `prisma migrate deploy` 的等价物，**不需要 prisma CLI**；碰到「有表没迁移记录」的老库会自动基线化后重试）：把迁移目录读成结构体，走 stdio JSON-RPC 发给 `@prisma/engines` 里的 schema-engine 二进制。`npm run migrate:deploy`。⚠️ 升级 Prisma 大版本后拿库副本跑一次，输出应与真 CLI 一致，见 `docs/architecture.md` §4.7 |
 | `baseline-migrations.mjs` | 给「表结构已是最新、但没有 `_prisma_migrations` 记录」的老库做基线化。**正常不用跑** —— `migrate-deploy` 启动时会自动做（关掉用 `AUTO_BASELINE=0`）。手动跑是 dry-run，`--apply` 才写；会先校验 schema 的表名+列名都在库里，否则拒绝。见 `docs/database.md §6.1` |
-| `prune-prod-deps.mjs` | 从 `package-lock.json` 算「运行期可达」的包，删掉 `node_modules` 里其余部分（Dockerfile 的 `prod-deps` 层用 `--apply`）。起因是 `@prisma/client` 对 prisma CLI 有 optional peer，`npm prune --omit=dev` / `--omit=peer` 都拦不住，整棵 CLI 树 279MB 会被当成生产依赖。默认 dry-run，`--apply` 才删（**在开发机上跑完要 `npm ci` 重装**）。详见 `docs/architecture.md` §4.7 |
+| `prune-prod-deps.mjs` | 遍历**已安装目录树**（不依赖锁文件）算「运行期可达」的包，删掉 `node_modules` 其余部分（Dockerfile 的 `prod-deps` 层用 `--apply`）。起因是 `@prisma/client` 对 prisma CLI 有 optional peer，`npm prune` / `bun install --production` 都拦不住，整棵 CLI 树（Bun 实测 131 包 / 243.2MB）会被当成生产依赖。默认 dry-run，`--apply` 才删（**开发机上跑完要重新 `bun install`**）。详见 `docs/architecture.md` §4.7 |

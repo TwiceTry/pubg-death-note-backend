@@ -15,7 +15,11 @@
  */
 
 const BASE = process.env.API_BASE || 'http://localhost:3000/api/v1';
-const TOKEN = process.env.ADMIN_TOKEN || '';
+// 工具变量统一（2026-12-16）：优先 ADMIN_API_TOKEN，兼容旧的 ADMIN_TOKEN
+const TOKEN = process.env.ADMIN_API_TOKEN || process.env.ADMIN_TOKEN || '';
+if (!process.env.ADMIN_API_TOKEN && process.env.ADMIN_TOKEN) {
+  console.warn('[deprecated] ADMIN_TOKEN → 请改用 ADMIN_API_TOKEN');
+}
 
 const CASES = [
   // ============ 分页接口 ============

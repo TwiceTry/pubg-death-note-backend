@@ -169,15 +169,21 @@ POST /pubg/tasks/death-note/incremental/:nickname
 
 只拉最近的对局（约 100 场）。
 
-### 1.6 强制重新生成
+### 1.6 刷新最新场次
 
 ```
-POST /pubg/tasks/death-note/force-generate/:nickname
+POST /pubg/tasks/death-note/refresh-latest/:nickname
 ```
 
-忽略已有记录，重新全量拉取。
+只对 **PUBG API 当前返回的场次**强制作一次重新下载 + 重解析；本地已有但 API
+不再返回的旧场次**保留不动**（不会全量重下载）。
 
-> ⚠️ 管理端「拉取」按钮已移除，此接口保留但前端不再调用。
+任务类型 `death_note_refresh_latest`（2026-12-16 由 `death_note_force_generate` 更名）。
+
+> **兼容**：旧路径 `POST /pubg/tasks/death-note/force-generate/:nickname` 仍可用，
+> 响应带 `Deprecation: true` 头 + `Link: rel="successor-version"`。
+> 退场条件：管理端与外部调用方全部切到新路径后删除（历史任务行里的旧 type
+> 仅作展示兜底，不需要数据迁移）。
 
 ### 1.7 删除玩家
 
@@ -997,13 +1003,18 @@ POST /admin/scheduled/tasks/:id/run
 > 「已有任务在跑」不是失败，是冲突：前端应该提示「等它跑完」，
 > 而不是弹一个红色的「操作失败」。
 
-### 3.4 立即执行日增量（旧接口）
+### 3.4 立即执行日增量（旧接口，已废弃）
 
 ```
 POST /admin/scheduled/daily-incremental/run
 ```
 
-> 保留兼容，新代码建议用 5.3。
+> **@deprecated**：新代码用 `POST /admin/scheduled/tasks/:id/run`（传配置 id，
+> 或继续传 `daily_incremental` 这个 type —— `:id` 两者都接受）。
+>
+> 兼容期行为：响应带 `Deprecation: true` 头 + `Link: rel="successor-version"`，
+> body 里 `deprecated: true` / `successor: '/api/v1/pubg/admin/scheduled/tasks/:id/run'`。
+> 退场条件：外部 cron 脚本全部切到新路径后删除（本仓库前端已不再调用它）。
 
 ---
 
@@ -1123,7 +1134,7 @@ GET /pubg/api/memory
 ```
 
 排查内存问题时看这个 —— RSS 受 GC 与操作系统归还策略影响，看不出到底
-是谁占的，这里直接给 V8 堆与缓存的真实占用。
+是谁占的，这里给运行时信息、进程内存、cgroup 拆分与各缓存占用。
 
 **响应**
 
@@ -1131,6 +1142,7 @@ GET /pubg/api/memory
 {
   "success": true,
   "data": {
+    "runtime": { "name": "bun", "version": "1.4.5", "gcAvailable": true },
     "process": {
       "rss": 197.2,
       "heapTotal": 108.4,
@@ -1138,18 +1150,38 @@ GET /pubg/api/memory
       "external": 7.2,
       "arrayBuffers": 3.7
     },
+    "node": {
+      "heapSizeLimitMB": null,
+      "totalAvailableMB": null,
+      "gcExposed": true,
+      "mallocArenaMax": "2"
+    },
+    "cgroup": { "version": "v2", "limitMB": 2048, "currentMB": 512, "anonMB": 310, "fileMB": 190 },
     "cache": {
       "entries": 16,
       "bytesMB": 18.3,
       "maxEntries": 16,
       "maxBytesMB": 32
     },
-    "sniping": {
-      "rangeCacheEntries": 16,
-      "rangeCacheMB": 8.7,
-      "detectors": 2
+    "plugins": {
+      "sniping": {
+        "entries": 164,
+        "mb": 9.1,
+        "detail": {
+          "detectors": 1,
+          "detectorsCap": 8,
+          "rangeCacheEntries": 16,
+          "rangeCacheMB": 8.2,
+          "rangeCacheCap": 16,
+          "matchCacheEntries": 47,
+          "matchCacheMB": 0.9,
+          "matchCacheCap": 48,
+          "alarmCacheEntries": 100,
+          "alarmCacheMB": 0.0
+        }
+      }
     },
-    "limits": { "detectors": 8, "rangeCache": 16 },
+    "limits": { "detectors": 8, "rangeCache": 16, "matchCache": 48 },
     "uptimeSec": 812
   }
 }
@@ -1157,16 +1189,21 @@ GET /pubg/api/memory
 
 | 字段 | 说明 |
 |---|---|
-| `rss` | 进程常驻内存（含未归还给系统的部分） |
-| `heapUsed` | V8 堆实际使用 —— **排查泄漏主要看这个** |
+| `runtime.name` / `runtime.version` | 实际运行时（`bun` / `node`）与版本 |
+| `runtime.gcAvailable` | 当前运行时能否主动 GC（Bun 看 `Bun.gc`，Node 看 `global.gc`） |
+| `rss` | 进程常驻内存（含未归还给系统的部分），**Bun 下排查内存主要看这个与 `cgroup.anonMB`** |
+| `heapUsed` | Node 下是 V8 堆实际使用；Bun/JSC 下只是 `process.memoryUsage()` 的兼容口径（无分代含义，甚至可能 used > total），**不要当成 V8 堆看** |
+| `node.heapSizeLimitMB` / `totalAvailableMB` | 仅 Node（V8）有值；Bun 下固定返回 `null`（`v8.getHeapStatistics()` 在 JSC 下无意义） |
+| `node.gcExposed` | GC 是否可用；Bun 恒为 `true`（内建 `Bun.gc`，无需启动参数），Node 需 `--expose-gc` |
 | `external` / `arrayBuffers` | Buffer / TypedArray 占的堆外内存 |
 | `cache.entries` | 当前缓存条数（上限 `maxEntries`） |
 | `cache.bytesMB` | 缓存估算体积（上限 `maxBytesMB`） |
-| `sniping.rangeCacheEntries` | 榜单查询缓存条数（上限 16） |
-| `sniping.rangeCacheMB` | 榜单查询缓存估算体积（上限 32MB） |
-| `sniping.detectors` | 常驻的算法检测器实例数（上限 8） |
+| `plugins.<name>` | `{ entries, mb }` 汇总；插件可另给 `detail` 细项（管理端只读前两个） |
+| `plugins.sniping.detail` | `detectors / detectorsCap / detectorIdleMs / rangeCacheEntries / rangeCacheMB / rangeCacheCap / rangeCacheIdleMs / matchCacheEntries / matchCacheMB / matchCacheCap / alarmCacheEntries / alarmCacheMB` |
+| `limits` | 从插件 `detail` 的动态上限读取：`detectors`（8）、`rangeCache`（16）、`matchCache`（按字节预算算）|
 
-> 单位都是 MB（保留一位小数）。
+> 单位都是 MB（保留一位小数）。`sniping.mb` 只统计缓存估算体积（不含 detector 算法状态），
+> `entries` 是 rangeCache+matchCache+alarmCache 条数+detector 实例数之和。
 
 ### 4.2 最近请求明细
 
@@ -1354,7 +1391,7 @@ GET /pubg/admin/logs/read
 | POST | `/pubg/tasks/death-note/:nickname/init` | 新建玩家（不拉数据） |
 | POST | `/pubg/tasks/death-note/generate/:nickname` | 全量生成（走 API 拉取） |
 | POST | `/pubg/tasks/death-note/incremental/:nickname` | 增量更新 |
-| POST | `/pubg/tasks/death-note/force-generate/:nickname` | 强制重新生成 |
+| POST | `/pubg/tasks/death-note/refresh-latest/:nickname` | 刷新最新场次（旧 `force-generate` 仍兼容） |
 | DELETE | `/pubg/tasks/death-note/:nickname` | 删除玩家 |
 
 ### 任务数据查询（8）
@@ -1373,7 +1410,7 @@ GET /pubg/admin/logs/read
 | GET | `/admin/scheduled/tasks` | 定时配置 |
 | PUT | `/admin/scheduled/tasks/:type` | 更新配置 |
 | POST | `/admin/scheduled/tasks/:type/run` | 立即执行 |
-| POST | `/admin/scheduled/daily-incremental/run` | 执行日增量 |
+| POST | `/admin/scheduled/daily-incremental/run` | 执行日增量（**已废弃**，带 `Deprecation` 头） |
 
 ### API 监控（7）
 
@@ -1419,9 +1456,9 @@ GET /pubg/admin/logs/read
 | `daily_incremental_batch` | 定时增量（总） | cron 触发的聚合任务：给每个玩家建一条子任务，自己只写汇总 | `db` | ✗ | 定时任务 |
 | `nickname_refresh` | 昵称巡检 | 拉最新昵称 | `io` | ✓ | 定时任务 |
 | `death_note_generate` | 生成死亡笔记 | 为玩家生成笔记（首次最慢） | `cpu` | ✓ | 管理端按钮 |
-| `death_note_force_generate` | 重新生成 | 重新下载遥测再重算 | `cpu` | ✓ | 管理端按钮 |
+| `death_note_refresh_latest` | 刷新最新场次 | 只刷新 API 返回的场次并重算（保留旧场次） | `cpu` | ✓ | 管理端按钮 |
 | `death_note_incremental_update` | 增量更新 | 只处理新对局 | `cpu` | ✓ | 定时任务（每小时） |
-| `death_note_resume` | 断点续传 | 接着上次中断的生成继续 | `cpu` | ✓ | 启动时自动 |
+| `death_note_resume` | 断点续传 | 从历史任务的 `task_items` 继续上次中断的生成 | `cpu` | ✓ | 启动时自动 |
 
 > **`pipeline_analyze` 取代了原来的 5 个类型**（`reparse_match` / `reparse_user` /
 > `reparse_all` / `reparse_kill_events` / `sniping_rebuild`）。差异现在全在
@@ -1493,7 +1530,8 @@ POST /pubg/tasks/cmx8xi98q00006rh0tos5ej4b/continue
 GET /pubg/settings/telemetry
 → { "workerEnabled": false,
     "pool": { "size": 0, "alive": 0, "idle": 0, "waiting": 0,
-              "inflight": 0, "crashes": 0, "maxOldMb": 256 },
+              "inflight": 0, "crashes": 0, "maxOldMb": 256,
+              "limitsEnforced": false },
     "fallbacks": 0,
     "settings": { "telemetry.worker.enabled": "0" } }
 
@@ -1504,6 +1542,7 @@ PUT /pubg/settings/telemetry   { "workerEnabled": true, "by": "admin-ui" }
 - `pool.size = 0` 表示 worker 未启用（默认）；打开后按需起池（第一次解析才 spawn）
 - `fallbacks` 一直涨 = worker 在失败、已降级到主线程
 - `crashes` 只统计**异常退出**；运营主动关闭导致的 `terminate` 不计入
+- `limitsEnforced`：运行时是否真正执行 `resourceLimits` 堆上限。**Bun 下为 `false`**（Bun 忽略该参数，`maxOldMb` 不生效，启用 worker 需靠容器内存限制/RSS 监控兜底）；Node 下为 `true`
 
 为什么做成运行期开关而不是 `.env`：这个取舍依赖机器（核数/磁盘/批量形状），
 写死默认值换台机器就可能错，改 `.env` 又要重启。实测结论见 `architecture.md §8.5`。
@@ -1545,12 +1584,14 @@ GET /pubg/i18n/game-dict/missing?limit=20
 
 ### B2. 内存诊断：`GET /pubg/api/memory`
 
-排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证 node 参数是否生效：
+排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证当前运行时与 GC 是否可用：
 
 ```json
-{ "process": { "rss": 177.9, "heapTotal": 104.7, "heapUsed": 43.3,
+{ "runtime": { "name": "bun", "version": "1.4.5", "gcAvailable": true },
+  "process": { "rss": 177.9, "heapTotal": 104.7, "heapUsed": 43.3,
                "external": 5.7, "arrayBuffers": 0.1 },
-  "node":    { "heapSizeLimitMB": 1216, "gcExposed": true, "mallocArenaMax": "2" },
+  "node":    { "heapSizeLimitMB": null, "totalAvailableMB": null,
+               "gcExposed": true, "mallocArenaMax": "2" },
   "cgroup":  { "version": "v2", "limitMB": 2048, "currentMB": 812,
                "anonMB": 520, "fileMB": 290 },
   "cache":   { "entries": 0, "bytesMB": 0, "maxEntries": 16, "maxBytesMB": 32 },
@@ -1559,16 +1600,18 @@ GET /pubg/i18n/game-dict/missing?limit=20
 
 | 字段 | 怎么读 |
 |---|---|
-| `node.gcExposed` | `false` = 没带 `--expose-gc`，代码里那句 `global.gc()` 是**空操作** |
-| `node.heapSizeLimitMB` | 老生代上限。没设 `--max-old-space-size` 时会按宿主机内存推断成 GB 级 |
+| `runtime.name` / `runtime.version` | 实际运行时。生产为 `bun`，本地 Node 排障为 `node` |
+| `runtime.gcAvailable` / `node.gcExposed` | `false` = 当前运行时无法主动 GC（Bun 内建 `Bun.gc` 恒为 true；Node 没带 `--expose-gc` 时 `global.gc()` 是**空操作**） |
+| `node.heapSizeLimitMB` | **仅 Node**：老生代上限（没设 `--max-old-space-size` 时按宿主机内存推断成 GB 级）；Bun 下为 `null` |
+| `process.heapUsed` | **仅 Node** 可当 V8 堆使用看；Bun/JSC 下口径不同，排查泄漏改看 `rss` 与 `cgroup.anonMB` |
 | `cgroup.anonMB` | 进程真占的（内存紧张时不会自动释放） |
 | `cgroup.fileMB` | page cache（读遥测/DB 产生，**可回收**）。`docker stats` 把它算进去了 |
 | `plugins.*` | 各插件的内存缓存（狙击的范围缓存等） |
 
 `cgroup` 在非容器环境为 `null`（读不到 `/sys/fs/cgroup`）。
 
-堆上限与 GC 开关由容器环境变量控制（`NODE_HEAP_MB` / `NODE_EXPOSE_GC`，
-见 `docker/entrypoint.sh`），改完重启容器即可，不用重建镜像。
+Bun 运行时下没有 V8 堆上限/GC 开关这类启动参数，`NODE_HEAP_MB` / `NODE_EXPOSE_GC`
+不再适用（容器入口与参数改造见 `architecture.md §8.6`）。
 
 ### C. 客户端接口缓存：`GET/DELETE /pubg/cache/client`
 
@@ -1662,8 +1705,8 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 
 → { "success": true,
     "data": { "taskId": "cmx…", "plugin": "sniping", "label": "狙击分析",
-              "user": "andySOSOS", "rebuild": "analysis" },
-    "message": "已提交：重新解析 andySOSOS 的「狙击分析」" }
+              "user": "andySOSOS", "rebuild": "analysis",
+              "message": "已提交：重新解析 andySOSOS 的「狙击分析」" } }
 ```
 
 实际落库的任务参数：
@@ -1680,3 +1723,32 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 |---|---|---|
 | 插件不存在 | 404 | `PLUGIN_NOT_FOUND` |
 | 用户没有对局/不是分析目标 | 404 | `找不到昵称为「x」的分析目标`（`pipeline.validate` 抛） |
+
+---
+
+## 附录 · 兼容层清单与退场条件（2026-12-16）
+
+历史兼容**只允许**出现在下表里；新代码不要再加「第二套格式/第二个参数名」。
+每一项都写了怎么判断可以删。
+
+| 兼容项 | 位置 | 现状 | 退场条件 |
+|---|---|---|---|
+| 全局响应包装的 4 条分支 | `src/main.ts` 的 `res.json` 覆写 | ①已是 `{success,data}` 放行 ②Nest 异常（`statusCode`）放行 ③旧 `{success,...}` 剥出重包 ④普通对象整体包 `data` | 所有 controller 都改用 `successResponse()`（`src/common/api-response.ts`）且没有普通对象返回后，删掉 ③④ 两条 |
+| `pageSize` 查询参数 | `GET /death-note/.../matches` | 与 `limit` 同义，前端传了两年 | `client-uni` 发版确认不再传 `pageSize` 后删除（只留 `limit`） |
+| `/m/*` → `/n/*` 301 | `src/main.ts` | 旧分享链接的 entry | **永久保留**：外链无法改，删了等于让老链接 404 |
+| `POST /admin/scheduled/daily-incremental/run` | `scheduled-task.controller.ts` | 已标 `Deprecation`（H5），响应带 `Link: rel="successor-version"` | 外部 cron 脚本全部切到 `POST /admin/scheduled/tasks/:id/run` 后删除 |
+| `death_note_force_generate` 历史任务类型 | 任务列表展示 | 只读展示（`LEGACY_TASK_TYPE_LABELS`），不再产生 | 库里查不到该 type 的任务行后可从展示兜底里删 |
+| `death_note_progress` 表 | 已删除（迁移 `20261216000000`） | — | 已完成 |
+| `sniper_*.state.gz` 旧状态文件 | `sniping-ingest.service.ts` 的 `removeStateFile` | 只在 reset 时顺手清理 | `GAME_DATA_DIR/analysis-state/` 无 `*.state.gz` 后删除三个成员（2026-03-31 前复查） |
+
+> `getPlayerByNickname()` 不是 HTTP 兼容层，而是「旧调用名 + 新查询接口」的内部包装，
+> 仍有 3 处调用；等调用方都换成 `getPlayersByNicknames()` 后可删。
+
+### 响应信封
+
+```
+成功：{ "success": true, "data": { ... } }     message 放在 data 里
+失败：HTTP 4xx/5xx + { "statusCode", "error", "message" }（Nest 异常，包装器有意放行）
+```
+
+运行时校验：`node tools/check-api-shape.mjs`（服务需已启动）。

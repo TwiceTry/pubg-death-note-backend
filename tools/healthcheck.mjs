@@ -29,7 +29,18 @@ import { fileURLToPath } from 'url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LOG = resolve(ROOT, 'logs/serve.log');
-const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
+/**
+ * 工具变量统一（2026-12-16）：优先读与后端一致的 `ADMIN_API_TOKEN` / `API_BASE`，
+ * 兼容旧的 `ADMIN_TOKEN` / `BASE_URL` 并打 deprecation 提示。
+ */
+const BASE = process.env.API_BASE ?? process.env.BASE_URL ?? 'http://localhost:3000';
+const ADMIN_TOKEN = process.env.ADMIN_API_TOKEN ?? process.env.ADMIN_TOKEN ?? '';
+if (!process.env.API_BASE && process.env.BASE_URL) {
+  console.warn('[deprecated] BASE_URL → 请改用 API_BASE');
+}
+if (!process.env.ADMIN_API_TOKEN && process.env.ADMIN_TOKEN) {
+  console.warn('[deprecated] ADMIN_TOKEN → 请改用 ADMIN_API_TOKEN');
+}
 
 const args = process.argv.slice(2);
 const sinceMin = Number(args[args.indexOf('--since') + 1]) || 5;
@@ -81,9 +92,9 @@ const KNOWN = [
     hint: '有并发写事务。检查是否把该合并的写拆成了多个 $transaction',
   },
   {
-    re: /JavaScript heap out of memory|Allocation failed/i,
+    re: /JavaScript heap out of memory|Allocation failed|Out of memory/i,
     name: '堆内存耗尽',
-    hint: '查 query plan cache / 数组累积；确认启动带了 --expose-gc',
+    hint: '查 query plan cache / 数组累积；确认 GC 可用（Bun 内建 Bun.gc；Node 需 --expose-gc）',
   },
 ];
 
@@ -95,7 +106,7 @@ function parseTime(line) {
 async function probe() {
   try {
     const res = await fetch(`${BASE}/api/v1/pubg/tasks/types`, {
-      headers: { 'x-admin-token': process.env.ADMIN_TOKEN ?? '' },
+      headers: { 'x-admin-token': ADMIN_TOKEN },
       signal: AbortSignal.timeout(5000),
     });
     // 401 也算「服务活着」—— 说明路由和鉴权中间件都在跑

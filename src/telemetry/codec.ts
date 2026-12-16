@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync } from 'fs';
 import { constants as zlibConstants } from 'zlib';
 import {
   gunzipSync,
@@ -133,6 +134,30 @@ export function scanZstdFrames(buf: Buffer): {
   }
 
   return { frames, consumed: off };
+}
+
+/**
+ * 读文件头的魔数判断容器（只读前 4 字节）。
+ *
+ * 流式读取 / 大文件路径不该把整个文件读进内存再 `sniff` —— 这里读头部即可。
+ * 读取失败（文件不存在/权限）返回 `null`，由调用方决定降级策略
+ * （流式解析默认按明文继续，让上游的 `createReadStream` 抛真实错误）。
+ *
+ * **唯一实现处**：原来 `telemetry-stream.ts` 自己写了一份 `sniffFile`，
+ * 2026-12-16（H6）收敛到这里。
+ */
+export function sniffFileCodec(filePath: string): TelemetryCodec | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    const n = readSync(fd, buf, 0, 4, 0);
+    return n > 0 ? sniff(buf.subarray(0, n)) : 'plain';
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
 }
 
 /**

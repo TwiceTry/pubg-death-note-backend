@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { getCurrentTaskContext } from './task.decorator';
 import { TaskScheduler } from './task-scheduler.service';
@@ -62,6 +62,8 @@ export interface TaskQueueStats {
  */
 @Injectable()
 export class TaskRunner {
+  private readonly logger = new Logger(TaskRunner.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scheduler: TaskScheduler,
@@ -148,10 +150,26 @@ export class TaskRunner {
       key: string;
       seq: number;
     }) => Promise<TaskItemOutcome>,
-    opts: { phase?: string; progressEvery?: number } = {},
+    opts: {
+      phase?: string;
+      progressEvery?: number;
+      /**
+       * 每处理 N 个工作项调用一次（批量内存清理 / 限流冷却等）。
+       *
+       * 只做「第 N 条之后回调」，**不关心**回调里做什么 —— TaskRunner 不认识
+       * 分析插件，具体动作由调用方用 `createBatchMemoryCleanup` 构造。
+       * 回调抛错不中断任务（打 warn 继续），内存清理失败不该让几千场的任务失败。
+       */
+      batchBoundary?: {
+        every: number;
+        onBoundary: (info: { processed: number; total: number }) => Promise<void> | void;
+      };
+    } = {},
   ): Promise<TaskQueueStats> {
     const phase = opts.phase ?? '处理中';
     const progressEvery = opts.progressEvery ?? 5;
+    const boundary = opts.batchBoundary;
+    const every = boundary?.every && boundary.every > 0 ? boundary.every : 0;
 
     const total = await this.prisma.client.taskItem.count({
       where: { taskId },
@@ -203,6 +221,16 @@ export class TaskRunner {
 
       processed++;
 
+      if (every > 0 && boundary && processed % every === 0) {
+        try {
+          await boundary.onBoundary({ processed, total });
+        } catch (e) {
+          this.logger.warn(
+            `[任务] batchBoundary 回调失败（不影响任务）：${(e as Error)?.message ?? e}`,
+          );
+        }
+      }
+
       if (processed % progressEvery === 0 || processed === total) {
         const s = await this.stats(taskId);
         const settled = s.done + s.failed + s.skipped;
@@ -220,10 +248,18 @@ export class TaskRunner {
     return this.stats(taskId);
   }
 
-  /** 把失败/跳过的项重置为 pending，用于「只重跑失败的」 */
+  /**
+   * 把**失败**的工作项重置为 pending，供调用方再 drain 一轮重试。
+   *
+   * 只重置 `failed`，**不动 `skipped`** —— skipped 是主动跳过的
+   * （管线快筛 / 用户取消后收尾），重试时把它们一起重跑既浪费又违背语义。
+   * （2026-12-16 前这里同时重置 failed+skipped，但全仓无调用方。）
+   *
+   * 返回被重置的条数（= 本轮要重试的数量）。
+   */
   async retryFailed(taskId: string): Promise<number> {
     const r = await this.prisma.client.taskItem.updateMany({
-      where: { taskId, status: { in: ['failed', 'skipped'] } },
+      where: { taskId, status: 'failed' },
       data: {
         status: 'pending',
         error: null,

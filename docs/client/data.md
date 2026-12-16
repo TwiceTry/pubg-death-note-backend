@@ -94,85 +94,53 @@ UserMatch   userId + matchId（联合唯一）+ ranking + won + analyzedAt
 **这是「哪些玩家有死亡笔记」的唯一真相源**。定时增量任务、
 名册分类统计（`death_note` 类别）都读它。
 
-### 2.2 `DeathNoteProgress` — 断点续传
+### 2.2 断点续传 — 用 `TaskItem`，不再有 `DeathNoteProgress`
+
+> 2026-12-16 起旧 `death_note_progress` 表已删除（`coexistence-audit.md` H2）。
+> 每场一行落在 `task_items`（`task_id` + `key=matchId` + `status`），
+> 已 done 的跳过、failed/pending 的继续。「哪些已完成」可以直接用 SQL 查，
+> 不再是一个 JSON 数组。
+
+### 2.3 昵称：`users.nickname` 是当前名，`nickname_history` 是历史
 
 ```
-userId, taskId, totalMatches, processedCount
-processedMatches  JSON 数组 ["match1", ...]
-failedMatches     JSON 数组 [{matchId, error, retryCount}]
+users.nickname          当前昵称（一个 pubgId 一行）—— 读权威
+nickname_history        追加式历史：某个名字在什么时间出现过
+  pubgId / nickname / firstSeenAt / lastSeenAt
+  unique(pubgId, nickname)
+  （没有 isCurrent）
 ```
 
-一场全量生成要拉几千场，中途断掉（API 限流、进程重启）不从头来。
-
-**用 JSON 数组而不是子表**：这里只关心「哪些已完成」，
-不需要按 matchId 查，做成子表反而多一次 JOIN。
-
-### 2.3 `NicknameHistory` — 昵称历史
+不变量（全库巡检见 `tools/check-nickname-invariant.mjs`）：
 
 ```
-pubgId     身份锚点（改名不变）
-nickname   某个时期用的名字
-isCurrent  是否当前昵称（每个 pubgId 有且只有一行 true）
-firstSeenAt / lastSeenAt
-unique(pubgId, nickname)
+users.nickname == nickname_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
 ```
 
-**`isCurrent` 是为了干掉一个子查询**：
+写入**只有一处实现**：`src/user/nickname-write.util.ts` 的 `planNicknameWrites()`。
+三个调用点（单条 / 每场批量 / 定时巡检）共用同一套规则：
 
-```sql
--- 改造前：名册页要「按 lastSeenAt 排序取第一行」，13 万行上跑 1.1 秒
-SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY pubgId ORDER BY lastSeenAt DESC) rn ...) WHERE rn=1
+| 情况 | 动作 |
+|---|---|
+| 新名字 | 插入行，`firstSeenAt = lastSeenAt = 观测时刻` |
+| 已存在 | `firstSeenAt` 只前移、`lastSeenAt` 只后移（重放老比赛不会把时间轴拉回去） |
+| 当前名 | 取 `lastSeenAt` 最大（并列取 `id` 更大）写回 `users.nickname` |
 
--- 改造后：直接等值过滤，走 (isCurrent, pubgId) 索引
-WHERE isCurrent = 1
-```
+**为什么不再有 `isCurrent`**：它是「第二条当前名真相」，写入方只更新一边就会
+出现「接口和页面显示不同昵称」。2026-12 删除后，`users` 一行就是答案；
+历史表只负责「以前叫什么」，读取时按时间排序兜底。
 
-**为什么必须有这张表**：它是**昵称的唯一权威源**。
+证据与档位挂在 `suspectUserId` 上，改名不影响它们；没有历史表就永远不知道
+「这人以前叫什么」（实测 167 个重点对象里 11 个改过名）。
 
-2026-11 之后 `sniper_suspects` 不再存昵称副本（存了就会过时：实测 15.9 万行里
-有 143 行显示的是改名前的旧名）。所有「这个人现在叫什么」都按 `pubgId` 查这张表
-的 `isCurrent=1` 那行 —— 改名立刻生效，不需要任何同步任务。
-
-证据和等级挂在 `suspectUserId` 上，不受改名影响；没有历史表就永远不知道
-「这人以前叫什么」（实测 167 个重点对象里有 11 个改过名）。
-
-**`isCurrent` 的判定规则（重要）**
-
-不再用「先清零、再把刚写的这行置 1」的命令式写法，而是**按时间裁决**：
-
-```sql
--- 1) 清掉该 id 所有当前标记
-UPDATE nickname_history SET isCurrent = 0 WHERE pubgId = ? AND isCurrent = 1;
--- 2) 按 lastSeenAt 挑最新的那行（tie 用 id：后插入的胜出）
-UPDATE nickname_history SET isCurrent = 1
-WHERE pubgId = ? AND id = (
-  SELECT id FROM nickname_history WHERE pubgId = ?
-  ORDER BY lastSeenAt DESC, id DESC LIMIT 1
-);
-```
-
-这段逻辑封装在 `src/user/nickname-history.util.ts` 的
-`refreshCurrentNicknameOps()`。写入方只有两个：
-
-```
-roster 插件      每场从 LogMatchStart 采全场（order 0，跑在其他插件之前）
-定时巡检         调 PUBG API 主动查改名（roster_all）
-```
-
-**改造前踩的两个坑**：
+**历史坑（已修，留作教训）**
 
 | 坑 | 后果 |
 |---|---|
-| 清零条件是「**本 target** 是否见过他」（`prevNickname` 来自 `sniper_suspects`），而这张表是**全局**的 | 同一人被两个 target 分析时，双方都认为「首次接触」，都不清零 → 两行 `isCurrent=1`。实测 31 个 pubgId 中招，且**全部**同时出现在两个 target 里 |
-| 写入用 `prisma.rawExecute()`，返回普通 Promise，塞进 `$transaction([...])` 会**立即执行而不参与事务** | 与同批次的清零操作没有先后保证 |
-
-**同一类问题还有 32 行**：`isCurrent=1` 那行的 `lastSeenAt` 并不是同 id 里最新的——
-重放老比赛时，命令式写法会把 current **倒退回旧昵称**。按时间裁决后天然不会发生
-（老昵称的 `lastSeenAt` 更早，`MAX` 保证不会被改新）。
-
-**巡检路径的一处配套修正**：原来巡检时把**旧名**的 `lastSeenAt` 也刷成 `new Date()`，
-语义错了（那是「最后一场用这个昵称的比赛时间」，不是「被发现的时刻」），
-而且会让新旧名时间戳相同、裁决只能靠 id 兜底。现在旧名只确保记录存在、不动时间戳。
+| 用 `isCurrent` 标记当前行，写入方各更新一半 | 同一账号两行 `isCurrent=1`、或一行都没有 |
+| 命令式「先清零再置 1」，判据取自某个 target 是否见过 | 同一人被两个 target 分析时双方都清零失败（实测 31 个 pubgId 中招） |
+| 巡检把**旧名**的 `lastSeenAt` 刷成「发现时刻」 | 新旧名时间戳相同，当前名只能靠 id 兜底 |
+| 批量 writer 与单条 writer 各写一套 min/max 规则 | 改一处漏一处；批量与逐条结果不一致 |
 
 ### 2.4 `NicknameCheckState` — 巡检轮转进度
 

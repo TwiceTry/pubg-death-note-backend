@@ -610,16 +610,18 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 | `api/errors.ts` 的 `TYPE_LABEL`（toast / 冲突提示） | 同步本地数据 | 生成死亡笔记 | **是**（`reparse_all` / `sniping_rebuild` …） |
 | 页面文案 | 同步本地数据 | 生成 / 已生成 | — |
 
-现在统一到**后端 `src/task/task.meta.ts` 的 `label`**：
+现在统一到**后端 `src/task/task.meta.ts` 的 `label`**，前端**不再手抄**：
 
-- `frontend/src/api/task-types.ts` 是浏览器侧的镜像（`TASK_TYPE_LABELS` + `taskTypeLabel()`），
-  另有 `LEGACY_TASK_TYPE_LABELS` 兜住历史类型（旧任务记录不该显示成 `reparse_all`）
+- `frontend/src/i18n/task-meta.generated.ts` 由 `node tools/gen-task-meta.mjs` 生成
+  （源就是后端 `TASK_META`），提供 `TASK_TYPE_LABELS` / `TASK_TYPE_HINTS` / `TASK_TERMS`
+- `frontend/src/api/task-types.ts` 只从生成物 re-export + 维护
+  `LEGACY_TASK_TYPE_LABELS`（历史类型兜底，旧任务记录不该显示成 `reparse_all`）
+- `frontend/src/i18n/terms-fallback.ts` 的 `task:` 段直接引用 `TASK_TERMS`
 - `api/errors.ts` 删掉自己的表，只 re-export —— toast / 确认框 / 活动条 / 轮询文案全走这一份
-- `useFormat.formatTaskType()` 首帧用本地表兜底（不再闪一下英文 key），接口返回后覆盖
-- 两处 label 按界面用词调整：`sync_local_matches` → 同步本地数据、`death_note_generate` → 生成死亡笔记
+- `useFormat.formatTaskType()` 首帧用生成表兜底（不再闪一下英文 key），接口返回后覆盖
 
-改名字要动两处：`src/task/task.meta.ts` + `frontend/src/api/task-types.ts`。
-验证：任务列表 / 概览「最近任务」/ 活动条上出现的中文名应完全一致。
+**改名字只动一处**：`src/task/task.meta.ts`，然后跑 `node tools/gen-task-meta.mjs`。
+`tools/check-i18n-terms.mjs` 会调 `gen-task-meta.mjs --check`，生成物过期会直接红。
 
 ### 数据页的统一结构：总览 → 按用户 → 明细（2026-12）
 

@@ -37,7 +37,15 @@ if (!paths.length) {
     '/api/v1/sniping/nickname/andySOSOS/board?level=all',
   );
 }
-const adminToken = process.env.PROBE_TOKEN ?? '';
+/**
+ * 工具变量统一（2026-12-16）：优先 `ADMIN_API_TOKEN`（与后端一致），
+ * 兼容旧的 `PROBE_TOKEN` 并打 deprecation 提示。
+ */
+const adminToken =
+  process.env.ADMIN_API_TOKEN ?? process.env.PROBE_TOKEN ?? '';
+if (!process.env.ADMIN_API_TOKEN && process.env.PROBE_TOKEN) {
+  console.warn('[deprecated] PROBE_TOKEN → 请改用 ADMIN_API_TOKEN');
+}
 const targets = paths.map((p) => `http://localhost:3000${p}`);
 const asJson = argv.includes('--json');
 

@@ -19,6 +19,11 @@ import { ApiStatsService } from './api-stats.service';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import { cache } from '../common/cache.utils';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
+import {
+  getRuntimeVersion,
+  isBunRuntime,
+  isGcAvailable,
+} from '../common/runtime.util';
 import { getHeapStatistics } from 'v8';
 import { readFileSync } from 'fs';
 
@@ -113,15 +118,38 @@ export class ApiMonitorController {
    * 内存诊断。
    *
    * RSS 受 GC 与操作系统归还策略影响，看不出到底是谁占的；
-   * 这里直接给 V8 堆与各缓存的实际占用，排查泄漏时看这个。
+   * 这里给运行时信息、进程内存、V8 专属堆指标（仅 Node）、cgroup 与各缓存占用。
+   *
+   * Bun 使用 JSC，`v8.getHeapStatistics()` 没有对应概念（常返回 0 或虚假上限），
+   * 因此 `runtime.name = 'bun'` 时 `node.heapSizeLimitMB` / `totalAvailableMB` 返回 null，
+   * 排查以 `rss`、`cgroup.anonMB` 与插件缓存为准。
    */
   @Get('memory')
   memory(): Record<string, any> {
     const m = process.memoryUsage();
     const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10;
-    const heap = getHeapStatistics();
+    const isBun = isBunRuntime();
+    // Bun 下不调用 v8.getHeapStatistics()，避免返回误导性数值
+    const heap = isBun ? null : getHeapStatistics();
+
+    const plugins = this.analysisRunner.memoryStatsAll();
+    const snDetail = (plugins.sniping?.detail ?? {}) as Record<string, unknown>;
+    const num = (v: unknown, fallback: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const limits = {
+      detectors: num(snDetail.detectorsCap, 8),
+      rangeCache: num(snDetail.rangeCacheCap, 16),
+      matchCache: num(snDetail.matchCacheCap, 0),
+    };
 
     return {
+      runtime: {
+        name: isBun ? 'bun' : 'node',
+        version: getRuntimeVersion(),
+        gcAvailable: isGcAvailable(),
+      },
       process: {
         rss: mb(m.rss),
         heapTotal: mb(m.heapTotal),
@@ -130,17 +158,20 @@ export class ApiMonitorController {
         arrayBuffers: mb(m.arrayBuffers),
       },
       /**
-       * V8 的「老生代上限」与 GC 是否真的可用。
+       * V8 的「老生代上限」与 GC 是否可用（仅 Node 有意义）。
        *
-       * 这两个数是排查容器内存的第一站：不给 `--max-old-space-size` 时 V8 按
-       * **宿主机**内存推断上限（容器里常见 4GB 级），垃圾就会攒到 GB 才回收，
-       * `docker stats` 于是显示 2GB+；而没带 `--expose-gc` 时，代码里那句
-       * `global.gc()` 是**空操作**（日志照样打印「GC 后」）。
+       * Node：不给 `--max-old-space-size` 时 V8 按**宿主机**内存推断上限
+       * （容器里常见 4GB 级），垃圾就会攒到 GB 才回收，`docker stats` 于是显示 2GB+；
+       * 没带 `--expose-gc` 时 `global.gc()` 是空操作。
+       *
+       * Bun：`gcAvailable` 来自内建 `Bun.gc`（无需启动参数）；
+       * 两个 V8 堆字段固定为 null，`heapUsed`/`heapTotal` 是 Bun 的 process 口径，
+       * 不代表 V8 分代，仅作兼容保留。
        */
       node: {
-        heapSizeLimitMB: mb(heap.heap_size_limit),
-        totalAvailableMB: mb(heap.total_available_size),
-        gcExposed: typeof (global as { gc?: () => void }).gc === 'function',
+        heapSizeLimitMB: heap ? mb(heap.heap_size_limit) : null,
+        totalAvailableMB: heap ? mb(heap.total_available_size) : null,
+        gcExposed: isGcAvailable(),
         mallocArenaMax: process.env.MALLOC_ARENA_MAX ?? null,
       },
       /**
@@ -155,8 +186,9 @@ export class ApiMonitorController {
         maxEntries: cache.stats().maxEntries,
         maxBytesMB: mb(cache.stats().maxBytes),
       },
-      plugins: this.analysisRunner.memoryStatsAll(),
-      limits: { detectors: 8, rangeCache: 16 },
+      plugins,
+      // 上限从插件的 memoryStats.detail 动态取（不再手写 8/16，改常量后接口不会说谎）
+      limits,
       uptimeSec: Math.round(process.uptime()),
     };
   }

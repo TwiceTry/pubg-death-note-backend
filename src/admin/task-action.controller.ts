@@ -11,7 +11,9 @@ import {
   HttpStatus,
   UseGuards,
   Body,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { MatchService } from '../match/match.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserService } from '../user/user.service';
@@ -29,6 +31,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { validateNickname } from '../common/validation.utils';
 import type { AsyncTaskResult } from './task.types';
+import { successResponse } from '../common/api-response';
 
 /**
  * 任务**触发入口**：重解析、同步、重建、死亡笔记生成。
@@ -62,16 +65,6 @@ export class TaskActionController {
    * @param message 可选的成功消息
    * @returns 标准成功响应对象
    */
-  private successResponse(
-    data: Record<string, any>,
-    message?: string,
-  ): Record<string, any> {
-    return {
-      success: true,
-      ...(message && { message }),
-      ...data,
-    };
-  }
 
   /**
    * 统一分页返回形状。
@@ -143,12 +136,10 @@ export class TaskActionController {
     message: string = 'Task created successfully',
   ): Record<string, any> {
     this.logger.log(`Created task: ${taskId} ${message}`);
-    return {
-      success: true,
+    return successResponse(
+      { taskId, statusUrl: `/api/v1/pubg/tasks/${taskId}` },
       message,
-      taskId,
-      statusUrl: `/api/v1/pubg/tasks/${taskId}`,
-    };
+    );
   }
 
   // ============================================================
@@ -188,7 +179,7 @@ export class TaskActionController {
       this.stagePref.globalEnabled(),
       this.stagePref.disabledCounts(),
     ]);
-    return this.successResponse({
+    return successResponse({
       stages: this.stagePref.all(),
       enabledStages,
       // 每个插件被多少玩家单独关掉了（「插件」页用来显示影响面）
@@ -209,7 +200,7 @@ export class TaskActionController {
     const saved = await this.stagePref.setGlobalEnabled(
       Array.isArray(body?.enabledStages) ? body.enabledStages : [],
     );
-    return this.successResponse({ enabledStages: saved });
+    return successResponse({ enabledStages: saved });
   }
 
   /**
@@ -236,7 +227,7 @@ export class TaskActionController {
     }
 
     const enabled = new Set(await this.stagePref.globalEnabled());
-    return this.successResponse({
+    return successResponse({
       stages: this.stagePref.all().filter((s) => enabled.has(s.name)),
       disabledStages: await this.stagePref.disabledFor(userId),
     });
@@ -273,7 +264,7 @@ export class TaskActionController {
       userId,
       Array.isArray(body?.disabledStages) ? body.disabledStages : [],
     );
-    return this.successResponse({ disabledStages: saved });
+    return successResponse({ disabledStages: saved });
   }
 
   /**
@@ -303,7 +294,7 @@ export class TaskActionController {
 
     try {
       const deleted = await this.stagePref.purgePlugin(name);
-      return this.successResponse({ plugin: name, deleted });
+      return successResponse({ plugin: name, deleted });
     } catch (e) {
       throw new HttpException(
         {
@@ -381,7 +372,7 @@ export class TaskActionController {
   ): Promise<Record<string, any>> {
     try {
       const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
-      return this.successResponse(
+      return successResponse(
         r,
         `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`,
       );
@@ -484,14 +475,38 @@ export class TaskActionController {
   }
 
   /**
-   * 创建死亡笔记强制生成任务
-   * 如果用户有正在运行的任务，先终止再开始
-   * POST /api/v1/pubg/tasks/death-note/force-generate/:nickname
+   * 刷新「官方接口最新返回的场次」并重算（**不**全量重下载）。
+   *
+   * `POST /api/v1/pubg/tasks/death-note/refresh-latest/:nickname`
+   *
+   * 语义（2026-12-16 从 `force-generate` 更名）：只对 PUBG API 当前返回的场次
+   * 强制作一次重新下载 + 解析；本地已有但 API 不再返回的旧场次**保留不动**。
+   * 旧路径 `death-note/force-generate/:nickname` 仍保留为别名（响应带
+   * `Deprecation: true` 头），退场条件见 `docs/admin/api.md`。
    */
+  @Post('death-note/refresh-latest/:nickname')
+  async createDeathNoteRefreshLatestTask(
+    @Param('nickname') nickname: string,
+  ): Promise<Record<string, any>> {
+    return this.runRefreshLatest(nickname);
+  }
 
+  /** @deprecated 用 `refresh-latest`；保留一版供旧调用方过渡 */
   @Post('death-note/force-generate/:nickname')
   async createDeathNoteForceGenerateTask(
     @Param('nickname') nickname: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Record<string, any>> {
+    res.setHeader('Deprecation', 'true');
+    res.setHeader(
+      'Link',
+      '</api/v1/pubg/tasks/death-note/refresh-latest/>; rel="successor-version"',
+    );
+    return this.runRefreshLatest(nickname);
+  }
+
+  private async runRefreshLatest(
+    nickname: string,
   ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
@@ -505,13 +520,13 @@ export class TaskActionController {
       );
     }
 
-    const result = (await this.pubgDeathNoteService.forceGenerateDeathNote(
+    const result = (await this.pubgDeathNoteService.refreshLatestMatches(
       userId,
     )) as unknown as AsyncTaskResult;
 
     return this.taskCreatedResponse(
       result.taskId,
-      'Death note force generation task created',
+      'Death note refresh-latest task created',
     );
   }
 
@@ -535,7 +550,7 @@ export class TaskActionController {
       .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
     const result = await this.pubgDeathNoteService.deleteDeathNote(user.id);
-    return this.successResponse({ ...result, nickname });
+    return successResponse({ ...result, nickname });
   }
 
   /**
@@ -553,7 +568,7 @@ export class TaskActionController {
   ): Promise<Record<string, any>> {
     try {
       const result = await this.pipeline.continueTask(taskId);
-      return this.successResponse({ result }, '已开始续跑剩余工作项');
+      return successResponse({ result }, '已开始续跑剩余工作项');
     } catch (e) {
       this.fail(
         HttpStatus.CONFLICT,

@@ -86,7 +86,7 @@ export class SeasonService {
   private async getCachedSeasons(): Promise<PubgSeason[]> {
     try {
       const thirtyDaysAgo = new Date(Date.now() - this.CACHE_EXPIRY_MS);
-      const seasons = await this.prisma.season.findMany({
+      const seasons = await this.prisma.client.season.findMany({
         where: {
           lastFetchedAt: {
             gte: thirtyDaysAgo,
@@ -126,7 +126,7 @@ export class SeasonService {
     try {
       const now = new Date();
 
-      await this.prisma.$transaction(async (tx) => {
+      await this.prisma.client.$transaction(async (tx) => {
         await tx.season.deleteMany();
 
         for (const season of seasons) {

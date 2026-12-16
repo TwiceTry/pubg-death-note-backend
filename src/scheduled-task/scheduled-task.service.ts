@@ -9,6 +9,7 @@ import { PipelineService } from '../match/pipeline.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
+import { NicknameService } from '../user/nickname.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { safeJsonStringArray } from '../common/safe-json';
 
@@ -24,27 +25,90 @@ import { safeJsonStringArray } from '../common/safe-json';
  *   昵称巡检对三类都成立，但 roster_all 一轮要 25 小时（见 README 里的额度账）
  *   重建狙击分析是全局操作，不需要选人
  */
-/** 可以按 cron 调度的任务类型。加新类型时改这里 + fireConfig 的分发 + 前端文案。 */
-const SCHEDULABLE_TYPES = [
-  'daily_incremental',
-  'nickname_refresh',
+/**
+ * 三种「可按 cron 调度」的配置类型 —— **唯一元信息表**。
+ *
+ * 2026-12-16（coexistence-audit H5）之前同一套映射散在四处：
+ *
+ * ```
+ * SCHEDULABLE_TYPES        允许的类型
+ * TASK_SCOPES              允许的范围（给管理端下拉）
+ * fireConfig 的 if/else    类型 → 执行哪个方法
+ * runNow 的 if/else        同上（复制一遍）
+ * ```
+ *
+ * 加一种定时任务要改四处、漏一处就「能建不能跑」。现在上表是唯一声明，
+ * 下面几个常量都从它派生；分发统一走 `dispatchConfig()`。
+ */
+const SCHEDULED_TYPE_META: Record<
+  string,
+  {
+    /** 管理端展示名 */
+    label: string;
+    /** 实际产生的任务记录类型（任务页看到的就是它） */
+    taskType: string;
+    /** 是否允许在管理端按玩家范围执行 */
+    userSelectable: boolean;
+    /** 允许的玩家类别（成员每次执行时现查，不存名单） */
+    categories: string[];
+    /**
+     * 执行入口（ScheduledTaskService 的方法名）。
+     * 用名字而不是函数引用，避免对象初始化顺序问题。
+     */
+    handler: 'executeDailyIncremental' | 'refreshNicknamesTask' | 'executeStageRun';
+    /** 是否已经有同名任务在跑（用于防重入） */
+    runningKind?: 'daily_incremental' | 'nickname_refresh';
+  }
+> = {
+  daily_incremental: {
+    label: '定时增量',
+    taskType: 'daily_incremental_batch',
+    userSelectable: true,
+    categories: ['death_note'],
+    handler: 'executeDailyIncremental',
+    runningKind: 'daily_incremental',
+  },
+  nickname_refresh: {
+    label: '昵称巡检',
+    taskType: 'nickname_refresh',
+    userSelectable: false,
+    categories: ['sniper_leveled', 'death_note', 'roster_all'],
+    handler: 'refreshNicknamesTask',
+    runningKind: 'nickname_refresh',
+  },
   // 跑某个分析插件（补漏）。插件必须声明 schedulable。
-  'stage_run',
-];
+  stage_run: {
+    label: '按插件补跑',
+    taskType: 'pipeline_analyze',
+    userSelectable: false,
+    categories: [],
+    handler: 'executeStageRun',
+  },
+};
+
+/** 可以按 cron 调度的任务类型 */
+const SCHEDULABLE_TYPES = Object.keys(SCHEDULED_TYPE_META);
 
 /** 作用范围可选的玩家类别（成员每次执行时现查，不存名单） */
 const SCOPE_CATEGORIES = ['death_note', 'sniper_leveled', 'roster_all'];
 
+/**
+ * 给管理端下拉用：type → 可选范围。
+ *
+ * 只包含**有玩家范围概念**的类型（`stage_run` 按插件/全部场次跑，
+ * 没有类别下拉；保持它不出现在这里，与 2026-12-16 之前的接口一致）。
+ */
 const TASK_SCOPES: Record<
   string,
   { categories: string[]; userSelectable: boolean }
-> = {
-  daily_incremental: { categories: ['death_note'], userSelectable: true },
-  nickname_refresh: {
-    categories: ['sniper_leveled', 'death_note', 'roster_all'],
-    userSelectable: false,
-  },
-};
+> = Object.fromEntries(
+  Object.entries(SCHEDULED_TYPE_META)
+    .filter(([, meta]) => meta.categories.length > 0)
+    .map(([type, meta]) => [
+      type,
+      { categories: meta.categories, userSelectable: meta.userSelectable },
+    ]),
+);
 
 const USER_INCREMENTAL_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -71,6 +135,8 @@ export class ScheduledTaskService implements OnModuleInit {
     private pipeline: PipelineService,
     // user 级插件（scope: 'user'）走这个，不经过按场管线
     private analysisRunner: AnalysisRunnerService,
+    // 昵称写入的唯一入口（2026-12-16 起巡检也走它，不再自己写两张表）
+    private nicknameService: NicknameService,
   ) {}
 
   async onModuleInit() {
@@ -84,7 +150,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     // 按配置注册 cron —— **不再硬编码两个类型**。
     // 新建的配置（POST /admin/scheduled/tasks）也会在下次启动或保存时被注册。
-    const configs = await this.prisma.scheduledTaskConfig.findMany();
+    const configs = await this.prisma.client.scheduledTaskConfig.findMany();
     for (const cfg of configs) {
       if (cfg.enabled) this.scheduleConfig(cfg);
       else this.stopConfig(cfg.id);
@@ -175,7 +241,7 @@ export class ScheduledTaskService implements OnModuleInit {
    * 干这事 —— 那种操作应该由人在「数据」页手动确认。
    */
   private async executeStageRun(configId: string): Promise<void> {
-    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+    const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: configId },
     });
     if (!cfg?.stage) {
@@ -207,7 +273,7 @@ export class ScheduledTaskService implements OnModuleInit {
       });
     }
 
-    await this.prisma.scheduledTaskConfig.updateMany({
+    await this.prisma.client.scheduledTaskConfig.updateMany({
       where: { id: cfg.id },
       data: { lastRun: new Date() },
     });
@@ -287,7 +353,7 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private async fireConfig(configId: string): Promise<void> {
-    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+    const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: configId },
     });
     if (!cfg) {
@@ -299,15 +365,48 @@ export class ScheduledTaskService implements OnModuleInit {
       return;
     }
 
-    if (cfg.type === 'daily_incremental') {
-      await this.executeDailyIncremental(cfg.id);
-    } else if (cfg.type === 'nickname_refresh') {
-      await this.refreshNicknamesTask(800, cfg.id);
-    } else if (cfg.type === 'stage_run') {
-      await this.executeStageRun(cfg.id);
-    } else {
-      this.logger.warn(`[定时任务] 未知类型「${cfg.type}」，跳过`);
+    const r = await this.dispatchConfig(cfg, { wait: true });
+    if (!r.started) {
+      this.logger.warn(
+        `[定时任务] ${cfg.id}（${cfg.type}）未执行：${r.reason ?? 'unknown'}`,
+      );
     }
+  }
+
+  /**
+   * 按配置类型分发到具体执行入口 —— **唯一的分发点**。
+   *
+   * `fireConfig`（cron 触发）与 `runNow`（手动触发）都走这里：
+   * 原来两处各写一遍 if/else，加类型时容易漏。防重入检查也集中在这里。
+   */
+  private async dispatchConfig(
+    cfg: { id: string; type: string },
+    opts: { wait: boolean },
+  ): Promise<{ started: boolean; reason?: string }> {
+    const meta = SCHEDULED_TYPE_META[cfg.type];
+    if (!meta) return { started: false, reason: 'unknown-type' };
+
+    if (meta.runningKind && this.isRunning(meta.runningKind)) {
+      return { started: false, reason: 'already-running' };
+    }
+
+    const run = (): Promise<unknown> => {
+      switch (meta.handler) {
+        case 'executeDailyIncremental':
+          return this.executeDailyIncremental(cfg.id);
+        case 'refreshNicknamesTask':
+          // 走任务化入口，手动/定时触发都会在任务页留下记录
+          return this.refreshNicknamesTask(800, cfg.id);
+        case 'executeStageRun':
+          // pipeline.run 自带 @ExecutableTask，任务页能看到 pipeline_analyze 记录
+          return this.executeStageRun(cfg.id);
+      }
+    };
+
+    const p = run();
+    if (opts.wait) await p;
+    else void p;
+    return { started: true };
   }
 
   /**
@@ -382,7 +481,7 @@ export class ScheduledTaskService implements OnModuleInit {
     // 巡检范围由配置的类别决定（resolveTargetUsers 里已有同一套口径，
     // 这里直接拼 SQL 是为了顺便把 nickname 一起取出来，省一次 13 万行的 IN）
     const cfg = configId
-      ? await this.prisma.scheduledTaskConfig.findUnique({
+      ? await this.prisma.client.scheduledTaskConfig.findUnique({
           where: { id: configId },
         })
       : await this.ensureConfig('nickname_refresh', '30 3 * * *');
@@ -452,92 +551,61 @@ export class ScheduledTaskService implements OnModuleInit {
 
         changed++;
         this.logger.log(`Nickname changed: ${r.nickname} -> ${cur}`);
-        // 交互式事务：每一步单独执行，出错能准确定位到是哪个操作
-        // （数组式 $transaction 里混用 raw 和 upsert 时，报错会归到第一个元素上，
-        //  之前那个 "Argument nickname is missing" 就是这么误导的）
-        await this.prisma.client.$transaction(async (tx) => {
-          const now = new Date();
 
-          // 1) 旧名归档：只确保记录存在，**不动 lastSeenAt**。
-          //
-          //    原来这里写 `update: { lastSeenAt: new Date() }`，把旧名的
-          //    最后使用时间刷成了「巡检时刻」——但语义上它是「最后一次用这个
-          //    昵称打比赛的时间」。刷成 now 的后果是：旧名和新名的时间戳完全相同，
-          //    按时间裁决谁是当前昵称时就分不出高低，只能靠 id 兜底。
-          await tx.nicknameHistory.upsert({
-            where: {
-              pubgId_nickname: { pubgId: r.pubgId, nickname: r.nickname },
-            },
-            create: {
-              pubgId: r.pubgId,
-              nickname: r.nickname,
-              firstSeenAt: now,
-              lastSeenAt: now,
-            },
-            update: {},
-          });
+        const now = new Date();
 
-          // 2) 新名：lastSeenAt = now（首次观察到的时刻）
-          //    天然晚于旧名的最后一场比赛时间，所以下面的按时间裁决一定选它。
-          await tx.nicknameHistory.upsert({
-            where: { pubgId_nickname: { pubgId: r.pubgId, nickname: cur } },
-            create: {
-              pubgId: r.pubgId,
-              nickname: cur,
-              firstSeenAt: now,
-              lastSeenAt: now,
-            },
-            update: { lastSeenAt: now },
-          });
+        // 昵称写入统一走共享内核（2026-12-16）：
+        //
+        //   observations: 新名，时间 = 巡检时刻（官方接口确认的「当前叫这个名字」）
+        //   archiveOnly:  旧名，**只归档不推进时间** —— 它的 lastSeenAt 语义是
+        //                 「最后一次用这个名字打比赛的时间」，被巡检时刻刷掉的话
+        //                 新旧名时间戳相同，当前名裁决只能靠 id 兜底（2026-11 踩过）。
+        //
+        // 规则实现见 `src/user/nickname-write.util.ts`，与
+        // `NicknameService.record()`（单条）和 `RosterWriterService`（批量）共用。
+        await this.nicknameService.recordMany(
+          [{ pubgId: r.pubgId, nickname: cur, at: now }],
+          { archiveOnly: [{ pubgId: r.pubgId, nickname: r.nickname, at: now }] },
+        );
 
-          // 3) 当前昵称写进 users。
-          //    巡检是「官方接口确认改名」这个权威来源 —— 它说的就是当前名，
-          //    不需要再按时间裁决（那是 isCurrent 时代的做法）。
-          await tx.user.upsert({
-            where: { pubgId: r.pubgId },
-            update: { nickname: cur },
-            create: { pubgId: r.pubgId, nickname: cur },
-          });
-
-          // 4) 原来这里要把新名字同步回 `sniper_suspects.nickname`。
-          //    那份副本已经删了 —— 榜单/证据读的时候按 suspectUserId
-          //    批量查 nickname_history，改名天然生效，不用任何同步。
-
-          // 5) 巡检状态
-          await tx.nicknameCheckState.upsert({
-            where: { pubgId: r.pubgId },
-            create: {
-              pubgId: r.pubgId,
-              nickname: cur,
-              changedAt: new Date(),
-              changeCount: 1,
-            },
-            update: {
-              nickname: cur,
-              changedAt: new Date(),
-              changeCount: { increment: 1 },
-            },
-          });
+        // 巡检状态（改名次数/时间线，与昵称表无关）
+        await this.prisma.client.nicknameCheckState.upsert({
+          where: { pubgId: r.pubgId },
+          create: {
+            pubgId: r.pubgId,
+            nickname: cur,
+            changedAt: now,
+            changeCount: 1,
+          },
+          update: {
+            nickname: cur,
+            changedAt: now,
+            changeCount: { increment: 1 },
+          },
         });
       }
     }
 
     // 统一回写巡检时间（没改名的也要记，否则下轮还是它）
+    //
+    // ⚠️ 用**交互式事务**而不是 `$transaction(checkedIds.map(...))`：
+    // 数组式事务会把 batch 内语句数算进 Prisma 的 query plan cache key，
+    // 而 checkedIds 长度每轮不同 → 每轮新增一堆 plan 条目（见 query-shape.util.ts）。
     if (checkedIds.length) {
       const now = new Date();
-      await this.prisma.$transaction(
-        checkedIds.map((id) =>
-          this.prisma.nicknameCheckState.upsert({
+      await this.prisma.client.$transaction(async (tx) => {
+        for (const id of checkedIds) {
+          await tx.nicknameCheckState.upsert({
             where: { pubgId: id },
             create: { pubgId: id, nickname: '', lastCheckedAt: now },
             update: { lastCheckedAt: now },
-          }),
-        ),
-      );
+          });
+        }
+      });
     }
 
     // 按配置 id 更新（同类型可能多条）；configId 缺失时退回该类型第一条
-    await this.prisma.scheduledTaskConfig.updateMany({
+    await this.prisma.client.scheduledTaskConfig.updateMany({
       where: configId ? { id: configId } : { type: 'nickname_refresh' },
       data: { lastRun: new Date() },
     });
@@ -563,7 +631,7 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   async resolveCategory(category: string): Promise<string[]> {
     if (category === 'death_note') {
-      const rows = await this.prisma.deathNoteGeneration.findMany({
+      const rows = await this.prisma.client.deathNoteGeneration.findMany({
         where: { isGenerated: true },
         select: { userId: true },
       });
@@ -639,18 +707,18 @@ export class ScheduledTaskService implements OnModuleInit {
    * 复用它们而不是新建一条，否则每次启动都会多一行同义配置。
    */
   private async ensureConfig(type: string, defaultCron: string) {
-    const byId = await this.prisma.scheduledTaskConfig.findUnique({
+    const byId = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id: type },
     });
     if (byId) return byId;
 
-    const byType = await this.prisma.scheduledTaskConfig.findFirst({
+    const byType = await this.prisma.client.scheduledTaskConfig.findFirst({
       where: { type },
       orderBy: { createdAt: 'asc' },
     });
     if (byType) return byType;
 
-    return this.prisma.scheduledTaskConfig.create({
+    return this.prisma.client.scheduledTaskConfig.create({
       data: {
         id: type,
         type,
@@ -793,6 +861,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     if (cat === 'roster_all') {
       const rows = await this.prisma.client.user.findMany({
+        // qs-allow: 批量候选 ≤ need/batch
         where: { pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } } },
         select: { pubgId: true },
       });
@@ -802,6 +871,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     if (cat === 'death_note') {
       const rows = await this.prisma.client.deathNoteGeneration.findMany({
+        // qs-allow: 批量候选 ≤ need/batch
         where: { isGenerated: true, userId: { in: orderedIds } },
         select: { userId: true },
         distinct: ['userId'],
@@ -814,12 +884,14 @@ export class ScheduledTaskService implements OnModuleInit {
       this.prisma.client.sniperSuspect.findMany({
         where: {
           level: { in: ['alarm', 'watch', 'prelim'] },
+          // qs-allow: 批量候选 ≤ need/batch
           suspectUserId: { in: orderedIds },
         },
         select: { suspectUserId: true },
         distinct: ['suspectUserId'],
       }),
       this.prisma.client.deathNoteGeneration.findMany({
+        // qs-allow: 批量候选 ≤ need/batch
         where: { isGenerated: true, userId: { in: orderedIds } },
         select: { userId: true },
         distinct: ['userId'],
@@ -844,6 +916,7 @@ export class ScheduledTaskService implements OnModuleInit {
   ): Promise<Array<{ pubgId: string; nickname: string }>> {
     if (!ids.length) return [];
     const hist = await this.prisma.client.nicknameHistory.findMany({
+      // qs-allow: 批量候选 ≤ need/batch
       where: { pubgId: { in: ids } },
       select: { pubgId: true, nickname: true },
       orderBy: { lastSeenAt: 'desc' },
@@ -868,7 +941,7 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   async resolveTargetUsers(configId?: string): Promise<string[]> {
     const cfg = configId
-      ? await this.prisma.scheduledTaskConfig.findUnique({
+      ? await this.prisma.client.scheduledTaskConfig.findUnique({
           where: { id: configId },
         })
       : await this.ensureConfig('daily_incremental', '0 * * * *');
@@ -880,7 +953,7 @@ export class ScheduledTaskService implements OnModuleInit {
     }
 
     // all：当前所有已生成笔记的玩家
-    const all = await this.prisma.deathNoteGeneration.findMany({
+    const all = await this.prisma.client.deathNoteGeneration.findMany({
       where: { isGenerated: true },
       select: { userId: true },
     });
@@ -893,17 +966,18 @@ export class ScheduledTaskService implements OnModuleInit {
       this.ensureConfig('daily_incremental', '0 * * * *'),
       this.ensureConfig('nickname_refresh', '30 3 * * *'),
     ]);
-    const configs = await this.prisma.scheduledTaskConfig.findMany({
+    const configs = await this.prisma.client.scheduledTaskConfig.findMany({
       orderBy: { type: 'asc' },
     });
-    const users = await this.prisma.deathNoteGeneration.findMany({
+    const users = await this.prisma.client.deathNoteGeneration.findMany({
       where: { isGenerated: true },
       select: { userId: true, isGenerated: true },
       orderBy: { createdAt: 'asc' },
     });
     // 昵称是用户看得懂的唯一标识，一次性取回来
     const nicknameById = new Map<string, string>();
-    const dbUsers = await this.prisma.user.findMany({
+    const dbUsers = await this.prisma.client.user.findMany({
+      // qs-allow: 批量候选 ≤ need/batch
       where: { pubgId: { in: users.map((u) => u.userId) } },
       select: { pubgId: true, nickname: true },
     });
@@ -959,7 +1033,9 @@ export class ScheduledTaskService implements OnModuleInit {
           // 现算，不存库：cron 可能被改、enabled 可能被关、进程可能停机 ——
           // 落库的 nextRun 一秒后就可能是错的。它本来就是 cron + now 的纯函数。
           nextRun: this.computeNextRun(c.cron, c.enabled),
-          running: this.isRunning(c.type),
+          running: SCHEDULED_TYPE_META[c.type]?.runningKind
+            ? this.isRunning(SCHEDULED_TYPE_META[c.type].runningKind!)
+            : false,
           // 这次会实际覆盖多少人（现算，让用户配完就知道影响面）
           scopeCount: await this.countScope(c, disabledUsers),
         })),
@@ -1000,9 +1076,9 @@ export class ScheduledTaskService implements OnModuleInit {
     }
   }
 
-  private isRunning(type: string): boolean {
-    if (type === 'daily_incremental') return this.dailyIncrementalRunning;
-    if (type === 'nickname_refresh') return this.nicknameRefreshRunning;
+  private isRunning(kind: 'daily_incremental' | 'nickname_refresh'): boolean {
+    if (kind === 'daily_incremental') return this.dailyIncrementalRunning;
+    if (kind === 'nickname_refresh') return this.nicknameRefreshRunning;
     return false;
   }
 
@@ -1077,7 +1153,7 @@ export class ScheduledTaskService implements OnModuleInit {
           : null;
     }
 
-    const cfg = await this.prisma.scheduledTaskConfig.update({
+    const cfg = await this.prisma.client.scheduledTaskConfig.update({
       where: { id },
       data,
     });
@@ -1163,7 +1239,7 @@ export class ScheduledTaskService implements OnModuleInit {
       }
     }
 
-    const cfg = await this.prisma.scheduledTaskConfig.create({
+    const cfg = await this.prisma.client.scheduledTaskConfig.create({
       data: {
         type: input.type,
         name: input.name?.trim() || null,
@@ -1187,13 +1263,13 @@ export class ScheduledTaskService implements OnModuleInit {
 
   /** 管理端：删除配置（连带停掉它的 cron） */
   async deleteConfig(id: string) {
-    const cfg = await this.prisma.scheduledTaskConfig.findUnique({
+    const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
       where: { id },
     });
     if (!cfg) throw new Error(`配置 ${id} 不存在`);
 
     this.stopConfig(id);
-    await this.prisma.scheduledTaskConfig.delete({ where: { id } });
+    await this.prisma.client.scheduledTaskConfig.delete({ where: { id } });
     this.logger.log(`Scheduled task ${id} (${cfg.type}) deleted`);
     return cfg;
   }
@@ -1323,46 +1399,38 @@ export class ScheduledTaskService implements OnModuleInit {
     }
   }
 
-  /** 管理端：立即执行一次（不等待完成） */
   /**
-   * 管理端：立即执行一次（不等待完成）。按 **id** 定位配置。
+   * 管理端：立即执行一次（不等待完成）。
    *
-   * 兼容：传进来的是旧的 type 时，退化成「取该类型的第一条配置」——
-   * 老调用方（外部 cron 脚本）不会突然 404。
+   * `ref` 的解析统一走 `resolveConfigRef()`：**先按配置 id**，
+   * 找不到再当作**旧 type**（历史/外部 cron 脚本仍传 `daily_incremental`）。
+   * 返回 `unknown-config` 时 controller 会 404；`already-running` → 409。
    */
-  async runNow(idOrType: string) {
-    let cfg = await this.prisma.scheduledTaskConfig.findUnique({
-      where: { id: idOrType },
-    });
-    if (!cfg) {
-      cfg = await this.prisma.scheduledTaskConfig.findFirst({
-        where: { type: idOrType },
-        orderBy: { createdAt: 'asc' },
-      });
-    }
+  async runNow(ref: string) {
+    const cfg = await this.resolveConfigRef(ref);
     if (!cfg) return { started: false, reason: 'unknown-config' };
+    return this.dispatchConfig(cfg, { wait: false });
+  }
 
-    if (cfg.type === 'daily_incremental') {
-      if (this.dailyIncrementalRunning) {
-        return { started: false, reason: 'already-running' };
-      }
-      void this.executeDailyIncremental(cfg.id);
-      return { started: true };
-    }
-    if (cfg.type === 'nickname_refresh') {
-      if (this.nicknameRefreshRunning) {
-        return { started: false, reason: 'already-running' };
-      }
-      // 走任务化入口，手动触发也会在任务页留下记录
-      void this.refreshNicknamesTask(800, cfg.id);
-      return { started: true };
-    }
-    if (cfg.type === 'stage_run') {
-      // pipeline.run 自带 @ExecutableTask，任务页能看到 pipeline_analyze 记录
-      void this.executeStageRun(cfg.id);
-      return { started: true };
-    }
-    return { started: false, reason: 'unknown-type' };
+  /**
+   * 解析「配置 id 或旧 type」—— **唯一实现**。
+   *
+   * 历史原因：老配置的 `id` 恰好等于 `type`（`daily_incremental`），
+   * 外部 cron 脚本也一直传 type。2026-12-16（H5）把它收敛到一个方法，
+   * 避免 `runNow` / `ensureConfig` / `resolveTargetUsers` 各写一份。
+   */
+  private async resolveConfigRef(ref: string) {
+    const byId = await this.prisma.client.scheduledTaskConfig.findUnique({
+      where: { id: ref },
+    });
+    if (byId) return byId;
+
+    // 只有「已知的可调度类型」才允许按 type 回退，避免把乱字符串当成 type 查
+    if (!SCHEDULABLE_TYPES.includes(ref)) return null;
+    return this.prisma.client.scheduledTaskConfig.findFirst({
+      where: { type: ref },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   async executeDailyIncremental(configId?: string) {
@@ -1477,7 +1545,7 @@ export class ScheduledTaskService implements OnModuleInit {
         }
       }
 
-      await this.prisma.scheduledTaskConfig.updateMany({
+      await this.prisma.client.scheduledTaskConfig.updateMany({
         where: configId ? { id: configId } : { type: 'daily_incremental' },
         data: { lastRun: new Date() },
       });
@@ -1524,7 +1592,7 @@ export class ScheduledTaskService implements OnModuleInit {
    */
   private async resumeOrphanedTasks(): Promise<void> {
     try {
-      const stale = await this.prisma.task.findMany({
+      const stale = await this.prisma.client.task.findMany({
         where: {
           type: 'death_note_incremental_update',
           status: { in: ['pending', 'running'] },
@@ -1535,7 +1603,8 @@ export class ScheduledTaskService implements OnModuleInit {
       this.logger.warn(
         `Cleaning ${stale.length} orphaned incremental tasks from previous run`,
       );
-      await this.prisma.task.updateMany({
+      await this.prisma.client.task.updateMany({
+        // qs-allow: stale 列表由 take 约束
         where: { id: { in: stale.map((t) => t.id) } },
         data: {
           status: 'failed',

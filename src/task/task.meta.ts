@@ -71,9 +71,9 @@ export const TASK_META: Record<TaskType, TaskMeta> = {
     hint: '下载全部对局并生成笔记（首次最慢）',
     resource: 'cpu',
   },
-  death_note_force_generate: {
-    label: '重新生成',
-    hint: '重新下载全部对局遥测再重算（最慢，慎用）',
+  death_note_refresh_latest: {
+    label: '刷新最新场次',
+    hint: '只刷新官方接口最新返回的场次并重算，保留本地旧场次（不重新下载全部遥测）',
     resource: 'cpu',
   },
   death_note_incremental_update: {

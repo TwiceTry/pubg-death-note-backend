@@ -36,7 +36,7 @@ export class UserService {
   ): Promise<{ id: string; name: string }> {
     try {
       // 1. 尝试从数据库获取
-      let user = await this.prisma.user.findFirst({
+      let user = await this.prisma.client.user.findFirst({
         where: { nickname },
       });
 
@@ -62,7 +62,7 @@ export class UserService {
               return latestUserInfo;
             }
 
-            // 5. 记一次「这个 id 现在叫这个名字」（history 为准，users 双写）
+            // 5. 记一次「这个 id 现在叫这个名字」（统一走 NicknameService：users 是当前名权威，history 追加）
             await this.nicknameService.record(
               user.pubgId,
               latestUserInfo.name,
@@ -141,7 +141,7 @@ export class UserService {
   async getUserById(userId: string): Promise<{ id: string; name: string }> {
     try {
       // 1. 尝试从数据库获取
-      let user = await this.prisma.user.findFirst({
+      let user = await this.prisma.client.user.findFirst({
         where: { pubgId: userId },
       });
 
@@ -153,7 +153,7 @@ export class UserService {
             // 3. 调用 API 获取最新信息
             const latestUserInfo = await this.pubgApi.getPlayerById(userId);
 
-            // 4. 记一次当前昵称（history 为准，users 双写）
+            // 4. 记一次当前昵称（统一走 NicknameService：users 是当前名权威，history 追加）
             await this.nicknameService.record(userId, latestUserInfo.name);
             user = { ...user, nickname: latestUserInfo.name };
           } catch (error) {
@@ -171,7 +171,7 @@ export class UserService {
       // 6. 数据库未命中，调用 API
       const userInfo = await this.pubgApi.getPlayerById(userId);
 
-      // 7. 落库：history 为准（isCurrent）+ 过渡期双写 users
+      // 7. 落库：users 记当前名 + history 追加（isCurrent 早已删除）
       await this.nicknameService.record(userInfo.id, userInfo.name);
 
       return userInfo;
@@ -192,7 +192,7 @@ export class UserService {
    * @returns 用户 ID，未找到时返回 null
    */
   async getUserIdByNickname(nickname: string): Promise<string | null> {
-    const user = await this.prisma.user.findFirst({
+    const user = await this.prisma.client.user.findFirst({
       where: { nickname },
       select: { pubgId: true },
     });
@@ -202,20 +202,6 @@ export class UserService {
   // ============================================================
   // 公开 API - 用户管理
   // ============================================================
-
-  /**
-   * 创建或更新用户信息 —— **已并入 `NicknameService.record()`**。
-   *
-   * 保留这个方法只为兼容可能的外部脚本（仓库内已无调用方）。
-   * 不要让新代码直接调它：只写 `users` 会让昵称出现「两份、互相不一致」，
-   * 统一入口是 `NicknameService.record()`（users 记最新 + history 追加）。
-   *
-   * @deprecated 用 `nicknameService.record(id, name)`
-   */
-  async createOrUpdateUser(userInfo: { id: string; name: string }) {
-    await this.nicknameService.record(userInfo.id, userInfo.name);
-    return this.prisma.user.findUnique({ where: { pubgId: userInfo.id } });
-  }
 
   /**
    * 根据昵称查询用户（返回完整用户记录）
@@ -228,7 +214,7 @@ export class UserService {
    * @returns 用户记录，未找到时返回 null
    */
   async findUserByNickname(nickname: string) {
-    return this.prisma.user.findFirst({
+    return this.prisma.client.user.findFirst({
       where: { nickname },
     });
   }
@@ -242,23 +228,7 @@ export class UserService {
    * @param pubgId - PUBG 用户 ID
    */
   async deleteUser(pubgId: string) {
-    return this.prisma.user.delete({ where: { pubgId } });
-  }
-
-  /**
-   * 更新用户昵称
-   *
-   * 功能说明：
-   * - 直接更新数据库中的用户昵称
-   *
-   * @param pubgId - PUBG 用户 ID
-   * @param nickname - 新昵称
-   */
-  async updateUserNickname(pubgId: string, nickname: string) {
-    return this.prisma.user.update({
-      where: { pubgId },
-      data: { nickname },
-    });
+    return this.prisma.client.user.delete({ where: { pubgId } });
   }
 
   // ============================================================

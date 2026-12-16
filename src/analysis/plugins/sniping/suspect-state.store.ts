@@ -1,4 +1,5 @@
 import { PrismaService } from '../../../prisma/prisma.service';
+import { chunkIdsIn } from '../../../common/query-shape.util';
 import type { SuspectState } from './core/online';
 
 /**
@@ -44,11 +45,13 @@ export async function loadSuspectStates(
   if (!userIds.length) return out;
 
   const uniq = [...new Set(userIds)];
-  // 分批是为了控制单条 SQL 的参数数量；450 是经验值，够用且不会触发上限。
+  // 固定分块（450，不足补哨兵）：一是控制单条 SQL 的参数数量，二是让 `in`
+  // 的占位符个数恒定 —— 否则每场人数不同，Prisma 的 query plan cache
+  // 每场新增一个 key（见 query-shape.util.ts）。
   const CHUNK = 450;
-  for (let i = 0; i < uniq.length; i += CHUNK) {
+  for (const chunk of chunkIdsIn(uniq, CHUNK)) {
     const rows = await prisma.client.sniperSuspectState.findMany({
-      where: { targetId, suspectUserId: { in: uniq.slice(i, i + CHUNK) } },
+      where: { targetId, suspectUserId: { in: chunk } },
       select: { suspectUserId: true, state: true },
     });
     for (const r of rows) {
@@ -92,12 +95,14 @@ export function buildSaveSuspectStatesOps(
       suspectUserId: st.userId,
       state: JSON.stringify(st),
     }));
+    // deleteMany 的 `in` 也补齐到 WRITE_CHUNK：长度恒定 → SQL 形状恒定
+    const inChunk = chunkIdsIn(
+      chunk.map((st) => st.userId),
+      WRITE_CHUNK,
+    )[0];
     ops.push(
       client.sniperSuspectState.deleteMany({
-        where: {
-          targetId,
-          suspectUserId: { in: chunk.map((st) => st.userId) },
-        },
+        where: { targetId, suspectUserId: { in: inChunk } },
       }),
     );
     ops.push(client.sniperSuspectState.createMany({ data: payload }));

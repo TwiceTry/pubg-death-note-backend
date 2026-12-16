@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { chunkIdsIn } from '../../../common/query-shape.util';
 
 /**
  * `kill_events` 的**对外查询口**。
@@ -52,18 +53,25 @@ export class KillEventQueryService {
 
     // 拆成两次 groupBy 而不是一次 OR 查询：各自都能吃 (killerId, timestamp)
     // / (victimId, timestamp) 索引。实测拆分慢约 3 倍，但绝对值只差几毫秒。
-    const [killGroups, deathGroups] = await Promise.all([
-      this.prisma.client.killEvent.groupBy({
-        by: ['matchId'],
-        where: { matchId: { in: matchIds }, killerId: userId },
-        _count: { _all: true },
-      }),
-      this.prisma.client.killEvent.groupBy({
-        by: ['matchId'],
-        where: { matchId: { in: matchIds }, victimId: userId },
-        _count: { _all: true },
-      }),
-    ]);
+    // `in` 固定分块（不足补哨兵）：场次数随页面变化，避免 plan cache 抖动
+    const killGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
+    const deathGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
+    for (const chunk of chunkIdsIn(matchIds)) {
+      const [k, d] = await Promise.all([
+        this.prisma.client.killEvent.groupBy({
+          by: ['matchId'],
+          where: { matchId: { in: chunk }, killerId: userId },
+          _count: { _all: true },
+        }),
+        this.prisma.client.killEvent.groupBy({
+          by: ['matchId'],
+          where: { matchId: { in: chunk }, victimId: userId },
+          _count: { _all: true },
+        }),
+      ]);
+      killGroups.push(...k);
+      deathGroups.push(...d);
+    }
 
     for (const g of killGroups) {
       out.set(g.matchId, { kills: g._count._all, deaths: 0 });
@@ -174,15 +182,20 @@ export class KillEventQueryService {
           }
         : undefined;
 
-    const rows = await this.prisma.client.killEvent.groupBy({
-      by: ['victimId'],
-      where: {
-        killerId,
-        victimId: { in: victimIds },
-        ...(tsWhere ? { timestamp: tsWhere } : {}),
-      },
-      _count: { _all: true },
-    });
+    const rows: Array<{ victimId: string | null; _count: { _all: number } }> = [];
+    for (const chunk of chunkIdsIn(victimIds)) {
+      rows.push(
+        ...(await this.prisma.client.killEvent.groupBy({
+          by: ['victimId'],
+          where: {
+            killerId,
+            victimId: { in: chunk },
+            ...(tsWhere ? { timestamp: tsWhere } : {}),
+          },
+          _count: { _all: true },
+        })),
+      );
+    }
 
     for (const r of rows) {
       if (r.victimId) out.set(r.victimId, r._count._all);

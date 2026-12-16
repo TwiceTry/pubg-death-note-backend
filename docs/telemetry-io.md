@@ -35,19 +35,26 @@ game-data/telemetry-data/<日期>/<matchId>.json.zst
 |---|---|
 | `sniff(buf)` | 三态判定：`zstd` / `gzip` / `plain`（看魔数，**不看后缀**） |
 | `decompressSync(buf)` | 同步解压（worker 线程、脚本） |
-| `gzipStream()` / `zstdStream()` | 流式解压（`telemetry-stream.ts`） |
+| `sniffFileCodec(filePath)` | 只读文件头 4 字节判定容器（流式/大文件路径用） |
+| `gzipStream()` / `zstdStream()` | 流式解压（当前无调用方，留给未来的流式解析） |
 | `zstdWriteParams()` | 写入参数：`level 3` + `ZSTD_c_checksumFlag = 1` |
 | `scanZstdFrames()` / `assertReadableContainer()` | 帧结构校验（恰好一帧 + 帧尾=文件尾） |
 | `hasChecksumFlag(frameHeader)` | 测试用：判断文件是否带 XXH64 |
 
-三条读路径，**都先 `assertReadableContainer`**：
+三条读路径，**都先 `assertReadableContainer`**，JSON 解析统一走 `parseTelemetryJson()`：
 
 ```
-TelemetryReaderService.read()          → 默认主线程直读（异步 zstdDecompress）
-                                        worker 开关打开时走 worker，失败降级
-readTelemetryFileAsync()               → libuv 线程池异步解压（默认路径，别用 Sync）
-telemetry-stream.ts (extractMatchSignals) → 流式：createZstdDecompress / createGunzip / 直通
+TelemetryReaderService.read()   → 默认主线程直读（异步 zstdDecompress）
+                                  worker 开关打开时走 worker，失败降级
+readTelemetryFileAsync()        → libuv 线程池异步解压（生产默认路径）
+parser.worker.ts                → worker 内同步解压，结果回传
+readTelemetryFile()             → 同步版，**仅 check-telemetry-io 做对照**（@internal）
 ```
+
+> 2026-12-16（coexistence-audit H6）：`telemetry-stream.ts` 的流式解析（`streamJsonArray`
+> + 自带的 `sniffFile`）已删除 —— 它没有生产调用方，却是第四份魔数判断。
+> 将来若要接入流式以降峰值，复用 `codec.sniffFileCodec()` / `codec.gzipStream()` /
+> `codec.zstdStream()`，不要再写新的嗅探。
 
 > **为什么必须区分 Sync / Async**：主线程上 `zstdDecompressSync` 比异步版多 40~60ms/场，
 > 而默认路径正是异步那条，它扛着整条解析链。
@@ -60,7 +67,7 @@ telemetry-stream.ts (extractMatchSignals) → 流式：createZstdDecompress / cr
 |---|---|---|
 | zstd 校验和 / 历史文件 | **新文件开 XXH64；4717 个历史文件全部重写一遍**（逐文件原地 rename，峰值额外磁盘仅单文件大小） | 一次性动作，见 §4 |
 | worker 代码去留 | **先保留（默认关闭）**，本次只做文档对齐；**2027-01-04 复盘**再定删留 | 不排期项，见 `architecture §8.5` |
-| `telemetry-stream.ts` 的 `filePath` 分支 | **补 zstd 支持**，不删分支 | 当前无调用方，属潜在雷，补上更便宜 |
+| ~~`telemetry-stream.ts` 的 `filePath` 分支~~ | **2026-12-16 删除**（H6）：无调用方，且是第四份嗅探 | 需要流式时按 §2 复用 codec 重写 |
 | `tools/verify-telemetry-zstd.mjs` | **删除**（`.gz` 源已全部清空，逐字节比对口径失效） | 只保留 `backfill` 脚本 |
 
 ---
@@ -82,8 +89,11 @@ telemetry-stream.ts (extractMatchSignals) → 流式：createZstdDecompress / cr
 ### 检查脚本（退出码即结论）
 
 ```bash
-node tools/check-telemetry-io.mjs
+bun tools/check-telemetry-io.mjs
 ```
+
+> 2026-12-16 起脚本直接 `import src/telemetry/*.ts`（不再依赖 `dist/`，生产镜像里
+> 本来就没有 `dist`）。Node 无法执行 TS，用 Node 跑会直接提示并以 2 退出。
 
 断言 5 条：
 
@@ -119,7 +129,8 @@ node tools/bench-telemetry-io.mjs --variant main-zstd --matches 12
 `readTelemetryFileAsync` 原来只判断 gzip 分支，盘上全是 `.zst` 时把二进制喂给 `JSON.parse`
 → `Unexpected token '('`。而它正是 **worker 关闭时的默认读路径**，所以重解析/分析读遥测**全量失败**。
 根因是魔数判断散在 4 处（`io.ts` / `parser.worker.ts` / `telemetry-stream.ts` / bench 脚本），
-改一处忘一处。现在统一走 `codec.ts`，检查脚本里有专门用例。
+改一处忘一处。现在统一走 `codec.ts`（`sniff` / `sniffFileCodec`），
+`telemetry-stream.ts` 那第四份已于 2026-12-16 删除。
 
 ---
 

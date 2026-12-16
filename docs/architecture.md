@@ -520,7 +520,6 @@ private readonly logger: DualOutputLoggerService,
 | | `match/user-match.service` | 玩家 × 对局关联 |
 | | `match/season.service` | 赛季 id（一个月刷一次） |
 | **死亡笔记·写** | `death-note/generation/generation.service` | 生成编排（遍历比赛 → 分析 → 写笔记） |
-| | `death-note/generation/progress.service` | 断点续传 |
 | | `death-note/generation/record.service` | 玩家清单（`isGenerated` 标记） |
 | **死亡笔记·读** | `death-note/query/death-note.service` | 客户端查询/展示（uni-app H5，挂在 `/n/*`；`/m/*` 301 到 `/n/`） |
 
@@ -590,15 +589,15 @@ SnipingService（facade，controller 只认它）
 所以只能由 Ingest 独占，其他服务要用数据必须走方法调用。
 
 ```
-core/                 算法本体（9 文件 / 3,337 行）
+core/                 算法本体（8 文件 / 3,052 行）
   online.ts      1,401 行   在线检测器：LLR 累积、档位判定、状态快照
   coalive.ts       541 行   共处时段计算（100 米内同场多久）
-  telemetry-stream 424 行   遥测流解析（从原始 JSON 提取信号）
+  telemetry-stream 308 行   遥测信号提取（内存事件 → MatchSignals）
   types.ts         284 行   信号与状态类型
   sprt.ts          226 行   SPRT（序贯概率比检验）
-  maxstat.ts       170 行   滑动窗口极值
   constants.ts     123 行   阈值、先验
   interfaces.ts     86 行   对外接口
+  p0.ts             83 行   先验/后验换算
   p0.ts             82 行   零假设表 v2（`P0_MODEL_VERSION`，冻结、发版才重生成）
 ```
 
@@ -833,13 +832,15 @@ llr = max(llr_top1, llr_joint) + llr_drop        单位 nats（二项对数似�
 3. 拉玩家最近 N 场 matchId（PUBG API，受 key 池限流）
         ↓
 4. 逐场下载 + 入库（同 3.2 的单场逻辑）
-   · 每场处理完写 DeathNoteProgress（断点续传）
+   · 每场处理完把 task_items 状态写成 done（断点续传靠它）
         ↓
 5. 全部完成后 isGenerated=true
 ```
 
-**断点续传**：`DeathNoteProgress.processedMatches` 是 JSON 数组，
-中途断掉（限流/重启）不从头来。
+**断点续传**：进度只在 `task_items`（每场一行，status=done/failed/pending）。
+启动时 `resumeGeneration` 汇总该用户历史生成任务的队列行，
+已 done 的跳过、failed/pending 的继续跑 —— 中途断掉（限流/重启）不从头来。
+（旧 `DeathNoteProgress` 表已于 2026-12-16 删除，见 `coexistence-audit.md` H2。）
 
 ---
 
@@ -1021,10 +1022,19 @@ rawQuery 失败 sql="SELECT processed, sessionId, ..." params=1 [number] :: ...
 
 ### 4.5 进程内存与容器
 
-**三层内存，只有最外层进 cgroup 记账**：
+**两套运行时口径**（2026-12 迁移 Bun 后）：
+
+| 指标 | Node / V8 | Bun / JSC |
+|---|---|---|
+| 堆上限 | `--max-old-space-size`（`heapSizeLimitMB`） | 无对应概念，`v8.getHeapStatistics()` 数值不可用 |
+| 主动 GC | `global.gc()`，需 `--expose-gc` | 内建 `Bun.gc(true)`，无需启动参数 |
+| 泄漏排查主指标 | `heapUsed` + `rss` | **`rss` + cgroup `anonMB`** + 插件缓存；`process.memoryUsage().heapUsed/heapTotal` 仅兼容口径（可能 used > total） |
+| 容器启动参数 | `NODE_HEAP_MB` / `NODE_EXPOSE_GC` | **不适用**（入口与镜像迁移见 §8.6） |
+
+Node 下 V8 的**三层内存**（Bun 下前两项不代表分代）：
 
 ```
-heapUsed    27 MB     JS 活跃对象        ← 排查泄漏看这个
+heapUsed    27 MB     JS 活跃对象        ← Node 排查泄漏看这个
 heapTotal   33 MB     V8 堆总量
 rss        810 MB     进程驻留物理页      ← 容器 OOM 看这个
 ```
@@ -1038,7 +1048,12 @@ glibc 只把块标记为空闲留在自己手里，下次分配直接复用。�
 `munmap` + 缺页异常的代价，glibc 默认选择留着。而这里的大块分配很密集
 （每场遥测 gunzip 2MB → 30MB Buffer，3450 场），arena 很快就涨到几百 MB。
 
-**三个环境变量（已写进 Dockerfile）**：
+**三个环境变量（已写进 Dockerfile，仅作用于 glibc 原生分配）**：
+
+> 下面机制与实测数据均为 **Node 24 时代**结论。2026-12 迁移 Bun/JSC 后，JSC 堆由
+> JSC/mimalloc 管理，不受 `MALLOC_*` 控制；`MALLOC_*` 只影响 better-sqlite3/SQLite
+> 等原生库的 glibc 分配，作为残留优化保留。Bun 下排查内存以 `rss` / `cgroup.anonMB`
+> 为准，详见 §8.5、§8.6。
 
 ```dockerfile
 ENV MALLOC_ARENA_MAX=2 \
@@ -1059,9 +1074,11 @@ ENV MALLOC_ARENA_MAX=2 \
 | 峰值 | 815MB（跑完就停在那） | 1349MB |
 | 90 秒后 | 815MB，不回落 | **428MB（归还 72%）** |
 
-**峰值注意**：单场重解析/增量时，遥测解压 + 算法状态反序列化会让 RSS
-冲到 1.3~1.4GB。**容器内存限制低于 1.5GB 会在跑任务时被 OOM killer 干掉**，
-建议 `mem_limit: 2g` 或限制任务并发。
+**峰值注意**：Node 下单场重解析/增量时，遥测解压 + 算法状态反序列化会让 RSS
+冲到 1.3~1.4GB，容器内存限制低于 1.5GB 会 OOM。Bun 1.4.5 实测明显更低：
+应用启动 RSS 约 150~167MB、40 场解析峰值 407MB、批次 GC 后稳态 164MB；
+但 JSC 偏延迟回收、长时间全量重建尚未压测，**仍建议先保持 `mem_limit: 2g`**
+或限制任务并发。
 
 ### 4.6 启动钩子
 
@@ -1083,21 +1100,27 @@ Prisma CLI 依赖树漏进了运行镜像**：
 ⇒ npm prune --omit=dev 一律保留（prune 本身没错，是被这条 peer 边绕过了）
 ```
 
-实测多带 **131 个包 / 279MB**：`@prisma/studio-core` 42M、`prisma` CLI 40M、
-`effect` 34M、`@prisma/engines` 24M、`@electric-sql/pglite` 23M、`typescript` 23M、
-`@prisma/dev` 18M、`react-dom` 7.8M、`elkjs` 7.7M…
+实测多带 **119 个包 / 约 220~243MB**（2026-12 去重 `better-sqlite3@12` 后复测；完整镜像构建记 243.2MB）：
+`@prisma/studio-core` 42M、`prisma` CLI 40M、`effect` 26M、`@prisma/engines`、
+`@electric-sql/pglite` 22M、`typescript` 22.5M、`@prisma/dev` 18M、
+`react-dom` 7.7M、`elkjs` 7.7M…
 
-**光靠 npm 的开关修不掉**（2026-12-05 实测）：
+**装包器的开关都修不掉**（2026-12 实测）：
 
 | 试过 | 结果 |
 |---|---|
 | `npm prune --omit=dev` | 没用：lock 里 `dev: false`，prune 照留 |
-| `npm ci --omit=dev --omit=peer` | **也没用**：`ci` 是照 lock 装的，peer 只影响解析。容器里 `node_modules` 仍是 360MB，`prisma` / `@prisma/studio-core` / `typescript` 一个不少 |
+| `npm ci --omit=dev --omit=peer` | 也没用：`ci` 照 lock 装，peer 只影响解析（干净安装仍 ~389MB） |
+| `bun install --production` | 同样没用：peer 边照样算生产可达。干净 prod-only 装出 **274 个包 / 410MB**，`prisma` / `@prisma/studio-core` / `typescript` 一个不少 |
 
-所以改成 `tools/prune-prod-deps.mjs`：从 `package-lock.json` 出发，**只沿
-`dependencies` + `optionalDependencies` 边**算「运行期可达」集合（177 个包），
+所以有 `tools/prune-prod-deps.mjs`：**直接遍历已安装的目录树**，只沿
+`dependencies` + `optionalDependencies` 边算「运行期可达」集合（147 个包），
 其余目录删掉。依赖图变了结果自动跟着变，不用维护手写清单。
-（本机 dry-run：删掉 753 个包 / 443MB。）
+2026-12-16 从「解析 `package-lock.json`」改成目录遍历 —— 后端包管理器换成 Bun 后，
+绑死 npm lock 会静默失效；目录遍历对 npm / bun / pnpm 的 hoisting 都成立。
+
+（2026-12 实测：Bun prod-only 树删 **131 个包 / 243.2MB**，`node_modules` 127.5MB；
+含 devDependencies 的本地整棵树 dry-run 则是删 824 个包 / 约 501.6MB。）
 
 现在的分层（**只有一个产出镜像**）：
 
@@ -1105,21 +1128,21 @@ Prisma CLI 依赖树漏进了运行镜像**：
 |---|---|---|
 | `frontend` | 管理端 SPA → `/app/public` | 只拷产物 |
 | `client` | 客户端 H5（uni-app）→ `/app/public/n` | 只拷产物 |
-| `builder` | 后端编译 + `prisma generate`（全量 devDeps） | 拷 `dist` / `prisma` / `.prisma` / `schema-engine` |
-| `prod-deps` | `npm ci --omit=dev` + `prune-prod-deps.mjs --apply` + 从 builder 拷 `.prisma` | 是 |
-| `runtime` | 最终镜像（唯一目标） | — |
+| `builder` | `bun install --frozen-lockfile` + `bunx prisma generate`（不跑 `nest build`，全量 devDeps） | 拷 `src` / `tsconfig.json` / `prisma` / `.prisma` / `schema-engine` |
+| `prod-deps` | `bun install --frozen-lockfile --production` + `prune-prod-deps.mjs --apply` + 从 builder 拷 `.prisma`（Bun 安装，与运行镜像同一基础镜像） | 是 |
+| `runtime` | 最终镜像（唯一目标，`oven/bun:1.4.5-slim`） | — |
 
 四处关键改动：
 
-1. **裁剪依赖**（见上）：`node_modules` 435MB → **96MB**。代价是镜像里没有 prisma CLI ——
+1. **裁剪依赖**（见上）：干净 prod-only `node_modules` 约 389MB → **118.5MB**（脚本计；`du` 约 139MB）。代价是镜像里没有 prisma CLI ——
    CLI 那棵树也砍不得：`prisma/build/cli.js` **import 时就** require 了
    `@prisma/studio-core/data/bff` 和 `@prisma/dev/internal/state`，实测删了立刻
    `Cannot find module`（所以「留着 CLI 只砍依赖」= ~570MB，等于没瘦）。
    ⇒ 迁移不再调 CLI，改由 `tools/migrate-deploy.mjs` 直接驱动
    **schema-engine 二进制**（`@prisma/engines` 里那 23MB 的 `schema-engine-*`，
    CLI 内部也只是把迁移目录读成结构体、走 stdio JSON-RPC 发给它）。
-   **仍然是单镜像、单容器、启动时自动迁移**，`CMD` 是
-   `sh -c "node tools/migrate-deploy.mjs && exec node dist/main"`。
+   **仍然是单镜像、单容器、启动时自动迁移**，`ENTRYPOINT` 是
+   `./docker-entrypoint.sh`（内部执行 `bun tools/migrate-deploy.mjs && exec bun src/main.ts`）。
    这个脚本还会处理「老库有表但没有 `_prisma_migrations`」的情况：检测到 `P3005`
    就自动基线化（表名+列名都比对得上才写）后重试，所以 `docker compose up -d`
    对新环境、老库都是同一条命令。见 database.md §6.1。
@@ -1131,27 +1154,32 @@ Prisma CLI 依赖树漏进了运行镜像**：
 3. **`.dockerignore` 用 `*.db*`**：之前只有 `*.db`，匹配不上 `prisma/dev.db.bak-<时间戳>`
    （实测 598MB），它会跟着 `COPY prisma ./prisma/` 进 builder 层、再随
    `COPY --from=builder /app/prisma` 进最终镜像。
-4. **`CMD` 改 exec 形式 + compose `init: true`**：`sh -c "... && node"` 里 node 是 sh 的
-   子进程；而 node 直接当 PID 1 也不行 —— **内核不给 PID 1 投递只有默认动作的信号**，
-   SIGTERM 属于此类，`docker stop` 会干等 10 秒再 SIGKILL（实测 10.17s）。
+4. **`ENTRYPOINT` 用 exec 形式 + compose `init: true`**：`sh -c "... && node"` 里主进程是 sh 的
+   子进程；而主进程直接当 PID 1 也不行 —— **内核不给 PID 1 投递只有默认动作的信号**，
+   SIGTERM 属于此类，`docker stop` 会干等 10 秒再 SIGKILL（Node 实测 10.17s；
+   Bun 迁移后在 `--init` 下实测停止约 0.15s）。
    加 `init: true`（tini 当 PID 1）后 **0.07s** 退出。
 
-**实测结果（本机 podman 构建，2026-12-05）**：
+**实测结果（2026-12-15 完整 `podman build --target runtime`；运行时为 Bun 直跑 TS）**：
 
 | | 之前 | 现在 |
 |---|---|---|
-| 运行镜像 | ≈600MB | **≈355MB** |
-| `node_modules` | 435MB | **96MB** |
-| `dist` / `prisma` / `public` | — | 2.6M / 444K / 932K |
+| 运行镜像 | ≈600MB | **≈299MB**（Bun 1.4.5 slim；Node 时代约 355MB） |
+| `node_modules` | 435MB | **82MB**（镜像内 `du`；2026-12-16 Bun 安装 + 裁剪实测） |
+| `src` / `prisma` / `public` | — | 1.5M / 492K / 960K（不再带 `dist`） |
 | `engines/schema-engine-*` | — | 23M（迁移用，CLI 内部同一个二进制） |
 
-**核对用**：`docker image ls` 看总量；构建日志末尾有 `du -sh node_modules dist prisma public engines`；
-`node tools/prune-prod-deps.mjs`（不带 `--apply`）应报「运行期可达包: 177」。
+**核对用**：`docker image ls` 看总量；构建日志末尾有 `du -sh node_modules src prisma public engines`；
+`bun tools/prune-prod-deps.mjs`（不带 `--apply`）现在应报「运行期可达：147 个包」。
 
-**验证过**（同一份镜像里）：
+**验证过**（2026-12-15 Bun 直跑 TS 完整镜像）：
 
-- 服务能起来，`/n/`、`/admin/` 200，`/api/v1/death-note/nickname/<昵称>/matches` 返回真数据
-  （4717 场、`playedAt` 日期过滤、`groupBy` 都正常 ⇒ Prisma client 与
+- 镜像内 `/app` 无 `dist`，有 `src` / `tsconfig.json`；启动日志显示 `[src/main.ts:...]`；
+- 容器启动自动迁移 3 个迁移成功（Debian 13 上 `schema-engine-debian-openssl-3.0.x`），
+  `/admin/`、`/n/` 均 200，`/api/v1/pubg/api/memory` 返回 `runtime.name=bun`、RSS ≈143~158MB；
+- `--init`（tini）下 `podman stop` 约 0.20s；镜像总大小 299MB。
+- 历史 Node 镜像验证：`/n/`、`/admin/` 200，`/api/v1/death-note/nickname/<昵称>/matches`
+  返回真数据（4717 场、`playedAt` 日期过滤、`groupBy` 都正常 ⇒ Prisma client 与
   `timestampFormat: 'unixepoch-ms'` 没被裁坏）。
 - 启动时迁移：库已是最新 → `没有待应用的迁移`（exit 0，随后起服务）；塞一个待应用迁移
   → `Applying migration ...`，落地后记账行与 Prisma 自己写的一致
@@ -1377,14 +1405,15 @@ where: {
 
 ## 8. 工具链版本与待跟进
 
-### 8.1 现状（2026-11）
+### 8.1 现状（2026-12）
 
 | 工具 | 版本 | 说明 |
 |---|---|---|
-| Node | 24.18 | — |
+| Node | 24.18 | 构建 / 测试 / 依赖安装与前端构建工具链 |
+| Bun | 1.4.5 | **生产运行时**（容器入口、启动脚本、运维脚本），迁移见 §8.6 |
 | NestJS | 11.1 | 12 已有，性能提升不明显，暂不升 |
 | Prisma | **7.10** | driver adapter，见 §4.4.1 |
-| better-sqlite3 | 13.2 | Prisma adapter 的底层驱动 |
+| better-sqlite3 | 13.2 | Prisma adapter 的底层驱动；通过 `npm overrides` 强制 adapter 也使用 13.x（Bun 不支持其嵌套的 12.x） |
 | Vite | **8.3** | 构建 4.77s → 0.91s |
 | Vue | 3.5 | — |
 | TypeScript | **5.9** | 前后端同版本，**暂不升 7**，见 8.2 |
@@ -1564,6 +1593,81 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 **剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
 都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
 
+#### 算法双副本：研究版**领先**生产版（2026-12-16 明确）
+
+`research/sniping/` 与 `src/analysis/plugins/sniping/core/` 是两份实现，但**方向不是
+「研究是旧快照」而是「研究是前沿」**：P0 分层收缩、模式×邻居分箱、队列闸门等先在
+研究侧验证，通过后按 `research/sniping/PLAN-p0-v2.md` 逐步移植进生产。
+
+| | 研究 `research/sniping/src` | 生产 `core` |
+|---|---|---|
+| 定位 | 前沿实现 + 实验工具（`cli.ts` 2237 行、`dataset.ts`、`p0-*.ts`） | 线上跑的稳定子集 |
+| 落后是问题吗 | — | **不是**，是预期状态 |
+| 怎么查差异 | `node tools/check-algo-fork.mjs`（研究目录不在时自动跳过）；研究目录内 `tools/diff-core.mjs -v` 可看逐行 | 同左 |
+| 必须一致 | `interfaces.ts` / `types.ts` 是契约：两边不同 = 同一份遥测两种数据结构，脚本会红 | 提交前 |
+
+当前差异（2026-12-16 基线，以 `node tools/check-algo-fork.mjs` 输出为准）：分叉 5 个文件
+（`online.ts` 403 行、`coalive.ts` 138、`telemetry-stream.ts` 131、`constants.ts` 15、
+`sprt.ts` 7）、仅研究 14 个、仅生产 1 个（`p0.ts`）、同步 2 个
+（`interfaces.ts` / `types.ts`）。
+
+**规则**（研究目录 `FORK.md` 的摘要，因为 `/research` 不入库，关键约定留在这里）：
+
+- 同步方向只有 research → 生产；禁止把生产代码反向覆盖回研究
+- 算法改动先落 research，移植时在 commit 里写明「阈值是否变化 / 用哪批数据复核」
+- 不要整份复制；两边都要的逻辑抽成纯函数（`interfaces.ts` / `types.ts` 就是这种角色）
+- `constants.ts`（阈值）改动必须在 `docs/` 留记录
+- 生产侧新增算法文件 → 在 `tools/check-algo-fork.mjs` 的 `PROD_ONLY_OK` 登记原因
+- 研究侧旧实验产物按 `research/sniping/archive/` 归档，不要堆根目录
+
+> 研究目录被 `.gitignore` 排除（`/research`），其 README 与归档约定不随仓库走 ——
+> 关键结论因此也在本节留一份。归档规范见 `research/sniping/archive/README.md`：
+> **能重算的（`out-*.json`）不归档**，不能重算的（算法状态快照、旧标注集）放
+> `archive/<日期>-<内容>/`，只读、且必须在 `NOTES.md` 里能查到保留理由。
+
+顺带删掉生产侧死文件 `core/maxstat.ts`（符号引用 0；研究侧同名文件仍在用）。
+
+#### 2026-12-15 内存审计修复（`docs/memory-audit.md` F1~F5）
+
+Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审计结论已逐项修复；
+**Prisma 计划缓存占比仍需 heap snapshot 复测**。
+
+> 验证环境：宿主机没有 `bun` 可执行文件，但本地有 podman 镜像
+> `localhost/pubg-death-note-bun:bench`（`oven/bun:1.4.5-slim`）。
+> **已用全新库做全量复测**（4083 场处理 + 10 场跳过）：GC 后 heapUsed 平均 94MB、
+> 前后 10 点 90→91MB（无斜率），RSS 平均 382MB；结束快照（38.2MB）里 plan cache
+> 相关字符串合计 **3.27MB（≤8.6%）**，不再是 0.5GB 级残留源。
+> 明细与局限见 `bun-benchmark.md §5`。
+
+| 审计项 | 改法 | 代码 |
+|---|---|---|
+| F1 查询计划缓存未配置、变长查询形状 | `PrismaService` 传 `queryPlanCacheMaxSize`（env `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE`，默认 200，0=禁用）；`in`/`OR` 固定分块 + 哨兵补齐（`chunkIdsIn/chunkIntsIn/chunkOrPairs`）；`RosterWriter` 与 `scheduled-task` 的数组式 `$transaction` 改交互式事务（**零 raw SQL**） | `prisma.service.ts`、`common/query-shape.util.ts`、`roster-writer.service.ts`、`scheduled-task.service.ts`、`sniping-ingest.service.ts`、`suspect-state.store.ts` |
+| F2 双重 GC + 采样时序 | GC 唯一责任方收敛到批量边界：新增 `createBatchMemoryCleanup`（flush→release→forceGc→采样），`releaseDetector`/`sweepDetectors` 去掉隐式 `forceGc`；日志打 GC 前/后两组；`drain` 收尾放 `finally`；注释「每 50 场」→ 常量 `PIPELINE_CLEANUP_EVERY=20` | `analysis/batch-memory-cleanup.ts`、`pipeline.service.ts`、`sniping-ingest.service.ts` |
+| F3 批量入口清理不一致 | `TaskRunner.drain` 新增 `batchBoundary` 钩子；pipeline/generation/reparse/sync 全部接入同一助手；`reparseMatchesBatch` 由「完全没有」变为每 20 条 flush+release+GC；`MatchAnalyzer.memoryStats()` 返回 `PluginMemoryStats`（含 `detail`） | `task-runner.service.ts`、`match-task.service.ts`、`generation.service.ts` |
+| F4 狙击缓存清理不全/监控漏报 | `SnipingAnalyzer.memoryStats()` 汇总 rangeCache+matchCache+alarmCache+detectors；`SnipingService.releaseCaches()` 清 matchView；`matchCache`/`alarmCache` 过期即删、`alarmCache` 256 上限、60s sweep 纳入 matchView；`resetTargetState/resetAllTargets` 清对应缓存 | `sniping.analyzer.ts`、`sniping.service.ts`、`sniping-match-view.service.ts` |
+| F5 detector LRU 漏登记 + 死代码 | 新建 detector 后补 `detectorAccess`；`detectorCap()` 暴露上限；删除未使用的 `readStateFile/writeStateFile`；更新 `stateBlob` 过时注释 | `sniping-ingest.service.ts`、`sniping.service.ts` |
+| P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
+
+| F6.1 每场扫 179 个日期目录 | `MatchPathService` 增加「文件名 → 完整路径」索引（按 baseDir 缓存，60s TTL；`saveMatchData` 落盘后即时回填；根目录仍直查，命中项再 `existsSync` 兜底） | `match-path.service.ts` |
+| F3 插件契约检查 | 启动时审计钩子：`costPerMatch >= 0.2` 的重插件缺 `releaseResources`/`memoryStats` 打 warn（不阻止启动） | `analyzer-hooks.util.ts`、`analysis-runner.service.ts` |
+| F1 缓存 0 vs 200 A/B | 500 场热态：173s → 142~147s（约 −16%），plan 驻留 0.06MB → 1.23MB | `bun-benchmark.md §5.5` |
+| P2 低成本项 | `finalizeMatchProcessing` 的 `events.length=0`、`applySignals` 的 `state.suspects={}` 移入 try/finally；`glossary.flushState` 失败回填 pending；`localDetailCache` 过期即删 + 300 上限 | `match-ingest.service.ts`、`glossary.analyzer.ts`、`match-query.service.ts` |
+
+实测（同一份 `game-data`，220 个 matchId × match+telemetry 两次查找）：
+
+| 实现 | 总耗时 | 均摊 |
+|---|---:|---:|
+| 旧：每次跟 `readdirSync(179 目录)` + `statSync` + `existsSync` | 514.7ms | ~2.34ms/场 |
+| 新：索引 `Map` 查找 + 根目录直查 | 5.2ms | ~0.024ms/场 |
+
+路径结果 220×2 全部一致（含 20 个不存在的 id）。
+
+**已删除（2026-12-16 H6）**：`streamJsonArray` 流式解析 —— 无生产调用方，却是第四份容器嗅探。
+将来要做 P2 F6.2（降峰值），复用 `codec.sniffFileCodec/gzipStream/zstdStream` 重写，不要再加一套魔数判断。
+
+> 旧结论订正：Prisma 7.10.1 的 query plan cache **有**上限（单条/批量各 1000 条 LRU），
+> 不是 2026-12-03 当时的「不淘汰」；但变长形状仍会持续挤出热点 key 并留下 plan 对象。
+
 #### 游戏名词是**数据**，不是代码（2026-12）
 
 「地图叫什么 / 模式叫什么 / 武器叫什么」这类**随赛季变**的知识，曾经放在
@@ -1623,67 +1727,51 @@ match_type` 与 `kill_events.weapon_id` 各 `group by` 一遍，减去字典已�
 > 产品术语（任务名/环节名/档位名）仍是代码里的 `TASK_META` / 插件 `label`，
 > 通过 `GET /pubg/i18n/terms` 暴露 —— 它们改一次就够，且改名必须伴随代码审查。
 
-#### 容器里「内存 2GB」怎么读（2026-12 排查结论）
+#### 容器里「内存 2GB」怎么读（2026-12，Bun 运行时）
 
 线上 docker 里 `docker stats` 显示 2GB 时，先分清三件事 —— 它们的处置完全不同：
 
 | 看到的 | 是什么 | 怎么确认 | 处置 |
 |---|---|---|---|
 | **page cache** | 读 6GB 遥测 + SQLite WAL 留下的文件缓存，**可回收** | `GET /api/v1/pubg/api/memory` 的 `cgroup.fileMB`；`grep "^file " /sys/fs/cgroup/memory.stat` | 不用管（`free -m` 里的 buff/cache 同性质） |
-| **V8 堆** | 垃圾没被回收，一路涨 | 同接口的 `process.heapUsed` 与 `node.heapSizeLimitMB` | 见下面两个 node 参数 |
-| **worker 线程** | 遥测解析池，每个 worker 一套独立堆（默认 256MB 上限） | 同接口 `plugins` 之外的池状态；或概览页「运行时设置」 | 不需要就关掉（默认关） |
+| **Bun/JSC 内存** | JSC 延迟回收 + 业务缓存；**不再是 V8 堆**，`node.heapSizeLimitMB` 为 `null`，`process.heapUsed` 无分代含义（可能 used > total） | 同接口的 `runtime.name/version`、`process.rss`、`cgroup.anonMB`、`plugins.*` | 每 20 场 `Bun.gc(true)` 强制回收（`runtime.util.ts`）；调小任务并发；调 cgroup `mem_limit` |
+| **worker 线程** | 遥测解析池（默认关闭）；Node 下每个 worker 有独立 V8 堆（256MB 上限），**Bun 忽略 `resourceLimits`** | 同接口 `plugins` 之外的池状态；或概览页「运行时设置」 | 不需要就保持关闭；开启时靠容器 cgroup + RSS 监控兜底 |
 
-**两个 node 参数**（不进 CMD 写死，走环境变量 —— 值本来就要按机器调）：
+**运行时参数（Bun 1.4.5）**：
 
-| 环境变量 | 默认 | 作用 |
-|---|---|---|
-| `NODE_HEAP_MB` | `1536` | `--max-old-space-size`；小机器可压到 768~1024，全量重建别低于 1024 |
-| `NODE_EXPOSE_GC` | `1` | `--expose-gc`；设 0 会让那次强制回收变成空操作（除非排障，否则别关） |
-
-`docker/entrypoint.sh` 读这两个变量拼成 `NODE_OPTIONS` 再起 node：
-
-```bash
-# 改配置不用重建镜像，重启容器即可
-NODE_HEAP_MB=1024 docker compose up -d
-# 或写进 .env（compose 会透传）
-echo 'NODE_HEAP_MB=1024' >> .env && docker compose up -d
-```
-
-脚本会先删掉你 `NODE_OPTIONS` 里已有的 `--max-old-space-size`（避免「设了不生效」），
-保留其它参数，末尾补权威值；启动日志第一行会把最终生效值打出来：
+- 生产镜像基于 `docker.io/oven/bun:1.4.5-slim`；构建 / 依赖安装 / prod-deps 仍用 Node 24。
+- 入口 `docker/entrypoint.sh` 先打印 `[entrypoint] runtime=Bun 1.4.5 · MALLOC_ARENA_MAX=2`，
+  再执行 `bun tools/migrate-deploy.mjs`，最后 `exec bun src/main.ts`（直接运行 TS 源码，
+  不构建 `dist`；镜像内带 `tsconfig.json` 供 Nest 装饰器元数据使用）。
+- **GC 不需要启动参数**：`src/common/runtime.util.ts` 的 `forceGc()` 在 Bun 调 `Bun.gc(true)`；
+  Node 回退仍需 `--expose-gc`。
+- **旧的 `NODE_HEAP_MB` / `NODE_EXPOSE_GC` 已废除**：Bun 没有 `--max-old-space-size` 概念，
+  入口脚本检测到这两个变量会打印 WARNING 并忽略。容器内存上限请用 compose 的
+  `mem_limit`（cgroup）；`MALLOC_*` 只影响 glibc 原生分配（§4.5）。
+- 启动日志示例：
 
 ```
-[entrypoint] NODE_OPTIONS=--enable-source-maps --expose-gc --max-old-space-size=1024
-内存基线：堆上限 1216MB · GC 可用 · MALLOC_ARENA_MAX=2 · RSS 173MB
+[entrypoint] runtime=Bun 1.4.5 · MALLOC_ARENA_MAX=2
+内存基线：运行时 Bun 1.4.5 · GC 可用 · MALLOC_ARENA_MAX=2 · RSS 167MB
 ```
 
-> 也验证过：Node 24 允许把 `--expose-gc` 直接放进 `NODE_OPTIONS`（`gc` 是 function），
-> 所以真想全塞进一个变量也可以 —— 但拆成两个语义化名字更好读，也不容易被别的
-> `NODE_OPTIONS` 覆盖掉。
+  Node 下日志仍显示 `堆上限 xxxMB`，对应 API 的 `runtime.name = 'node'` 与
+  `node.heapSizeLimitMB`。因此日志/接口都能自证当前容器跑在哪个运行时上。
 
-- **`--expose-gc`**：`pipeline.service` 每 20 场会 `global.gc()` 释放 detector。
-  **不带这个参数时 `global.gc` 根本不存在，那次调用静默跳过** —— 日志还照样打印
-  「GC 后」，于是排查的人以为回收过了（这个坑在 `sniping-ingest.tryGc()` 的注释里记着）。
-  现在日志会明确写「未 GC（缺 --expose-gc）」。
-- **`--max-old-space-size=1536`**：不给上限时 V8 按**机器内存**推断老生代上限，
-  容器里读到的往往是宿主机总量（32/64GB），垃圾就会攒到 GB 级才回收。
-  给 1536 既封住「无限增长」，又给单场 30MB 遥测解析的瞬时高峰留了余量。
+**排查入口**：`GET /api/v1/pubg/api/memory`（要 token）一次给全 —— `runtime.{name,version,gcAvailable}`、
+`process.*`、`node.{heapSizeLimitMB,totalAvailableMB,gcExposed,mallocArenaMax}`（Bun 下前两项为 `null`）、
+`cgroup.{limitMB,currentMB,anonMB,fileMB}`、各插件缓存占用。
+`tools/mem-monitor.js` 可每 5s 采 RSS；`tools/heap-*.js` 是 V8 heap snapshot 工具，
+仅能用于 Node，不能分析 Bun/JSC 进程。
 
-实测（同一份 120 场数据，跑两次对比）：
+实测（同机、临时库/空数据目录）：
 
-| | 无参数（旧 CMD） | `--expose-gc --max-old-space-size=1024` |
-|---|---|---|
-| GC 点 heapUsed | 83 → 133MB | **36 → 40MB** |
-| GC 点 RSS | 460 → 550MB | 440 → 511MB |
-| 峰值 RSS | 588MB | 562MB |
-
-heapUsed 差 3 倍说明「那次 GC 到底跑没跑」是真问题；RSS 差别不大是因为它主要是
-native（glibc arena ~380MB + `external`/`arrayBuffers` 波动）。
-
-**排查入口**：`GET /api/v1/pubg/api/memory`（要 token）一次给全 —— `process.*`、`node.heapSizeLimitMB`、
-`node.gcExposed`、`cgroup.{limitMB,currentMB,anonMB,fileMB}`、各插件缓存占用。
-启动日志里也会打一行 `内存基线：堆上限 …MB · GC 可用/不可用 · RSS …MB`，
-用来确认容器有没有真的按 Dockerfile 的参数在跑。
+| 指标 | Node 24（生产参数） | Bun 1.4.5 |
+|---|---:|---:|
+| 启动到监听 | 1.2~1.5s | **0.86s** |
+| 启动后常驻 RSS | 209~211MB | **149~167MB** |
+| 40 场遥测生产式解析 平均/场 | 295ms | **150ms** |
+| 40 场解析峰值 RSS / GC 后稳态 | 545MB / 544MB | **407MB / 164MB** |
 
 #### 无头浏览器依赖（截图 / 视觉验证）
 
@@ -1853,12 +1941,12 @@ seq 一次取一条。这套设计本身没问题，但**终态处理**原来只
 
 | 项 | 做法 | 结果（2026-12-03 已落地） |
 |---|---|---|
-| worker 堆封顶 | `resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }`，可用 `TELEMETRY_WORKER_MAX_OLD_MB` 覆盖 | 150 场真实解析：worker 异常退出 **0** 次、降级主线程 **0** 次 → 256MB 够用；`stats.crashes` 计数 + 超限 warn，便于随时发现给小了 |
-| 线程 arena | 启动命令带 `MALLOC_ARENA_MAX=2`（`npm run start:prod` / `start:mem`） | 同类负载下 ≥50MB 的匿名段 **7 个（~380MB）→ 0 个** |
+| worker 堆封顶 | `resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }`，可用 `TELEMETRY_WORKER_MAX_OLD_MB` 覆盖 | 150 场真实解析：worker 异常退出 **0** 次、降级主线程 **0** 次 → 256MB 够用；`stats.crashes` 计数 + 超限 warn，便于随时发现给小了。**2026-12 Bun 迁移后**：Bun 忽略 `resourceLimits`，该上限只对 Node 生效；Bun 启用 worker 时日志会 WARN、`stats.limitsEnforced=false`，靠容器 cgroup / RSS 监控兜底（worker 仍默认关闭） |
+| 线程 arena | 启动命令带 `MALLOC_ARENA_MAX=2`（`npm run start:prod` / `start:mem` 现由 Bun 执行） | Node 时代同类负载下 ≥50MB 的匿名段 **7 个（~380MB）→ 0 个**；Bun 下只影响 glibc 原生分配（SQLite 等），JSC 堆由 JSC/mimalloc 管理 |
 
 监控手段：`tools/mem-monitor.js` 每 5s 采样 `RSS / heapUsed·heapTotal / external / 库内进度`，
-写 `mem.log`（`*.log` 已忽略）；配合 `GET /pubg/api/memory`（返回堆、缓存、
-插件缓存）一起看。
+写 `mem.log`（`*.log` 已忽略）；配合 `GET /pubg/api/memory`（返回 runtime、rss、cgroup、缓存、
+插件缓存）一起看。**Bun 下只看 RSS / cgroup.anonMB / 插件缓存**，`heapUsed` 字段是兼容口径，不代表 V8 分代。
 
 #### 两个前端的分工（2026-12-04 定稿）
 
@@ -1874,4 +1962,21 @@ seq 一次取一条。这套设计本身没问题，但**终态处理**原来只
 每构建一次管理端就把 `public/n/` 一起删掉，表现是「管理端正常、客户端 404」。
 现在 `emptyOutDir: false` + `prebuild` 只清自己的 `assets/` 与 `index.html`。
 
-**所以：改客户端一律去 `client-uni/`，`frontend/` 里没有客户端代码了。**
+**所以：改客户端一律去 `client-uni/`，`frontend/` 里没有客户端代码了。
+
+---
+
+### 8.6 Node → Bun 运行时迁移（2026-12）
+
+> 阶段综合总结（改动清单 / 验证结果 / Node-Bun 对比 / 内存审计 / 待办）：[`bun-migration-summary.md`](bun-migration-summary.md)
+
+生产运行时从 Node 24 切到 Bun 1.4.5，并**由 Bun 直接执行 `src/main.ts`（不构建 `dist`）**。Node 24 仍用于依赖安装、`prisma generate`、Jest、前端 Vite，以及可选的 `npm run build` / `tsc` 类型检查（Bun 只转译、不做类型检查）。迁移按可验证的小步推进，每步记录在此：
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 依赖 override：`better-sqlite3` 13.x | ✅ 已完成 | `@prisma/adapter-better-sqlite3@7.10.1` 原本嵌套依赖 `better-sqlite3@12.11.1`（V8/NAN），Bun 加载直接报 `'better-sqlite3' is not yet supported in Bun`。已在 `package.json` 加 `overrides` 强制用 13.2.x，并清理锁文件残留的嵌套 12.x 条目；`npm ls better-sqlite3 --all` 只剩根 13.2.0，Bun 下 Prisma adapter 与 better-sqlite3 均可正常加载 |
+| GC 调用（`Bun.gc` / `global.gc`） | ✅ 已完成 | 新增 `src/common/runtime.util.ts`：`forceGc()` 在 Bun 调 `Bun.gc(true)`（**不需要** `--expose-gc`），Node 回退 `global.gc()`；`isGcAvailable()` 同时识别两者。`pipeline.service` 在每 20 场释放资源后显式调用 `forceGc()` 并按返回值打「GC 后 / 未 GC」，`sniping-ingest.tryGc()` 与 `main.ts` 启动日志同步切换。实测 Bun 返回 true，Node 默认 false、带 `--expose-gc` 为 true |
+| 内存监控与启动日志口径 | ✅ 已完成 | `GET /pubg/api/memory` 增加 `runtime: { name, version, gcAvailable }`；Bun 下不再调用 `v8.getHeapStatistics()`，`node.heapSizeLimitMB` / `totalAvailableMB` 返回 `null`，`node.gcExposed` 改由 `isGcAvailable()`（识别 `Bun.gc`）给出。`main.ts` 启动基线日志按运行时输出：Bun 打「运行时 Bun x · GC 可用 · RSS」，Node 额外保留「堆上限」。实测 Bun 1.4.5 与 Node 24 均启动正常（启动后 RSS Bun ~159MB vs Node ~198MB） |
+| worker `resourceLimits` 差异 | ✅ 已加固 | Bun 忽略 worker 的 `resourceLimits`（实测 200MB+ 不退出），`worker_threads` 本身可正常加载解析。保留代码兼容 Node；Bun 下启用 worker 时 `logState` 打 WARN、`stats.limitsEnforced=false`、异常退出日志不再误报为堆上限触发。worker 仍**默认关闭**，生产靠容器 cgroup + RSS 监控兜底 |
+| 运行时直跑 TS 源码（去掉运行时 `dist` 依赖） | ✅ 已完成 | Bun 1.4.5 原生转译 TS + `emitDecoratorMetadata`，已实测完整应用（Prisma、HTTP、内存接口）可在工作目录带 `tsconfig.json` 时直接运行 `src/main.ts`（约 1s 启动、RSS ~160MB，与 dist 接近）。`package.json` 的 `start`/`start:dev`/`start:debug`/`start:prod`/`start:mem` 全部改为 `bun src/main.ts`（dev 用 `--watch`）；`docker/entrypoint.sh` 执行 `exec bun src/main.ts`；Dockerfile 去掉 `nest build`/`mkdir public`，运行镜像复制 `src/` + `tsconfig.json` 而不是 `dist/`；`worker-pool.service.ts` 优先加载同目录 `parser.worker.ts`（Bun `worker_threads` 实测可直接跑 `.ts` worker，亦保留 dist 下 `.js` 回退）。`npm run build` 保留给类型检查、CI 与仍导入 `dist` 的工具脚本 |
+| 容器入口 / Dockerfile / npm scripts | ✅ 已完成 | `docker/entrypoint.sh` 改为 `bun tools/migrate-deploy.mjs` → `exec bun src/main.ts`，不再拼 `NODE_OPTIONS`；Dockerfile 运行阶段换 `docker.io/oven/bun:1.4.5-slim`（装 `ca-certificates`/`tzdata`/`openssl`，显式建 `/app/data` 等目录、显式 `ENTRYPOINT` 覆盖基础镜像默认入口），删除 `NODE_HEAP_MB`/`NODE_EXPOSE_GC`，复制 `package.json` 供 Bun 判断包范围；`start:prod`/`start:mem`/`stats`/`migrate:deploy`/`health` 改走 `bun`；`docker-compose.yml`、`.env.example`、`tools/*`、README 同步更新（旧变量入口检测到会 WARNING 并忽略）。已在 `oven/bun:1.4.5-slim` 容器内实测：入口迁移（含 Debian 13 下 `schema-engine-debian-openssl-3.0.x`）、应用启动、`/pubg/api/memory` 返回 `runtime.name=bun`、`--init` 停止 0.15s。**已完成完整构建验证**：`podman build --target runtime` 成功，镜像 299MB，容器内无 `dist`，自动迁移、`/admin/`、`/n/`、`/pubg/api/memory`（`runtime.name=bun`，RSS ~158MB）、`--init` 停止 0.20s 均通过。**已完成全量压测**：当前 6.8GB game-data、全新库 4890 场同步 + 4088 场自动解析按 Node 历史实测约 2.19×（400.8 vs 876.9ms/场）；另测过 Bun 编译 JS（dist）对照：仅快约 2.8%、RSS 低约 3%（389.6ms/场），收益远小于 Node→Bun，故保持直跑 TS；完整三方对比见 [`bun-benchmark.md`](bun-benchmark.md) |

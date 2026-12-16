@@ -1,7 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
-import { DeathNoteProgressService } from '../death-note/generation/progress.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TaskService } from '../task/task.service';
@@ -13,7 +12,6 @@ export class AppBootstrapService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly taskService: TaskService,
     private readonly pubgDeathNoteService: DeathNoteGeneratorService,
-    private readonly progressService: DeathNoteProgressService,
     private readonly generationService: DeathNoteGenerationService,
     private readonly logger: DualOutputLoggerService,
   ) {}
@@ -199,24 +197,26 @@ export class AppBootstrapService implements OnModuleInit {
   }
 
   /**
-   * 恢复单个用户的生成任务
+   * 恢复单个用户的生成任务。
+   *
+   * 判据是「有没有生成任务留下的 `task_items`」（2026-12-16 起队列是唯一进度来源，
+   * `DeathNoteProgress` 已删除）：
+   * - 有 → 说明生成真的跑到一半，可以接着跑
+   * - 没有 → 只是 `init` 建了记录还没开始生成，不能替用户自动开始（会凭空下载几千场）
    */
   private async resumeSingleUser(userId: string): Promise<void> {
-    const progress = await this.progressService.getProgress(userId);
+    const resumable =
+      await this.pubgDeathNoteService.hasResumableGeneration(userId);
 
-    if (!progress) {
+    if (!resumable) {
       this.logger.warn(
-        `No progress record for user ${userId}, waiting for user to retry`,
+        `No resumable task_items for user ${userId}, waiting for user to retry`,
         'Bootstrap',
       );
       return;
     }
 
-    const processedCount = progress.processedMatches.length;
-    this.logger.log(
-      `Resuming user ${userId}: ${processedCount} matches already processed`,
-      'Bootstrap',
-    );
+    this.logger.log(`Resuming user ${userId} from task_items`, 'Bootstrap');
 
     const hasRunning = await this.taskService.getRunningTask(userId);
     if (hasRunning) {

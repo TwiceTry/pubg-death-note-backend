@@ -2,6 +2,10 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { getAnalyzerClasses } from './analyzer.registry';
+import {
+  auditAnalyzerHooks,
+  heavyPluginsMissingHooks,
+} from './analyzer-hooks.util';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AnalysisSummary,
@@ -12,6 +16,7 @@ import {
   MatchUserContext,
   // MATCH_ANALYZERS 已不再注入（改用 DiscoveryService 自动收集）
   UserAnalysisContext,
+  PluginMemoryStats,
 } from './analyzer.interface';
 
 /**
@@ -75,6 +80,34 @@ export class AnalysisRunnerService implements OnModuleInit {
       this.logger.warn(
         '[分析管线] 没有发现任何插件（检查 @Analyzer() 标注和 providers）',
       );
+      return;
+    }
+
+    /**
+     * 生命周期钩子审计（内存审计 F3）：重插件必须实现 releaseResources + memoryStats。
+     *
+     * 只对 `costPerMatch >= 0.2` 的插件要求 —— 轻插件没有跨场缓存，不实现是合理的。
+     * 缺钩子不让启动失败（插件仍是功能性的），但必须在启动日志里可见：
+     * 否则「批量任务内存不回落 / 监控看不到」会像 2026-12-15 审计里那样静默很久。
+     */
+    const missing = heavyPluginsMissingHooks(this.analyzers);
+    if (missing.length) {
+      this.logger.warn(
+        '[分析管线] 重插件缺少生命周期钩子：' +
+          missing
+            .map((r) => `${r.name}（缺 ${r.missing.join(' / ')}）`)
+            .join('、') +
+          ' —— 批量任务内存可能不回落，/pubg/api/memory 也会漏报',
+      );
+    } else {
+      const heavy = auditAnalyzerHooks(this.analyzers)
+        .filter((r) => r.heavy)
+        .map((r) => r.name);
+      if (heavy.length) {
+        this.logger.log(
+          `[分析管线] 重插件钩子检查通过：${heavy.join('、')}（flush/release/stats）`,
+        );
+      }
     }
   }
 
@@ -362,8 +395,8 @@ export class AnalysisRunnerService implements OnModuleInit {
   }
 
   /** 各插件的内存占用（监控用） */
-  memoryStatsAll(): Record<string, { entries: number; mb: number }> {
-    const out: Record<string, { entries: number; mb: number }> = {};
+  memoryStatsAll(): Record<string, PluginMemoryStats> {
+    const out: Record<string, PluginMemoryStats> = {};
     for (const a of this.analyzers) {
       if (!a.memoryStats) continue;
       try {

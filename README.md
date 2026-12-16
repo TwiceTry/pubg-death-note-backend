@@ -31,8 +31,8 @@
 
 ## 环境要求
 
-- Node.js >= 20
-- npm >= 10
+- Node.js >= 24 + npm >= 10（构建、类型检查、Jest 与前端 Vite 工具链；本地开发启动服务）
+- Bun >= 1.4.5（**生产运行时**、容器入口、迁移/健康检查/统计等运维脚本）
 - （可选）Docker & Docker Compose
 
 ## 快速开始
@@ -40,23 +40,28 @@
 ### 本地开发
 
 ```bash
-# 1. 安装后端依赖
-npm install
+# 1. 安装后端依赖（Bun 为权威包管理器，bun.lock 已入库）
+bun install
 
 # 2. 配置环境变量
 cp .env.example .env
 # 编辑 .env，填入你的 PUBG_API_KEY_1
 
 # 3. 初始化数据库
-npx prisma migrate deploy
+bun run migrate:deploy
 
 # 4. 构建管理端（→ public/）与客户端 H5（→ public/n/）
-npm run build:web
-npm run build:client:h5
+#    前端沿用 Node 工具链（vite / uni-app），内部仍是 npm，不需要 Bun
+bun run build:web
+bun run build:client:h5
 
-# 5. 启动服务
-npm run start:dev
+# 5. 启动服务（Bun 直接运行 TS 源码，无需先 build 后端）
+bun run start:dev
 ```
+
+> `start:dev` / `start:prod` 都会显式设 `NODE_ENV` 并带 `bun --env-file=.env`，
+> 所以**只读根目录 `.env` 一份**（Bun 默认还会读 `.env.local` / `.env.<mode>`，
+> 已被 `--env-file` 屏蔽）。验证环境变量接线：`bun tools/check-env-contract.mjs`。
 
 启动后访问：
 - 客户端: `http://localhost:3000/n/`（落地页：项目介绍 + 推荐玩家入口）
@@ -89,11 +94,11 @@ uni-app 版（`/m/`）数据已通，但页面排布还没 1:1 对齐，移植�
 ### Docker 部署
 
 ```bash
-# 1. 配置环境变量
-cp .env.example .env
+# 1. 配置环境变量（用**容器专用**模板，不是本地那份）
+cp deploy/.env.docker.example .env
 vim .env  # 填入 PUBG_API_KEY_1
 
-# 2. 构建并启动（容器启动时自动跑迁移，失败就不起服务）
+# 2. 构建并启动（容器启动时自动跑迁移，失败就不起服务；运行时为 Bun 1.4.5）
 docker compose build
 docker compose up -d
 
@@ -101,7 +106,18 @@ docker compose up -d
 docker compose logs -f
 ```
 
+> 为什么不复用 `.env.example`：容器身份那 5 项（`NODE_ENV` / `TZ` /
+> `DATABASE_URL` / `LOG_DIR` / `GAME_DATA_DIR`）由 `docker-compose.yml` 以**固定
+> 字面量**给出，本地模板里的 `file:./dev.db` 一旦被 compose 插值就会把库带到数据卷
+> 外面（重启即丢）。详见 `docs/conventions.md §9`。
+
 **还是单镜像、单容器、一条命令** —— 迁移在容器启动时自动执行，和以前一样。
+镜像构建：**后端两个 stage（builder / prod-deps）与最终运行镜像都基于
+`oven/bun:1.4.5-slim`，依赖安装用 `bun install --frozen-lockfile`**；只有前端两个 stage
+（Vite / uni-app）继续用 Node 24 + `npm ci`，因为那套工具链没有换成 Bun 的必要。
+**后端运行时由 Bun 直接执行 `src/main.ts`，不需要 `nest build` / `dist`**
+（`bun run build` 仅保留给类型检查、CI 与仍依赖 `dist` 的工具脚本）；本地直接跑生产：
+`bun run start:prod`。Node 运行时仍受支持：`bun run build && bun run start:node`。
 
 > **新环境和老库都是同一条命令**，没有额外步骤：
 > - `./data` 为空 → 启动时应用基线迁移，建出 24 张表
@@ -110,13 +126,14 @@ docker compose logs -f
 > 唯一例外：库里有**失败**的迁移记录（上次启动中途被打断），不会自动修 —— 日志会说清
 > 是删库重来还是恢复备份。详见 `docs/database.md §6.1`。
 
-唯一变的是迁移不再调 `prisma` CLI（那棵树 279MB，`@prisma/client` 的 optional peer 会把它
+唯一变的是迁移不再调 `prisma` CLI（那棵树约 220~243MB，`@prisma/client` 的 optional peer 会把它
 算成生产依赖，而 CLI 又砍不动：它 import 时就 require `@prisma/studio-core` /
 `@prisma/dev`）。现在由 `tools/migrate-deploy.mjs` 直接驱动 **schema-engine 二进制**
 （23MB，CLI 内部调的就是它），语义完全一致（`_prisma_migrations` 记账、校验和、
-失败阻止后续）。镜像 600MB → 355MB，核算见 `docs/architecture.md §4.7`。
+失败阻止后续）。镜像从 600MB 瘦到 299MB（2026-12 Bun 直跑 TS 完整构建实测，
+核算见 `docs/architecture.md §4.7`）。
 
-裸机部署也可以直接用：`DATABASE_URL=file:./dev.db npm run migrate:deploy`。
+裸机部署也可以直接用（需 Bun >= 1.4.5，脚本内部用 Bun 执行迁移）：`DATABASE_URL=file:./dev.db npm run migrate:deploy`。
 
 数据持久化在 `./data/`、`./logs/` 和 `./game-data/` 目录。
 
@@ -150,9 +167,12 @@ docker compose logs -f
 │   └── migrations/                 # 数据库迁移
 ├── Dockerfile
 ├── docker-compose.yml
-├── .env.example
-└── clean.sh                        # 清理脚本
+└── .env.example                    # 本地开发模板（容器部署见 deploy/.env.docker.example）
 ```
+
+> 旧版根目录的 `build.sh` / `clean.sh` 已移除（2026-12-16）：`clean.sh` 会连带删除
+> `game-data/`（PUBG 官方已不再保留的唯一遥测副本），误执行不可恢复。
+> 现行唯一流程见下节「构建 / 启动 / 清理」。
 
 ## 环境变量
 
@@ -170,7 +190,7 @@ docker compose logs -f
 | `PUBG_TELEMETRY_TIMEOUT` | ❌ | 遥测下载超时（走 CDN），默认 `120000` ms |
 | `PUBG_API_QUOTA_PER_MINUTE` / `PUBG_API_MIN_INTERVAL_MS` | ❌ | keyPool 的两道闸，默认 `10` 次/分钟 / `1000` ms |
 | `TELEMETRY_WORKERS` | ❌ | 遥测解析 worker 并发度，`0` = 关闭（默认，走主线程直读） |
-| `TELEMETRY_WORKER_TIMEOUT_MS` / `_MAX_OLD_MB` / `_MAX_YOUNG_MB` | ❌ | 默认 `120000` / `256` / `32`，只在开了 worker 时有意义 |
+| `TELEMETRY_WORKER_TIMEOUT_MS` / `_MAX_OLD_MB` / `_MAX_YOUNG_MB` | ❌ | 默认 `120000` / `256` / `32`，只在开了 worker 时有意义；**`_MAX_OLD_MB` / `_MAX_YOUNG_MB` 仅 Node 生效，Bun 忽略 worker `resourceLimits`** |
 | `READ_PROFILE` / `INGEST_PROFILE` | ❌ | 排障用的分段耗时开关（`=1` 打开），平时别开 |
 | `DATABASE_URL` | ✅ | SQLite 路径（容器里默认 `file:/app/data/dev.db`） |
 | `PORT` | ❌ | 服务端口，默认 `3000` |

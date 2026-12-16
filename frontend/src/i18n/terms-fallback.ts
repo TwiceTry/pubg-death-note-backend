@@ -8,7 +8,13 @@
  * 2. 后端给 `version` 哈希，前端发现版本变了才重新拉，平时走 localStorage 缓存
  *
  * 改术语的顺位：**先改后端** → 跑对账脚本 → 提示补这份兜底。
+ *
+ * 例外：**任务段（`task`）不手抄**，由 `tools/gen-task-meta.mjs` 从后端
+ * `TASK_META` 生成（`./task-meta.generated`）。历史类型展示兜底见
+ * `api/task-types.ts` 的 `LEGACY_TASK_TYPE_LABELS`。
  */
+import { TASK_TERMS } from './task-meta.generated'
+
 export interface TermItem {
   label: string
   hint?: string
@@ -22,16 +28,9 @@ export interface TermsShape {
 }
 
 export const TERMS_FALLBACK: TermsShape = {
-  task: {
-    sync_local_matches: { label: '同步本地数据', hint: '扫描服务器上的对局文件，把新场次入库（不做分析）' },
-    daily_incremental_batch: { label: '定时增量（总）', hint: '按 cron 触发：为每个玩家建一条增量任务；自己只做汇总' },
-    pipeline_analyze: { label: '重跑分析', hint: '按范围重跑分析环节：可只跑某几项，也可先清空再算' },
-    nickname_refresh: { label: '昵称巡检', hint: '向官方接口核对昵称：更新当前昵称与改名历史' },
-    death_note_generate: { label: '生成死亡笔记', hint: '下载全部对局并生成笔记（首次最慢）' },
-    death_note_force_generate: { label: '重新生成', hint: '重新下载全部对局遥测再重算（最慢，慎用）' },
-    death_note_incremental_update: { label: '增量更新', hint: '只处理新出现的对局（已有场次不重算）' },
-    death_note_resume: { label: '断点续传', hint: '服务重启后接着上次中断的生成继续' },
-  },
+  // 任务段由后端 TASK_META 生成（`node tools/gen-task-meta.mjs`），
+  // 不再手抄 —— 手抄副本是 2026-12-16 并存审计 H4 的漂移来源。
+  task: TASK_TERMS,
   stage: {
     kills: { label: '击杀事件' },
     sniping: { label: '狙击分析' },

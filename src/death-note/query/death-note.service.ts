@@ -8,6 +8,7 @@ import { TimeUtil } from '../../common/time.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DEATH_NOTE } from '../../constants';
 import { cache } from '../../common/cache.utils';
+import { chunkIdsIn } from '../../common/query-shape.util';
 import {
   VictimKillHistoryResponse,
   DeathNotePaginatedResponse,
@@ -42,7 +43,7 @@ export class DeathNoteService {
    * 一次最多 8 个 —— 落地页是介绍页，不是排行榜。
    */
   async getFeaturedPlayers(limit = 8) {
-    const gens = await this.prisma.deathNoteGeneration.findMany({
+    const gens = await this.prisma.client.deathNoteGeneration.findMany({
       where: { featured: true, isGenerated: true },
       orderBy: [{ featuredOrder: 'asc' }, { updatedAt: 'desc' }],
       take: Math.min(Math.max(limit, 1), 24),
@@ -50,17 +51,24 @@ export class DeathNoteService {
     if (gens.length === 0) return [];
 
     const userIds = gens.map((g) => g.userId);
-    const [users, counts] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { pubgId: { in: userIds } },
-        select: { pubgId: true, nickname: true },
-      }),
-      this.prisma.userMatch.groupBy({
-        by: ['userId'],
-        where: { userId: { in: userIds } },
-        _count: { _all: true },
-      }),
-    ]);
+    // `in` 固定分块（不足补哨兵）：避免 query plan cache 随人数抖动
+    const users: Array<{ pubgId: string; nickname: string | null }> = [];
+    const counts: Array<{ userId: string; _count: { _all: number } }> = [];
+    for (const chunk of chunkIdsIn(userIds)) {
+      const [u, c] = await Promise.all([
+        this.prisma.client.user.findMany({
+          where: { pubgId: { in: chunk } },
+          select: { pubgId: true, nickname: true },
+        }),
+        this.prisma.client.userMatch.groupBy({
+          by: ['userId'],
+          where: { userId: { in: chunk } },
+          _count: { _all: true },
+        }),
+      ]);
+      users.push(...u);
+      counts.push(...c);
+    }
 
     const nickMap = new Map(users.map((u) => [u.pubgId, u.nickname]));
     const countMap = new Map(counts.map((c) => [c.userId, c._count._all]));

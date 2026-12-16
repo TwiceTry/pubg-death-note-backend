@@ -248,7 +248,7 @@ stateDiagram-v2
 flowchart TB
     subgraph prod["生产者：7 种任务类型"]
         direction TB
-        T1["<b>cpu 池</b><br/>reparse_all · reparse_user · reparse_match<br/>reparse_kill_events · sniping_rebuild<br/>death_note_generate · force_generate<br/>incremental_update · resume<br/><i>共 9 种</i>"]
+        T1["<b>cpu 池</b><br/>pipeline_analyze（取代 reparse_* / sniping_rebuild）<br/>death_note_generate · refresh_latest<br/>incremental_update · resume<br/><i>共 5 种</i>"]
         T2["<b>db 池</b><br/>sync_local_matches"]
         T3["<b>io 池</b><br/>nickname_refresh"]
     end
@@ -376,7 +376,6 @@ erDiagram
     SniperTarget ||--o{ SniperSuspect : targets
     SniperSuspect ||--o{ SniperMatchEvidence : evidence
     Task ||--o{ TaskItem : queue
-    DeathNoteGeneration ||--o| DeathNoteProgress : resume
 
     Task {
         string id PK
@@ -418,7 +417,7 @@ erDiagram
 |---|---|
 | 基础赛事 | `Match` `KillEvent` `UserMatch` `User` `Season` |
 | 狙击 | `SniperTarget` `SniperSuspect` `SniperMatchEvidence` `SniperSuspectState` `SniperTransition` `SniperIngestRun` `SniperIngested` `SniperDetectorStats` |
-| 死亡笔记 | `DeathNoteGeneration` `DeathNoteProgress` |
+| 死亡笔记 | `DeathNoteGeneration`（进度在 `TaskItem`） |
 | 任务系统 | `Task` `TaskItem` `ScheduledTaskConfig` |
 | 运维 | `ApiKey` `ApiStats` `NicknameHistory` `NicknameCheckState` |
 

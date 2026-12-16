@@ -79,6 +79,11 @@ export const envSchema = Joi.object({
   ADMIN_API_TOKEN: Joi.string()
     .optional()
     .description('管理端 API 鉴权 Token（未配置时自动生成随机 Token）'),
+  ADMIN_TOKEN_FILE: Joi.string()
+    .optional()
+    .description(
+      'Token 落盘路径。默认：容器 production → /app/data/.admin-token；其它 → <cwd>/.admin-token',
+    ),
 
   // 遥测解析 worker（默认关闭，走主线程直读；管理端也能切）
   TELEMETRY_WORKERS: Joi.number()
@@ -97,6 +102,20 @@ export const envSchema = Joi.object({
   // 诊断开关（平时别开）
   READ_PROFILE: Joi.string().allow('', '0', '1').optional().description('=1 时遥测解析返回分段耗时'),
   INGEST_PROFILE: Joi.string().allow('', '0', '1').optional().description('=1 时狙击入库打分段耗时'),
+
+  /**
+   * Prisma 查询计划缓存上限（单条 / 批量各一个 LRU）。
+   *
+   * `0` = 禁用缓存（用 CPU 换内存）。默认 200 与 `PrismaService` 里的兜底一致 ——
+   * 注意 Joi 的默认值会**回写 process.env**，两边不一致等于偷偷改行为。
+   * 500 场 A/B：0 → 173s / plan 驻留 0.06MB；200 → 142~147s / 1.23MB
+   * （见 `docs/bun-benchmark.md §5.5`）。
+   */
+  PRISMA_QUERY_PLAN_CACHE_MAX_SIZE: Joi.number()
+    .integer()
+    .min(0)
+    .default(200)
+    .description('Prisma 查询计划缓存上限（0 = 禁用）'),
 
   // 对局数据配置
   GAME_DATA_DIR: Joi.string()

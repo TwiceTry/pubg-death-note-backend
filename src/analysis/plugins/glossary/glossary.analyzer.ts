@@ -195,7 +195,17 @@ export class GlossaryAnalyzer implements MatchAnalyzer, OnModuleInit {
           r.last.toISOString(),
         );
       } catch {
-        /* 落库失败不阻断管线；下一次 flush 会继续累加 */
+        // 落库失败不阻断管线，但把这一行**放回** pending（合并回已累加的
+        // first/last）—— 原来是 clear() 之后再写，失败就等于把这批计数丢了。
+        const id = `${r.category}\u0000${r.key}`;
+        const cur = this.pending.get(id);
+        if (cur) {
+          cur.count += r.count;
+          if (r.first < cur.first) cur.first = r.first;
+          if (r.last > cur.last) cur.last = r.last;
+        } else {
+          this.pending.set(id, r);
+        }
       }
     }
   }

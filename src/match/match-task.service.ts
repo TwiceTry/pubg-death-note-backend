@@ -3,9 +3,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { UserMatchService } from './user-match.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
+import { createBatchMemoryCleanup } from '../analysis/batch-memory-cleanup';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
-import { TaskRunner } from '../task/task-runner.service';
+import { TaskRunner, TaskQueueStats } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
 import { ExecutableTask } from '../task/task.decorator';
 import { MatchPathService } from './match-path.service';
@@ -176,47 +177,63 @@ export class MatchTaskService {
       localMatchIds.map((matchId) => ({ key: matchId })),
     );
 
-    let processedSinceFlush = 0;
+    let syncedCount = 0;
+    let lastClean = -1;
+    // 同步路径原来每 100 场只 flush（不 release / 不 GC）。
+    // 现在统一走批量清理助手：flush → release → forceGc → 采样。
+    const cleanup = createBatchMemoryCleanup(this.analysisRunner, this.logger, {
+      every: 100,
+      label: '同步',
+    });
 
-    await this.taskRunner.drain(
-      getCurrentTaskContext()?.taskId ?? 'no-task',
-      async (item) => {
-        if (alreadyDone.has(item.key)) return { status: 'skipped' as const };
+    try {
+      await this.taskRunner.drain(
+        getCurrentTaskContext()?.taskId ?? 'no-task',
+        async (item) => {
+          if (alreadyDone.has(item.key)) return { status: 'skipped' as const };
 
-        try {
-          const result = await this.processSingleMatchSync(
-            item.key,
-            deathNoteUserIds,
-          );
-          processedSinceFlush++;
-          if (processedSinceFlush % 100 === 0) {
-            await this.analysisRunner.flushAllStates();
+          try {
+            const result = await this.processSingleMatchSync(
+              item.key,
+              deathNoteUserIds,
+            );
+            syncedCount++;
+            newMatches += result.newMatches;
+            updatedMatches += result.updatedMatches;
+            newUserMatches += result.newUserMatches;
+            pendingKillEvents += result.pendingKillEvents;
+            return { status: 'done' as const };
+          } catch (error) {
+            return {
+              status: 'failed' as const,
+              error: (error as Error)?.message ?? String(error),
+            };
           }
-          newMatches += result.newMatches;
-          updatedMatches += result.updatedMatches;
-          newUserMatches += result.newUserMatches;
-          pendingKillEvents += result.pendingKillEvents;
-          return { status: 'done' as const };
-        } catch (error) {
-          return {
-            status: 'failed' as const,
-            error: (error as Error)?.message ?? String(error),
-          };
-        }
-      },
-      { phase: '同步比赛文件' },
-    );
-
-    // 收尾：退出批量模式并最后落一次状态
-    this.analysisRunner.setBatchModeAll(false);
-    await this.analysisRunner.flushAllStates();
+        },
+        {
+          phase: '同步比赛文件',
+          batchBoundary: {
+            every: cleanup.every,
+            onBoundary: () => {
+              if (syncedCount === lastClean) return;
+              lastClean = syncedCount;
+              return cleanup.hook({ processed: syncedCount });
+            },
+          },
+        },
+      );
+    } finally {
+      // 收尾：退出批量模式并最后落一次状态（失败/取消也要做）
+      this.analysisRunner.setBatchModeAll(false);
+      await cleanup.hook({ processed: syncedCount });
+    }
 
     // 补齐了数据的待生成玩家 → 标记为已生成
     let promoted = 0;
     for (const uid of pendingUsers) {
-      const n = await this.prisma.userMatch.count({ where: { userId: uid } });
+      const n = await this.prisma.client.userMatch.count({ where: { userId: uid } });
       if (!n) continue;
-      await this.prisma.deathNoteGeneration.updateMany({
+      await this.prisma.client.deathNoteGeneration.updateMany({
         where: { userId: uid },
         data: { isGenerated: true },
       });
@@ -442,6 +459,7 @@ export class MatchTaskService {
         const rows = await this.prisma.client.match.findMany({
           where: {
             id: { in: batch },
+            // qs-allow: 已生成笔记的玩家，量级小且由配置决定
             userMatches: { some: { userId: { in: userIds } } },
           },
           select: { id: true },
@@ -660,16 +678,36 @@ export class MatchTaskService {
     );
     this.logger.log(`[重解析] 入队 ${written} 场`);
 
-    const stats = await this.taskRunner.drain(
-      taskId,
-      async (item) => {
-        const result = await this.reparseMatchTelemetryDirect(item.key);
-        return result.success
-          ? { status: 'done' as const }
-          : { status: 'failed' as const, error: result.message };
-      },
-      { phase: '重解析遥测' },
-    );
+    // 重解析是几千场的长任务，原来**完全没有**周期 flush / release / GC
+    // （只有 pipeline 和 generation 有）。现在统一走批量清理助手。
+    const cleanup = createBatchMemoryCleanup(this.analysisRunner, this.logger, {
+      every: 20,
+      label: '重解析',
+    });
+    let reparsedCount = 0;
+
+    let stats: TaskQueueStats;
+    try {
+      stats = await this.taskRunner.drain(
+        taskId,
+        async (item) => {
+          const result = await this.reparseMatchTelemetryDirect(item.key);
+          if (result.success) reparsedCount++;
+          return result.success
+            ? { status: 'done' as const }
+            : { status: 'failed' as const, error: result.message };
+        },
+        {
+          phase: '重解析遥测',
+          batchBoundary: {
+            every: cleanup.every,
+            onBoundary: () => cleanup.hook({ processed: reparsedCount }),
+          },
+        },
+      );
+    } finally {
+      await cleanup.hook({ processed: reparsedCount });
+    }
 
     return {
       totalMatches: stats.total,

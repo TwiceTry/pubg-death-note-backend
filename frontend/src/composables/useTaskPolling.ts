@@ -121,12 +121,12 @@ export function formatTaskResult(task: Task): string {
     case 'sync_local_matches':
       return msg || `同步完成：${r.processedMatches ?? '?'} 场`
     case 'death_note_generate':
-    case 'death_note_force_generate':
+    case 'death_note_refresh_latest':
     case 'death_note_resume':
     case 'death_note_incremental_update':
       return msg || `生成完成：${r.processedMatches ?? '?'} 场`
-    case 'sniping_rebuild':
-      return msg || `重建完成：${r.processed ?? '?'} 场`
+    // `sniping_rebuild` 已被 `pipeline_analyze` 取代、不再产生，
+    // 旧任务行统一走下面的 default（有 message 就显示 message）
     default:
       return msg || '已完成'
   }
@@ -146,7 +146,9 @@ function localize(msg: string): string {
     [/^All telemetry reparse completed$/i, '全部遥测重解析完成'],
     [/^Local match sync completed: (\S+)$/i, '本地数据同步完成：$1'],
     [/^No local match files found$/i, '没有可同步的本地文件'],
-    [/^Force generation completed\. Total: (\d+) matches?\.$/i, '重新拉取完成，共 $1 场'],
+    // 新文案（2026-12-16 更名后）与旧文案都认：旧任务行的 message 已落库
+    [/^Refresh latest matches completed\. Total: (\d+) matches?\.$/i, '刷新最新场次完成，共 $1 场'],
+    [/^Force generation completed\. Total: (\d+) matches?\.$/i, '刷新最新场次完成，共 $1 场'],
     [/^Incremental update completed.*$/i, '增量更新完成'],
   ]
   for (const [re, rep] of map) {

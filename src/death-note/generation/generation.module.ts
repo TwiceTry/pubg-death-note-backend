@@ -5,7 +5,6 @@ import { UserModule } from '../../user/user.module';
 import { DeathNoteRecordModule } from './record.module';
 import { MatchModule } from '../../match/match.module';
 import { DeathNoteGeneratorService } from './generation.service';
-import { DeathNoteProgressService } from './progress.service';
 
 /**
  * 死亡笔记**生成**域（不是展示层）。
@@ -36,7 +35,7 @@ import { DeathNoteProgressService } from './progress.service';
     MatchModule,
     TaskModule,
   ],
-  providers: [DeathNoteGeneratorService, DeathNoteProgressService],
-  exports: [DeathNoteGeneratorService, DeathNoteProgressService],
+  providers: [DeathNoteGeneratorService],
+  exports: [DeathNoteGeneratorService],
 })
 export class DeathNoteGenerationModule {}

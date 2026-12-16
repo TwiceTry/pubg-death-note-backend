@@ -7,8 +7,6 @@ import { SnipingQueryService } from './sniping-query.service';
 import { SnipingIngestService } from './sniping-ingest.service';
 import type { IngestResult } from './sniping-ingest.service';
 
-/** 默认 SPRT 配置（与 research 侧一致） */
-/** 贴近半径（米）。预计算的 spec 必须与检测器配置一致，所以提取成常量 */
 
 /**
  * 狙击行为检测服务。
@@ -19,26 +17,14 @@ import type { IngestResult } from './sniping-ingest.service';
  *
  * 本服务负责编排与持久化：
  *  - 目标 = 生成过死亡笔记的玩家（SniperTarget）
- *  - 算法内部状态以 gzip(JSON) 存在 stateBlob，跨进程续算
+ *  - 算法状态按行存在 `sniper_suspect_state`（旧版 gzip stateBlob 文件已废弃）
  *  - 每次 ingest 后写榜单（SniperSuspect）、逐场证据（SniperMatchEvidence）、档位变更（SniperTransition）
  */
 @Injectable()
 export class SnipingService {
   private readonly logger = new Logger(SnipingService.name);
-  /**
-   * 批量模式：回填时状态每场都 gzip+落盘会随状态增长急剧变慢（实测 2.5→0.7 场/秒）。
-   * 开启后跳过每场落盘，由调用方定期 flushState()。崩溃最多丢一个批次的进度（可重跑）。
-   */
 
-  /**
-   * 手工刷新进度计数。
-   *
-   * 状态行（sniper_suspect_state）已经按场写完了，这里只需要同步
-   * processed / lastIngestAt —— 保留方法是因为调用方（重建、增量）会定期调它
-   * 来刷新界面上的进度。
-   */
 
-  /** 原子写：先写 .tmp 再 rename，避免中途崩溃留下半截状态文件 */
 
   /**
    * 批量模式下把所有脏状态一次性落盘。
@@ -66,7 +52,6 @@ export class SnipingService {
     if (typeof (timer as any).unref === 'function') (timer as any).unref();
   }
 
-  /** targetId -> 最后一次被 ingest 访问的时间戳，用于判断缓存是否闲置 */
 
   /**
    * 清理空闲缓存并尝试把堆归还给操作系统。
@@ -75,90 +60,30 @@ export class SnipingService {
    * 查询缓存 2 分钟——榜单结果本就按 60s TTL 失效，多留一分钟给连点。
    */
   private sweepCaches() {
-    // 两个缓存各归各的服务管：rangeCache → Query，detectors → Ingest
+    // 三个缓存各归各的服务管：rangeCache → Query，detectors → Ingest，
+    // matchCache/alarmCache → MatchView（原来漏了后者，过期项永远不删）
     this.query.sweep();
     this.ingest.sweepDetectors();
+    this.matchView.sweepExpired();
   }
 
-  /** 主动触发一次 V8 全量 GC（Node 默认不会把空闲页还给 OS） */
 
-  /** 立即释放某个目标的检测器缓存（任务结束时调用，比等 10 分钟更及时） */
 
   // ---------------- 目标 ----------------
 
-  /** 取得或创建目标（生成死亡笔记时调用） */
-  /**
-   * 彻底清空某个目标的全部分析结果（重建前调用）。
-   *
-   * 为什么要连算法状态一起删：状态里记着 processed 集合，
-   * 不清掉的话重建时每一场都会被 already-ingested 挡住，
-   * 新信号（圈外击杀 / 死后登出 / 死后自杀）根本算不出来。
-   */
 
-  /** 重建前把所有目标清理一遍，返回清掉的条数 */
 
   // ---------------- 核心：吃一场对局 ----------------
 
-  /**
-   * 用一场对局**已在内存中的遥测事件**更新目标的嫌疑状态并落库。
-   *
-   * 相比从文件重新解析（约 650ms/场），走内存事件只要约 50ms：
-   * 上游 pubg 流程在 saveMatchData 时已经把事件解析好了。
-   */
 
   // ---------------- 落库 ----------------
 
-  /** 从 MatchSignals 抽取本场证据并落库 */
 
-  /**
-   * 写入一场对局的逐场证据（由 ingestMatch 内部调用）。
-   * 需要 signals 里的距离/伤害等原始量，故与 ingest 分开，避免主流程变重。
-   */
 
   // ---------------- 读 ----------------
 
-  /**
-   * 榜单。默认按证据强度（LLR）降序；支持切换排序维度。
-   * 前端"狙击分析"页的第一屏就是这张榜。
-   */
-  /**
-   * 按昵称查该目标下的嫌疑人（用于「对手查询」页跳转到某个人的分析）。
-   * 用 contains 模糊匹配，因为用户可能只记得一部分。
-   */
 
-  /**
-   * 按时间段重新分析：从逐场证据重算 LLR 与档位。
-   *
-   * ⚠️ 当前 UI 已不再使用这个方法。选时间段的正确语义是 listInRange（列人、档位取累计值），
-   * 因为窗口越短 Beta 先验收缩越强，7 天窗口下连 I-m_twist 都会从 alarm 掉到 watch 以下。
-   * 保留此方法仅用于离线分析"某段独立看会是什么样"。
-   *
-   * 为什么不直接过滤累计档位：sniper_suspects 里存的是**全量累计**的 LLR，
-   * 拿它当"最近 7 天"的结果会把三个月前的证据也带进来。
-   * 证据表里有每场的 top1/joint/drop/零假设，足以按同一公式重算。
-   *
-   * 注意：时间段越短，Beta 先验(S=5)收缩越强，LLR 会整体偏低——这是预期行为。
-   */
-  /**
-   * 列出【某时间段内出现过】的可疑对象，档位用**累计值**。
-   *
-   * 语义：看这段时间谁来找过我。档位取累计值而不是按窗口重算 ——
-   * 短窗口会把 Beta 先验拉满，老狙击者也会掉成 normal。
-   *
-   * 性能：先按档位筛 suspect，再只查这批人的 evidence。
-   *
-   *   原来的写法是 `evidence.findMany({ targetId, playedAt范围 })`，
-   *   把范围内全部证据搬进内存再 JS 聚合。90 天是 15.5 万行、13 万个对象，
-   *   其中只有约 3000 行属于那 528 个可疑对象，其余 15.2 万行是 normal ——
-   *   算出来也没用（all 档不含 normal），却要花 7 秒。
-   *
-   *   现在按 suspectId 分批查（有 suspectId_playedAt_idx 索引），
-   *   只搬真正要展示的那批人的证据。
-   *
-   * @param level 'alarm' | 'watch' | 'prelim' | 'normal' | 'all'（all = 三类可疑档）
-   */
 
-  /** 时间段查询的 60 秒缓存（status 与 board 会各请求一次） */
 
   /**
    * 按场列表（`matchSummaries` + `matchSummaryCount`）的缓存。
@@ -186,7 +111,6 @@ export class SnipingService {
   private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
   private readonly MATCH_CACHE_TTL_MS = 60_000;
 
-  /** 容量推算的输入（target 数 / 数据跨度天数），5 分钟刷新 */
 
   /**
    * 某 target 下 alarm 档的 suspectId 列表（1 分钟内缓存）。
@@ -343,6 +267,10 @@ export class SnipingService {
   //
   // detector 状态只能有一份（238MB），所以由 Ingest 独占持有。
   // 这里保留同名转发，analyzer / 批量任务不用改。
+  //
+  // ⚠️ 本节及以下同名方法都是 **facade 转发**：实现在 SnipingIngestService /
+  // SnipingQueryService / SnipingMatchViewService。改逻辑请去对应服务，
+  // 不要在这些方法里加代码。
 
   setBatchMode(v: boolean) {
     return this.ingest.setBatchMode(v);
@@ -365,26 +293,46 @@ export class SnipingService {
     this.ingest.releaseDetector(targetId);
   }
 
+  /**
+   * 释放本服务持有的**全部**内存缓存：detector + rangeCache + matchView 缓存。
+   *
+   * `releaseResources()`（分析管线调用）走这里 —— 原来只清前两个，
+   * `matchCache`（最多 32MB）和 `alarmCache` 留着。只丢引用，**不触发 GC**：
+   * GC 的唯一责任方是批量任务边界（见 pipeline / batch hook）。
+   */
+  releaseCaches(): void {
+    this.ingest.releaseDetector();
+    this.query.clearRangeCache();
+    this.matchView.clearCaches();
+  }
+
   /** 重置单个 target 的分析结果（keepTransitions 时保留档位变更历史） */
   async resetTargetState(
     targetId: number,
     opts: { keepTransitions?: boolean } = {},
   ): Promise<void> {
+    // 内存缓存也要一起清：重置后 alarmCache 里若还留着旧 ids，
+    // 下次 `alarmIdsOf` 会返回旧值（正确性问题，不只是内存）
+    this.matchView.clearTargetCaches(targetId);
     return this.ingest.resetTargetState(targetId, opts);
   }
 
+  /** 重建前把所有 target 的分析结果清一遍，返回清掉的条数 */
   async resetAllTargets(): Promise<{
     targets: number;
     evidence: number;
     suspects: number;
   }> {
+    this.matchView.clearCaches();
     return this.ingest.resetAllTargets();
   }
 
+  /** 取得或创建 target（生成死亡笔记时调用） */
   async ensureTarget(userId: string, nickname: string) {
     return this.ingest.ensureTarget(userId, nickname);
   }
 
+  /** 用一场对局**已在内存中的遥测事件**更新嫌疑状态并落库（约 50ms/场） */
   async ingestMatch(params: {
     userId: string;
     nickname: string;
@@ -414,36 +362,40 @@ export class SnipingService {
   memoryStats(): {
     rangeCacheEntries: number;
     rangeCacheMB: number;
+    rangeCacheCap: number;
+    rangeCacheIdleMs: number;
     detectors: number;
+    detectorsCap: number;
+    detectorIdleMs: number;
     matchCacheEntries: number;
     matchCacheMB: number;
     matchCacheCap: number;
+    alarmCacheEntries: number;
+    alarmCacheMB: number;
   } {
-    // matchCache / rangeCache 都已搬到独立服务，这里问它们要快照
+    // matchCache / rangeCache / alarmCache 都已搬到独立服务，这里问它们要快照
     const mc = this.matchView.cacheStats();
     const rc = this.query.cacheStats();
+    const ac = this.matchView.alarmCacheStats();
     return {
       rangeCacheEntries: rc.entries,
       rangeCacheMB: rc.mb,
+      rangeCacheCap: rc.cap,
+      rangeCacheIdleMs: rc.idleMs,
+      detectorIdleMs: this.ingest.detectorIdleTimeoutMs(),
       detectors: this.ingest.detectorCount(),
+      detectorsCap: this.ingest.detectorCap(),
       matchCacheEntries: mc.entries,
       matchCacheMB: mc.mb,
       // 动态算出来的上限（同步近似值，避免 memoryStats 变成 async）
       matchCacheCap: mc.cap,
+      alarmCacheEntries: ac.entries,
+      alarmCacheMB: ac.mb,
     };
   }
 
-  /**
-   * 范围内各档位的人数（一条 SQL，不搬 evidence）。
-   *
-   * status 只需要 4 个数字，原来却调 listInRange 把每个人的完整对象都算出来，
-   * 90 天要 1.4 秒（聚合 13 万个对象）。这里直接让 SQLite 分组，
-   * 实测 228ms，结果与旧实现一致（都是「范围内出现过的人」按累计档位分组）。
-   */
 
-  /** 档位变更流 */
 
-  /** 按昵称找目标（大小写不敏感，便于前端直接用 URL 里的昵称） */
   /**
    * target 不存在时的诊断信息（给前端空态用）。
    *
@@ -456,7 +408,7 @@ export class SnipingService {
     isGenerated: boolean;
   }> {
     try {
-      const user = await this.prisma.user.findFirst({
+      const user = await this.prisma.client.user.findFirst({
         where: { nickname: { equals: nickname } },
         select: { pubgId: true },
       });
@@ -464,11 +416,11 @@ export class SnipingService {
         return { hasDeathNote: false, matchCount: 0, isGenerated: false };
 
       const [gen, matchCount] = await Promise.all([
-        this.prisma.deathNoteGeneration.findUnique({
+        this.prisma.client.deathNoteGeneration.findUnique({
           where: { userId: user.pubgId },
           select: { isGenerated: true },
         }),
-        this.prisma.userMatch.count({ where: { userId: user.pubgId } }),
+        this.prisma.client.userMatch.count({ where: { userId: user.pubgId } }),
       ]);
       return {
         hasDeathNote: !!gen,
@@ -480,12 +432,13 @@ export class SnipingService {
     }
   }
 
+  /** 按昵称找 target（大小写不敏感，前端可直接用 URL 里的昵称） */
   async findTargetByNickname(nickname: string) {
     if (!nickname) return null;
     // 必须显式 select：stateBlob 有 20.9MB，全字段读一次要 170ms，
     // 而每个狙击接口都会先查 target —— 这是之前所有接口 ~180ms 底噪的根因。
     // 实测：全字段 190ms / 排除 stateBlob 11.8ms / 只 id 0.4ms。
-    return this.prisma.sniperTarget.findFirst({
+    return this.prisma.client.sniperTarget.findFirst({
       where: { nickname: { equals: nickname } },
       select: {
         id: true,
@@ -497,10 +450,6 @@ export class SnipingService {
     });
   }
 
-  /** 各档位人数 */
 
-  /** 找嫌疑人：优先按 suspectUserId，其次按昵称 */
-  /** 批量补「曾用名」：一次 IN 查询，避免逐行 N+1 */
 
-  /** 某个嫌疑人的逐场证据 */
 }

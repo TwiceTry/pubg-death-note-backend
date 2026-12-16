@@ -90,7 +90,7 @@ export class ApiStatsService implements OnModuleDestroy {
 
     try {
       for (const [endpoint, d] of batch) {
-        await this.prisma.apiStats.upsert({
+        await this.prisma.client.apiStats.upsert({
           where: { endpoint },
           create: {
             endpoint,
@@ -136,8 +136,8 @@ export class ApiStatsService implements OnModuleDestroy {
   /** 统计查询：DB 历史 + 内存中尚未落库的部分 */
   async getStats(endpoint?: string) {
     const rows = endpoint
-      ? await this.prisma.apiStats.findMany({ where: { endpoint } })
-      : await this.prisma.apiStats.findMany({
+      ? await this.prisma.client.apiStats.findMany({ where: { endpoint } })
+      : await this.prisma.client.apiStats.findMany({
           orderBy: { totalRequests: 'desc' },
         });
 
@@ -187,11 +187,11 @@ export class ApiStatsService implements OnModuleDestroy {
 
   async resetStats(endpoint: string): Promise<void> {
     this.pending.delete(endpoint);
-    await this.prisma.apiStats.deleteMany({ where: { endpoint } });
+    await this.prisma.client.apiStats.deleteMany({ where: { endpoint } });
   }
 
   async resetAllStats(): Promise<void> {
     this.pending.clear();
-    await this.prisma.apiStats.deleteMany({});
+    await this.prisma.client.apiStats.deleteMany({});
   }
 }

@@ -44,8 +44,17 @@ export const TASK_TYPES = [
   'nickname_refresh',
   /** 生成死亡笔记 */
   'death_note_generate',
-  /** 强制重新生成死亡笔记（忽略缓存与增量） */
-  'death_note_force_generate',
+  /**
+   * 刷新「API 最新返回的场次」并重算（**不**全量重下载）。
+   *
+   * 2026-12-16 从 `death_note_force_generate` 更名 —— 原名与旧文案
+   * （「重新下载全部对局遥测再重算」）和实现相反：实现只对 API 列表里的场次
+   * 强制重下载 + 重解析，本地已有但 API 不再返回的旧场次**保留不动**。
+   *
+   * 旧标识仍可能出现在历史任务行里，展示兜底见
+   * `frontend/src/api/task-types.ts` 的 legacy 映射。
+   */
+  'death_note_refresh_latest',
   /** 死亡笔记增量更新（定时任务，每小时） */
   'death_note_incremental_update',
   /** 续跑中断的死亡笔记生成 */

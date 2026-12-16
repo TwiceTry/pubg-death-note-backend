@@ -7,6 +7,7 @@ import { UserMatchInfo } from '../death-note/generation/types';
 import type { AnalysisSummary } from '../analysis/analyzer.interface';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { SnipingQueryService } from '../analysis/plugins/sniping/sniping-query.service';
+import { chunkIdsIn } from '../common/query-shape.util';
 
 @Injectable()
 export class UserMatchService {
@@ -121,7 +122,7 @@ export class UserMatchService {
    * @returns 用户比赛信息列表
    */
   async findAllByUserId(userId: string): Promise<UserMatchInfo[]> {
-    const userMatches = await this.prisma.userMatch.findMany({
+    const userMatches = await this.prisma.client.userMatch.findMany({
       where: { userId },
       select: { matchId: true, ranking: true, won: true },
     });
@@ -158,13 +159,17 @@ export class UserMatchService {
     userId: string,
     matchIds: string[],
   ): Promise<UserMatchInfo[]> {
-    return this.prisma.userMatch.findMany({
-      where: {
-        userId,
-        matchId: { in: matchIds },
-      },
-      select: { matchId: true, ranking: true, won: true },
-    });
+    // 分块：调用方可能传一整个赛季的场次
+    const out: UserMatchInfo[] = [];
+    for (const chunk of chunkIdsIn(matchIds)) {
+      out.push(
+        ...(await this.prisma.client.userMatch.findMany({
+          where: { userId, matchId: { in: chunk } },
+          select: { matchId: true, ranking: true, won: true },
+        })),
+      );
+    }
+    return out;
   }
 
   /**
@@ -239,12 +244,16 @@ export class UserMatchService {
       .filter((um) => um.won)
       .map((um) => um.matchId);
 
-    const matchDates = await this.prisma.match.findMany({
-      where: {
-        id: { in: matchIds },
-      },
-      select: { id: true, playedAt: true },
-    });
+    // 分块：matchIds 可能是整个赛季
+    const matchDates: Array<{ id: string; playedAt: Date }> = [];
+    for (const chunk of chunkIdsIn(matchIds)) {
+      matchDates.push(
+        ...(await this.prisma.client.match.findMany({
+          where: { id: { in: chunk } },
+          select: { id: true, playedAt: true },
+        })),
+      );
+    }
 
     return [
       ...new Set(
@@ -280,7 +289,7 @@ export class UserMatchService {
     ranking: number,
     won: boolean,
   ): Promise<void> {
-    await this.prisma.userMatch.upsert({
+    await this.prisma.client.userMatch.upsert({
       where: { userId_matchId: { userId, matchId } },
       update: { ranking, won },
       create: { userId, matchId, ranking, won },
@@ -307,7 +316,7 @@ export class UserMatchService {
       ranking: m.ranking,
       won: m.won,
     }));
-    await this.prisma.userMatch.createMany({ data });
+    await this.prisma.client.userMatch.createMany({ data });
   }
 
   /**
@@ -337,10 +346,16 @@ export class UserMatchService {
       distinct: ['matchId'],
     });
     if (!ums.length) return [];
-    const matched = await this.prisma.client.match.findMany({
-      where: { id: { in: ums.map((u) => u.matchId) } },
-      select: { id: true },
-    });
+    // 分块：user_matches 去重后的 matchId 可能上万条
+    const matched: Array<{ id: string }> = [];
+    for (const chunk of chunkIdsIn([...new Set(ums.map((u) => u.matchId))])) {
+      matched.push(
+        ...(await this.prisma.client.match.findMany({
+          where: { id: { in: chunk } },
+          select: { id: true },
+        })),
+      );
+    }
     const exists = new Set(matched.map((m) => m.id));
     return ums.map((u) => u.matchId).filter((id) => !exists.has(id));
   }
@@ -422,6 +437,7 @@ export class UserMatchService {
       //   from='2026-11-01'（Asia/Shanghai）→ playedAt >= 2026-10-31T16:00:00Z
       //   to  ='2026-11-19'（Asia/Shanghai）→ playedAt <  2026-11-19T16:00:00Z
       if (extra.from) range.gte = this.time.dayRange(extra.from).gte;
+      // qs-allow: 过滤条件：差集语义不能拆块，列表来自上游查询
       if (extra.to) range.lt = this.time.dayRange(extra.to).lt;
       baseParts.push({ match: { playedAt: range } });
     }
@@ -432,10 +448,12 @@ export class UserMatchService {
       // 原 `m.id IS NULL`：Match 里没有对应记录的孤儿行。
       // UserMatch.match 是必填关系，Prisma 表达不了 `match: null`，
       // 所以先查出孤儿 matchId（实测 0 条）再用 in 过滤。
+      // qs-allow: 过滤条件（差集/否定语义不能拆块），列表来自上游查询
       baseParts.push({ matchId: { in: await this.findOrphanMatchIds() } });
     } else if (filter === 'no-kills') {
       // 原 `NOT EXISTS (KillEvent)`。Match.killEvents 有反向关系，直接表达。
       baseParts.push({ match: { killEvents: { none: {} } } });
+    // qs-allow: 过滤条件：差集语义不能拆块，列表来自上游查询
     } else if (filter === 'no-sniping' && targetId) {
       // 解析过、但这一场没有任何该 target 的证据。
       //
@@ -446,6 +464,7 @@ export class UserMatchService {
       // 换成在 JS 里求差集：这 8 条结果本身很小，用 `in` 反而更省。
       baseParts.push({
         matchId: {
+          // qs-allow: 过滤条件（差集/否定语义不能拆块），列表来自上游查询
           in: await this.findMatchesWithoutEvidence(userId, targetId),
         },
       });
@@ -505,18 +524,25 @@ export class UserMatchService {
     // 原来是 `SUM(CASE WHEN killerId=? ...)` 两个条件聚合，改成两次 groupBy。
     const killBy = new Map<string, { k: number; d: number }>();
     if (ids.length) {
-      const [killGroups, deathGroups] = await Promise.all([
-        this.prisma.client.killEvent.groupBy({
-          by: ['matchId'],
-          where: { matchId: { in: ids }, killerId: userId },
-          _count: { _all: true },
-        }),
-        this.prisma.client.killEvent.groupBy({
-          by: ['matchId'],
-          where: { matchId: { in: ids }, victimId: userId },
-          _count: { _all: true },
-        }),
-      ]);
+      // 分块：ids 是当前页，但页大小可调；固定形状避免 plan cache 抖动
+      const killGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
+      const deathGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
+      for (const chunk of chunkIdsIn(ids)) {
+        const [k, d] = await Promise.all([
+          this.prisma.client.killEvent.groupBy({
+            by: ['matchId'],
+            where: { matchId: { in: chunk }, killerId: userId },
+            _count: { _all: true },
+          }),
+          this.prisma.client.killEvent.groupBy({
+            by: ['matchId'],
+            where: { matchId: { in: chunk }, victimId: userId },
+            _count: { _all: true },
+          }),
+        ]);
+        killGroups.push(...k);
+        deathGroups.push(...d);
+      }
       for (const g of killGroups)
         killBy.set(g.matchId, { k: g._count._all, d: 0 });
       for (const g of deathGroups) {
@@ -550,6 +576,7 @@ export class UserMatchService {
     // 各筛选项的场次数（只在 filter=all 时算，避免翻页重复计算）
     let counts: Record<string, number> | undefined;
     if (!filter || filter === 'all') {
+      // qs-allow: 过滤条件：差集语义不能拆块，列表来自上游查询
       // 用完整条件（含维度），这样「选了单排」后各缺失数也跟着变
       const c = (extra: Prisma.UserMatchWhereInput) =>
         this.prisma.client.userMatch.count({
@@ -560,6 +587,7 @@ export class UserMatchService {
 
       const [noKills, noMeta, noAnalysis, noSniping] = await Promise.all([
         c({ match: { killEvents: { none: {} } } }),
+        // qs-allow: 过滤条件（差集/否定语义不能拆块），列表来自上游查询
         c({ matchId: { in: orphans } }),
         c({ analyzedAt: null }),
         // 「已解析、但没有该 target 证据」。
@@ -637,10 +665,10 @@ export class UserMatchService {
   }
 
   async countByUserId(userId: string): Promise<number> {
-    return this.prisma.userMatch.count({ where: { userId } });
+    return this.prisma.client.userMatch.count({ where: { userId } });
   }
 
   async deleteByUserId(userId: string): Promise<void> {
-    await this.prisma.userMatch.deleteMany({ where: { userId } });
+    await this.prisma.client.userMatch.deleteMany({ where: { userId } });
   }
 }

@@ -8,10 +8,13 @@ import {
   Param,
   Post,
   Put,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { ScheduledTaskService } from './scheduled-task.service';
+import { successResponse } from '../common/api-response';
 
 /**
  * 定时任务的在线配置（管理端）。
@@ -58,7 +61,7 @@ export class ScheduledTaskController {
   ) {
     try {
       const cfg = await this.scheduled.createConfig(body);
-      return { success: true, config: cfg };
+      return successResponse({ config: cfg });
     } catch (e) {
       throw this.badConfig(e, { type: body.type });
     }
@@ -80,7 +83,7 @@ export class ScheduledTaskController {
   ) {
     try {
       const cfg = await this.scheduled.updateConfig(id, body);
-      return { success: true, config: cfg };
+      return successResponse({ config: cfg });
     } catch (e) {
       throw this.badConfig(e, { id });
     }
@@ -91,7 +94,7 @@ export class ScheduledTaskController {
   async remove(@Param('id') id: string) {
     try {
       const cfg = await this.scheduled.deleteConfig(id);
-      return { success: true, deleted: cfg.id };
+      return successResponse({ deleted: cfg.id });
     } catch (e) {
       throw this.badConfig(e, { id });
     }
@@ -130,7 +133,7 @@ export class ScheduledTaskController {
         HttpStatus.CONFLICT,
       );
     }
-    return { success: true, message: '已开始执行' };
+    return successResponse({}, '已开始执行');
   }
 
   /** 配置校验失败 → 400，带上原始原因 */
@@ -147,13 +150,26 @@ export class ScheduledTaskController {
     );
   }
 
-  /** 兼容旧入口（外部 cron 调用） */
+  /**
+   * 兼容旧入口（外部 cron 脚本仍可能调）。
+   *
+   * @deprecated 用 `POST /admin/scheduled/tasks/:id/run`（传配置 id，
+   * 或仍可传 `daily_incremental` 这个 type）。旧路径保留一版，响应带
+   * `Deprecation` 头；退场条件见 `docs/admin/api.md`。
+   */
   @Post('daily-incremental/run')
-  async runDailyIncremental() {
+  async runDailyIncremental(@Res({ passthrough: true }) res: Response) {
+    res.setHeader('Deprecation', 'true');
+    res.setHeader(
+      'Link',
+      '</api/v1/pubg/admin/scheduled/tasks>; rel="successor-version"',
+    );
     const r = await this.scheduled.runNow('daily_incremental');
     return {
       success: r.started,
       started: r.started,
+      deprecated: true,
+      successor: '/api/v1/pubg/admin/scheduled/tasks/:id/run',
       message: r.started
         ? '定时增量已启动'
         : `未启动：${(r as any).reason ?? '已有增量任务在运行'}`,

@@ -26,6 +26,7 @@
 | **客户端怎么同时跑小程序和 Web、请求怎么在"直连/云函数"之间切换** | `client/miniapp.md` |
 | 客户端某个接口返回什么 | `client/api.md` |
 | 死亡笔记 / 狙击分析是怎么算出来的 | `client/backend.md` |
+| **狙击算法的研究版与生产版是什么关系**（研究版更新） | `../research/sniping/README.md` + `PLAN-p0-v2.md` |
 | 客户端用到的表长什么样 | `client/data.md` |
 | 管理端某个页面怎么做 | `admin/frontend.md` |
 | 管理端某个接口返回什么 | `admin/api.md` |
@@ -34,6 +35,10 @@
 | **想加一个分析插件 / 改插件契约** | `plugins.md` + `plugin-contract.md` |
 | 数据库整体有多少表、怎么分域 | `database.md` |
 | 踩过哪些坑、有什么经验 | `lessons.md` |
+| **Node 迁 Bun 后的全量性能实测与对比** | `bun-benchmark.md` |
+| **内存占用代码审计（重复实例/缓存/批处理清理）** | `memory-audit.md` |
+| **旧/新实现与约定并存代码审计（多轮迭代遗留）** | `coexistence-audit.md` |
+| **Bun 迁移阶段总结（现状/验证/对比/待办一页看完）** | `bun-migration-summary.md` |
 | **`tools/` 里哪个脚本干什么、改完代码该跑哪个** | `../tools/README.md` |
 | **遥测文件存成什么格式、怎么读、哪些方案已试过不行** | `telemetry-io.md` |
 
@@ -48,6 +53,10 @@ docs/
 ├── architecture.md      跨端：分层、模块树、横切机制（时区、缓存、响应包装）
 ├── database.md          跨端：数据库整体结构、分域、迁移、运维
 ├── lessons.md           可迁移的工程经验（换一个项目也成立）
+├── bun-benchmark.md     Bun 运行时全量同步/解析实测与 Node 历史对比（2026-12-15）
+├── memory-audit.md      内存占用代码审计报告（只读审计，2026-12-15）
+├── coexistence-audit.md 旧/新实现与约定并存代码审计报告（只读审计，2026-12-15）
+├── bun-migration-summary.md  Bun 迁移阶段总结（改动/验证/对比/待办，2026-12-15）
 ├── plugins.md           插件教程：从 20 行骨架到检查清单（写新插件看这篇）
 ├── plugin-contract.md   插件契约：框架↔插件双向责任 + 现状对照
 ├── telemetry-io.md      遥测落盘格式 / 读写路径 / 决策记录 / 已否掉的方案

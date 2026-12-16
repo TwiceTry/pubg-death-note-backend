@@ -10,11 +10,11 @@
  *   · 排障：想知道库和 schema 到底差在哪
  *
  * 用法：
- *   node tools/baseline-migrations.mjs           # 只看
- *   node tools/baseline-migrations.mjs --apply   # 真写
+ *   bun tools/baseline-migrations.mjs           # 只看
+ *   bun tools/baseline-migrations.mjs --apply   # 真写
  *
- * 容器里：
- *   docker compose run --rm --entrypoint node pubg-death-note \
+ * 容器里（运行镜像为 Bun，无 node 命令）：
+ *   docker compose run --rm --entrypoint bun pubg-death-note \
  *     tools/baseline-migrations.mjs --apply
  *
  * 安全边界：只有「schema 里的表 + 列都在库里」才允许写。缺表/缺列 → 拒绝

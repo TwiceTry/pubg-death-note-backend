@@ -2,7 +2,7 @@
 /**
  * `prisma migrate deploy` 的等价物，**不需要 prisma CLI**。容器启动时自动跑。
  *
- * 为什么不用 CLI：`prisma` 那棵树 279MB，`@prisma/client` 对它有 optional peer，
+ * 为什么不用 CLI：`prisma` 那棵树约 220~243MB，`@prisma/client` 对它有 optional peer，
  * 会被算进生产依赖；而它又砍不动（`prisma/build/cli.js` import 时就 require
  * `@prisma/studio-core` / `@prisma/dev`）。但真正干活的是 `@prisma/engines` 里的
  * **schema-engine 二进制**（23MB），CLI 只是把迁移目录读成结构体、走 stdio

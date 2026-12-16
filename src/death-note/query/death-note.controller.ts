@@ -14,6 +14,7 @@ import {
   validatePaginationParams,
 } from '../../common/validation.utils';
 import { GameDataI18nService } from '../../game-data-i18n/game-data-i18n.service';
+import { successResponse } from '../../common/api-response';
 
 @Controller('death-note')
 export class DeathNoteController {
@@ -29,13 +30,6 @@ export class DeathNoteController {
    * @param message 可选的成功消息
    * @returns 标准成功响应对象
    */
-  private successResponse(data: Record<string, any>, message?: string) {
-    return {
-      success: true,
-      ...(message && { message }),
-      ...data,
-    };
-  }
 
   /**
    * 构建错误响应
@@ -70,13 +64,13 @@ export class DeathNoteController {
       );
 
       if (result.killDetails.length === 0) {
-        return this.successResponse(
+        return successResponse(
           result,
           `${nickname} has never killed ${victimNickname}`,
         );
       }
 
-      return this.successResponse(
+      return successResponse(
         result,
         `${nickname} has killed ${victimNickname} ${result.killDetails.length} time(s)`,
       );
@@ -111,13 +105,13 @@ export class DeathNoteController {
       );
 
       if (result.killDetails.length === 0) {
-        return this.successResponse(
+        return successResponse(
           result,
           `${killerNickname} has never killed ${nickname}`,
         );
       }
 
-      return this.successResponse(
+      return successResponse(
         result,
         `${killerNickname} has killed ${nickname} ${result.killDetails.length} time(s)`,
       );
@@ -150,7 +144,7 @@ export class DeathNoteController {
         nickname,
         q ?? '',
       );
-      return this.successResponse({ items });
+      return successResponse({ items });
     } catch (error) {
       this.logger.error(`Error finding opponents for ${nickname}:`, error);
       throw new HttpException(
@@ -172,7 +166,7 @@ export class DeathNoteController {
     try {
       validateNickname(nickname);
       const result = await this.deathNoteService.getAvailableDates(nickname);
-      return this.successResponse(result);
+      return successResponse(result);
     } catch (error) {
       this.logger.error(
         `Error getting available dates for ${nickname}:`,
@@ -200,7 +194,7 @@ export class DeathNoteController {
         nickname,
         target,
       );
-      return this.successResponse(result);
+      return successResponse(result);
     } catch (error) {
       this.logger.error(`Error getting sniper list for ${nickname}:`, error);
       throw new HttpException(
@@ -234,7 +228,7 @@ export class DeathNoteController {
       nickname,
       matchId,
     );
-    return this.successResponse(data);
+    return successResponse(data);
   }
 
   @Get('nickname/:nickname/matches')
@@ -266,7 +260,7 @@ export class DeathNoteController {
           date,
           lifetime === '1',
         );
-        return this.successResponse(result);
+        return successResponse(result);
       }
 
       if (startDate && endDate) {
@@ -282,7 +276,7 @@ export class DeathNoteController {
           startDate,
           endDate,
         );
-        return this.successResponse(result);
+        return successResponse(result);
       }
 
       const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(
@@ -295,7 +289,7 @@ export class DeathNoteController {
         pageNum,
         pageSizeNum,
       );
-      return this.successResponse(result);
+      return successResponse(result);
     } catch (error) {
       this.logger.error(
         `Error getting death note matches for ${nickname}:`,
@@ -318,7 +312,7 @@ export class DeathNoteController {
     const items = await this.deathNoteService.getFeaturedPlayers(
       Number.isFinite(n) ? n : 8,
     );
-    return this.successResponse({ items });
+    return successResponse({ items });
   }
 
   /**
@@ -327,6 +321,6 @@ export class DeathNoteController {
    */
   @Get('i18n/game-data')
   getGameDataI18n() {
-    return this.successResponse(this.gameDataI18nService.getI18nData());
+    return successResponse(this.gameDataI18nService.getI18nData());
   }
 }

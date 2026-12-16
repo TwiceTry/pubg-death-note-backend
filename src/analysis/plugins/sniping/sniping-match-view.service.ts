@@ -4,6 +4,7 @@ import { KillEventQueryService } from '../kills/kill-event-query.service';
 import { TimeUtil } from '../../../common/time.util';
 import { loadCurrentNicknames } from '../../../user/nickname-history.util';
 import { estimateSize } from '../../../common/cache.utils';
+import { padIdsIn, padIntsIn } from '../../../common/query-shape.util';
 
 /**
  * 狙击域的**按场视图**查询。
@@ -50,6 +51,10 @@ export class SnipingMatchViewService {
   private readonly MATCH_CACHE_HARD_MAX = 48;
   private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
   private readonly MATCH_CACHE_TTL_MS = 60_000;
+
+  /** alarm 缓存 TTL 与上限（按 targetId 存 ids[]，无上限会随目标数累积） */
+  private readonly ALARM_CACHE_TTL_MS = 60_000;
+  private readonly ALARM_CACHE_MAX = 256;
 
   // ── 缓存状态 ─────────────────────────────────────────────
   private matchCache = new Map<
@@ -99,8 +104,9 @@ export class SnipingMatchViewService {
     targetId: number,
     levels: string[] = ['alarm', 'watch'],
   ): Promise<string[]> {
+    // 档位只有 3 个，补齐到固定长度（不拆块：结果是完整集合）
     const rows = await this.prisma.client.sniperSuspect.findMany({
-      where: { targetId, level: { in: levels } },
+      where: { targetId, level: { in: padIdsIn(levels, 3) } },
       select: { suspectUserId: true },
     });
     return rows.map((r) => r.suspectUserId).filter(Boolean);
@@ -162,7 +168,11 @@ export class SnipingMatchViewService {
             alarmIds.length
               ? this.prisma.client.sniperMatchEvidence.groupBy({
                   by: ['matchId'],
-                  where: { ...w, suspectId: { in: alarmIds } },
+                  // alarm 集合受 ALARM_CACHE_MAX 限制，补齐到固定长度
+                  where: {
+                    ...w,
+                    suspectId: { in: padIntsIn(alarmIds, this.ALARM_CACHE_MAX) },
+                  },
                   _count: { _all: true },
                 })
               : Promise.resolve(
@@ -245,7 +255,7 @@ export class SnipingMatchViewService {
     to?: string,
     offset = 0,
   ): Promise<Array<Record<string, any>>> {
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
@@ -315,6 +325,7 @@ export class SnipingMatchViewService {
     //
     // 数据量：limit 场 × 每场约 45 行，默认 100 场约 4500 行，可接受。
     const evRows = await this.prisma.client.sniperMatchEvidence.findMany({
+      // qs-allow: 当前页 limit 场（≤200）
       where: { targetId, matchId: { in: ids } },
       select: {
         matchId: true,
@@ -328,10 +339,12 @@ export class SnipingMatchViewService {
     });
     const [matchRows, umRows] = await Promise.all([
       this.prisma.client.match.findMany({
+        // qs-allow: 当前页 limit 场（≤200）
         where: { id: { in: ids } },
         select: { id: true, mapName: true, gameMode: true, matchType: true },
       }),
       this.prisma.client.userMatch.findMany({
+        // qs-allow: 当前页 limit 场（≤200）
         where: { matchId: { in: ids }, userId: me },
         select: { matchId: true, ranking: true, won: true },
       }),
@@ -458,7 +471,7 @@ export class SnipingMatchViewService {
     // 后者会让 SQLite 选错驱动表：先扫 13.2 万个 suspect，再逐个去 evidence 里
     // 按 (suspectId, matchId) 查找 —— 实测 309ms，而单场只有 34 行。
     // 用 targetId_matchId_idx 直接定位这 34 行，2ms。
-    const rows = await this.prisma.sniperMatchEvidence.findMany({
+    const rows = await this.prisma.client.sniperMatchEvidence.findMany({
       where: { targetId, matchId },
       select: {
         suspectId: true,
@@ -489,7 +502,7 @@ export class SnipingMatchViewService {
     if (!rows.length) return null;
 
     // 击杀距离/武器在 killEvent 里（证据表没存）
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
@@ -500,7 +513,7 @@ export class SnipingMatchViewService {
 
     // 昵称不在 suspects 表里了 —— 一次批量取回
     const nameMap = await loadCurrentNicknames(
-      this.prisma,
+      this.prisma.client,
       rows.map((r) => r.suspect.suspectUserId),
     );
 
@@ -572,7 +585,7 @@ export class SnipingMatchViewService {
     >(cacheKey);
     if (cached) return cached;
 
-    const target = await this.prisma.sniperTarget.findUnique({
+    const target = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true },
     });
@@ -607,7 +620,7 @@ export class SnipingMatchViewService {
     }
 
     // 预警 / 观察档嫌疑人产生的证据所在场次
-    const sus = await this.prisma.sniperSuspect.findMany({
+    const sus = await this.prisma.client.sniperSuspect.findMany({
       where: { targetId, level: { in: ['alarm', 'watch'] } },
       select: { id: true, level: true },
     });
@@ -617,7 +630,8 @@ export class SnipingMatchViewService {
     if (sus.length) {
       // 反向查：suspectId 只有一两百个，matchId 有三千多——IN 列表长度差 20 倍，
       // SQLite 对超长 IN 会退化成全表扫（实测这一步占 200ms+）
-      const ev = await this.prisma.sniperMatchEvidence.findMany({
+      const ev = await this.prisma.client.sniperMatchEvidence.findMany({
+        // qs-allow: 当前页 suspects（≤limit）
         where: { targetId, suspectId: { in: sus.map((x) => x.id) } },
         select: { matchId: true, suspectId: true },
       });
@@ -657,7 +671,7 @@ export class SnipingMatchViewService {
    * 实测 2.85s/次，是 status 接口变慢的唯一原因。
    */
   async analyzedMatchCount(targetId: number): Promise<number> {
-    const row = await this.prisma.sniperTarget.findUnique({
+    const row = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { processedMatches: true },
     });
@@ -750,8 +764,10 @@ export class SnipingMatchViewService {
 
   private readMatchCache<T>(key: string): T | null {
     const hit = this.matchCache.get(key);
-    if (hit && Date.now() - hit.at < this.MATCH_CACHE_TTL_MS)
-      return hit.payload as T;
+    if (!hit) return null;
+    if (Date.now() - hit.at < this.MATCH_CACHE_TTL_MS) return hit.payload as T;
+    // 过期就删，不要留到下次写入或进程结束（原来只返回 null，过期对象一直驻留）
+    this.matchCache.delete(key);
     return null;
   }
 
@@ -771,14 +787,83 @@ export class SnipingMatchViewService {
 
   private async alarmIdsOf(targetId: number): Promise<number[]> {
     const hit = this.alarmCache.get(targetId);
-    if (hit && Date.now() - hit.at < 60_000) return hit.ids;
+    if (hit) {
+      if (Date.now() - hit.at < this.ALARM_CACHE_TTL_MS) return hit.ids;
+      this.alarmCache.delete(targetId);
+    }
     const rows = await this.prisma.client.sniperSuspect.findMany({
       where: { targetId, level: 'alarm' },
       select: { id: true },
     });
     const ids = rows.map((r) => r.id);
+    // 上限保护：超了先淘汰最旧的（按 at）
+    while (this.alarmCache.size >= this.ALARM_CACHE_MAX) {
+      let victim: number | null = null;
+      let oldest = Infinity;
+      for (const [id, v] of this.alarmCache) {
+        if (v.at < oldest) {
+          oldest = v.at;
+          victim = id;
+        }
+      }
+      if (victim === null) break;
+      this.alarmCache.delete(victim);
+    }
     this.alarmCache.set(targetId, { at: Date.now(), ids });
     return ids;
+  }
+
+  /**
+   * 清理过期缓存（`SnipingService.sweepCaches()` 每分钟调用）。
+   *
+   * 返回清掉的条数（只用于日志/测试；**不触发 GC** —— GC 由批量边界统一负责）。
+   */
+  sweepExpired(): number {
+    const now = Date.now();
+    let freed = 0;
+    for (const [k, v] of this.matchCache) {
+      if (now - v.at >= this.MATCH_CACHE_TTL_MS) {
+        this.matchCache.delete(k);
+        freed++;
+      }
+    }
+    for (const [id, v] of this.alarmCache) {
+      if (now - v.at >= this.ALARM_CACHE_TTL_MS) {
+        this.alarmCache.delete(id);
+        freed++;
+      }
+    }
+    return freed;
+  }
+
+  /** 清空全部查询缓存（releaseResources / 重建 / 删除目标时调用） */
+  clearCaches(): void {
+    this.matchCache.clear();
+    this.alarmCache.clear();
+    this.capacityStats = null;
+  }
+
+  /** 只清某一个 target 的查询缓存（重置/删除单个目标时用） */
+  clearTargetCaches(targetId: number): void {
+    this.alarmCache.delete(targetId);
+    const marker = `|${targetId}|`;
+    for (const k of this.matchCache.keys()) {
+      if (k.includes(marker)) this.matchCache.delete(k);
+    }
+    this.capacityStats = null;
+  }
+
+  /** alarm 缓存快照（memoryStats 用，同步） */
+  alarmCacheStats(): { entries: number; mb: number } {
+    let bytes = 0;
+    for (const v of this.alarmCache.values()) {
+      // 粗估：数组 + 每个 number 约 8B（只用于监控排序，不值当精确序列化）
+      bytes += v.ids.length * 8;
+    }
+    return {
+      entries: this.alarmCache.size,
+      mb: Math.round((bytes / 1024 / 1024) * 10) / 10,
+    };
   }
 
   /** 供 /pubg/api/memory 读取的内部占用 */

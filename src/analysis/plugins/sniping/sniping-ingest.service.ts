@@ -1,14 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'fs';
-import { dirname, join } from 'path';
+import { existsSync, unlinkSync } from 'fs';
+import { join } from 'path';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { chunkIdsIn, chunkIntsIn } from '../../../common/query-shape.util';
 import { OnlineDetector } from './core/online';
 import type { SuspectSnapshot } from './core/online';
 import {
@@ -110,15 +104,21 @@ export class SnipingIngestService {
 
   private readonly detectorAccess = new Map<number, number>();
 
+  /** detector 空闲淘汰阈值（10 分钟；增量任务本身可能跑 4~5 分钟） */
+  private readonly DETECTOR_IDLE_MS = 600_000;
+
   private batchMode = false;
 
   /**
-   * 算法状态文件目录。
+   * 旧版「gzip 状态文件」目录，仅用于清理遗留文件。
    *
-   * 为什么不再存数据库：stateBlob 是 21MB 的 gzip（解压 238MB），
-   * 属于「运行期状态」而不是「需要查询的数据」。放在 SQLite 里会溢出成
-   * 5000+ 个 overflow page，读一次要 170ms，备份还多背 21MB。
-   * 挪到文件后可以顺序读，DB 也能瘦下来。
+   * 该设计已被 `sniper_suspect_state` 按行存储取代（状态常驻内存、逐场写库），
+   * 只保留 `removeStateFile` 在 reset 时删掉老版本留下的 `.state.gz`。
+   *
+   * **退场条件（明确写在这里，避免被当成仍在使用的实现）**：
+   * 确认 `GAME_DATA_DIR/analysis-state/` 下不再有 `*.state.gz`（2026-03-31 前复查）
+   * 后，删除 `stateDir` / `stateFilePath` / `removeStateFile` 三个成员与
+   * `existsSync/unlinkSync` 的 import。
    */
   private get stateDir(): string {
     return join(process.env.GAME_DATA_DIR || './game-data', 'analysis-state');
@@ -133,7 +133,7 @@ export class SnipingIngestService {
   async flushState(targetId: number) {
     const det = this.detectors.get(targetId);
     if (!det) return;
-    await this.prisma.sniperTarget.update({
+    await this.prisma.client.sniperTarget.update({
       where: { id: targetId },
       data: { processedMatches: det.state.processed, lastIngestAt: new Date() },
     });
@@ -141,24 +141,6 @@ export class SnipingIngestService {
 
   private stateFilePath(targetId: number): string {
     return join(this.stateDir, `${targetId}.state.gz`);
-  }
-
-  private readStateFile(targetId: number): Buffer | null {
-    try {
-      const p = this.stateFilePath(targetId);
-      if (!existsSync(p)) return null;
-      return readFileSync(p);
-    } catch {
-      return null;
-    }
-  }
-
-  private writeStateFile(targetId: number, buf: Buffer): void {
-    const p = this.stateFilePath(targetId);
-    mkdirSync(dirname(p), { recursive: true });
-    const tmp = `${p}.tmp`;
-    writeFileSync(tmp, buf);
-    renameSync(tmp, p);
   }
 
   private removeStateFile(targetId: number): void {
@@ -177,34 +159,13 @@ export class SnipingIngestService {
   }
 
   /**
-   * 主动触发一次 GC。
+   * 释放 detector 引用。
    *
-   * ## 为什么必须靠启动参数
-   *
-   * 试过三种运行期「打开」的方式，**在 Node 24 上全部无效**：
-   *
-   * ```
-   * v8.setFlagsFromString('--expose-gc')   // 运行期不再生效
-   * vm.runInNewContext('gc')               // 新上下文里没有 gc
-   * vm.runInThisContext('gc')              // 同样 ReferenceError
-   * ```
-   *
-   * 只有启动时带 `--expose-gc`（见 package.json 的 `start:prod`），
-   * `global.gc` 才是函数。没带就静默跳过 —— 功能不受影响，只是内存回收
-   * 交给 V8 自己决定。
-   *
-   * 这个坑的代价：原来的实现**一次都没真正 GC 过**，日志却一直打印
-   * 「已释放 detector 并 GC」，跑 1,400 场 RSS 涨到 1.1GB。
+   * **只丢引用，不触发 GC** —— GC 的唯一责任方是批量任务边界
+   * （`pipeline` / `TaskRunner` 的 batch hook）。原来这里顺手 `Bun.gc(true)`，
+   * 于是每个 20 场周期会 full GC 两次（这里一次 + pipeline 一次），
+   * 而单独释放一个 detector 的普通调用也会被强制 stop-the-world。
    */
-  private tryGc() {
-    try {
-      const g = (global as { gc?: () => void }).gc;
-      if (typeof g === 'function') g();
-    } catch {
-      /* 没带 --expose-gc 就跳过 */
-    }
-  }
-
   releaseDetector(targetId?: number) {
     if (targetId !== undefined) {
       this.detectors.delete(targetId);
@@ -213,7 +174,6 @@ export class SnipingIngestService {
       this.detectors.clear();
       this.detectorAccess.clear();
     }
-    this.tryGc();
   }
 
   async resetTargetState(
@@ -225,11 +185,11 @@ export class SnipingIngestService {
     const removed: Record<string, number> = {};
 
     // 证据和嫌疑人是「分析结果」，一起清。
-    const [ev, su] = await this.prisma.$transaction([
-      this.prisma.sniperMatchEvidence.deleteMany({
+    const [ev, su] = await this.prisma.client.$transaction([
+      this.prisma.client.sniperMatchEvidence.deleteMany({
         where: { suspect: { targetId } },
       }),
-      this.prisma.sniperSuspect.deleteMany({ where: { targetId } }),
+      this.prisma.client.sniperSuspect.deleteMany({ where: { targetId } }),
     ]);
     removed.evidence = ev.count;
     removed.suspects = su.count;
@@ -240,7 +200,7 @@ export class SnipingIngestService {
     // 是**时间线**（「这个人什么时候从 normal 升到 watch」），
     // 重算一次就抹掉等于数据丢失。
     if (!opts.keepTransitions) {
-      const tr = await this.prisma.sniperTransition.deleteMany({
+      const tr = await this.prisma.client.sniperTransition.deleteMany({
         where: { targetId },
       });
       removed.transitions = tr.count;
@@ -253,7 +213,7 @@ export class SnipingIngestService {
       where: { targetId },
     });
     this.removeStateFile(targetId);
-    await this.prisma.sniperTarget.update({
+    await this.prisma.client.sniperTarget.update({
       where: { id: targetId },
       data: { stateBlob: null, processedMatches: 0, lastIngestAt: null },
     });
@@ -268,16 +228,16 @@ export class SnipingIngestService {
     evidence: number;
     suspects: number;
   }> {
-    const targets = await this.prisma.sniperTarget.findMany({
+    const targets = await this.prisma.client.sniperTarget.findMany({
       select: { id: true },
     });
     let evidence = 0;
     let suspects = 0;
     for (const t of targets) {
-      const beforeEv = await this.prisma.sniperMatchEvidence.count({
+      const beforeEv = await this.prisma.client.sniperMatchEvidence.count({
         where: { suspect: { targetId: t.id } },
       });
-      const beforeSu = await this.prisma.sniperSuspect.count({
+      const beforeSu = await this.prisma.client.sniperSuspect.count({
         where: { targetId: t.id },
       });
       await this.resetTargetState(t.id);
@@ -288,7 +248,7 @@ export class SnipingIngestService {
   }
 
   async ensureTarget(userId: string, nickname: string) {
-    return this.prisma.sniperTarget.upsert({
+    return this.prisma.client.sniperTarget.upsert({
       where: { userId },
       create: { userId, nickname },
       update: { nickname },
@@ -302,7 +262,7 @@ export class SnipingIngestService {
       return cached;
     }
 
-    const row = await this.prisma.sniperTarget.findUnique({
+    const row = await this.prisma.client.sniperTarget.findUnique({
       where: { id: targetId },
       select: { userId: true, nickname: true },
     });
@@ -338,6 +298,9 @@ export class SnipingIngestService {
       this.detectorAccess.delete(victim);
     }
     this.detectors.set(targetId, det);
+    // LRU 登记：原来新建后只写 detectors 不写 detectorAccess，
+    // 于是「建了但从没二次访问」的 detector 永远不会被淘汰（淘汰循环只看 access）
+    this.detectorAccess.set(targetId, Date.now());
     return det;
   }
 
@@ -442,11 +405,14 @@ export class SnipingIngestService {
     // Prisma 的 raw query 参数错误只给 "Code: N/A / Message: N/A"。
     let step = 'ensureTarget';
 
+    // det 提到 try 外面：异常时也要把本场 suspects 清掉（否则会留在已缓存的
+    // detector 里直到下次覆盖/释放 —— 每场 ~100 人 × 1KB 的状态对象）
+    let det: OnlineDetector | null = null;
     try {
       const t = await this.ensureTarget(target.userId, target.nickname);
 
       step = 'detector';
-      const det = await this.detector(t.id);
+      det = await this.detector(t.id);
 
       // 幂等：同一场对同一个 target 只处理一次
       step = 'isMatchIngested';
@@ -523,6 +489,8 @@ export class SnipingIngestService {
 
       return { processed: true, events: events.length, transitions };
     } catch (e) {
+      // 异常路径同样释放本场 suspects（原来只在成功末尾清）
+      if (det) det.state.suspects = {};
       const err = e as Error;
       throw new Error(
         `applySignals[${step}] match=${params.matchId?.slice(0, 8)} target=${target.nickname} :: ${err?.message}`,
@@ -584,12 +552,16 @@ export class SnipingIngestService {
     prevLevel: Map<string, string>;
   }> {
     const pids = [...contactPids];
-    const prev = pids.length
-      ? await this.prisma.sniperSuspect.findMany({
-          where: { targetId, suspectUserId: { in: pids } },
-          select: { suspectUserId: true, level: true },
-        })
-      : [];
+    // `in` 固定分块（200，不足补哨兵）：人数每场不同，不固定的话每场新增一个
+    // Prisma query plan cache key（见 query-shape.util.ts）。
+    const prev: Array<{ suspectUserId: string; level: string }> = [];
+    for (const chunk of chunkIdsIn(pids, 200)) {
+      const rows = await this.prisma.client.sniperSuspect.findMany({
+        where: { targetId, suspectUserId: { in: chunk } },
+        select: { suspectUserId: true, level: true },
+      });
+      prev.push(...rows);
+    }
 
     return {
       prevLevel: new Map(prev.map((r) => [r.suspectUserId, r.level])),
@@ -634,7 +606,7 @@ export class SnipingIngestService {
     //
     // 交互式事务里每条都是**单条 upsert/update/create**，shape 恒定 → 缓存命中。
     let built!: Awaited<ReturnType<typeof this.buildPersistBatch>>;
-    await this.prisma.$transaction(async (tx) => {
+    await this.prisma.client.$transaction(async (tx) => {
       built = await this.buildPersistBatch(
         tx,
         targetId,
@@ -727,7 +699,7 @@ export class SnipingIngestService {
 
     // 档位变更（只为真正变化的少数人生成写入操作）
     const transOps: Array<
-      ReturnType<typeof this.prisma.sniperTransition.create>
+      ReturnType<typeof this.prisma.client.sniperTransition.create>
     > = [];
     for (const s of touched) {
       const before = prevLevel.get(s.userId) ?? 'normal';
@@ -801,19 +773,19 @@ export class SnipingIngestService {
     seen: Date,
   ): Promise<void> {
     const pidsInBatch = touched.map((x) => x.userId);
-    if (pidsInBatch.length) {
-      await this.prisma.sniperSuspect.updateMany({
+    for (const chunk of chunkIdsIn(pidsInBatch, 200)) {
+      await this.prisma.client.sniperSuspect.updateMany({
         where: {
           targetId,
-          suspectUserId: { in: pidsInBatch },
+          suspectUserId: { in: chunk },
           OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: seen } }],
         },
         data: { lastSeenAt: seen },
       });
-      await this.prisma.sniperSuspect.updateMany({
+      await this.prisma.client.sniperSuspect.updateMany({
         where: {
           targetId,
-          suspectUserId: { in: pidsInBatch },
+          suspectUserId: { in: chunk },
           firstSeenAt: { gt: seen },
         },
         data: { firstSeenAt: seen },
@@ -901,10 +873,15 @@ export class SnipingIngestService {
         rows.map((r) => r.suspectUserId).filter((x): x is string => !!x),
       ),
     ];
-    const suspects = await this.prisma.sniperSuspect.findMany({
-      where: { targetId, suspectUserId: { in: pids } },
-      select: { id: true, suspectUserId: true },
-    });
+    const suspects: Array<{ id: number; suspectUserId: string }> = [];
+    for (const chunk of chunkIdsIn(pids, 200)) {
+      suspects.push(
+        ...(await this.prisma.client.sniperSuspect.findMany({
+          where: { targetId, suspectUserId: { in: chunk } },
+          select: { id: true, suspectUserId: true },
+        })),
+      );
+    }
     const idByPid = new Map(suspects.map((s) => [s.suspectUserId, s.id]));
     const data = rows
       .filter((r) => r.suspectUserId && idByPid.has(r.suspectUserId))
@@ -920,19 +897,33 @@ export class SnipingIngestService {
       });
     if (!data.length) return 0;
 
-    // SQLite 不支持 createMany 的 skipDuplicates，先查已存在的 (suspectId, matchId) 再过滤
-    const existing = await this.prisma.sniperMatchEvidence.findMany({
-      where: {
-        suspectId: { in: [...new Set(data.map((d) => d.suspectId))] },
-        matchId: { in: [...new Set(data.map((d) => d.matchId))] },
-      },
-      select: { suspectId: true, matchId: true },
-    });
+    // SQLite 不支持 createMany 的 skipDuplicates，先查已存在的 (suspectId, matchId) 再过滤。
+    // 两个 `in` 都固定分块（suspect 数每场不同 → 否则 plan cache key 每场新增）。
+    const existing: Array<{ suspectId: number; matchId: string }> = [];
+    for (const suspectChunk of chunkIntsIn(
+      [...new Set(data.map((d) => d.suspectId))],
+      200,
+    )) {
+      for (const matchChunk of chunkIdsIn(
+        [...new Set(data.map((d) => d.matchId))],
+        50,
+      )) {
+        existing.push(
+          ...(await this.prisma.client.sniperMatchEvidence.findMany({
+            where: {
+              suspectId: { in: suspectChunk },
+              matchId: { in: matchChunk },
+            },
+            select: { suspectId: true, matchId: true },
+          })),
+        );
+      }
+    }
     const seen = new Set(existing.map((e) => `${e.suspectId}:${e.matchId}`));
     const fresh = data.filter((d) => !seen.has(`${d.suspectId}:${d.matchId}`));
     if (!fresh.length) return 0;
 
-    const res = await this.prisma.sniperMatchEvidence.createMany({
+    const res = await this.prisma.client.sniperMatchEvidence.createMany({
       data: fresh,
     });
     return res.count;
@@ -942,24 +933,34 @@ export class SnipingIngestService {
    * 清理超过 10 分钟没访问的 detector（`sweepCaches` 调用）。
    *
    * 阈值 10 分钟：增量任务本身可能跑 4~5 分钟，太短会中途重载状态。
-   * 返回释放的条数，调用方据此决定是否触发 GC。
+   * 返回释放的条数。**不触发 GC** —— 定时器里 full GC 会造成 60s 一次的停顿，
+   * 真正的 GC 由批量任务边界统一负责。
    */
   sweepDetectors(): number {
     const now = Date.now();
     let freed = 0;
     for (const [id, ts] of this.detectorAccess) {
-      if (now - ts > 600_000) {
+      if (now - ts > this.DETECTOR_IDLE_MS) {
         this.detectors.delete(id);
         this.detectorAccess.delete(id);
         freed++;
       }
     }
-    if (freed > 0) this.tryGc();
     return freed;
   }
 
   /** detector 实例数（memoryStats 用） */
   detectorCount(): number {
     return this.detectors.size;
+  }
+
+  /** detector 上限（memoryStats / limits 展示用） */
+  detectorCap(): number {
+    return this.DETECTORS_MAX;
+  }
+
+  /** detector 空闲淘汰阈值（毫秒，memoryStats 展示用） */
+  detectorIdleTimeoutMs(): number {
+    return this.DETECTOR_IDLE_MS;
   }
 }

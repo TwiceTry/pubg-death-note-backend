@@ -13,6 +13,7 @@
  *   2. 前端兜底多出来的键 → 后端已删（兜底是幽灵）
  *   3. 视图里**硬编码**任务名/档位名 → 以后改名必漏（我们刚吃过的亏）
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -62,9 +63,49 @@ function sectionKeys(src, section) {
 }
 
 const local = {};
-for (const section of ['task', 'stage', 'status', 'level']) {
+// task 段是 `task: TASK_TERMS`（生成物），没有可粗解析的字面量 —— 下面单独处理
+for (const section of ['stage', 'status', 'level']) {
   local[section] = sectionKeys(fallbackSrc, section) ?? [];
   if (!local[section].length) bad(`前端兜底里没解析出 ${section} 段`);
+}
+
+// ---------- 2b. 任务段现在由后端生成，改从生成文件取键 ----------
+// `terms-fallback.ts` 里写的是 `task: TASK_TERMS`（不手抄），所以上面的粗解析
+// 对 task 段是空的。真正的键在 `task-meta.generated.ts`。
+const generatedPath = path.join(
+  ROOT,
+  'frontend/src/i18n/task-meta.generated.ts',
+);
+try {
+  const genSrc = readFileSync(generatedPath, 'utf8');
+  const m = genSrc.match(
+    /export const TASK_TYPE_LABELS: Record<string, string> = \{([\s\S]*?)\n\}/,
+  );
+  const keys = m
+    ? [...m[1].matchAll(/^ {2}([\w.-]+):/gm)].map((x) => x[1])
+    : [];
+  if (!keys.length) {
+    bad('任务元信息生成文件里没解析出 TASK_TYPE_LABELS');
+  } else {
+    local.task = keys;
+    console.log(`✓ task 段来自生成文件（${keys.length} 个类型）`);
+  }
+} catch {
+  bad('缺少 frontend/src/i18n/task-meta.generated.ts —— 跑 node tools/gen-task-meta.mjs');
+}
+
+// 生成物必须与后端 TASK_META 一致（否则改了后端忘了重新生成）
+try {
+  execFileSync(process.execPath, [path.join(ROOT, 'tools/gen-task-meta.mjs'), '--check'], {
+    stdio: 'pipe',
+  });
+  console.log('✓ 任务元信息生成物与后端 TASK_META 一致');
+} catch (e) {
+  bad(
+    `任务元信息生成物过期 → 跑 node tools/gen-task-meta.mjs\n${
+      String(e.stdout ?? '').trim() || String(e.stderr ?? '').trim()
+    }`,
+  );
 }
 
 if (remote) {

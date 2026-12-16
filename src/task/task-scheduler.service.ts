@@ -33,7 +33,7 @@ export function getGlobalScheduler(): TaskScheduler | null {
  *
  * | 池 | 上限 | 谁在里面 | 理由 |
  * |---|---:|---|---|
- * | `cpu` | **1** | reparse_all / reparse_user / reparse_kill_events / sniping_rebuild | 全都卡在 `JSON.parse`，两个同时跑只会互相拖慢 |
+ * | `cpu` | **1** | `pipeline_analyze`（旧 `reparse_*` / `sniping_rebuild` 已并入） | 全都卡在 `JSON.parse`，两个同时跑只会互相拖慢 |
  * | `db` | **1** | sync_local_matches | 写密集，SQLite 单写者，并发没有收益 |
  * | `io` | 3 | nickname_refresh | 主要是等 PUBG API，并发有实际收益 |
  *

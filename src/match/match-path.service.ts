@@ -44,6 +44,18 @@ export class MatchPathService {
   private readonly matchBaseDir: string;
   private readonly telemetryBaseDir: string;
 
+  /**
+   * 路径索引：`baseDir -> { at, byName }`，`byName` 是 `文件名 → 完整路径`。
+   * 见 `findMatchFile()` 的注释（内存审计 F6.1）。
+   */
+  private readonly fileIndex = new Map<
+    string,
+    { at: number; byName: Map<string, string> }
+  >();
+
+  /** 索引有效期：60 秒后重建，兜住外部进程对目录的增删 */
+  private readonly FILE_INDEX_TTL_MS = 60_000;
+
   constructor(
     private readonly configService: ConfigService,
     private readonly time: TimeUtil,
@@ -104,10 +116,23 @@ export class MatchPathService {
    *
    * 功能说明：
    * - 优先在根目录查找
-   * - 再遍历日期子目录查找
+   * - 再用「文件名 → 完整路径」索引查日期子目录（不再每场扫 179 个日期目录）
+   *
+   * ## 为什么要索引
+   *
+   * 文件按日期分桶（`match-data/YYYY-MM-DD/`），每场解析要查 2 个文件
+   * （match + telemetry），reparse 还会额外查 2 次。原来的实现每次都
+   * `readdirSync(179 个目录) + statSync + 最多 537 次 existsSync`，
+   * 4088 场下来是几十万次系统调用，纯属重复劳动而且产生大量短命字符串/数组
+   * （内存审计 F6.1）。
+   *
+   * 现在按 `baseDir` 维护一份 `Map<文件名, 完整路径>`：
+   * - 首次查询 / 每 60 秒重建一次（覆盖外部进程新增/删除的文件）；
+   * - 本服务 `saveMatchData()` 落盘后立即回填（新下载的比赛不用等 TTL）；
+   * - 索引命中的路径仍做一次 `existsSync` 兜底（文件被清理时删掉该项）。
    *
    * @param baseDir - 基础目录
-   * @param fileName - 文件名
+   * @param fileName - 文件名（`<matchId>.json`）
    * @returns 文件路径，不存在返回 null
    */
   findMatchFile(baseDir: string, fileName: string): string | null {
@@ -115,6 +140,7 @@ export class MatchPathService {
     // 比赛元数据仍是 <matchId>.json。三种后缀都找，兼容历史文件。
     const names = [fileName, `${fileName}.zst`, `${fileName}.gz`];
 
+    // 根目录直查：3 次 existsSync，比查索引还便宜
     for (const n of names) {
       const directPath = path.join(baseDir, n);
       if (fs.existsSync(directPath)) {
@@ -122,27 +148,79 @@ export class MatchPathService {
       }
     }
 
-    if (!fs.existsSync(baseDir)) {
-      return null;
-    }
-
-    const dateDirs = fs.readdirSync(baseDir).filter((f) => {
-      const fullPath = path.join(baseDir, f);
-      return (
-        fs.statSync(fullPath).isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(f)
-      );
-    });
-
-    for (const dateDir of dateDirs) {
-      for (const n of names) {
-        const filePath = path.join(baseDir, dateDir, n);
-        if (fs.existsSync(filePath)) {
-          return filePath;
-        }
+    const index = this.getFileIndex(baseDir);
+    for (const n of names) {
+      const filePath = index.get(n);
+      if (!filePath) continue;
+      if (fs.existsSync(filePath)) {
+        return filePath;
       }
+      // 文件已被外部删除（清理脚本等）：删掉陈旧项
+      index.delete(n);
     }
 
     return null;
+  }
+
+  /**
+   * 取（必要时重建）某个 baseDir 的「文件名 → 完整路径」索引。
+   *
+   * 日期目录按**从新到旧**扫描，同一文件名若出现在多个日期目录取较新的那个
+   * （旧实现按 readdir 顺序，通常也是升序，这里语义更明确）。
+   */
+  private getFileIndex(baseDir: string): Map<string, string> {
+    const now = Date.now();
+    const cached = this.fileIndex.get(baseDir);
+    if (cached && now - cached.at < this.FILE_INDEX_TTL_MS) {
+      return cached.byName;
+    }
+
+    const byName = new Map<string, string>();
+    try {
+      if (fs.existsSync(baseDir)) {
+        const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+        const dateDirs: string[] = [];
+        for (const e of entries) {
+          if (e.isFile()) {
+            byName.set(e.name, path.join(baseDir, e.name));
+          } else if (
+            e.isDirectory() &&
+            /^\d{4}-\d{2}-\d{2}$/.test(e.name)
+          ) {
+            dateDirs.push(e.name);
+          }
+        }
+        dateDirs.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+        for (const dateDir of dateDirs) {
+          const dir = path.join(baseDir, dateDir);
+          let names: string[];
+          try {
+            names = fs.readdirSync(dir);
+          } catch {
+            continue;
+          }
+          for (const n of names) {
+            if (!byName.has(n)) byName.set(n, path.join(dir, n));
+          }
+        }
+      }
+    } catch (error) {
+      this.logger.warn(`[路径索引] 构建失败 ${baseDir}:`, error);
+    }
+
+    this.fileIndex.set(baseDir, { at: now, byName });
+    return byName;
+  }
+
+  /** 落盘后把新文件写进索引（不重建；索引未建时会在这里建一次） */
+  private rememberFile(baseDir: string, filePath: string): void {
+    const index = this.getFileIndex(baseDir);
+    index.set(path.basename(filePath), filePath);
+  }
+
+  /** 手动让路径索引失效（测试 / 运维脚本批量改目录后用） */
+  invalidateFileIndex(): void {
+    this.fileIndex.clear();
   }
 
   /**
@@ -310,6 +388,11 @@ export class MatchPathService {
       stored,
       path: writtenPath,
     } = await writeTelemetryFile(paths.telemetryFilePath, telemetryEvents);
+
+    // 新文件立即进索引（下载路径通常来自 API，之后马上会被解析/查询）
+    this.rememberFile(this.matchBaseDir, paths.matchFilePath);
+    this.rememberFile(this.telemetryBaseDir, writtenPath);
+
     this.logger.debug(
       `遥测已压缩落盘 ${writtenPath}: ${(raw / 1048576).toFixed(1)}MB → ${(stored / 1048576).toFixed(1)}MB（${((stored / Math.max(raw, 1)) * 100).toFixed(1)}%）`,
     );
