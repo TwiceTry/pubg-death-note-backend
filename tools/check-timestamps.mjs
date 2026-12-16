@@ -38,8 +38,11 @@
  * 退出码：0 = 无问题，1 = 发现问题
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
 const INT_MAX = 2 ** 31 - 1;
 
@@ -48,7 +51,40 @@ const INT_MAX = 2 ** 31 - 1;
 const LOOKS_LIKE_TIMESTAMP = /(At|Time|Date|Timestamp)$/;
 const IS_DURATION = /(ResponseTime|Duration|Elapsed|Cost|Latency)/i;
 
-const prisma = new PrismaClient();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * 定位数据库文件。
+ *
+ * Prisma 7 起 `new PrismaClient()` 必须带 driver adapter，且 Node 不会自动读 `.env`
+ * （Bun 会）。这里与 `check-nickname-equivalence.mjs` 用同一套解析规则：
+ * `DATABASE_URL` → 根 `.env` → 默认 `file:./dev.db`（相对 `prisma/`）。
+ */
+function resolveDbFile() {
+  let raw = process.env.DATABASE_URL;
+  if (!raw) {
+    try {
+      const m = readFileSync(path.join(ROOT, '.env'), 'utf8').match(
+        /^\s*DATABASE_URL\s*=\s*(.+)$/m,
+      );
+      raw = m?.[1]?.trim().replace(/^["']|["']$/g, '');
+    } catch {
+      /* 没有 .env 就走默认值 */
+    }
+  }
+  const p = (raw || 'file:./dev.db').replace(/^file:/, '');
+  return path.isAbsolute(p) ? p : path.resolve(ROOT, 'prisma', p);
+}
+
+const dbFile = resolveDbFile();
+if (!existsSync(dbFile)) {
+  console.error(`数据库不存在：${dbFile}（先 npm run migrate:deploy）`);
+  process.exit(2);
+}
+
+const prisma = new PrismaClient({
+  adapter: new PrismaBetterSqlite3({ url: `file:${dbFile}` }),
+});
 
 function scanSchema() {
   const schema = readFileSync(new URL('../prisma/schema.prisma', import.meta.url), 'utf8');
