@@ -26,6 +26,7 @@
 | **客户端怎么同时跑小程序和 Web、请求怎么在"直连/云函数"之间切换** | `client/miniapp.md` |
 | 客户端某个接口返回什么 | `client/api.md` |
 | 死亡笔记 / 狙击分析是怎么算出来的 | `client/backend.md` |
+| **狙击算法的研究版与生产版是什么关系**（研究版更新） | `../research/sniping/README.md` + `PLAN-p0-v2.md` |
 | 客户端用到的表长什么样 | `client/data.md` |
 | 管理端某个页面怎么做 | `admin/frontend.md` |
 | 管理端某个接口返回什么 | `admin/api.md` |

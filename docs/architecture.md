@@ -1589,6 +1589,29 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 **剩余热点**：`sniping` 的 `sniperSuspect.upsert`（~40 条/场）。那是「每行 LLR/计数
 都不同」的更新，ORM 无法批量；要压只能降低落库频率（例如每 N 场合并一次）。
 
+#### 算法双副本：研究版**领先**生产版（2026-12-16 明确）
+
+`research/sniping/` 与 `src/analysis/plugins/sniping/core/` 是两份实现，但**方向不是
+「研究是旧快照」而是「研究是前沿」**：P0 分层收缩、模式×邻居分箱、队列闸门等先在
+研究侧验证，通过后按 `research/sniping/PLAN-p0-v2.md` 逐步移植进生产。
+
+| | 研究 `research/sniping/src` | 生产 `core` |
+|---|---|---|
+| 定位 | 前沿实现 + 实验工具（`cli.ts` 2237 行、`dataset.ts`、`p0-*.ts`） | 线上跑的稳定子集 |
+| 落后是问题吗 | — | **不是**，是预期状态 |
+| 怎么查差异 | `node research/sniping/tools/diff-core.mjs`（`-v` 看具体行） | 同左 |
+
+当前差异（2026-12-16 实测）：分叉 5 个文件（`online.ts` 445 行、`coalive.ts` 149、
+`telemetry-stream.ts` 46、`constants.ts` 17、`sprt.ts` 8）、仅研究 14 个、仅生产 1 个
+（`p0.ts`）、同步 2 个（`interfaces.ts` / `types.ts`）。
+
+> 研究目录被 `.gitignore` 排除（`/research`），其 README 与归档约定不随仓库走 ——
+> 关键结论因此也在本节留一份。归档规范见 `research/sniping/archive/README.md`：
+> **能重算的（`out-*.json`）不归档**，不能重算的（算法状态快照、旧标注集）放
+> `archive/<日期>-<内容>/`，只读、且必须在 `NOTES.md` 里能查到保留理由。
+
+顺带删掉生产侧死文件 `core/maxstat.ts`（符号引用 0；研究侧同名文件仍在用）。
+
 #### 2026-12-15 内存审计修复（`docs/memory-audit.md` F1~F5）
 
 Bun 全量 4088 场实测（峰值 ~1.55GB / 结束后 ~0.8GB）后的代码审计结论已逐项修复；
