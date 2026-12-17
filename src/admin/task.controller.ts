@@ -22,6 +22,7 @@ import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { successResponse } from '../common/api-response';
+import { computeChanges } from '../user/info-history.util';
 
 const nicknamesCache = new Map<string, { at: number; value: any }>();
 
@@ -188,18 +189,14 @@ export class TaskController {
         OR: [{ pubgId: { contains: kw } }, { nickname: { contains: kw } }],
       });
     }
+    // 改过名的 = 历史快照里出现过 ≥2 个不同昵称。
+    //
+    // 用物化列 `users.nickname_changes`（由 NicknameService 维护）而不是
+    // `COUNT(DISTINCT nickname)` 子查询：
+    // 1) 那种子查询在 Prisma ORM 里表达不出来，而项目约定业务代码不写 raw SQL；
+    // 2) 3 万个 id 塞进 `in` 还会撞 SQLite 参数上限（999）。
     if (changedOnly === 'true') {
-      // 改过名的 = 该 id 在历史表里有多行。
-      //
-      // 原来是相关子查询 `(SELECT COUNT(*) ... ) > 1`。Prisma 用
-      // groupBy + having 表达（实测 533 组，51ms vs 旧 134ms，结果一致）。
-      const dup = await prisma.nicknameHistory.groupBy({
-        by: ['pubgId'],
-        _count: { _all: true },
-        having: { pubgId: { _count: { gt: 1 } } },
-      });
-      // qs-allow: dup 来自当前页（≤50 条）
-      conditions.push({ pubgId: { in: dup.map((d) => d.pubgId) } });
+      conditions.push({ nicknameChanges: { gt: 0 } });
     }
     const where = { AND: conditions };
 
@@ -209,43 +206,50 @@ export class TaskController {
       return successResponse(cached.value);
 
     const t0 = Date.now();
-    // 主查询直接走 users（一行一个账号），不再对 16 万行历史表做 GROUP BY。
+    // 主查询直接走 users（一行一个账号）。
     //
-    // 排序按 pubgId：users 上没有「最近出场」这类时间列（那是 nickname_history
-    // 的领域，且我们明确不维护「users 最后一次写入时间」），按 id 排至少保证
-    // 翻页稳定、且走主键。
-    const [rows, total] = await Promise.all([
-      prisma.user.findMany({
-        where,
-        select: {
-          pubgId: true,
-          nickname: true,
-          // 玩家侧档案（P4）：战队资料已拆到 clans 表，下面单独 join
-          clanId: true,
-          banType: true,
-          shardId: true,
-          profileUpdatedAt: true,
-        },
-        orderBy: { pubgId: 'asc' },
-        skip: offset,
-        take: l,
-      }),
-      prisma.user.count({ where }),
-    ]);
+    // 排序按 pubgId：翻页稳定、且走主键。
+    let rows: Array<{
+      pubgId: string;
+      nickname: string;
+      clanId: string | null;
+      banType: string | null;
+      shardId: string | null;
+      profileUpdatedAt: Date | null;
+    }>;
+    let total: number;
+
+    // 走 ORM（`changedOnly` 已翻译成 `nicknameChanges > 0` 条件，
+    // 不需要把 id 列表塞进 in，也不需要 IN(子查询)）
+    {
+      const [prismaRows, prismaTotal] = await Promise.all([
+        prisma.user.findMany({
+          where,
+          select: {
+            pubgId: true,
+            nickname: true,
+            // 玩家侧档案（P4）：战队资料已拆到 clans 表，下面单独 join
+            clanId: true,
+            banType: true,
+            shardId: true,
+            profileUpdatedAt: true,
+            nicknameChanges: true,
+          },
+          orderBy: { pubgId: 'asc' },
+          skip: offset,
+          take: l,
+        }),
+        prisma.user.count({ where }),
+      ]);
+      rows = prismaRows as typeof rows;
+      total = prismaTotal;
+    }
     const totalRow = [{ n: total }];
 
-    // 昵称数只对当前页这 50 条算，不扫全表
-    const ids = rows.map((r: any) => r.pubgId);
-    const countRows = ids.length
-      ? await prisma.nicknameHistory.groupBy({
-          by: ['pubgId'],
-          // qs-allow: 当前页 ids（≤50 条）
-          where: { pubgId: { in: ids } },
-          _count: { _all: true },
-        })
-      : [];
-    const countMap = new Map(
-      (countRows as any[]).map((r) => [r.pubgId, Number(r._count?._all ?? 0)]),
+    // 昵称数 = 改名次数 + 1（每个账号必然有一条基线历史），直接读物化列，
+    // 不再回查 user_info_history（原来还要 COUNT(DISTINCT nickname)）
+    const countMap = new Map<string, number>(
+      rows.map((r: any) => [r.pubgId, Number(r.nicknameChanges ?? 0) + 1]),
     );
 
     // 战队资料（P4 拆表）：只对当前页的 clanId 查一次
@@ -267,8 +271,9 @@ export class TaskController {
       clanRows.map((c: any) => [c.clanId as string, c]),
     );
 
+    const ids = rows.map((r: any) => r.pubgId);
     const checks = ids.length
-      ? await prisma.nicknameCheckState.findMany({
+      ? await prisma.playerCheckState.findMany({
           // qs-allow: 当前页 ids（≤50 条）
           where: { pubgId: { in: ids } },
         })
@@ -283,20 +288,23 @@ export class TaskController {
         nickname: r.nickname,
         namesCount: countMap.get(r.pubgId) ?? 1,
         lastCheckedAt: c?.lastCheckedAt ?? null,
-        changeCount: c?.changeCount ?? 0,
+        // 改名次数直接用物化列（与 countMap 同源，避免两处口径漂移）
+        changeCount: Number((r as any).nicknameChanges ?? 0),
         // ---- 档案（官方接口顺带字段；NULL = 还没巡检到）----
         clanId: r.clanId ?? null,
-        clanName: clanMap.get(r.clanId)?.name ?? null,
-        clanTag: clanMap.get(r.clanId)?.tag ?? null,
-        clanLevel: clanMap.get(r.clanId)?.level ?? null,
-        clanMemberCount: clanMap.get(r.clanId)?.memberCount ?? null,
+        clanName: r.clanId ? (clanMap.get(r.clanId)?.name ?? null) : null,
+        clanTag: r.clanId ? (clanMap.get(r.clanId)?.tag ?? null) : null,
+        clanLevel: r.clanId ? (clanMap.get(r.clanId)?.level ?? null) : null,
+        clanMemberCount: r.clanId
+          ? (clanMap.get(r.clanId)?.memberCount ?? null)
+          : null,
         banType: r.banType ?? null,
         shardId: r.shardId ?? null,
         profileUpdatedAt: r.profileUpdatedAt ?? null,
       };
     });
     const payload = {
-      ...this.paged(items, p, l, Number(totalRow[0]?.n ?? 0)),
+      ...this.paged(items, p, l, total),
       /** 查询耗时，供页面显示性能，不属于分页语义 */
       ms,
     };
@@ -790,6 +798,44 @@ export class TaskController {
     return successResponse({
       ...this.paged(pageItems, p, l, total),
       counts: { all, synced, pending: all - synced, failed },
+    });
+  }
+
+  /**
+   * 某个战队的资料变更历史（名称/tag/等级/人数）。
+   *
+   * `GET /api/v1/pubg/tasks/clans/:clanId/history?limit=20`
+   *
+   * 数据来自 `clan_info_history`（每次资料变化一行快照），没有变化就没有行 ——
+   * 所以「空列表」= 从第一次查到至今资料没变过。
+   */
+  @Get('clans/:clanId/history')
+  async clanHistory(
+    @Param('clanId') clanId: string,
+    @Query('limit') limit?: string,
+  ): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const l = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const rows = await prisma.clanInfoHistory.findMany({
+      where: { clanId },
+      orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
+      take: l,
+    });
+    // rows 是倒序（新→旧）；重算需要正序，结果再翻回来对齐
+    const changes = computeChanges([...rows].reverse(), {
+      kind: 'clan',
+    }).reverse();
+    return successResponse({
+      clanId,
+      items: rows.map((r: any, i: number) => ({
+        name: r.name,
+        tag: r.tag,
+        level: r.level,
+        memberCount: r.memberCount,
+        changes: changes[i],
+        observedAt: r.observedAt ? new Date(r.observedAt).toISOString() : null,
+        source: r.source,
+      })),
     });
   }
 

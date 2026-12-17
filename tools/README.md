@@ -40,16 +40,14 @@
 | `check-timestamps.mjs` | 时间戳列的类型审计（整数 vs 日期串、时区口径） | 加表 / 改时间字段之后 |
 | `test-api-contract.mjs` | 接口契约：分页夹紧、非法参数、返回结构（含 `limit=99999`、`page=0` 这类边界） | 改 controller / 分页逻辑之后 |
 | `check-generation-queue.mjs` | 生成队列：失败→重试成功后 TaskItem 终态、永久失败、`retryFailed` 不重置 skipped、续跑跨任务聚合 | 改 `generation.service.ts` / `task-runner` 之后（需先 `npm run build`） |
-| `check-nickname-invariant.mjs` | 昵称不变量：`users.nickname` == 历史最新名、无 `Monster.*`、`first<=last` | 改昵称写入 / 跑完大批量之后 |
-| `check-nickname-equivalence.mjs` | 昵称批量写入 vs 逐条写入逐字段等价、顺序无关、旧名归档不推进时间 | 改 `nickname-write.util.ts` / roster 之后（需先 `npm run build`） |
 | `check-env-contract.mjs` | 环境变量契约：Joi schema / `.env.example` / 代码裸读三方键集合与关键默认值 | 加变量 / 改 `.env.example` 之后 |
 | `check-query-shape.mjs` | Prisma 查询形状：变长 `in`/`OR` 必须分块/补齐，或有 `// qs-allow:` 理由 | 加查询 / 改分页逻辑之后 |
 | `check-algo-fork.mjs` | 研究/生产算法副本：`interfaces.ts`/`types.ts` 必须一致、生产侧不能多出未登记算法文件（`/research` 不在时自动跳过） | 改 `core/` 算法 / 移植研究结论之后 |
 | `check-api-shape.mjs` | 响应信封：代表端点必须是 `{success,data}`，404 走 Nest 异常格式（需服务已启动 + `.admin-token`） | 改 controller / 响应包装之后 |
 | `check-shard-consistency.mjs` | 区服一致性：取值合法、已生成玩家必须有区服、NULL 存量统计 | 改区服/玩家档案相关逻辑之后 |
+| `check-no-raw-sql.mjs` | 业务代码不得新增 raw SQL（白名单登记存量 7 处） | 改了数据访问层之后（纯静态扫描，不需服务） |
+| `check-info-history.mjs` | 玩家/战队快照历史：当前值 == 最新快照（按 source 观测集合）、未观测字段为 NULL、无孤儿 + 内核纯函数 10 项 | 改昵称/档案/战队写入之后（需先 build） |
 | `check-kill-team.mjs` | 同队击杀：`isTeamKill()` 纯函数边界 + `kill_events` 队伍字段落库 + 老数据不得误判 | 改击杀解析/统计之后（需先 build） |
-| `check-clan-invariant.mjs` | 战队不变量：`users.clan_id` == 成员历史最新值、当前战队都在 `clans`、时间窗合法 | 改战队/档案写入之后 |
-| `check-player-profile.mjs` | 玩家档案：不凭空建行、封禁/战队落库、`clans` 占位、幂等、退队置空 | 改 `player-profile.service` 之后（需先 build） |
 | `gen-task-meta.mjs` | 由后端 `TASK_META` 生成前端 `task-meta.generated.ts`；`--check` 只校验不写 | 改任务名 / 加任务类型之后 |
 | `healthcheck.mjs` | 服务健康：进程、DB、缓存、任务积压 | 部署后 / 排查"服务是不是活着" |
 

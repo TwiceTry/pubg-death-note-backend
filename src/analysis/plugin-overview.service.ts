@@ -127,33 +127,33 @@ export class PluginOverviewService {
     coverage: PluginOverview['coverage'],
   ): Promise<PluginMetric[]> {
     if (name === 'player_profile' || name === 'roster') {
-      const [accounts, nicknames, clans, clansSynced, last] = await Promise.all([
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(DISTINCT pubg_id) AS c FROM nickname_history',
-        ),
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(*) AS c FROM nickname_history',
-        ),
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(*) AS c FROM clans',
-        ),
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          "SELECT COUNT(*) AS c FROM clans WHERE last_checked_at IS NOT NULL",
-        ),
-        this.prisma.client.nicknameHistory.findFirst({
-          orderBy: { lastSeenAt: 'desc' },
-          select: { lastSeenAt: true },
+      // 全部走 ORM：项目约定业务代码不写 raw SQL（docs/architecture.md §1.2）。
+      // 「昵称数」= Σ(昵称种类) = Σ(nickname_changes + 1)
+      //            = user_info_history 里不同 (账号, 昵称) 组合数
+      const [accounts, changedSum, clans, clansSynced, last] = await Promise.all([
+        this.prisma.client.user.count(),
+        this.prisma.client.user.aggregate({ _sum: { nicknameChanges: true } }),
+        this.prisma.client.clan.count(),
+        this.prisma.client.clan.count({
+          where: { lastCheckedAt: { not: null } },
+        }),
+        this.prisma.client.userInfoHistory.findFirst({
+          orderBy: { observedAt: 'desc' },
+          select: { observedAt: true },
         }),
       ]);
       return [
-        { key: 'accounts', value: Number(accounts?.[0]?.c ?? 0) },
-        { key: 'nicknames', value: Number(nicknames?.[0]?.c ?? 0) },
-        { key: 'clans', value: Number(clans?.[0]?.c ?? 0) },
-        { key: 'clansSynced', value: Number(clansSynced?.[0]?.c ?? 0) },
+        { key: 'accounts', value: accounts },
+        {
+          key: 'nicknames',
+          value: accounts + Number(changedSum?._sum?.nicknameChanges ?? 0),
+        },
+        { key: 'clans', value: clans },
+        { key: 'clansSynced', value: clansSynced },
         { key: 'analyzed', value: coverage.analyzedMatches },
         {
           key: 'lastSeen',
-          value: last?.lastSeenAt ? isoDay(last.lastSeenAt) : '—',
+          value: last?.observedAt ? isoDay(last.observedAt) : '—',
         },
       ];
     }

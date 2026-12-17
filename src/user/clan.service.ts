@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { chunkIdsIn } from '../common/query-shape.util';
+import { planClanHistory } from './info-history.util';
 
 /** 战队资料复查周期：名称/人数变化以天计，7 天足够 */
 const CLAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -86,19 +87,52 @@ export class ClanService {
           continue;
         }
 
-        await this.prisma.client.clan.update({
-          where: { clanId: c.clanId },
-          data: {
-            name: info.name || null,
-            tag: info.tag || null,
-            level: info.level ?? null,
-            memberCount: info.memberCount ?? null,
-            lastCheckedAt: now,
-            nextCheckAt: new Date(now.getTime() + CLAN_TTL_MS),
-            failCount: 0,
-            lastError: null,
+        const next = {
+          name: info.name || null,
+          tag: info.tag || null,
+          level: info.level ?? null,
+          memberCount: info.memberCount ?? null,
+        };
+        // 资料任一项变化 → 写一行强快照历史（与玩家历史同一套规则）
+        const plan = planClanHistory(
+          {
+            name: c.name,
+            tag: c.tag,
+            level: c.level,
+            memberCount: c.memberCount,
           },
+          next,
+          'scan',
+        );
+
+        await this.prisma.client.$transaction(async (tx) => {
+          if (plan) {
+            await tx.clanInfoHistory.create({
+              data: {
+                clanId: c.clanId,
+                shardId: c.shardId,
+                ...next,
+                observedAt: now,
+                source: 'scan',
+              },
+            });
+          }
+          await tx.clan.update({
+            where: { clanId: c.clanId },
+            data: {
+              ...next,
+              lastCheckedAt: now,
+              nextCheckAt: new Date(now.getTime() + CLAN_TTL_MS),
+              failCount: 0,
+              lastError: null,
+            },
+          });
         });
+        if (plan) {
+          this.logger.log(
+            `Clan info changed: ${c.clanId} ${plan.changedFields.join(',')}`,
+          );
+        }
         res.ok++;
       } catch (e) {
         res.failed++;

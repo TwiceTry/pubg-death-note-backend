@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HistoryModule } from '../user/history.module';
 import { DiscoveryModule } from '@nestjs/core';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SnipingModule } from './plugins/sniping/sniping.module';
@@ -29,7 +30,14 @@ import { GlossaryAnalyzer } from './plugins/glossary/glossary.analyzer';
  *   90  预留：汇总类（依赖前面模块的产出）
  */
 @Module({
-  imports: [PrismaModule, SnipingModule, KillEventModule, DiscoveryModule],
+  imports: [
+    PrismaModule,
+    SnipingModule,
+    KillEventModule,
+    DiscoveryModule,
+    // roster 写入走 NicknameService（昵称/历史的唯一入口）
+    HistoryModule,
+  ],
   // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）
   controllers: [PluginsController],
   providers: [

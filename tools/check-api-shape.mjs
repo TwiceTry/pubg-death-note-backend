@@ -84,6 +84,45 @@ for (const [method, url, name] of ENDPOINTS) {
   );
 }
 
+/**
+ * 每个插件的 overview 都必须能返回非空 stats。
+ *
+ * 加这条的原因（2026-12-17）：重写历史模型时删了 `nickname_history`，
+ * 但 `player_profile` 的总览还在查那张表 → 接口 500、页面总览整块空白，
+ * 而当时的检查脚本只测了固定端点，没发现。
+ *
+ * 插件是「数据页」的唯一来源，一个插件总览挂掉就等于那个数据页废了，
+ * 所以按插件名遍历（而不是写死三个名字），以后加插件自动被覆盖。
+ */
+{
+  // 客户端页签只含「客户端可见」的插件（当前只有 sniping）；
+  // 服务端插件（player_profile / kills）不在里面，这里按名字补齐。
+  // 新增分析插件时同步这个列表 —— 这是唯一硬编码点。
+  const tabsRes = await fetch(`${PREFIX}/plugins/client-tabs`, {
+    headers: { 'x-admin-token': token },
+  });
+  const tabsBody = await tabsRes.json().catch(() => ({}));
+  const names = [
+    'player_profile',
+    'kills',
+    'sniping',
+    ...(tabsBody?.data?.tabs ?? []).map((x) => x?.key),
+  ].filter((v, i, arr) => !!v && arr.indexOf(v) === i);
+
+  for (const name of names) {
+    const res = await fetch(`${PREFIX}/pubg/plugins/${name}/overview`, {
+      headers: { 'x-admin-token': token },
+    });
+    const body = await res.json().catch(() => ({}));
+    const stats = body?.data?.stats;
+    ok(
+      `插件总览可返回：${name}`,
+      res.ok && body.success === true && Array.isArray(stats) && stats.length > 0,
+      `HTTP ${res.status} stats=${Array.isArray(stats) ? stats.length : 'n/a'} ${body?.error ?? ''}`,
+    );
+  }
+}
+
 // 例外：Nest 异常响应必须是原样（带 statusCode），不能被包成 success
 {
   const res = await fetch(`${PREFIX}/__definitely_not_a_route__`, {

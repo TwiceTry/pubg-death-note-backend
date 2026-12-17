@@ -685,25 +685,18 @@ export class ScheduledTaskService implements OnModuleInit {
         //
         // 规则实现见 `src/user/nickname-write.util.ts`，与
         // `NicknameService.record()`（单条）和 `RosterWriterService`（批量）共用。
+        // 快照式历史：只写「新值」一行，changes 里自带 from（旧值）
         await this.nicknameService.recordMany(
           [{ pubgId: r.pubgId, nickname: cur, at: now }],
-          { archiveOnly: [{ pubgId: r.pubgId, nickname: r.nickname, at: now }] },
+          { source: 'scan' },
         );
 
-        // 巡检状态（改名次数/时间线，与昵称表无关）
-        await this.prisma.client.nicknameCheckState.upsert({
+        // 巡检游标只记时间；「改过几次名」由 user_info_history 统计，
+        // 不再维护 changeCount（两处副本必然漂移）
+        await this.prisma.client.playerCheckState.upsert({
           where: { pubgId: r.pubgId },
-          create: {
-            pubgId: r.pubgId,
-            nickname: cur,
-            changedAt: now,
-            changeCount: 1,
-          },
-          update: {
-            nickname: cur,
-            changedAt: now,
-            changeCount: { increment: 1 },
-          },
+          create: { pubgId: r.pubgId, lastCheckedAt: now, lastSource: 'scan' },
+          update: { lastCheckedAt: now, lastSource: 'scan' },
         });
       }
     }
@@ -717,10 +710,10 @@ export class ScheduledTaskService implements OnModuleInit {
       const now = new Date();
       await this.prisma.client.$transaction(async (tx) => {
         for (const id of checkedIds) {
-          await tx.nicknameCheckState.upsert({
+          await tx.playerCheckState.upsert({
             where: { pubgId: id },
-            create: { pubgId: id, nickname: '', lastCheckedAt: now },
-            update: { lastCheckedAt: now },
+            create: { pubgId: id, lastCheckedAt: now, lastSource: 'scan' },
+            update: { lastCheckedAt: now, lastSource: 'scan' },
           });
         }
       });
@@ -884,7 +877,7 @@ export class ScheduledTaskService implements OnModuleInit {
     cat: string,
     batchSize: number,
   ): Promise<Array<{ pubgId: string; nickname: string }>> {
-    const checked = await this.prisma.client.nicknameCheckState.findMany({
+    const checked = await this.prisma.client.playerCheckState.findMany({
       select: { pubgId: true, lastCheckedAt: true },
     });
     const checkedIds = checked.map((c) => c.pubgId);
@@ -1068,15 +1061,14 @@ export class ScheduledTaskService implements OnModuleInit {
     ids: string[],
   ): Promise<Array<{ pubgId: string; nickname: string }>> {
     if (!ids.length) return [];
-    const hist = await this.prisma.client.nicknameHistory.findMany({
+    // 当前昵称的唯一来源是 users（快照历史只用于回答「何时变过」）
+    const rows = await this.prisma.client.user.findMany({
       // qs-allow: 批量候选 ≤ need/batch
       where: { pubgId: { in: ids } },
       select: { pubgId: true, nickname: true },
-      orderBy: { lastSeenAt: 'desc' },
     });
     const best = new Map<string, string>();
-    for (const h of hist)
-      if (!best.has(h.pubgId)) best.set(h.pubgId, h.nickname);
+    for (const r of rows) best.set(r.pubgId, r.nickname);
     return ids.map((id) => ({ pubgId: id, nickname: best.get(id) ?? '' }));
   }
 
@@ -1158,7 +1150,7 @@ export class ScheduledTaskService implements OnModuleInit {
     for (const id of setB) if (setA.has(id)) rosterTotal -= 1;
 
     // 已巡检过多少个（进度）
-    const checkedTotal = await this.prisma.client.nicknameCheckState.count();
+    const checkedTotal = await this.prisma.client.playerCheckState.count();
 
     // 一次算好「插件全关的玩家」，避免每个配置各查一遍
     const disabledUsers = await this.fullyDisabledUserIds();

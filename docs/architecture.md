@@ -246,11 +246,32 @@ P2029: Parameter limits require this query to be split into multiple queries,
 | `createMany({ skipDuplicates })` | SQLite 不支持，用 `upsert` 替代 |
 | 毫秒时间戳列 | 必须 `BigInt`（`Int` 是 32 位，见 database.md §9.4） |
 
+### 1.2.1 存量的 7 处例外（`node tools/check-no-raw-sql.mjs` 守门）
+
+2026-11 清零之后又长回来过（2026-12-17 我在名册统计/插件总览里写了 5 处），
+所以加了守卫脚本：**白名单登记具体文件与次数，新增即失败**。
+
+| 文件 | 处数 | 为什么不能改 |
+|---|---|---|
+| `analysis/analysis-runner.service.ts` | 1 | `death_note_generations.userId` 与 `users.pubgId` 无 Prisma 关系，三条 JOIN 一次查完 |
+| `match/pipeline.service.ts` | 1 | 跨表 `COUNT(DISTINCT user_id)` 与另一次计数对比 |
+| `analysis/plugin-overview.service.ts` | 2 | 击杀统计：两表 UNION 后按人聚合 + `COUNT(DISTINCT match_id)` |
+| `analysis/plugins/glossary/glossary.analyzer.ts` | 3 | `INSERT ... ON CONFLICT DO UPDATE SET count = count + excluded.count` 原子累加 |
+
+常见替代写法：
+
+| 想要 | 用 |
+|---|---|
+| `COUNT(DISTINCT x) > 1` | **物化列**（例：`users.nickname_changes`） |
+| `IN (子查询)` | 拆两次查询 + 分块 `in` |
+| `SUM(CASE WHEN ...)` | 两次 `groupBy` |
+| `EXISTS (...)` | `relation filter some` |
+
 ### 1.3 `PrismaService` 的两个包装方法
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
-| `rawQuery<T>(sql, ...params)` | 行数组 | 仅剩 PRAGMA 等基础设施用途 |
+| `rawQuery<T>(sql, ...params)` | 行数组 | 存量例外（见下），由 `tools/check-no-raw-sql.mjs` 登记 |
 | `rawExecute(sql, ...params)` | 影响行数 | 同上 |
 | `prisma.client` | PrismaClient | **要放进 `$transaction([...])` 时必须用这个** |
 

@@ -739,3 +739,46 @@ node tools/check-api-shape.mjs          # 响应信封
 | 遥测读写 | `docs/telemetry-io.md` |
 
 **一个插件一页**（含图），与「插件数据页一插件一页」的规则对齐。
+
+## 18. 玩家/战队信息历史：当前值 + 快照式历史（2026-12-17）
+
+### 18.1 两对表
+
+| 当前值 | 历史 | 跟踪字段 |
+|---|---|---|
+| `users` | `user_info_history` | `nickname` / `clan_id` / `ban_type` / `shard_id` |
+| `clans` | `clan_info_history` | `name` / `tag` / `level` / `member_count` |
+
+**观测到变化就写一行快照**；没变化不写。
+
+### 18.2 三条口径（不要改）
+
+1. **`source` 决定观测字段**（`OBSERVED_FIELDS`）：
+   `match`→昵称、`scan`→昵称+战队+封禁、`manual`→区服、`migrated`→昵称。
+2. **未观测字段写 `NULL`**，不继承当前值 —— 否则重放旧比赛会伪造「那时的战队」。
+   `null` 是二义的（「确实没有」vs「没查」），只能靠 `source` 区分。
+3. **不存 `changes`**：读取时用「上一行 vs 这一行」重算（`computeChanges()`，
+   必须按时间**正序**，否则 from/to 会反）。
+
+### 18.3 重放保护
+
+比赛遥测里的 `name` 是**比赛时刻**的名字，不是当前名。所以：
+
+```
+observed_at = playedAt（不是 now）
+if (playedAt < 已有最新历史) → 只补一行「过去的事实」，不改 users 当前值
+```
+
+否则解析 2024 年的比赛会把 `users.nickname` 顶成 2024 年的名字。
+
+### 18.4 校验
+
+```bash
+bun run build && node tools/check-info-history.mjs
+```
+
+10 项：内核纯函数 10 个边界 + 当前值 == 最近快照（按字段）、
+`match/migrated` 行不得含战队/封禁/区服、无孤儿、`source` 合法。
+
+> 旧的 `check-nickname-invariant` / `check-clan-invariant` / `check-player-profile` /
+> `check-nickname-equivalence` 已删除（区间断言失效、依赖已删表/已删内核）。

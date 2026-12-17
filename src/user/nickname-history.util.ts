@@ -6,9 +6,9 @@
  * | 表 | 角色 |
  * |---|---|
  * | `users.nickname` | **当前昵称的权威来源**（一个账号一行） |
- * | `nickname_history` | **历史**：某个名字在什么时间出现过（追加式，无 isCurrent） |
+ * | `user_info_history` | **历史**：每次信息变化一行快照（含 changes 明细） |
  *
- * 所以「取当前昵称」= 读 `users`，读不到才回退到历史表里 `lastSeenAt` 最大的那行。
+ * 所以「取当前昵称」= 读 `users`，**没有回退**。
  *
  * ## 为什么不再有 isCurrent
  *
@@ -51,18 +51,8 @@ export async function loadCurrentNicknames(
     for (const u of users) if (u.nickname) out.set(u.pubgId, u.nickname);
   }
 
-  const missing = ids.filter((id) => !out.has(id));
-  if (missing.length > 0) {
-    // 按 lastSeenAt 倒序取，同一个 id 先到的那行就是最新的
-    for (const chunk of chunkIdsIn(missing)) {
-      const rows = (await client.nicknameHistory.findMany({
-        where: { pubgId: { in: chunk } },
-        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
-        select: { pubgId: true, nickname: true },
-      })) as Array<{ pubgId: string; nickname: string }>;
-      for (const r of rows) if (!out.has(r.pubgId)) out.set(r.pubgId, r.nickname);
-    }
-  }
-
+  // 2026-12-17：不再回退到历史表 —— 写入路径保证「见过的账号都有 users 行」，
+  // 历史表是快照（同一人多行），拿它兜底只会掩盖 users 缺行的问题。
+  // 缺失的 id 由调用方降级显示（返回 Map 里没有 = 真没见过）。
   return out;
 }

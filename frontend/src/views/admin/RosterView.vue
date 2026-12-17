@@ -122,15 +122,21 @@
               <ul v-else class="hist-list">
                 <li
                   v-for="(h, i) in history"
-                  :key="h.nickname"
+                  :key="`${h.observedAt}-${i}`"
                   class="hist-item"
                   :class="{ current: i === 0 }"
                 >
+                  <span class="hist-time mono">{{ fmt(h.observedAt) }}</span>
                   <span class="hist-nick">{{ h.nickname }}</span>
                   <AdTag v-if="i === 0" tone="ok">当前</AdTag>
-                  <span class="hist-time mono"
-                    >{{ fmt(h.firstSeenAt) }} → {{ fmt(h.lastSeenAt) }}</span
+                  <!-- 变化明细：昵称 A→B / 战队 X→∅ / 封禁 ∅→TemporaryBan -->
+                  <span
+                    v-if="Object.keys(h.changes).length"
+                    class="hist-change"
                   >
+                    {{ changeText(h.changes) }}
+                  </span>
+                  <span v-else class="hist-change dim">首次入库</span>
                 </li>
               </ul>
             </td>
@@ -187,6 +193,7 @@ import ClanTab from '@/components/admin/ClanTab.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import {
   fetchNicknameHistory,
+  type InfoHistoryItem,
   fetchRoster,
   type ClanListCounts,
   type RosterRow,
@@ -256,9 +263,7 @@ const changedOnly = computed({
 let reqSeq = 0;
 
 const openId = ref('');
-const history = ref<
-  Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }>
->([]);
+const history = ref<InfoHistoryItem[]>([]);
 const historyLoading = ref(false);
 
 const totalPages = computed(() => Math.max(Math.ceil(total.value / limit), 1));
@@ -273,6 +278,26 @@ function clanTitle(r: RosterRow): string {
   if (r.clanLevel != null) parts.push(`Lv.${r.clanLevel}`);
   if (r.clanMemberCount != null) parts.push(`${r.clanMemberCount} 人`);
   return parts.filter(Boolean).join(' · ');
+}
+
+/** 变化明细 → 人话：`昵称 A→B；战队 clan.x→∅` */
+function changeText(
+  changes: Record<string, { from: string | number | null; to: string | number | null }>,
+): string {
+  const label: Record<string, string> = {
+    nickname: '昵称',
+    clanId: '战队',
+    banType: '封禁',
+    shardId: '区服',
+    name: '名称',
+    tag: 'tag',
+    level: '等级',
+    memberCount: '人数',
+  };
+  const val = (v: string | number | null) => (v === null ? '∅' : String(v));
+  return Object.entries(changes)
+    .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
+    .join('；');
 }
 
 function isBanned(banType: string | null): boolean {
@@ -490,5 +515,11 @@ td.op {
 .clan {
   color: var(--ad-text-dim);
   font-size: 12px;
+}
+
+.hist-change {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--ad-text-dim);
 }
 </style>

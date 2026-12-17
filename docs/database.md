@@ -26,100 +26,82 @@ grep -rn '\$queryRaw\|\$executeRaw' src
 容易漏的写法：`JOIN x st ON st.userId = ...`、子查询里的 `d.isGenerated`、
 `WHERE` 里手写的字段名 —— 全都在类型检查之外。
 
-## 昵称：最新在 users，历史在 nickname_history
-
-同一个账号的昵称只有**一个**权威位置：
+## 玩家信息：当前在 users，历史在 user_info_history（快照式）
 
 | 表 | 角色 | 内容 |
 |---|---|---|
-| `users.nickname` | **当前昵称（权威）** | 一个账号一行，永远是最新名字 |
-| `nickname_history` | **历史（追加式）** | `(pubgId, nickname)` 多行 + `firstSeenAt` / `lastSeenAt` |
+| `users` | **当前值（权威）** | `nickname` / `clan_id` / `ban_type` / `shard_id`，一个账号一行 |
+| `user_info_history` | **历史（快照式）** | 每次观测到变化一行，只含**这次观测到的字段** |
+| `users.nickname_changes` | 物化列：改过几次名（0 = 从没改过） | 供名册筛选/昵称数展示，避免 `COUNT(DISTINCT nickname)` |
+| `player_check_state` | 巡检游标 | `last_checked_at` / `last_source`，不含业务数据 |
 
-`nickname_history` 上**没有** `isCurrent` 之类的标志位 —— 那是 2026-12 之前的设计，
-和 `users.nickname` 形成两份可写副本，正是「新建的玩家显示 `Unknown`」「接口昵称
-和页面不一致」的根源。现在 history 只回答「这个名字什么时候出现过」，不裁决谁是当前。
+三条口径：
 
-读写都走 `src/user/nickname.service.ts`：
+1. **`source` 决定观测字段**：`match`→昵称；`scan`→昵称+战队+封禁；`manual`→区服；
+   `migrated`→昵称（见 `src/user/info-history.util.ts` 的 `OBSERVED_FIELDS`）
+2. **未观测字段写 NULL**，不继承当前值（否则重放旧比赛会伪造「那时的战队」）
+3. **不存 `changes`**：变化明细在读取时用「上一行 vs 这一行」重算
 
-```ts
-await nickname.record(pubgId, nickname);        // 写：upsert 历史行（min/max 时间）→ 同步 users.nickname
-const names = await nickname.currentNames(ids); // 读：users 优先，history 最新一行兜底
+```
+用户 A：2026-08 比赛（叫 Tinky，没查战队）
+  → 一行 observed_at=2026-08-13, nickname='Tinky', clan_id=NULL, source='match'
+
+用户 A：2026-12 巡检（叫 Molla，战队 clan.xxx）
+  → 一行 observed_at=2026-12-17, nickname='Molla', clan_id='clan.xxx',
+        ban_type='Innocent', source='scan'
 ```
 
-两个不容易注意到但必须保留的细节：
+### 为什么废掉「值 + 观测区间」
 
-1. **`lastSeenAt` 只后移、`firstSeenAt` 只前移**。解析比赛数据时会反复遇到同一个
-   `(pubgId, nickname)`（重放旧比赛、补历史场次），直接写 `now()` 会让时间轴回退。
-2. **`users.nickname` 写「历史里最新那行」，不写调用方的入参**。解析老比赛时入参
-   是旧名，直接写会把当前昵称改回去。
+旧表 `nickname_history` 是 `unique(pubgId, nickname)` + `first_seen_at`/`last_seen_at`：
+
+```
+A(1月) → B(3月) → A(5月)
+库里：(A) first=1月 last=5月   ← 区间被合并，显示成「A 用了 4 个月」
+```
+
+1. 区间语义错（A→B→A 无法表达）
+2. 表达不了「何时变的」
+3. 加一个属性就要再开一张表
 
 ### 谁在写
 
-| 写入路径 | 场景 |
-|---|---|
-| `NicknameService.record()` | 官方 API 查到的玩家（新建、增量、按 id 查） |
-| `RosterWriterService.save()` | **遥测里的全场玩家**（`LogMatchStart.characters`） |
-| 昵称巡检任务 | 官方接口确认改名后，直接写 `users.nickname` |
+| 写入方 | 写什么 | `source` |
+|---|---|---|
+| `NicknameService.recordMany()` | 昵称 | `match` / `scan` / `manual` |
+| `PlayerProfileService.applyPlayers()` | `clan_id` + `ban_type` | `scan` |
+| `ClanService.refreshDue()` | 战队资料（另表） | `scan` |
 
-名册插件是「`users` 覆盖所有见过的账号」这条口径的**主要来源**；跳过
-`Monster.*`（AI 怪物不是玩家）。存量由迁移 `20261202191000_backfill_users_from_history`
-从历史表补了一次（4 行 → 16.5 万行）。
+规则只有一处实现：`src/user/info-history.util.ts`。
 
 ### 外键
 
-三张表以 `users.pubg_id` 为锚点，删玩家时的行为各不相同：
+无数据库级外键，一致性靠 `node tools/check-info-history.mjs`（10 项）。
 
-| 表 | 列 | onDelete |
-|---|---|---|
-| `user_matches` | `user_id` | Cascade |
-| `death_note_generations` | `user_id` | Cascade（没登记过就不该有笔记） |
-| `tasks` | `user_id` | SetNull（任务记录保留，排查历史任务用） |
+---
 
-`users` 因此**不能删** —— 它同时承担「当前昵称」和「三张表的外键锚点」两个职责。
+## 战队：当前在 clans，历史在 clan_info_history
 
-## 战队：最新在 users，成员历史在 player_clan_history，资料在 clans
-
-昵称那套结构（当前值 + 追加式历史）**原样复制**到战队，另加一张资料表：
-
-| 表 | 角色 | 内容 |
-|---|---|---|
-| `users.clan_id` | **当前战队（权威）** | 一个账号一行；`NULL` = 无战队或还没巡检到 |
-| `player_clan_history` | **成员历史（追加式）** | `(pubgId, clanId)` 多行 + `firstSeenAt` / `lastSeenAt` |
-| `clans` | **战队资料（权威，一份）** | `name` / `tag` / `level` / `memberCount` + 巡检状态 |
-
-三者关系：
+| 表 | 角色 |
+|---|---|
+| `users.clan_id` | 玩家**当前**属于哪个战队 |
+| `clans` | 战队**当前**资料（name/tag/level/member_count + 巡检状态） |
+| `clan_info_history` | 战队资料**变化**历史（任一项变一行） |
 
 ```
-users.clan_id  ==  player_clan_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
-users.clan_id  →  clans.clan_id（必须存在；否则是孤儿）
+users.clan_id → clans.clan_id（必须存在；否则是孤儿）
+clans 当前值 == 最新一条 clan_info_history（`changes` 读取时重算）
 ```
 
-为什么战队资料不放在 `users` 上：同一个战队有几十个玩家，放 `users` 就是几十份副本，
-改名/人数变化时要逐个更新。拆出来后，`clans` 一份，页面 join 即可。
-
-### 谁在写
-
-| 写入方 | 写什么 | 频率 |
-|---|---|---|
-| `PlayerProfileService.applyPlayers()` | `users.clan_id` / `ban_type` + 成员历史 + 给新 clanId **插 `clans` 占位行** | 跟随昵称巡检（每天） |
-| `ClanService.refreshDue()` | `clans` 的名称/tag/等级/人数 + `last_checked_at` / `next_check_at` | `clan_refresh` 每小时 40 个 |
-
-规则只有一处实现：`src/user/membership-write.util.ts` 的 `planMembershipWrites()`
-（`nickname-write.util.ts` 与 `clan-write.util.ts` 只做字段名映射）。
+为什么战队资料不放在 `users` 上：同一个战队几十个玩家，放 `users` 就是几十份副本。
 
 ### 巡检状态列（`clans` 上的运维字段）
 
 | 列 | 含义 |
 |---|---|
-| `last_checked_at` | 上次**成功**刷新时间；`NULL` = 还没查过（页面显示「待同步」） |
-| `next_check_at` | 下次到期时间；新队 = 立即，成功 +7 天，失败按 6h 指数退避（封顶 7 天） |
-| `fail_count` / `last_error` | 失败次数与原因；404（战队解散）也走退避，不会每小时重试 |
-
-### 外键
-
-**没有数据库级外键**，`player_clan_history` 与 `nickname_history` 一样是纯字符串关联。
-一致性靠脚本守：`node tools/check-clan-invariant.mjs`（4 项：当前值 == 历史最新、
-无孤儿 clanId、`clan_id` 取值合法、时间窗合法）。
+| `last_checked_at` | 上次**成功**刷新时间；`NULL` = 待同步 |
+| `next_check_at` | 下次到期；新队=立即、成功 +7 天、失败 6h 起指数退避（封顶 7 天） |
+| `fail_count` / `last_error` | 失败次数与原因；404（解散）也退避 |
 
 ## 0. 概览
 

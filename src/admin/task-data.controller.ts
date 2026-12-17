@@ -1,4 +1,5 @@
 // src/pubg/pubg-task.controller.ts
+import { computeChanges } from '../user/info-history.util';
 import {
   Controller,
   Get,
@@ -172,25 +173,41 @@ export class TaskDataController {
     // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
     const prisma = (this.pubgMatchService as any).prisma.client;
     const [rows, user] = await Promise.all([
-      prisma.nicknameHistory.findMany({
+      prisma.userInfoHistory.findMany({
         where: { pubgId },
-        select: { nickname: true, firstSeenAt: true, lastSeenAt: true },
-        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+        select: {
+          nickname: true,
+          clanId: true,
+          banType: true,
+          shardId: true,
+          observedAt: true,
+          source: true,
+        },
+        orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.user.findUnique({
         where: { pubgId },
         select: { nickname: true },
       }),
     ]);
-    // isCurrent 不再是表上的列：和 users.nickname 比一下就成了
+    // 变化明细**不存库**，读取时用「上一行 vs 这一行」重算（省空间）
+    // rows 是倒序（新→旧）；重算需要正序，结果再翻回来对齐
+    const changes = computeChanges([...rows].reverse(), {
+      kind: 'player',
+    }).reverse();
     const current = user?.nickname ?? null;
     return successResponse({
       pubgId,
-      items: rows.map((r) => ({
+      items: rows.map((r, i) => ({
         nickname: r.nickname,
+        clanId: r.clanId,
+        banType: r.banType,
+        shardId: r.shardId,
+        /** 计算出来的变化明细；基线/无变化为 {} */
+        changes: changes[i],
         isCurrent: r.nickname === current,
-        firstSeenAt: toIsoString(r.firstSeenAt),
-        lastSeenAt: toIsoString(r.lastSeenAt),
+        observedAt: toIsoString(r.observedAt),
+        source: r.source,
       })),
     });
   }
