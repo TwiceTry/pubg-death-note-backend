@@ -49,10 +49,13 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 38%">昵称</th>
-            <th style="width: 32%">accountId</th>
-            <th style="width: 9%; text-align: right">昵称数</th>
+            <th style="width: 26%">昵称</th>
+            <th style="width: 22%">accountId</th>
+            <th style="width: 8%">区服</th>
+            <th style="width: 16%">战队</th>
+            <th style="width: 8%; text-align: right">昵称数</th>
             <th style="width: 12%">上次巡检</th>
+            <th style="width: 8%">状态</th>
             <th style="text-align: right">操作</th>
           </tr>
         </template>
@@ -73,9 +76,24 @@
               >
             </td>
             <td class="mono dim" :title="r.pubgId">{{ short(r.pubgId) }}</td>
+            <td class="mono dim">{{ r.shardId || 'steam' }}</td>
+            <td>
+              <span v-if="r.clanTag" class="clan mono" :title="clanTitle(r)"
+                >[{{ r.clanTag }}]</span
+              >
+              <span v-else class="ad-muted">—</span>
+            </td>
             <td class="num">{{ r.namesCount }}</td>
             <td class="mono dim">
               {{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}
+            </td>
+            <td>
+              <AdTag v-if="isBanned(r.banType)" tone="bad">{{
+                banLabel(r.banType)
+              }}</AdTag>
+              <span v-else class="ad-muted">{{
+                r.profileUpdatedAt ? '正常' : '—'
+              }}</span>
             </td>
             <td class="op">
               <AdButton
@@ -91,7 +109,7 @@
           </tr>
 
           <tr v-if="openId === r.pubgId" class="hist-row">
-            <td colspan="5">
+            <td colspan="8">
               <div v-if="historyLoading" class="hist-empty">加载中…</div>
               <ul v-else class="hist-list">
                 <li
@@ -113,7 +131,7 @@
       </AdTable>
 
       <template #foot>
-        <span>按 isCurrent 取当前昵称，不做时间排序子查询</span>
+        <span>当前昵称取 <code>users.nickname</code>；战队/封禁/区服由昵称巡检顺带刷新</span>
         <span class="pager">
           <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)"
             >上一页</AdButton
@@ -196,6 +214,24 @@ function fmt(iso: string | null) {
   if (Number.isNaN(d.getTime())) return '—';
   // 时刻 → 浏览器时区
   return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
+}
+
+/** 战队 tooltip：名称 + 等级/人数（有的战队只有 id 没有 tag） */
+function clanTitle(r: RosterRow): string {
+  const parts = [r.clanName || r.clanId || ''];
+  if (r.clanLevel != null) parts.push(`Lv.${r.clanLevel}`);
+  if (r.clanMemberCount != null) parts.push(`${r.clanMemberCount} 人`);
+  return parts.filter(Boolean).join(' · ');
+}
+
+function isBanned(banType: string | null): boolean {
+  return !!banType && banType !== 'Innocent';
+}
+
+function banLabel(banType: string | null): string {
+  if (banType === 'PermanentBan') return '永久封禁';
+  if (banType === 'TemporaryBan') return '临时封禁';
+  return banType || '封禁';
 }
 
 async function load() {
@@ -372,5 +408,10 @@ td.op {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
+}
+
+.clan {
+  color: var(--ad-text-dim);
+  font-size: 12px;
 }
 </style>

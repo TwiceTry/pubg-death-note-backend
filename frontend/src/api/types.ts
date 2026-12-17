@@ -194,6 +194,8 @@ export interface DeathNoteRecord {
   /** account.xxx，批量操作要用 */
   userId: string
   nickname: string
+  /** 所在区服（steam / kakao / psn / xbox）；null = 存量未识别 */
+  shardId?: string | null
   isGenerated: boolean
   latestTaskType: string
   latestTaskProgress: number
