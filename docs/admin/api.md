@@ -1735,7 +1735,7 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 |---|---|---|---|
 | 全局响应包装的 4 条分支 | `src/main.ts` 的 `res.json` 覆写 | ①已是 `{success,data}` 放行 ②Nest 异常（`statusCode`）放行 ③旧 `{success,...}` 剥出重包 ④普通对象整体包 `data` | 所有 controller 都改用 `successResponse()`（`src/common/api-response.ts`）且没有普通对象返回后，删掉 ③④ 两条 |
 | `pageSize` 查询参数 | `GET /death-note/.../matches` | 与 `limit` 同义，前端传了两年 | `client-uni` 发版确认不再传 `pageSize` 后删除（只留 `limit`） |
-| `/m/*` → `/n/*` 301 | `src/main.ts` | 旧分享链接的 entry | **永久保留**：外链无法改，删了等于让老链接 404 |
+| `/m/*` → `/n/*` 301 | `src/main.ts` | 旧分享链接的 entry | **永久保留**：外链无法改，删了等于让老链接 404（**仅客户端**；管理端路由不做兼容） |
 | `POST /admin/scheduled/daily-incremental/run` | `scheduled-task.controller.ts` | 已标 `Deprecation`（H5），响应带 `Link: rel="successor-version"` | 外部 cron 脚本全部切到 `POST /admin/scheduled/tasks/:id/run` 后删除 |
 | `death_note_force_generate` 历史任务类型 | 任务列表展示 | 只读展示（`LEGACY_TASK_TYPE_LABELS`），不再产生 | 库里查不到该 type 的任务行后可从展示兜底里删 |
 | `death_note_progress` 表 | 已删除（迁移 `20261216000000`） | — | 已完成 |

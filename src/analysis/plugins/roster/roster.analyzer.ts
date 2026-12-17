@@ -77,10 +77,18 @@ function pickPlayers(events: readonly unknown[]): RosterPlayer[] {
 @Analyzer()
 @Injectable()
 export class RosterAnalyzer implements MatchAnalyzer {
-  readonly name = 'roster';
-  readonly label = '玩家名册';
+  /**
+   * 2026-12-17 由 `roster` 更名：职责已从「只采昵称」扩到「玩家档案」
+   * （昵称 / 当前战队 / 封禁状态）。
+   *
+   * 旧名兼容：历史任务参数里的 `stages: ['roster']` 由
+   * `AnalysisRunnerService.selectAnalyzers` 的别名映射接住。
+   * 此插件是 `core`（永不进 enabled/disabled 列表），所以库里没有需要迁移的旧名。
+   */
+  readonly name = 'player_profile';
+  readonly label = '玩家档案';
   readonly description =
-    '从每场比赛采集全场玩家昵称，维护改名历史（死亡笔记的基础数据）';
+    '从每场比赛采集全场玩家档案：昵称、当前战队、封禁状态，维护改名/换队历史';
 
   /**
    * 0 —— 比 `kills`(1) 更早。
@@ -102,6 +110,7 @@ export class RosterAnalyzer implements MatchAnalyzer {
   readonly summary = 'none' as const;
 
   readonly tables = ['nickname_history'];
+  /** 战队成员历史由昵称巡检写入（与昵称共用内核），见 `conventions.md §16` */
   readonly scope = 'match' as const;
 
   /**

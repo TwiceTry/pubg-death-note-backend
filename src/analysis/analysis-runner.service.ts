@@ -228,6 +228,11 @@ export class AnalysisRunnerService implements OnModuleInit {
     /** 只选这个粒度的插件，默认 'match' */
     scope?: 'match' | 'match_user' | 'user';
   }): MatchAnalyzer[] {
+    // 旧的 stage 名兼容：roster 已更名为「玩家档案」，但历史任务参数的 stages 里
+    // 还可能是 'roster' —— 名字对不上会被静默跳过，等于没跑。
+    const alias = (n: string) => (n === 'roster' ? 'player_profile' : n);
+    if (opts?.only) opts = { ...opts, only: opts.only.map(alias) };
+    if (opts?.skip) opts = { ...opts, skip: opts.skip.map(alias) };
     const scope = opts?.scope ?? 'match';
     const enabled = this.analyzers.filter(
       (a) => a.enabled !== false && (a.scope ?? 'match') === scope,

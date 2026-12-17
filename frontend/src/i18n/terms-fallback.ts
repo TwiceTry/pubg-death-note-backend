@@ -34,7 +34,7 @@ export const TERMS_FALLBACK: TermsShape = {
   stage: {
     kills: { label: '击杀事件' },
     sniping: { label: '狙击分析' },
-    roster: { label: '玩家名册' },
+    player_profile: { label: '玩家档案' },
     glossary: { label: '游戏词表' },
   },
   status: {

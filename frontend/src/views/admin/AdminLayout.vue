@@ -53,7 +53,7 @@ const groups = [
   },
   {
     // 「数据」是一组**只读浏览**页，按数据来源分：
-    //   昵称 → nickname_history（roster 插件产出）
+    //   玩家档案 → 昵称/区服/封禁 + 战队（player_profile 插件，页内两个 tab）
     //   比赛 → Match / KillEvent（入库 + 对账）
     //   狙击 → sniper_*（sniping 插件产出）
     //
@@ -62,9 +62,9 @@ const groups = [
     label: '数据',
     items: [
       {
-        to: '/admin/data/nicknames',
-        label: '昵称',
-        name: 'admin-data-nicknames',
+        to: '/admin/data/players',
+        label: '玩家档案',
+        name: 'admin-data-players',
       },
       { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
       { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
