@@ -1,0 +1,165 @@
+# 玩家标识：昵称与 pubgId 的分工
+
+> 一句话：**凡是人能看到的（URL、页面、日志、报错）用昵称；凡是机器之间传的（请求参数、存储、关联键）用 pubgId。**
+>
+> 两者之间只有**一个**翻译点：`GET /pubg/players/resolve` 与 `POST /pubg/players/names`。
+
+---
+
+## 1. 为什么必须分开
+
+昵称是**可变、不唯一**的；`accountId`（`account.xxx`）是**稳定、唯一**的。
+
+历史上把昵称当主键用，导致四个持续存在的问题：
+
+| 症状 | 根因 |
+|---|---|
+| 玩家改名后，`/n/旧名` 直接 404 | 昵称被当成标识 |
+| 跨区同名（steam 的 A 与 kakao 的 A）查询有歧义 | 昵称不唯一 |
+| 每改一次名，引用昵称的地方都要跟着改 | 可变值当标识 |
+| 20+ 个接口各自 `findFirst({ nickname })`，行为不一致 | 没有单一翻译点 |
+
+## 2. 边界表（改代码前先查这张表）
+
+| 位置 | 用哪个 | 说明 |
+|---|---|---|
+| 客户端 URL `/n/:nickname` | **昵称** | 分享链接必须可读、可传播 |
+| 管理端 URL `/admin/players/:nickname` | **昵称** | 同上 |
+| 页面文案 / 表格 / 图表 | **昵称** | 接口响应必须带 `nickname` |
+| 任务消息 / 日志 / 报错文案 | **昵称** | 「没有昵称为「X」的玩家」，不要漏 accountId |
+| **XHR / fetch 的请求参数** | **pubgId** | 内部传输一律 ID |
+| **接口路由参数** | **pubgId** | 昵称路由只做入口别名（见 §4） |
+| 接口响应 | **pubgId + nickname 都带** | 前端不用为每行再调换名接口 |
+| 数据库关联键（`user_id` / `killer_id` / `victim_id`） | **pubgId** | 已经正确，不要动 |
+| 事件表里的 `killer_name` / `victim_name` | 昵称（**快照**） | 语义 = 事件发生时的名字；展示默认取当前名 |
+| 分享链接 | **昵称** | 永久保留 |
+
+> 昵称**可以冗余**（事件表、分析结果），但**不能当关联键**。
+
+## 3. 请求链路
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 用户
+    participant FE as 前端（web / uni-app）
+    participant API as 后端
+    participant DB as SQLite
+
+    U->>FE: 打开 /n/TGLTN
+    FE->>API: GET /pubg/players/resolve?nickname=TGLTN
+    API->>DB: users.nickname（当前名）
+    alt 当前名未命中
+        API->>DB: user_info_history.nickname（曾用名）
+    end
+    API-->>FE: { pubgId, nickname, shardId, matchedBy }
+    opt matchedBy = 'history'（改名了）
+        FE->>FE: router.replace('/n/新名') 不刷新
+    end
+    FE->>FE: 会话缓存 { pubgId, nickname, shardId }
+
+    loop 之后所有业务请求
+        FE->>API: GET /.../id/{pubgId}/...
+        API-->>FE: 数据 + nickname（展示用）
+    end
+    FE-->>U: URL 仍是昵称，屏幕也是昵称
+```
+
+关键点：**昵称只在「进 URL」和「上屏幕」两个边界出现**；中间全部是 pubgId。
+
+## 4. 接口
+
+### 4.1 昵称 → 玩家
+
+```
+GET /api/v1/pubg/players/resolve?nickname=TGLTN&shard=steam
+```
+
+| 参数 | 说明 |
+|---|---|
+| `nickname` | 必填。当前名或**曾用名**都能命中 |
+| `shard` | 可选。跨区同名时用来消歧（`steam` / `kakao` / `psn` / `xbox`） |
+
+**唯一命中**
+
+```json
+{
+  "success": true,
+  "data": {
+    "message": "「TGLTN_old」是曾用名，现在叫「TGLTN」",
+    "pubgId": "account.82bad007...",
+    "nickname": "TGLTN",
+    "shardId": "steam",
+    "matchedBy": "history"
+  }
+}
+```
+
+**同名多人**（前端弹一次选择，或加上 `shard` 再来一次）
+
+```json
+{
+  "success": true,
+  "data": {
+    "ambiguous": true,
+    "candidates": [
+      { "pubgId": "account.aaa", "nickname": "TGLTN", "shardId": "steam" },
+      { "pubgId": "account.bbb", "nickname": "TGLTN", "shardId": "kakao" }
+    ]
+  }
+}
+```
+
+**未找到** → `404`，`message` 里是**昵称**（不是 accountId）。
+
+### 4.2 批量 ID → 昵称
+
+```
+POST /api/v1/pubg/players/names
+{ "ids": ["account.aaa", "account.bbb"] }
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "message": "已解析 2 / 3 个",
+    "items": {
+      "account.aaa": { "nickname": "A", "shardId": "steam" },
+      "account.bbb": { "nickname": "B", "shardId": "kakao" }
+    },
+    "missing": ["account.ccc"]
+  }
+}
+```
+
+- 单次最多 **200** 个（超过会明确提示，不静默截断）
+- `missing` 里的 id = 库里真的没有这个账号，前端自行降级（显示截断的 accountId）
+- 只查本地库，不发外部请求
+
+## 5. 实现约束
+
+1. **解析只查本地库**：`PlayerIdentityService.resolve()` 不调 PUBG API。
+   写入路径（新建玩家）仍是 `UserService.resolveFreshByNickname()`。
+2. **业务接口不接收昵称**：P2 之后所有 `:nickname` 路由降级为入口别名
+   （内部 `resolve` 一次后转发到 `:pubgId` 版本），业务 service 的签名只有 pubgId。
+3. **响应带 `nickname`**：列表/详情接口一次查出来，避免前端为每一行发起 N 次换名。
+4. **报错用昵称**：`NotFoundException` 的 message 里不要出现 `account.xxx`。
+
+## 6. 校验
+
+```bash
+node tools/check-identity-contract.mjs    # 需要服务已启动
+```
+
+5 项：当前名解析、**曾用名解析（改名后老链接不 404）**、未知昵称 404 且文案用昵称、
+批量换名命中与 `missing`、超过 200 个明确拒绝。脚本自己造数据并在 `finally` 里还原。
+
+## 7. 分期
+
+| 期 | 内容 | 状态 |
+|---|---|---|
+| P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
+| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | 待做 |
+| P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 待做 |
+| P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |

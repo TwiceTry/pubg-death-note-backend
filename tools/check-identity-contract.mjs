@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+/**
+ * 「昵称 ↔ pubgId」契约回归（`docs/player-identity.md`）。
+ *
+ * 守的是这条边界：
+ *
+ * ```
+ * URL / 页面文案 / 日志 / 报错  →  昵称（人看得懂）
+ * 请求参数 / 存储 / 关联键      →  pubgId（稳定、唯一）
+ * ```
+ *
+ * 所以必须有**一个**翻译点：`GET /pubg/players/resolve`（昵称→ID）、
+ * `POST /pubg/players/names`（ID→昵称，批量）。
+ * 本脚本自己造一次改名，验证「曾用名也能解析回当前账号」——
+ * 这条能力决定了「改名后老分享链接不 404」。
+ *
+ * 前置：服务已启动（`bun src/main.ts`）+ 仓库根有 `.admin-token`。
+ *
+ * ```bash
+ * node tools/check-identity-contract.mjs
+ * ```
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PREFIX = process.env.API_PREFIX ?? 'http://127.0.0.1:3000/api/v1';
+
+const tokenFile = path.join(ROOT, '.admin-token');
+if (!existsSync(tokenFile)) {
+  console.error('缺少 .admin-token，无法调用管理端接口');
+  process.exit(2);
+}
+const token = readFileSync(tokenFile, 'utf8').trim();
+const headers = { 'x-admin-token': token, 'content-type': 'application/json' };
+
+let failed = 0;
+const ok = (name, cond, extra = '') => {
+  console.log(`${cond ? '✓' : '✗'} ${name}${extra ? ` — ${extra}` : ''}`);
+  if (!cond) failed++;
+};
+
+const { PrismaService } = await import(
+  path.join(ROOT, 'dist/prisma/prisma.service.js')
+);
+const { NicknameService } = await import(
+  path.join(ROOT, 'dist/user/nickname.service.js')
+);
+const prisma = new PrismaService();
+const nickname = new NicknameService(prisma);
+
+const probeName = `ZZ_identity_check_${Date.now().toString(36)}`;
+let probeUser = null;
+let originalName = null;
+
+try {
+  // ── 准备：拿一个真实账号，改成探针名（制造「曾用名」）
+  probeUser = await prisma.client.user.findFirst({
+    select: { pubgId: true, nickname: true },
+  });
+  if (!probeUser) {
+    console.error('库里没有 users，无法测试');
+    process.exit(2);
+  }
+  originalName = probeUser.nickname;
+  await nickname.recordMany(
+    [{ pubgId: probeUser.pubgId, nickname: probeName, at: new Date() }],
+    { source: 'scan' },
+  );
+
+  // ── 1. 当前名 → current
+  {
+    const res = await fetch(
+      `${PREFIX}/pubg/players/resolve?nickname=${encodeURIComponent(probeName)}`,
+      { headers },
+    );
+    const body = await res.json();
+    const d = body?.data ?? {};
+    ok(
+      '当前名解析 → matchedBy=current',
+      res.ok && d.matchedBy === 'current' && d.pubgId === probeUser.pubgId,
+      `pubgId=${d.pubgId?.slice(0, 16)} matchedBy=${d.matchedBy}`,
+    );
+  }
+
+  // ── 2. 曾用名 → history，且返回**当前**昵称（老链接不 404）
+  {
+    const res = await fetch(
+      `${PREFIX}/pubg/players/resolve?nickname=${encodeURIComponent(originalName)}`,
+      { headers },
+    );
+    const body = await res.json();
+    const d = body?.data ?? {};
+    ok(
+      '曾用名解析 → matchedBy=history 且返回当前名',
+      res.ok &&
+        d.matchedBy === 'history' &&
+        d.pubgId === probeUser.pubgId &&
+        d.nickname === probeName,
+      `nickname=${d.nickname} matchedBy=${d.matchedBy}`,
+    );
+  }
+
+  // ── 3. 不存在 → 404，且报错文案用昵称（不是 accountId）
+  {
+    const name = `ZZ_no_such_${Date.now().toString(36)}`;
+    const res = await fetch(
+      `${PREFIX}/pubg/players/resolve?nickname=${encodeURIComponent(name)}`,
+      { headers },
+    );
+    const body = await res.json();
+    const msg = String(body?.message ?? '');
+    ok(
+      '未知昵称 → 404 且报错里是昵称',
+      res.status === 404 && msg.includes(name) && !msg.includes('account.'),
+      `HTTP ${res.status} message=${msg.slice(0, 40)}`,
+    );
+  }
+
+  // ── 4. 批量换名：命中 + missing 分别返回
+  {
+    const res = await fetch(`${PREFIX}/pubg/players/names`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ids: [probeUser.pubgId, 'account.this_does_not_exist'],
+      }),
+    });
+    const body = await res.json();
+    const d = body?.data ?? {};
+    const hit = d.items?.[probeUser.pubgId]?.nickname;
+    ok(
+      '批量换名 → 命中返回昵称、未知 id 进 missing',
+      res.ok && hit === probeName && (d.missing ?? []).includes('account.this_does_not_exist'),
+      `hit=${hit} missing=${(d.missing ?? []).length}`,
+    );
+  }
+
+  // ── 5. 超过上限时明确拒绝（不静默截断）
+  {
+    const res = await fetch(`${PREFIX}/pubg/players/names`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ids: Array.from({ length: 201 }, (_, i) => `account.fake_${i}`),
+      }),
+    });
+    const body = await res.json();
+    ok(
+      '批量换名超过 200 个 → 明确提示',
+      res.ok && String(body?.data?.message ?? '').includes('最多'),
+      String(body?.data?.message ?? '').slice(0, 40),
+    );
+  }
+} finally {
+  // ── 还原：把探针昵称改回原名，并删掉探针历史行
+  if (probeUser && originalName) {
+    await nickname
+      .recordMany(
+        [{ pubgId: probeUser.pubgId, nickname: originalName, at: new Date() }],
+        { source: 'scan' },
+      )
+      .catch(() => {});
+  }
+  if (probeUser) {
+    for (const name of [probeName, originalName]) {
+      await prisma.client.userInfoHistory
+        .deleteMany({
+          where: { pubgId: probeUser.pubgId, nickname: name, source: 'scan' },
+        })
+        .catch(() => {});
+    }
+    // 探针不该在库里留下「改过名」的痕迹
+    await prisma.client.user
+      .updateMany({
+        where: { pubgId: probeUser.pubgId },
+        data: { nicknameChanges: 0 },
+      })
+      .catch(() => {});
+  }
+  await prisma.$disconnect?.();
+}
+
+console.log(`\n${failed === 0 ? '全部通过' : `${failed} 项失败`}`);
+process.exit(failed === 0 ? 0 : 1);

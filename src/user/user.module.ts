@@ -4,6 +4,8 @@ import { HistoryModule } from './history.module';
 import { PlayerProfileService } from './player-profile.service';
 import { ClanService } from './clan.service';
 import { UserService } from './user.service';
+import { PlayerIdentityService } from './player-identity.service';
+import { PlayerIdentityController } from './player-identity.controller';
 
 /**
  * 玩家域：昵称 / ID 解析、改名追踪。
@@ -32,8 +34,21 @@ import { UserService } from './user.service';
  */
 @Module({
   imports: [ApiClientModule, HistoryModule],
-  providers: [UserService, PlayerProfileService, ClanService],
+  // 昵称 ↔ pubgId 的翻译层（URL 入口解析 / 展示换名）
+  controllers: [PlayerIdentityController],
+  providers: [
+    UserService,
+    PlayerProfileService,
+    ClanService,
+    PlayerIdentityService,
+  ],
   // 昵称服务由 HistoryModule 提供，这里转发导出，既有调用方不用改
-  exports: [UserService, HistoryModule, PlayerProfileService, ClanService],
+  exports: [
+    UserService,
+    HistoryModule,
+    PlayerProfileService,
+    ClanService,
+    PlayerIdentityService,
+  ],
 })
 export class UserModule {}
