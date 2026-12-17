@@ -181,11 +181,11 @@ export class SnipingQueryService {
     } as const;
 
     // ① 名字 → pubgId（当前名和曾用名都在这一张表里）
-    const hist = await this.prisma.client.nicknameHistory
+    const hist = await this.prisma.client.userInfoHistory
       .findMany({
         where: { nickname: { contains: q } },
         select: { pubgId: true, nickname: true },
-        orderBy: { lastSeenAt: 'desc' },
+        orderBy: { observedAt: 'desc' },
         take: 200,
       })
       .catch(() => [] as Array<{ pubgId: string; nickname: string }>);
@@ -791,13 +791,13 @@ export class SnipingQueryService {
     const uids = [...new Set(rows.map((r) => r.suspectUserId).filter(Boolean))];
     if (!uids.length) return rows;
     // 分块（每块内仍按 lastSeenAt asc，per-uid 顺序不变）
-    const hs: Array<{ pubgId: string; nickname: string; lastSeenAt: Date }> = [];
+    const hs: Array<{ pubgId: string; nickname: string; observedAt: Date }> = [];
     for (const chunk of chunkIdsIn(uids)) {
       hs.push(
-        ...(await this.prisma.client.nicknameHistory.findMany({
+        ...(await this.prisma.client.userInfoHistory.findMany({
           where: { pubgId: { in: chunk } },
-          select: { pubgId: true, nickname: true, lastSeenAt: true },
-          orderBy: { lastSeenAt: 'asc' },
+          select: { pubgId: true, nickname: true, observedAt: true },
+          orderBy: { observedAt: 'asc' },
         })),
       );
     }
@@ -836,9 +836,9 @@ export class SnipingQueryService {
     });
     const hist =
       current ??
-      (await this.prisma.client.nicknameHistory.findFirst({
+      (await this.prisma.client.userInfoHistory.findFirst({
         where: { nickname: key },
-        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
         select: { pubgId: true },
       }));
     if (!hist) return null;

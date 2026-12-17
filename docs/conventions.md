@@ -739,3 +739,54 @@ node tools/check-api-shape.mjs          # 响应信封
 | 遥测读写 | `docs/telemetry-io.md` |
 
 **一个插件一页**（含图），与「插件数据页一插件一页」的规则对齐。
+
+## 18. 玩家/战队信息历史：当前值 + 快照式历史（2026-12-17）
+
+### 18.1 两对表
+
+| 当前值 | 历史 | 跟踪字段 |
+|---|---|---|
+| `users` | `user_info_history` | `nickname` / `clan_id` / `ban_type` / `shard_id` |
+| `clans` | `clan_info_history` | `name` / `tag` / `level` / `member_count` |
+
+**任何一项变化写一行快照**（不是「一个属性一张表」，也不是「每次巡检都留一行」）：
+
+```
+changes: {"nickname":{"from":"A","to":"B"},"clanId":{"from":null,"to":"clan.x"}}
+```
+
+- 基线行 `changes = '{}'`（首次入库）
+- 没变化 → **不写**（只更新巡检游标）
+- `observedAt` 是我们观测到的时刻，不是真实变化时刻
+
+### 18.2 为什么不用「值 + 观测区间」
+
+旧模型（`nickname_history` / `player_clan_history`）是 `unique(owner, value)` +
+`first_seen_at` / `last_seen_at`。三个硬伤：
+
+1. **区间会合并**：A→B→A 时 A 行变成 `[最早, 最晚]`，页面显示「A 用了整段时间」——错的
+2. **表达不了「何时变的」**：只有「用过哪些」
+3. **一个属性一张表**：加封禁历史就要再开一张表、再抄一遍写入规则
+
+### 18.3 写入规则（唯一实现在 `src/user/info-history.util.ts`）
+
+| 场景 | 行为 |
+|---|---|
+| 首次 | 写基线行 |
+| 有变化 | 写一行（快照 = 新值，`changes` 带 `from/to`），同时更新当前值 |
+| 无变化 | 不写 |
+| **重放老比赛**（`at` 早于已有历史） | 只补一行「过去的事实」，**绝不更新当前值** |
+
+空串一律归一成 `null`，否则 `''` 与 `null` 会被反复判成变化。
+
+### 18.4 校验
+
+```bash
+bun run build && node tools/check-info-history.mjs
+```
+
+8 项：当前值 == 最新快照（昵称/战队/封禁）、每个账号有历史、首行是基线、
+`changes` 合法 JSON、`clan_id` 可回溯、内核纯函数 8 个边界。
+
+> 旧的 `check-nickname-invariant` / `check-clan-invariant` / `check-player-profile` /
+> `check-nickname-equivalence` 已删除（区间断言失效、依赖已删表/已删内核）。

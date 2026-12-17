@@ -140,9 +140,9 @@ export class PluginOverviewService {
         this.prisma.rawQuery<Array<{ c: number }>>(
           "SELECT COUNT(*) AS c FROM clans WHERE last_checked_at IS NOT NULL",
         ),
-        this.prisma.client.nicknameHistory.findFirst({
-          orderBy: { lastSeenAt: 'desc' },
-          select: { lastSeenAt: true },
+        this.prisma.client.userInfoHistory.findFirst({
+          orderBy: { observedAt: 'desc' },
+          select: { observedAt: true },
         }),
       ]);
       return [
@@ -153,7 +153,7 @@ export class PluginOverviewService {
         { key: 'analyzed', value: coverage.analyzedMatches },
         {
           key: 'lastSeen',
-          value: last?.lastSeenAt ? isoDay(last.lastSeenAt) : '—',
+          value: last?.observedAt ? isoDay(last.observedAt) : '—',
         },
       ];
     }

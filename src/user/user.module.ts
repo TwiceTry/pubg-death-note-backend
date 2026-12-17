@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ApiClientModule } from '../api-client/api-client.module';
-import { NicknameService } from './nickname.service';
+import { HistoryModule } from './history.module';
 import { PlayerProfileService } from './player-profile.service';
 import { ClanService } from './clan.service';
 import { UserService } from './user.service';
@@ -31,8 +31,9 @@ import { UserService } from './user.service';
  * `Record` 只依赖 `User`（不知道比赛），所以 `Match` 依赖它也不会成环。
  */
 @Module({
-  imports: [ApiClientModule],
-  providers: [UserService, NicknameService, PlayerProfileService, ClanService],
-  exports: [UserService, NicknameService, PlayerProfileService, ClanService],
+  imports: [ApiClientModule, HistoryModule],
+  providers: [UserService, PlayerProfileService, ClanService],
+  // 昵称服务由 HistoryModule 提供，这里转发导出，既有调用方不用改
+  exports: [UserService, HistoryModule, PlayerProfileService, ClanService],
 })
 export class UserModule {}

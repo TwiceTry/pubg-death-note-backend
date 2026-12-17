@@ -729,6 +729,27 @@ export async function fetchClans(params: {
   return pick(await res.json())
 }
 
+export interface ClanHistoryItem {
+  name: string | null
+  tag: string | null
+  level: number | null
+  memberCount: number | null
+  changes: string
+  observedAt: string | null
+  source: string
+}
+
+/** 战队资料变更历史（每次改名/升级/人数变化一行） */
+export async function fetchClanHistory(
+  clanId: string,
+  limit = 20,
+): Promise<{ clanId: string; items: ClanHistoryItem[] }> {
+  const res = await apiFetch(
+    `/tasks/clans/${encodeURIComponent(clanId)}/history?limit=${limit}`,
+  )
+  return pick(await res.json())
+}
+
 export async function fetchClanPlayers(
   clanId: string,
   limit = 50,
@@ -739,9 +760,22 @@ export async function fetchClanPlayers(
   return pick(await res.json())
 }
 
+export interface InfoHistoryItem {
+  /** 变化后的完整快照 */
+  nickname: string
+  clanId: string | null
+  banType: string | null
+  shardId: string | null
+  /** 本次变化明细（JSON 字符串），基线行是 '{}' */
+  changes: string
+  isCurrent: boolean
+  observedAt: string
+  source: string
+}
+
 export async function fetchNicknameHistory(
   pubgId: string,
-): Promise<{ pubgId: string; items: Array<{ nickname: string; firstSeenAt: string; lastSeenAt: string }> }> {
+): Promise<{ pubgId: string; items: InfoHistoryItem[] }> {
   const res = await apiFetch(`/tasks/nicknames/${encodeURIComponent(pubgId)}/history`)
   const d = await res.json()
   return pick(d)

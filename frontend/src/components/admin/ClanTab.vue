@@ -75,6 +75,23 @@
 
         <tr v-if="openId === r.clanId" class="players-row">
           <td colspan="8">
+            <div class="section-title">资料变更</div>
+            <div v-if="historyLoading" class="players-empty">加载中…</div>
+            <div v-else-if="!history.length" class="players-empty">
+              从第一次查到至今资料没变过
+            </div>
+            <ul v-else class="players-list">
+              <li
+                v-for="(h, i) in history"
+                :key="`${h.observedAt}-${i}`"
+                class="players-item"
+              >
+                <span class="mono dim">{{ fmt(h.observedAt) }}</span>
+                <span>{{ changeText(h.changes) }}</span>
+              </li>
+            </ul>
+
+            <div class="section-title">库内玩家</div>
             <div v-if="playersLoading" class="players-empty">
               {{ t('cdata.playersLoading') }}
             </div>
@@ -136,9 +153,11 @@ import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import {
+  fetchClanHistory,
   fetchClanPlayers,
   fetchClans,
   type ClanListCounts,
+  type ClanHistoryItem,
   type ClanPlayerRow,
   type ClanRow,
 } from '@/api/admin';
@@ -199,6 +218,9 @@ const filter = computed({
 const openId = ref('');
 const players = ref<ClanPlayerRow[]>([]);
 const playersLoading = ref(false);
+/** 资料变更历史（与玩家列表并行加载） */
+const history = ref<ClanHistoryItem[]>([]);
+const historyLoading = ref(false);
 
 async function togglePlayers(clanId: string) {
   if (openId.value === clanId) {
@@ -207,14 +229,45 @@ async function togglePlayers(clanId: string) {
   }
   openId.value = clanId;
   players.value = [];
+  history.value = [];
   playersLoading.value = true;
+  historyLoading.value = true;
   try {
-    const d = await fetchClanPlayers(clanId);
-    players.value = d.items || [];
+    const [p, h] = await Promise.all([
+      fetchClanPlayers(clanId),
+      fetchClanHistory(clanId),
+    ]);
+    players.value = p.items || [];
+    history.value = h.items || [];
   } catch {
     players.value = [];
+    history.value = [];
   } finally {
     playersLoading.value = false;
+    historyLoading.value = false;
+  }
+}
+
+/** changes JSON → 人话（与 RosterView 同一套字段名） */
+function changeText(changes: string): string {
+  try {
+    const obj = JSON.parse(changes) as Record<
+      string,
+      { from: string | number | null; to: string | number | null }
+    >;
+    const label: Record<string, string> = {
+      name: '名称',
+      tag: 'tag',
+      level: '等级',
+      memberCount: '人数',
+    };
+    const val = (v: string | number | null) => (v === null ? '∅' : String(v));
+    const txt = Object.entries(obj)
+      .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
+      .join('；');
+    return txt || '首次查到';
+  } catch {
+    return changes;
   }
 }
 
@@ -315,6 +368,13 @@ watch(
   align-items: center;
   gap: 8px;
 }
+.section-title {
+  margin: 8px 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ad-text-dim);
+}
+
 .players-row td {
   background: var(--surface-2);
 }

@@ -172,25 +172,38 @@ export class TaskDataController {
     // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
     const prisma = (this.pubgMatchService as any).prisma.client;
     const [rows, user] = await Promise.all([
-      prisma.nicknameHistory.findMany({
+      prisma.userInfoHistory.findMany({
         where: { pubgId },
-        select: { nickname: true, firstSeenAt: true, lastSeenAt: true },
-        orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+        select: {
+          nickname: true,
+          clanId: true,
+          banType: true,
+          shardId: true,
+          changes: true,
+          observedAt: true,
+          source: true,
+        },
+        orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
       }),
       prisma.user.findUnique({
         where: { pubgId },
         select: { nickname: true },
       }),
     ]);
-    // isCurrent 不再是表上的列：和 users.nickname 比一下就成了
+    // 每条历史都是「变化后的完整快照」：nickname 与 users 相同即当前值
     const current = user?.nickname ?? null;
     return successResponse({
       pubgId,
       items: rows.map((r) => ({
         nickname: r.nickname,
+        clanId: r.clanId,
+        banType: r.banType,
+        shardId: r.shardId,
+        /** 本次变化明细（JSON 字符串），基线行是 '{}' */
+        changes: r.changes,
         isCurrent: r.nickname === current,
-        firstSeenAt: toIsoString(r.firstSeenAt),
-        lastSeenAt: toIsoString(r.lastSeenAt),
+        observedAt: toIsoString(r.observedAt),
+        source: r.source,
       })),
     });
   }

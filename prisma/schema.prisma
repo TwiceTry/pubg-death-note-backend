@@ -124,26 +124,6 @@ model User {
   @@map("users")
 }
 
-/// 玩家-战队成员历史（追加式）。
-///
-/// 与 `nickname_history` 同构：
-/// ```
-/// users.clan_id == player_clan_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
-/// ```
-/// 写入**只有一处实现**：`planMembershipWrites()`（昵称与战队共用）。
-model PlayerClanHistory {
-  id          Int      @id @default(autoincrement())
-  pubgId      String   @map("pubg_id")
-  clanId      String   @map("clan_id")
-  firstSeenAt DateTime @map("first_seen_at")
-  lastSeenAt  DateTime @map("last_seen_at")
-
-  @@unique([pubgId, clanId])
-  @@index([pubgId, lastSeenAt])
-  @@index([clanId])
-  @@map("player_clan_history")
-}
-
 /// 战队资料（权威表，不是历史）。
 ///
 /// 数据来自 `GET /shards/{shard}/clans/{clanId}`（**只能单个查**，接口无批量）。
@@ -172,6 +152,70 @@ model Clan {
   @@index([nextCheckAt])
   @@index([shardId])
   @@map("clans")
+}
+
+
+/// 玩家信息变更历史（快照式：每行 = 一次「有字段变了」之后的完整状态）。
+///
+/// ## 为什么要快照而不是「字段级一行一字段」
+///
+/// - 一次巡检可能同时改昵称 + 战队 + 封禁 → 快照是 **1 行**，字段级是 3 行；
+/// - 页面时间线可直接读，不用按时间聚合；
+/// - `nickname` 需要支持 `LIKE` 模糊查人（狙击分析用「曾用名」找 pubgId），
+///   放在 JSON 里查不了，必须是独立列。
+///
+/// ## 语义
+///
+/// - `changes` 是**本次变化明细**（JSON），基线行是 `{}`
+/// - `observedAt` 是**我们观测到的时刻**，不是真实改名时刻（官方不提供）
+/// - 没有变化时**不写行**（不是每个巡检周期都留痕）
+/// - 当前值永远以 `users` 为准，这张表只回答「什么时候从什么变成什么」
+model UserInfoHistory {
+  id          Int      @id @default(autoincrement())
+  pubgId      String   @map("pubg_id")
+
+  /// 快照：这次变化后的值
+  nickname    String
+  clanId      String?  @map("clan_id")
+  banType     String?  @map("ban_type")
+  shardId     String?  @map("shard_id")
+
+  /// {"nickname":{"from":"A","to":"B"},"clanId":{"from":null,"to":"clan.x"}}
+  changes     String
+
+  observedAt  DateTime @map("observed_at")
+  /// scan（巡检）| match（比赛解析）| manual（重新识别）| migrated（迁移旧数据）
+  source      String
+
+  @@index([pubgId, observedAt])
+  @@index([nickname])
+  @@index([clanId, observedAt])
+  @@index([observedAt])
+  @@map("user_info_history")
+}
+
+/// 战队资料变更历史（与 `user_info_history` 对称）。
+///
+/// 跟踪 `name` / `tag` / `level` / `memberCount`：任一项变化写一行快照。
+/// `memberCount` 变化较频繁（每周都可能），仍记录 —— 数据量可控（62 队 × 52 周 ≈ 3k/年）。
+model ClanInfoHistory {
+  id          Int      @id @default(autoincrement())
+  clanId      String   @map("clan_id")
+  shardId     String?  @map("shard_id")
+
+  name        String?
+  tag         String?
+  level       Int?
+  memberCount Int?      @map("member_count")
+
+  changes     String
+  observedAt  DateTime  @map("observed_at")
+  /// scan（战队巡检）| migrated
+  source      String
+
+  @@index([clanId, observedAt])
+  @@index([observedAt])
+  @@map("clan_info_history")
 }
 
 // 用户-比赛关联表：记录用户参与的比赛
@@ -559,31 +603,20 @@ model SniperMatchEvidence {
 ///
 /// **当前昵称不在本表** —— 它是 `users.nickname`（唯一权威）。
 /// 两张表的分工见 docs/database.md「昵称：只有一份真理」。
-model NicknameHistory {
-  id          Int      @id @default(autoincrement())
-  pubgId      String @map("pubg_id")
-  nickname    String
-  firstSeenAt DateTime @default(now()) @map("first_seen_at")
-  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
-
-  @@unique([pubgId, nickname])
-  @@index([pubgId])
-  @@map("nickname_history")
-}
-
 /// 昵称巡检的轮转进度（每个参赛 id 一条）。
 ///
 /// 单独建表而不是给 nickname_history 加列：
 /// 后者是「id × 昵称」的多行，加巡检时间会重复 13 万行里的每一行。
-model NicknameCheckState {
-  pubgId        String    @id @map("pubg_id")
-  nickname      String
-  lastCheckedAt DateTime  @default(now()) @map("last_checked_at")
-  changedAt     DateTime? @map("changed_at")
-  changeCount   Int       @default(0) @map("change_count")
+/// 巡检游标（谁最近查过）。**不存业务数据** —— 昵称/战队/封禁的当前值在 `users`，
+/// 历史在 `user_info_history`。`changedAt` / `changeCount` 已可由历史表统计，故删除。
+model PlayerCheckState {
+  pubgId        String   @id @map("pubg_id")
+  lastCheckedAt DateTime @default(now()) @map("last_checked_at")
+  /// 最近一次由谁刷新：scan（巡检）| match（比赛解析）
+  lastSource    String?  @map("last_source")
 
   @@index([lastCheckedAt])
-  @@map("nickname_check_state")
+  @@map("player_check_state")
 }
 
 model SniperTransition {

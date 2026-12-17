@@ -8,71 +8,101 @@
 
 ## 1. 数据模型
 
+`users` / `clans` 只存**当前值**；两张历史表存**每次变化后的完整快照**。
+
 ```mermaid
 erDiagram
-    users ||--o{ nickname_history : "一个账号多条（改名）"
-    users ||--o{ player_clan_history : "一个账号多条（换队）"
-    clans ||--o{ player_clan_history : "一个战队多名成员"
+    users ||--o{ user_info_history : "任何一项变化一行"
+    clans ||--o{ clan_info_history : "任何一项变化一行"
     users }o--|| clans : "clan_id 当前值"
+    users ||--|| player_check_state : "巡检游标"
 
     users {
-        string  pubg_id PK "account.xxx"
-        string  nickname "当前昵称（权威）"
-        string  clan_id FK "当前战队，NULL=无队/未巡检"
-        string  ban_type "Innocent / TemporaryBan / PermanentBan"
-        string  shard_id "steam/kakao/psn/xbox"
+        string pubg_id PK "account.xxx"
+        string nickname "当前昵称"
+        string clan_id "当前战队，NULL=无队"
+        string ban_type "Innocent/TemporaryBan/PermanentBan"
+        string shard_id "steam/kakao/psn/xbox"
         datetime profile_updated_at "上次取档案"
     }
 
-    nickname_history {
-        int      id PK
-        string   pubg_id
-        string   nickname
-        datetime first_seen_at "只前移"
-        datetime last_seen_at "只后移"
-    }
-
-    player_clan_history {
-        int      id PK
-        string   pubg_id
-        string   clan_id
-        datetime first_seen_at
-        datetime last_seen_at
+    user_info_history {
+        int id PK
+        string pubg_id
+        string nickname "变化后的值"
+        string clan_id "变化后的值"
+        string ban_type "变化后的值"
+        string shard_id "变化后的值"
+        string changes "JSON 变化明细，基线是 {}"
+        datetime observed_at "观测时刻"
+        string source "match|scan|manual|migrated"
     }
 
     clans {
-        string   clan_id PK
-        string   shard_id "从哪个区服查到"
-        string   name "clanName"
-        string   tag "clanTag"
-        int      level "clanLevel"
-        int      member_count "clanMemberCount（官方全队人数）"
+        string clan_id PK
+        string shard_id
+        string name "当前"
+        string tag "当前"
+        int level "当前"
+        int member_count "当前（官方全队人数）"
         datetime last_checked_at "NULL=待同步"
-        datetime next_check_at "到期时间（新队=now/成功+7d/失败退避）"
-        int      fail_count
-        string   last_error
+        datetime next_check_at "到期时间"
+        int fail_count
     }
 
-    nickname_check_state {
-        string   pubg_id PK
+    clan_info_history {
+        int id PK
+        string clan_id
+        string shard_id
+        string name "变化后的值"
+        string tag "变化后的值"
+        int level "变化后的值"
+        int member_count "变化后的值"
+        string changes "JSON"
+        datetime observed_at
+        string source
+    }
+
+    player_check_state {
+        string pubg_id PK
         datetime last_checked_at "巡检轮转游标"
+        string last_source
     }
 ```
 
-**两条不变量**（与昵称完全同构，靠脚本守，库里无外键）：
+### 不变量（`tools/check-info-history.mjs` 守）
 
 ```
-users.nickname  == nickname_history    where pubg_id=? ORDER BY last_seen_at DESC, id DESC LIMIT 1
-users.clan_id   == player_clan_history where pubg_id=? ORDER BY last_seen_at DESC, id DESC LIMIT 1
-users.clan_id 非空 → clans.clan_id 必须存在
+users.nickname  == user_info_history 最新一行（observed_at DESC, id DESC）的 nickname
+users.clan_id   == 同上的 clan_id
+users.ban_type  == 同上的 ban_type
+每个 users 至少一条历史（首次入库必写基线，changes='{}'）
+每个账号的首行必须是基线
+clan_id 非空 → 能在 user_info_history 里找到
 ```
 
-校验：`node tools/check-nickname-invariant.mjs`、`node tools/check-clan-invariant.mjs`。
+### 为什么是快照而不是「一个属性一张表」
 
-**为什么战队资料单独一张表**：同一个战队有几十个玩家，放在 `users` 上就是几十份副本，
-改名/人数变化要逐个更新。拆出来后 `clans` 一份，页面 join 即可。
+2026-12-17 之前是 `nickname_history` + `player_clan_history` 两张「值 + 观测区间」表，
+有三个硬伤：
 
----
+| 问题 | 表现 |
+|---|---|
+| **区间会合并** | A(1月)→B(3月)→A(5月)，`(pubgId,'A')` 只有一行 `[1月,5月]` —— 页面显示「A 从 1 月用到 5 月」，错的 |
+| **表达不了「何时变的」** | 只能看出「用过哪些」，看不出先后事件 |
+| **一个属性一张表** | 加封禁历史就要再开一张表 + 再抄一遍写入规则 |
+
+快照式历史解决全部三点：一次变化一行、`changes` 里带 `from/to`、加字段不用加表。
+代价是未变字段在行里重复 —— 但变化极少（改名 4k 人、换队数百），可接受。
+
+### 当前值 vs 历史
+
+| 问题 | 查哪 |
+|---|---|
+| 他现在叫什么 / 在哪个队 / 被封了吗 | `users` |
+| 他以前叫什么（含曾用名模糊查人） | `user_info_history.nickname`（独立列 + 索引） |
+| 什么时候改的名 / 换的队 / 被封 | `user_info_history.changes` + `observed_at` |
+| 这支战队以前叫什么 / 人数怎么变的 | `clan_info_history` |
 
 ## 2. 巡检流程
 
@@ -149,35 +179,44 @@ stateDiagram-v2
 
 ---
 
-## 3. 共享写入内核
+## 3. 写入内核（唯一实现）
+
+`src/user/info-history.util.ts`：
 
 ```mermaid
-flowchart LR
-    subgraph 观测
-        O1[players 接口<br/>nickname]
-        O2[players 接口<br/>clanId]
-    end
-
-    subgraph 内核["membership-write.util.ts（唯一实现）"]
-        P["planMembershipWrites()<br/>first 只前移 / last 只后移<br/>当前值 = last_seen_at 最大（并列取 id 更大）"]
-    end
-
-    subgraph 适配层
-        W1["nickname-write.util.ts<br/>字段映射"]
-        W2["clan-write.util.ts<br/>字段映射"]
-    end
-
-    O1 --> W1 --> P
-    O2 --> W2 --> P
-    P --> R1[(nickname_history)]
-    P --> R2[(player_clan_history)]
-    P --> R3[users.nickname / users.clan_id]
+flowchart TD
+    A[拿到官方最新数据] --> B[读 users / clans 当前快照]
+    B --> C{"逐字段 diff<br/>空串按 null 归一"}
+    C -- 全等 --> D[不写历史<br/>只更新巡检时间]
+    C -- 有差异 --> E["写 1 行历史<br/>快照=新值 + changes={字段:{from,to}}"]
+    C -- 首次无快照 --> F["写基线行<br/>changes='{}'"]
+    E --> G[写 users / clans 当前值]
+    F --> G
 ```
 
-> 规则只有一处实现。历史上昵称曾有三套写法（写入时机/时间语义不一致），
-> 就是没有共用内核导致的。
+| 场景 | 写历史 | changes |
+|---|---|---|
+| 首次入库 | ✅ 基线 | `{}` |
+| 只改昵称 | ✅ | `{"nickname":{"from":"A","to":"B"}}` |
+| 昵称+战队同时变 | ✅ **一行** | 两个字段都在 |
+| 只改封禁 | ✅ | `{"banType":{"from":"Innocent","to":"PermanentBan"}}` |
+| 退队 | ✅ | `{"clanId":{"from":"clan.x","to":null}}` |
+| 什么都没变 | ❌ | — |
+| **重放老比赛** | 只补「过去的事实」行 | `{"nickname":{"from":null,"to":"老名"}}`，**不改当前值** |
 
----
+「重放保护」很关键：解析 2024 年的比赛时 `observedAt` 早于已有历史，
+如果直接 diff 会把 `users.nickname` 覆盖成旧名。
+
+三个调用方共用同一个内核：
+
+| 写入方 | 写什么 | source |
+|---|---|---|
+| `NicknameService.recordMany()` | 昵称（比赛遥测 / 巡检 / 手工） | `match` / `scan` / `manual` |
+| `PlayerProfileService.applyPlayers()` | clanId + banType | `scan` |
+| `ClanService.refreshDue()` | 战队 name/tag/level/memberCount | `scan` |
+
+> 2026-12-17 删除了 `membership-write.util.ts` / `nickname-write.util.ts` /
+> `clan-write.util.ts`（「值 + 区间」模型的实现），以及 `player_clan_history` 表。
 
 ## 4. 控制器与接口
 
@@ -221,9 +260,10 @@ flowchart TB
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/pubg/tasks/nicknames` | 玩家档案分页；每条含 `shardId` / `clanId` / `clanTag` / `clanName` / `clanLevel` / `clanMemberCount` / `banType` / `profileUpdatedAt` |
-| GET | `/pubg/tasks/nicknames/:pubgId/history` | 某人昵称历史（展开行） |
+| GET | `/pubg/tasks/nicknames/:pubgId/history` | 某人信息历史（时间线：`nickname/clanId/banType/shardId + changes + observedAt + source`） |
 | GET | `/pubg/tasks/clans` | 战队列表：`page/limit/search/filter=all\|synced\|pending\|failed`，返回 `counts{all,synced,pending,failed}` |
 | GET | `/pubg/tasks/clans/:clanId/players` | 该战队在库里的玩家（`users.clan_id` 分组） |
+| GET | `/pubg/tasks/clans/:clanId/history` | 战队资料变更历史（`clan_info_history`，最多 100 条） |
 | POST | `/pubg/tasks/death-note/:nickname/init?shard=kakao` | 新建玩家；同族纠正时返回 `corrected=true` |
 | POST | `/pubg/tasks/death-note/generate/:nickname?shard=kakao` | 生成死亡笔记 |
 | POST | `/pubg/tasks/players/:pubgId/shard/redetect` | 重新识别区服（选错时兜底） |
@@ -259,7 +299,7 @@ flowchart TB
 | 区服 | `users.shard_id` | 空显示 `steam` |
 | 战队 | `clans` join | `[TAG]`，tooltip 显示 `名称 · Lv.x · n 人` |
 | 昵称数 | `nickname_history` | 分组计数 |
-| 上次巡检 | `nickname_check_state` | 「从未」= 没巡检过 |
+| 上次巡检 | `player_check_state` | 「从未」= 没巡检过 |
 | 状态 | `users.ban_type` | `永久封禁` / `临时封禁` / `正常` / `—` |
 
 ### 战队 tab 列
@@ -272,7 +312,7 @@ flowchart TB
 | 库内玩家 | `users.clan_id` 分组 | **≠ 官方成员数** |
 | 上次刷新 | `clans.last_checked_at` | NULL 显示「从未」 |
 | 状态 | `fail_count` / `last_checked_at` | `正常` / `待同步` / `失败（退避中）` |
-| 操作 | — | 展开该战队在库里的玩家（昵称可点进详情，带区服/封禁） |
+| 操作 | — | 展开：**资料变更时间线**（`clan_info_history`）+ 该战队在库里的玩家 |
 
 ### URL 参数
 
@@ -304,3 +344,6 @@ flowchart TB
    没有 `clanId`/名称/tag（穷举 + 真实链路验证见 `telemetry-io.md §8`）。
 3. **停止打比赛的玩家**：战队信息会停在最后一次巡检的值，这是数据源限制。
 4. **读接口跨区同名 409 未实现**：当前库内昵称唯一，读路径仍按昵称聚合。
+5. **迁移只做了近似还原**：`nickname_history` 的区间本来就被合并过，迁移按
+   `last_seen_at` 升序生成变化序列（`source='migrated'`），仍无法还原
+   A→B→A 的真实先后；迁移前的战队/封禁变化从未落库，只补在「当前快照」那一行。
