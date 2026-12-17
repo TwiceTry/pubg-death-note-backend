@@ -693,3 +693,49 @@ users.clan_id 非空 → clans 里必须存在该 clanId
   分享链接必须永久兼容，那条 301 不能删
 - 战队 tab 的「库内玩家」≠ 官方 `memberCount`：前者是我们库里属于该战队的账号数
 - 战队 tab「待同步」= `last_checked_at IS NULL`；「失败」= `fail_count > 0`（退避中）
+
+## 17. 提交纪律：文档与代码必须同一次提交（2026-12-17 起）
+
+**规矩：每次确认要提交代码时，先把相关文档更新到与代码行为一致，再一起提交。**
+
+不是「有空补文档」，也不是「先提交代码、下个提交补文档」—— 后者必然演变成
+「代码改了、文档永远落后一版」，本项目已经吃过这个亏（`docs/admin/frontend.md`
+里的名册页在插件改名后还写着 `/admin/data/nicknames`、`docs/database.md` 里
+完全没有 `clans` / `player_clan_history`）。
+
+### 17.1 提交前清单
+
+| # | 检查 | 对应文件 |
+|---|---|---|
+| 1 | 表结构变了？ | `docs/database.md`、`docs/admin/data.md` |
+| 2 | 接口增删/字段变了？ | `docs/admin/api.md`、`docs/client/api.md` |
+| 3 | 页面/路由/菜单变了？ | `docs/admin/frontend.md`、`docs/client/frontend.md` |
+| 4 | 插件名/职责/契约变了？ | `docs/plugin-contract.md`、`docs/plugins.md`、`docs/player-profile.md` |
+| 5 | 术语/任务类型变了？ | `src/task/task.meta.ts` + `node tools/gen-task-meta.mjs` |
+| 6 | 新增约定/踩坑？ | `docs/conventions.md`、`docs/lessons.md` |
+| 7 | 新增 tools 脚本？ | `tools/README.md`、`docs/README.md` 索引 |
+| 8 | 有架构级决策？ | `docs/architecture.md`（含 Mermaid 图时同步 `architecture-diagrams.md`） |
+
+### 17.2 机器能查的部分不要靠人记
+
+```bash
+node tools/gen-task-meta.mjs --check    # 任务元信息与前端生成物一致
+node tools/check-i18n-terms.mjs         # 术语表前后端键一致（含 stage 名）
+node tools/check-api-shape.mjs          # 响应信封
+```
+
+文档与代码的**语义**一致性没法全自动查，所以：
+
+- 用**具体标识符**写文档（表名、路由、字段名、函数名），改名时 `grep` 就能发现；
+- 不要写「见上方」「同前」这类指代 —— 移动章节后就失效；
+- 图用 Mermaid 手写（不放生成图片），这样改一行文本就能改图，能随代码 diff 一起 review。
+
+### 17.3 图放哪
+
+| 图 | 位置 |
+|---|---|
+| 整体架构 / 进程 / 数据流 / ER | `docs/architecture-diagrams.md`、`docs/database.md` |
+| 单个插件的表 + 流程 + 接口 + 页面 | `docs/<plugin>.md`（如 `docs/player-profile.md`） |
+| 遥测读写 | `docs/telemetry-io.md` |
+
+**一个插件一页**（含图），与「插件数据页一插件一页」的规则对齐。

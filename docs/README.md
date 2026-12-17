@@ -40,6 +40,7 @@
 | **旧/新实现与约定并存代码审计（多轮迭代遗留）** | `coexistence-audit.md` |
 | **Bun 迁移阶段总结（现状/验证/对比/待办一页看完）** | `bun-migration-summary.md` |
 | **`tools/` 里哪个脚本干什么、改完代码该跑哪个** | `../tools/README.md` |
+| **玩家档案插件全景（表结构 / 巡检流程 / 接口 / 页面，含 Mermaid 图）** | `player-profile.md` |
 | **遥测文件存成什么格式、怎么读、哪些方案已试过不行** | `telemetry-io.md` |
 
 ---
