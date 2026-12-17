@@ -55,6 +55,29 @@ let probeUser = null;
 let originalName = null;
 
 try {
+  // ── 0. 新旧路由返回必须一致（死亡笔记 ID 版 vs 昵称版）
+  {
+    const u = await prisma.client.user.findFirst({
+      select: { pubgId: true, nickname: true },
+    });
+    const [a, b] = await Promise.all([
+      fetch(
+        `${PREFIX}/death-note/nickname/${encodeURIComponent(u.nickname)}/available-dates`,
+        { headers },
+      ).then((r) => r.json()),
+      fetch(`${PREFIX}/death-note/id/${u.pubgId}/available-dates`, {
+        headers,
+      }).then((r) => r.json()),
+    ]);
+    const da = a?.data?.dates ?? [];
+    const db = b?.data?.dates ?? [];
+    ok(
+      '死亡笔记：/id/:pubgId 与 /nickname/:nickname 结果一致',
+      da.length > 0 && da.length === db.length,
+      `nickname=${da.length} id=${db.length}`,
+    );
+  }
+
   // ── 准备：拿一个真实账号，改成探针名（制造「曾用名」）
   probeUser = await prisma.client.user.findFirst({
     select: { pubgId: true, nickname: true },

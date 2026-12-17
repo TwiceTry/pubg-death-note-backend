@@ -155,11 +155,21 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 5 项：当前名解析、**曾用名解析（改名后老链接不 404）**、未知昵称 404 且文案用昵称、
 批量换名命中与 `missing`、超过 200 个明确拒绝。脚本自己造数据并在 `finally` 里还原。
 
+## 6.1 已迁移的 ID 路由
+
+| 模块 | 新路径 | 旧路径（保留兜底） |
+|---|---|---|
+| 死亡笔记 | `/death-note/id/:pubgId/{available-dates,matches,snipers,opponents,victim/:victimPubgId,killed-by/:killerPubgId,match/:matchId/kill-details}` | `/death-note/nickname/:nickname/...` |
+
+两个 controller 共享同一个 `DeathNoteService`；service 内的 `loadUser()` 是**唯一**的
+「标识符 → users 行」判断点（`account.` 前缀走 ID，否则按昵称，兼容旧路由）。
+新旧返回已用 `check-identity-contract` 断言一致。
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |
 |---|---|---|
 | P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
-| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | 待做 |
+| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | 🚧 死亡笔记已完成，狙击/管理端待做 |
 | P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 待做 |
 | P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |

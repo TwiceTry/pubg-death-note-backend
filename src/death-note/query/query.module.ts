@@ -4,6 +4,7 @@
 
 import { Module } from '@nestjs/common';
 import { DeathNoteController } from './death-note.controller';
+import { DeathNoteIdController } from './death-note-id.controller';
 import { DeathNoteService } from './death-note.service';
 import { UserModule } from '../../user/user.module';
 import { MatchModule } from '../../match/match.module';
@@ -20,7 +21,9 @@ import { GameDataI18nModule } from '../../game-data-i18n/game-data-i18n.module';
     TaskModule,
     GameDataI18nModule,
   ],
-  controllers: [DeathNoteController],
+  // 老：/death-note/nickname/:nickname/*（入口兜底）
+  // 新：/death-note/id/:pubgId/*（主用，见 docs/player-identity.md）
+  controllers: [DeathNoteController, DeathNoteIdController],
   providers: [DeathNoteService],
   exports: [DeathNoteService],
 })

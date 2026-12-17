@@ -45,7 +45,7 @@
 | `check-algo-fork.mjs` | 研究/生产算法副本：`interfaces.ts`/`types.ts` 必须一致、生产侧不能多出未登记算法文件（`/research` 不在时自动跳过） | 改 `core/` 算法 / 移植研究结论之后 |
 | `check-api-shape.mjs` | 响应信封：代表端点必须是 `{success,data}`，404 走 Nest 异常格式（需服务已启动 + `.admin-token`） | 改 controller / 响应包装之后 |
 | `check-shard-consistency.mjs` | 区服一致性：取值合法、已生成玩家必须有区服、NULL 存量统计 | 改区服/玩家档案相关逻辑之后 |
-| `check-identity-contract.mjs` | 昵称 ↔ pubgId 契约：当前名/曾用名解析、404 文案用昵称、批量换名与上限 | 改玩家标识/URL 解析之后（需服务 + `.admin-token`） |
+| `check-identity-contract.mjs` | 昵称 ↔ pubgId 契约：当前名/曾用名解析、404 文案用昵称、批量换名与上限、**新旧路由返回一致** | 改玩家标识/URL 解析之后（需服务 + `.admin-token`） |
 | `check-no-raw-sql.mjs` | 业务代码不得新增 raw SQL（白名单登记存量 7 处） | 改了数据访问层之后（纯静态扫描，不需服务） |
 | `check-info-history.mjs` | 玩家/战队快照历史：当前值 == 最新快照（按 source 观测集合）、未观测字段为 NULL、无孤儿 + 内核纯函数 10 项 | 改昵称/档案/战队写入之后（需先 build） |
 | `check-kill-team.mjs` | 同队击杀：`isTeamKill()` 纯函数边界 + `kill_events` 队伍字段落库 + 老数据不得误判 | 改击杀解析/统计之后（需先 build） |
