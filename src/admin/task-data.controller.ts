@@ -220,7 +220,6 @@ export class TaskDataController {
    * 创建死亡笔记生成任务（仅初次生成）
    * POST /api/v1/pubg/tasks/death-note/generate/:nickname
    */
-
   @Get('player/:nickname/matches')
   async playerMatches(
     @Param('nickname') nickname: string,
@@ -234,26 +233,76 @@ export class TaskDataController {
     @Query('type') type?: string,
     @Query('wins') wins?: string,
   ) {
+    // 旧入口：昵称（URL 可读 / 老分享链接兜底）
     const user = await this.pubgUserService
       .getUserByNickname(nickname)
       .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
+    return this.doPlayerMatches(user.id, {
+      page, limit, filter, from, to, team, view, type, wins,
+    });
+  }
 
+  /**
+   * 同上，但**按 pubgId**（`/pubg/tasks/players/:pubgId/matches`）。
+   *
+   * 新前端用它：ID 稳定，改名不影响。
+   */
+  @Get('players/:pubgId/matches')
+  async playerMatchesById(
+    @Param('pubgId') pubgId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('filter') filter?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('team') team?: string,
+    @Query('view') view?: string,
+    @Query('type') type?: string,
+    @Query('wins') wins?: string,
+  ) {
+    return this.doPlayerMatches(pubgId, {
+      page, limit, filter, from, to, team, view, type, wins,
+    });
+  }
+
+  /** 两个入口共用的实现（昵称只用于展示） */
+  private async doPlayerMatches(
+    userId: string,
+    query: {
+      page?: string;
+      limit?: string;
+      filter?: string;
+      from?: string;
+      to?: string;
+      team?: string;
+      view?: string;
+      type?: string;
+      wins?: string;
+    },
+  ) {
+    const { page, limit, filter, from, to, team, view, type, wins } = query;
     // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
     const prisma = (this.pubgMatchService as any).prisma.client;
+    const user = await prisma.user.findUnique({
+      where: { pubgId: userId },
+      select: { pubgId: true, nickname: true },
+    });
+    if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
+
     const target = await prisma.sniperTarget.findUnique({
-      where: { userId: user.id },
+      where: { userId },
       select: { id: true },
     });
     const gen = await prisma.deathNoteGeneration.findUnique({
-      where: { userId: user.id },
+      where: { userId },
     });
 
     const p = Math.max(Number(page) || 1, 1);
     const l = Math.min(Number(limit) || 30, 100);
     const { rows, total, counts, facets } =
       await this.userMatchService.listMatchesWithModules(
-        user.id,
+        userId,
         target?.id ?? null,
         p,
         l,
@@ -269,9 +318,9 @@ export class TaskDataController {
       );
 
     return successResponse({
-      nickname: user.name,
-      userId: user.id,
-      // 统一列表/分页字段
+      nickname: user.nickname,
+      pubgId: user.pubgId,
+      userId: user.pubgId,
       items: rows,
       page: p,
       pageSize: l,
@@ -281,9 +330,7 @@ export class TaskDataController {
       hasSnipingTarget: !!target,
       isGenerated: !!gen?.isGenerated,
       counts: counts || {},
-      // 这个玩家启用的插件（全局默认 − 他关掉的）。
-      // 前端据此渲染「分析」列 —— 关掉 sniping 的人就少一列。
-      stages: await this.stagePref.resolveWithMeta(user.id),
+      stages: await this.stagePref.resolveWithMeta(user.pubgId),
     });
   }
 

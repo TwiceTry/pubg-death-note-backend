@@ -214,6 +214,7 @@ export class TaskActionController {
    */
   @Get('player/:nickname/stages')
   async getPlayerStages(@Param('nickname') nickname: string) {
+    // 旧入口：昵称（URL 可读 / 老链接兜底）
     const userId = await this.pubgUserService.getUserIdByNickname(nickname);
     if (!userId) {
       throw new HttpException(
@@ -231,6 +232,34 @@ export class TaskActionController {
     return successResponse({
       stages: this.stagePref.all().filter((s) => enabled.has(s.name)),
       disabledStages: await this.stagePref.disabledFor(userId),
+    });
+  }
+
+  /** 同上，但**按 pubgId**（`/pubg/tasks/players/:pubgId/stages`） */
+  @Get('players/:pubgId/stages')
+  async getPlayerStagesById(@Param('pubgId') pubgId: string) {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const user = await prisma.user.findUnique({
+      where: { pubgId },
+      select: { pubgId: true, nickname: true },
+    });
+    if (!user) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PLAYER_NOT_FOUND',
+          code: 'PLAYER_NOT_FOUND',
+          message: `找不到玩家：${pubgId}`,
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const enabled = new Set(await this.stagePref.globalEnabled());
+    return successResponse({
+      stages: this.stagePref.all().filter((s) => enabled.has(s.name)),
+      disabledStages: await this.stagePref.disabledFor(user.pubgId),
+      nickname: user.nickname,
+      pubgId: user.pubgId,
     });
   }
 

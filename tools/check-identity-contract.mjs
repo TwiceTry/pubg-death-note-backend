@@ -122,6 +122,45 @@ try {
     );
   }
 
+  // ── 0.2 管理端读接口：players/:pubgId 与 player/:nickname 一致
+  {
+    const u = await prisma.client.user.findFirst({
+      select: { pubgId: true, nickname: true },
+    });
+    const j = (r) => r.json();
+    const [a, b] = await Promise.all([
+      fetch(
+        `${PREFIX}/pubg/tasks/player/${encodeURIComponent(u.nickname)}/matches?limit=2`,
+        { headers },
+      ).then(j),
+      fetch(`${PREFIX}/pubg/tasks/players/${u.pubgId}/matches?limit=2`, {
+        headers,
+      }).then(j),
+    ]);
+    const da = a?.data ?? {};
+    const db = b?.data ?? {};
+    ok(
+      '管理端对局列表：/players/:pubgId 与 /player/:nickname 一致',
+      da.total === db.total && db.total > 0,
+      `nickname(total=${da.total}) id(total=${db.total})`,
+    );
+
+    const [c, d] = await Promise.all([
+      fetch(
+        `${PREFIX}/pubg/tasks/player/${encodeURIComponent(u.nickname)}/stages`,
+        { headers },
+      ).then(j),
+      fetch(`${PREFIX}/pubg/tasks/players/${u.pubgId}/stages`, {
+        headers,
+      }).then(j),
+    ]);
+    ok(
+      '管理端插件开关：/players/:pubgId 与 /player/:nickname 一致',
+      (c?.data?.stages ?? []).length === (d?.data?.stages ?? []).length,
+      `nickname=${(c?.data?.stages ?? []).length} id=${(d?.data?.stages ?? []).length}`,
+    );
+  }
+
   // ── 1. 当前名 → current
   {
     const res = await fetch(

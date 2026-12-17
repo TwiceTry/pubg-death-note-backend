@@ -161,6 +161,7 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 |---|---|---|
 | 死亡笔记 | `/death-note/id/:pubgId/{available-dates,matches,snipers,opponents,victim/:victimPubgId,killed-by/:killerPubgId,match/:matchId/kill-details}` | `/death-note/nickname/:nickname/...` |
 | 狙击 | `/sniping/id/:pubgId/{status,daily-ratio,find,flagged-ids,match-badges,match/:matchId,board,suspect/:suspect,suspect/:suspect/evidence,transitions}` | `/sniping/nickname/:nickname/...` |
+| 管理端对局/开关 | `/pubg/tasks/players/:pubgId/{matches,stages}` | `/pubg/tasks/player/:nickname/...` |
 
 两个模块都是「两个 controller + 一个 service」：
 
@@ -171,11 +172,22 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 
 新旧返回已用 `check-identity-contract` 断言一致（死亡笔记比较日期数、狙击比较 `matches` 与 `ready`）。
 
+### 6.2 写操作为什么仍是昵称
+
+`init` / `generate` / `incremental` / `delete` 这类**写操作保留昵称入参**，原因：
+
+1. `init` 是「新建玩家」，此时库里还没有 pubgId —— 只能用昵称让官方接口解析；
+2. 它们是管理端按钮，参数直接来自列表行（列表已返回 `pubgId` + `nickname`），
+   不存在「URL 分享 / 改名后链接失效」的问题；
+3. 真正的痛点在**读接口与 URL**，那部分已全部提供 ID 版本。
+
+若将来要统一，`generate/delete` 可以再补 `_by_id` 变体，但优先级低。
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |
 |---|---|---|
 | P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
-| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | 🚧 死亡笔记 + 狙击已完成，管理端待做 |
+| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | ✅ 死亡笔记 / 狙击 / 管理端读接口 |
 | P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 待做 |
 | P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |
