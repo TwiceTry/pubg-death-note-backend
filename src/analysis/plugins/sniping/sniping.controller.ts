@@ -25,7 +25,7 @@ export class SnipingController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) {
       // 空态要能自证原因，否则只显示「还没有分析数据」用户无从下手。
       // 两种情况：有对局但分析没跑过（可修复）/ 根本没生成过死亡笔记。
@@ -81,7 +81,7 @@ export class SnipingController {
    */
   @Get('nickname/:nickname/daily-ratio')
   async dailyRatio(@Param('nickname') nickname: string) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { nickname, days: [] };
     const days = await this.sniping.dailyRatio(target.id);
     return { nickname: target.nickname, days };
@@ -90,7 +90,7 @@ export class SnipingController {
   /** 按昵称查嫌疑人（对手查询页用） */
   @Get('nickname/:nickname/find')
   async find(@Param('nickname') nickname: string, @Query('q') q?: string) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target || !q) return { items: [] };
     const rows = await this.sniping.findSuspectsByName(target.id, q);
     return { items: rows };
@@ -106,7 +106,7 @@ export class SnipingController {
     @Query('to') to?: string,
     @Query('offset') offset?: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { nickname, items: [], total: 0 };
     const pageSize = Math.min(Number(limit) || 50, 200);
     // 分页参数：page（页码）与 offset（偏移）二选一。
@@ -141,7 +141,7 @@ export class SnipingController {
   async flaggedIds(
     @Param('nickname') nickname: string,
   ): Promise<Record<string, any>> {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { ids: [] };
     return { ids: await this.sniping.flaggedIds(target.id) };
   }
@@ -152,7 +152,7 @@ export class SnipingController {
     @Param('nickname') nickname: string,
     @Query('ids') ids?: string,
   ): Promise<Record<string, any>> {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { badges: {} };
     const list = (ids || '')
       .split(',')
@@ -168,7 +168,7 @@ export class SnipingController {
     @Param('nickname') nickname: string,
     @Param('matchId') matchId: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { found: false };
     const detail = await this.sniping.matchDetail(target.id, matchId);
     return detail ? { found: true, ...detail } : { found: false, matchId };
@@ -184,7 +184,7 @@ export class SnipingController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { nickname, items: [] };
     const rows = await this.sniping.board(target.id, {
       level: level || undefined,
@@ -202,7 +202,7 @@ export class SnipingController {
     @Param('nickname') nickname: string,
     @Param('suspect') suspect: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) throw new NotFoundException('该玩家还没有狙击分析数据');
     const row = await this.sniping.findSuspect(target.id, suspect);
     if (!row) throw new NotFoundException('未找到该嫌疑人');
@@ -216,7 +216,7 @@ export class SnipingController {
     @Param('suspect') suspect: string,
     @Query('limit') limit?: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) throw new NotFoundException('该玩家还没有狙击分析数据');
     const row = await this.sniping.findSuspect(target.id, suspect);
     if (!row) throw new NotFoundException('未找到该嫌疑人');
@@ -234,7 +234,7 @@ export class SnipingController {
     @Param('nickname') nickname: string,
     @Query('days') days?: string,
   ) {
-    const target = await this.sniping.findTargetByNickname(nickname);
+    const target = await this.sniping.resolveTarget(nickname);
     if (!target) return { nickname, items: [] };
     const d = Number(days);
     if (days && (Number.isNaN(d) || d <= 0 || d > 90))

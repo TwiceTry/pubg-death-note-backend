@@ -92,6 +92,36 @@ try {
     { source: 'scan' },
   );
 
+  // ── 0.1 狙击：/id/:pubgId 与 /nickname/:nickname 一致
+  {
+    // 必须挑一个**真有狙击数据**的 target，否则两边都是 ready=false，等于没验证
+    const t = await prisma.client.sniperTarget.findFirst({
+      select: { userId: true, nickname: true },
+      where: { processedMatches: { gt: 0 } },
+    });
+    const u = t ? { pubgId: t.userId, nickname: t.nickname } : null;
+    if (!u) {
+      ok('狙击：/id/:pubgId 与 /nickname/:nickname 结果一致', false, '库里没有已分析的 target');
+      throw new Error('skip');
+    }
+    const [a, b] = await Promise.all([
+      fetch(
+        `${PREFIX}/sniping/nickname/${encodeURIComponent(u.nickname)}/status`,
+        { headers },
+      ).then((r) => r.json()),
+      fetch(`${PREFIX}/sniping/id/${u.pubgId}/status`, { headers }).then((r) =>
+        r.json(),
+      ),
+    ]);
+    const da = a?.data ?? a;
+    const db = b?.data ?? b;
+    ok(
+      '狙击：/id/:pubgId 与 /nickname/:nickname 结果一致',
+      !!da?.ready === !!db?.ready && da?.matches === db?.matches,
+      `nickname(matches=${da?.matches}) id(matches=${db?.matches})`,
+    );
+  }
+
   // ── 1. 当前名 → current
   {
     const res = await fetch(

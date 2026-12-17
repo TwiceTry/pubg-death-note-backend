@@ -160,16 +160,22 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 | 模块 | 新路径 | 旧路径（保留兜底） |
 |---|---|---|
 | 死亡笔记 | `/death-note/id/:pubgId/{available-dates,matches,snipers,opponents,victim/:victimPubgId,killed-by/:killerPubgId,match/:matchId/kill-details}` | `/death-note/nickname/:nickname/...` |
+| 狙击 | `/sniping/id/:pubgId/{status,daily-ratio,find,flagged-ids,match-badges,match/:matchId,board,suspect/:suspect,suspect/:suspect/evidence,transitions}` | `/sniping/nickname/:nickname/...` |
 
-两个 controller 共享同一个 `DeathNoteService`；service 内的 `loadUser()` 是**唯一**的
-「标识符 → users 行」判断点（`account.` 前缀走 ID，否则按昵称，兼容旧路由）。
-新旧返回已用 `check-identity-contract` 断言一致。
+两个模块都是「两个 controller + 一个 service」：
+
+| 模块 | 单点识别 | 说明 |
+|---|---|---|
+| 死亡笔记 | `DeathNoteService.loadUser()` | `account.` 前缀走 `findUserById`，否则按昵称 |
+| 狙击 | `SnipingService.resolveTarget()` | 同上；`sniper_targets.user_id` 就是 accountId |
+
+新旧返回已用 `check-identity-contract` 断言一致（死亡笔记比较日期数、狙击比较 `matches` 与 `ready`）。
 
 ## 7. 分期
 
 | 期 | 内容 | 状态 |
 |---|---|---|
 | P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
-| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | 🚧 死亡笔记已完成，狙击/管理端待做 |
+| P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | 🚧 死亡笔记 + 狙击已完成，管理端待做 |
 | P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 待做 |
 | P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |
