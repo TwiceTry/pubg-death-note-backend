@@ -196,7 +196,9 @@ export class UserService {
       select: { shardId: true },
     });
     if (!user) {
-      throw new NotFoundException(`没有 accountId 为「${pubgId}」的玩家`);
+      throw new NotFoundException(
+        `库里没有这个玩家（${pubgId.slice(0, 10)}…），请先在「死亡笔记」页新建`,
+      );
     }
 
     const base = isShard(preferred) ? preferred : (user.shardId ?? defaultShard());

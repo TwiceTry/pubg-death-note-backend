@@ -1,5 +1,6 @@
 import { apiFetch as baseFetch } from './http'
 import { ApiError } from './errors'
+import { resolvePubgId } from './identity'
 import type {
   Task,
   TaskListResponse,
@@ -1028,8 +1029,10 @@ export async function fetchPlayerMatches(
   if (dims.view) qs.set('view', dims.view)
   if (dims.type) qs.set('type', dims.type)
   if (dims.wins) qs.set('wins', '1')
+  // 请求参数用 pubgId（昵称只出现在 URL / 展示层），见 docs/player-identity.md
+  const { pubgId } = await resolvePubgId(nickname)
   const res = await apiFetch(
-    `/tasks/player/${encodeURIComponent(nickname)}/matches?${qs.toString()}`,
+    `/tasks/players/${encodeURIComponent(pubgId)}/matches?${qs.toString()}`,
   )
   return pick(await res.json()) as Promise<{
     success: boolean
@@ -1222,8 +1225,9 @@ export async function fetchPlayerStages(nickname: string): Promise<{
   stages: PipelineStage[]
   disabledStages: string[]
 }> {
+  const { pubgId } = await resolvePubgId(nickname)
   const res = await apiFetch(
-    `/tasks/player/${encodeURIComponent(nickname)}/stages`,
+    `/tasks/players/${encodeURIComponent(pubgId)}/stages`,
   )
   return pick(await res.json())
 }
@@ -1232,8 +1236,9 @@ export async function setPlayerStages(
   nickname: string,
   disabledStages: string[],
 ): Promise<{ disabledStages: string[] }> {
+  const { pubgId } = await resolvePubgId(nickname)
   const res = await apiFetch(
-    `/tasks/player/${encodeURIComponent(nickname)}/stages`,
+    `/tasks/players/${encodeURIComponent(pubgId)}/stages`,
     { method: 'PUT', body: JSON.stringify({ disabledStages }) },
   )
   return pick(await res.json())

@@ -161,7 +161,7 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 |---|---|---|
 | 死亡笔记 | `/death-note/id/:pubgId/{available-dates,matches,snipers,opponents,victim/:victimPubgId,killed-by/:killerPubgId,match/:matchId/kill-details}` | `/death-note/nickname/:nickname/...` |
 | 狙击 | `/sniping/id/:pubgId/{status,daily-ratio,find,flagged-ids,match-badges,match/:matchId,board,suspect/:suspect,suspect/:suspect/evidence,transitions}` | `/sniping/nickname/:nickname/...` |
-| 管理端对局/开关 | `/pubg/tasks/players/:pubgId/{matches,stages}` | `/pubg/tasks/player/:nickname/...` |
+| 管理端对局/开关 | `GET/PUT /pubg/tasks/players/:pubgId/{matches,stages}` | `/pubg/tasks/player/:nickname/...` |
 
 两个模块都是「两个 controller + 一个 service」：
 
@@ -208,6 +208,32 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 
 解析失败时**不覆盖 URL** —— 让页面正常显示「找不到该玩家」，便于排查而不是静默跳到别处。
 
+### 6.5 旧昵称路由的下线条件
+
+`/death-note/nickname/*`、`/sniping/nickname/*`、`/pubg/tasks/player/*` 现在只做
+「入口兜底」（`loadUser()` / `resolveTarget()` / `getUserIdByNickname()` 内部识别）。
+它们**不是死代码**：直接打开老分享链接、书签、外部引用都会打到这里。
+
+下线需要同时满足：
+
+1. 前端 / 客户端 / 管理端的所有 XHR 都已走 ID 路径（已经是）；
+2. 线上访问日志里 `/nickname/` 的量降到 0（至少观察一个完整版本周期）；
+3. `docs/admin/api.md` / `docs/client/api.md` 的旧路径章节删除。
+
+在此之前**不要删**。删了老链接会 404，而客户端分享链接 `n/<昵称>` 是永久承诺。
+
+### 6.6 报错文案口径
+
+用户可见的 message 里**不出现 `account.xxx` 当人名**：
+
+| 场景 | 文案 |
+|---|---|
+| 昵称解析不到 | `没有昵称或曾用名为「X」的玩家` |
+| 按 ID 找不到（库里没有） | `库里没有这个玩家（account.ab…），请先在「死亡笔记」页新建` |
+| 同名多个 | `「X」对应 N 个玩家，请带上 shard 或从候选里选` |
+
+ID 只作为**定位提示**（截断显示），不承担"这是谁"的表达。
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |
@@ -215,4 +241,4 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 | P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
 | P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | ✅ 死亡笔记 / 狙击 / 管理端读接口 |
 | P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | ✅ |
-| P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |
+| P4 | 收尾：报错文案、响应补齐 `pubgId`、前端全量切 ID | ✅ |

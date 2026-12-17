@@ -272,6 +272,36 @@ export class TaskActionController {
    * 全局开关代表「系统现在提供哪些能力」，单个玩家不该能打开一个
    * 全站关闭的插件。
    */
+  /** 同上，但**按 pubgId**（`/pubg/tasks/players/:pubgId/stages`） */
+  @Put('players/:pubgId/stages')
+  async setPlayerStagesById(
+    @Param('pubgId') pubgId: string,
+    @Body() body: { disabledStages: string[] },
+  ) {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const user = await prisma.user.findUnique({
+      where: { pubgId },
+      select: { pubgId: true },
+    });
+    if (!user) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PLAYER_NOT_FOUND',
+          code: 'PLAYER_NOT_FOUND',
+          message: `找不到玩家：${pubgId}`,
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const saved = await this.stagePref.setDisabledFor(
+      user.pubgId,
+      Array.isArray(body?.disabledStages) ? body.disabledStages : [],
+    );
+    return successResponse({ disabledStages: saved });
+  }
+
   @Put('player/:nickname/stages')
   async setPlayerStages(
     @Param('nickname') nickname: string,
