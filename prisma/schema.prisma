@@ -110,6 +110,15 @@ model User {
   titleId         String?   @map("title_id")
   /// 上次从 players 接口取到档案的时间（NULL = 从未）
   profileUpdatedAt DateTime? @map("profile_updated_at")
+  /// 改过几次名（0 = 从没改过）。
+  ///
+  /// 物化列，原因有二：
+  /// 1. 「只看改过名的」要能走 Prisma 索引（`COUNT(DISTINCT nickname) > 1` 无法用 ORM 表达，
+  ///    而项目约定业务代码不写 raw SQL，见 `docs/architecture.md §1.2`）；
+  /// 2. 名册页每行要显示「昵称数 = nickname_changes + 1」，避免每页回查历史表。
+  ///
+  /// 维护点只有一处：`NicknameService.recordMany()` 检测到昵称变化时 +1。
+  nicknameChanges Int @default(0) @map("nickname_changes")
 
   userMatches UserMatch[]
   /// 这个玩家登记的死亡笔记（`death_note_generations`）

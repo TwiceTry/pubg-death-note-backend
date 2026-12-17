@@ -207,7 +207,12 @@ export class NicknameService {
       for (const u of toUpdate) {
         await tx.user.update({
           where: { pubgId: u.pubgId },
-          data: { nickname: u.nickname },
+          data: {
+            nickname: u.nickname,
+            // 物化「改名次数」：名册页用它做筛选与「昵称数」展示，
+            // 避免 COUNT(DISTINCT nickname) 这种 ORM 表达不了的查询
+            nicknameChanges: { increment: 1 },
+          },
         });
       }
     });

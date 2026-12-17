@@ -32,6 +32,7 @@ grep -rn '\$queryRaw\|\$executeRaw' src
 |---|---|---|
 | `users` | **当前值（权威）** | `nickname` / `clan_id` / `ban_type` / `shard_id`，一个账号一行 |
 | `user_info_history` | **历史（快照式）** | 每次观测到变化一行，只含**这次观测到的字段** |
+| `users.nickname_changes` | 物化列：改过几次名（0 = 从没改过） | 供名册筛选/昵称数展示，避免 `COUNT(DISTINCT nickname)` |
 | `player_check_state` | 巡检游标 | `last_checked_at` / `last_source`，不含业务数据 |
 
 三条口径：

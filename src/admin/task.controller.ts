@@ -191,18 +191,12 @@ export class TaskController {
     }
     // 改过名的 = 历史快照里出现过 ≥2 个不同昵称。
     //
-    // ⚠️ 不能把结果集塞进 `pubgId: { in: [...] }`：改过名的人有 3 万+，
-    // SQLite 参数上限 999。这里用 `IN (子查询)` —— 子查询不占参数位。
-    const changedFilterSql =
-      changedOnly === 'true'
-        ? ` AND u.pubg_id IN (
-             SELECT pubg_id FROM user_info_history
-              GROUP BY pubg_id HAVING COUNT(DISTINCT nickname) > 1
-           )`
-        : '';
+    // 用物化列 `users.nickname_changes`（由 NicknameService 维护）而不是
+    // `COUNT(DISTINCT nickname)` 子查询：
+    // 1) 那种子查询在 Prisma ORM 里表达不出来，而项目约定业务代码不写 raw SQL；
+    // 2) 3 万个 id 塞进 `in` 还会撞 SQLite 参数上限（999）。
     if (changedOnly === 'true') {
-      // 主查询会走 raw 分支（见下），Prisma 的 where 只用于「没勾选」的情况
-      conditions.length = 0;
+      conditions.push({ nicknameChanges: { gt: 0 } });
     }
     const where = { AND: conditions };
 
@@ -225,35 +219,9 @@ export class TaskController {
     }>;
     let total: number;
 
-    if (changedOnly === 'true') {
-      // raw 分支：`IN (子查询)` 不受 999 参数上限约束
-      const searchSql = kw
-        ? ` AND (u.pubg_id LIKE ? OR u.nickname LIKE ?)`
-        : '';
-      const searchParams = kw ? [`%${kw}%`, `%${kw}%`] : [];
-      const base = `FROM users u
-         WHERE u.pubg_id NOT LIKE 'Monster.%'${changedFilterSql}${searchSql}`;
-
-      const [rawRows, rawCount] = await Promise.all([
-        prisma.$queryRawUnsafe(
-          `SELECT u.pubg_id AS pubgId, u.nickname AS nickname,
-                  u.clan_id AS clanId, u.ban_type AS banType,
-                  u.shard_id AS shardId, u.profile_updated_at AS profileUpdatedAt
-             ${base}
-            ORDER BY u.pubg_id ASC
-            LIMIT ? OFFSET ?`,
-          ...searchParams,
-          l,
-          offset,
-        ) as Promise<any[]>,
-        prisma.$queryRawUnsafe(
-          `SELECT COUNT(*) AS n ${base}`,
-          ...searchParams,
-        ) as Promise<any[]>,
-      ]);
-      rows = rawRows as typeof rows;
-      total = Number(rawCount?.[0]?.n ?? 0);
-    } else {
+    // 走 ORM（`changedOnly` 已翻译成 `nicknameChanges > 0` 条件，
+    // 不需要把 id 列表塞进 in，也不需要 IN(子查询)）
+    {
       const [prismaRows, prismaTotal] = await Promise.all([
         prisma.user.findMany({
           where,
@@ -265,6 +233,7 @@ export class TaskController {
             banType: true,
             shardId: true,
             profileUpdatedAt: true,
+            nicknameChanges: true,
           },
           orderBy: { pubgId: 'asc' },
           skip: offset,
@@ -277,20 +246,10 @@ export class TaskController {
     }
     const totalRow = [{ n: total }];
 
-    // 昵称数只对当前页这 50 条算，不扫全表。
-    // 快照式历史里同一个人有多行（每次变化一行），所以数的是「不同昵称个数」。
-    const ids = rows.map((r: any) => r.pubgId);
-    const countRows = ids.length
-      ? ((await prisma.$queryRawUnsafe(
-          `SELECT pubg_id, COUNT(DISTINCT nickname) AS c
-             FROM user_info_history
-            WHERE pubg_id IN (${ids.map(() => '?').join(',')})
-            GROUP BY pubg_id`,
-          ...ids,
-        )) as Array<{ pubg_id: string; c: number }>)
-      : [];
+    // 昵称数 = 改名次数 + 1（每个账号必然有一条基线历史），直接读物化列，
+    // 不再回查 user_info_history（原来还要 COUNT(DISTINCT nickname)）
     const countMap = new Map<string, number>(
-      (countRows as any[]).map((r) => [r.pubg_id, Number(r.c ?? 1)]),
+      rows.map((r: any) => [r.pubgId, Number(r.nicknameChanges ?? 0) + 1]),
     );
 
     // 战队资料（P4 拆表）：只对当前页的 clanId 查一次
@@ -312,6 +271,7 @@ export class TaskController {
       clanRows.map((c: any) => [c.clanId as string, c]),
     );
 
+    const ids = rows.map((r: any) => r.pubgId);
     const checks = ids.length
       ? await prisma.playerCheckState.findMany({
           // qs-allow: 当前页 ids（≤50 条）
@@ -328,8 +288,8 @@ export class TaskController {
         nickname: r.nickname,
         namesCount: countMap.get(r.pubgId) ?? 1,
         lastCheckedAt: c?.lastCheckedAt ?? null,
-        // 改名次数 = 不同昵称数 - 1；不再单独维护 changeCount 副本
-        changeCount: Math.max((countMap.get(r.pubgId) ?? 1) - 1, 0),
+        // 改名次数直接用物化列（与 countMap 同源，避免两处口径漂移）
+        changeCount: Number((r as any).nicknameChanges ?? 0),
         // ---- 档案（官方接口顺带字段；NULL = 还没巡检到）----
         clanId: r.clanId ?? null,
         clanName: r.clanId ? (clanMap.get(r.clanId)?.name ?? null) : null,

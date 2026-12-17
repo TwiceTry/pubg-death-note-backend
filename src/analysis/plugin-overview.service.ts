@@ -127,32 +127,29 @@ export class PluginOverviewService {
     coverage: PluginOverview['coverage'],
   ): Promise<PluginMetric[]> {
     if (name === 'player_profile' || name === 'roster') {
-      const [accounts, nicknames, clans, clansSynced, last] = await Promise.all([
-        // 玩家数：users 一行一个账号（nickname_history 已随快照模型删除）
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(*) AS c FROM users',
-        ),
-        // 「昵称数」= 历史里出现过的不同 (账号, 昵称) 组合数，
-        // 快照表里同一昵称会有多行（每次变化一行），所以必须 DISTINCT
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(*) AS c FROM (SELECT DISTINCT pubg_id, nickname FROM user_info_history)',
-        ),
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(*) AS c FROM clans',
-        ),
-        this.prisma.rawQuery<Array<{ c: number }>>(
-          "SELECT COUNT(*) AS c FROM clans WHERE last_checked_at IS NOT NULL",
-        ),
+      // 全部走 ORM：项目约定业务代码不写 raw SQL（docs/architecture.md §1.2）。
+      // 「昵称数」= Σ(昵称种类) = Σ(nickname_changes + 1)
+      //            = user_info_history 里不同 (账号, 昵称) 组合数
+      const [accounts, changedSum, clans, clansSynced, last] = await Promise.all([
+        this.prisma.client.user.count(),
+        this.prisma.client.user.aggregate({ _sum: { nicknameChanges: true } }),
+        this.prisma.client.clan.count(),
+        this.prisma.client.clan.count({
+          where: { lastCheckedAt: { not: null } },
+        }),
         this.prisma.client.userInfoHistory.findFirst({
           orderBy: { observedAt: 'desc' },
           select: { observedAt: true },
         }),
       ]);
       return [
-        { key: 'accounts', value: Number(accounts?.[0]?.c ?? 0) },
-        { key: 'nicknames', value: Number(nicknames?.[0]?.c ?? 0) },
-        { key: 'clans', value: Number(clans?.[0]?.c ?? 0) },
-        { key: 'clansSynced', value: Number(clansSynced?.[0]?.c ?? 0) },
+        { key: 'accounts', value: accounts },
+        {
+          key: 'nicknames',
+          value: accounts + Number(changedSum?._sum?.nicknameChanges ?? 0),
+        },
+        { key: 'clans', value: clans },
+        { key: 'clansSynced', value: clansSynced },
         { key: 'analyzed', value: coverage.analyzedMatches },
         {
           key: 'lastSeen',
