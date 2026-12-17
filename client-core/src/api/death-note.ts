@@ -1,4 +1,5 @@
 import { getApi } from '../runtime';
+import { withShard } from './shard-query';
 import type {
   AvailableDatesResponse,
   DeathNoteResponse,
@@ -19,7 +20,8 @@ import type {
  * （store 里要区分「网络错」和「业务错」，在这里吞掉就没法区分了）。
  */
 
-const base = (nickname: string) => `/death-note/nickname/${encodeURIComponent(nickname)}`;
+const base = (nickname: string) =>
+  withShard(`/death-note/nickname/${encodeURIComponent(nickname)}`);
 
 export interface FetchMatchesParams {
   page?: number;

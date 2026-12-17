@@ -31,9 +31,11 @@ export function applyEntryFromPath(): boolean {
 
   // 历史格式：分享链接曾经是 `/n/?n=昵称`（query 形式）——
   // 这种要直接进笔记页，不能落到落地页上。
-  const fromQuery = new URLSearchParams(search).get('n');
+  const params0 = new URLSearchParams(search);
+  const shard = params0.get('shard') ?? undefined;
+  const fromQuery = params0.get('n');
   if (fromQuery) {
-    useSessionStore().setNickname(decodeURIComponent(fromQuery));
+    useSessionStore().setNickname(decodeURIComponent(fromQuery), shard);
   }
 
   // 入口参数先存一份，页面 onLoad 读不到时兜底（见 url-sync 的 takeEntryQuery）

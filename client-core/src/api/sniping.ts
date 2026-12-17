@@ -1,4 +1,5 @@
 import { getApi } from '../runtime';
+import { withShard } from './shard-query';
 import { levelLabel, levelTone } from '../utils/sniping';
 
 /**
@@ -10,7 +11,7 @@ import { levelLabel, levelTone } from '../utils/sniping';
  */
 
 function base(nickname: string) {
-  return `/sniping/nickname/${encodeURIComponent(nickname)}`;
+  return withShard(`/sniping/nickname/${encodeURIComponent(nickname)}`);
 }
 
 export interface SnipingStatus {

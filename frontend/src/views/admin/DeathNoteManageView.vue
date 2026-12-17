@@ -32,6 +32,12 @@
     <!-- 新建：一个输入框 + 一个按钮，不需要标题（动作自明） -->
     <AdCard eyebrow="New" :title="t('players.new.title')">
       <div class="new-row">
+        <select v-model="shard" class="shard" title="区服">
+          <option value="steam">steam</option>
+          <option value="kakao">kakao</option>
+          <option value="psn">psn</option>
+          <option value="xbox">xbox</option>
+        </select>
         <input
           v-model="nickname"
           :placeholder="t('players.new.placeholder')"
@@ -117,6 +123,9 @@
                 进详情改由操作列的「详情」按钮，意图更明确。
               -->
               <span class="nickname">{{ record.nickname }}</span>
+              <AdTag tone="muted" class="shard-tag">{{
+                record.shardId || 'steam'
+              }}</AdTag>
             </td>
             <td>
               <AdTag :tone="record.isGenerated ? 'ok' : 'warn'" dot>
@@ -401,7 +410,9 @@ watch(finalTask, (task: Task | null) => {
   }
 });
 
-const nickname = ref('');
+const nickname = ref('')
+/** 区服：只影响「新建」；已入库玩家用库里的 shard_id */
+const shard = ref('steam');
 /** 正在操作的行（按昵称标记，避免整表锁死） */
 const busy = ref('');
 
@@ -497,7 +508,7 @@ function syncSelected() {
 async function doInit() {
   if (!validateNickname()) return;
   try {
-    const r = await initDeathNotePlayer(nickname.value.trim());
+    const r = await initDeathNotePlayer(nickname.value.trim(), shard.value);
     toast.ok(r.message || t('players.toast.created', { name: nickname.value.trim() }));
     nickname.value = '';
     await store.loadDeathNoteRecords();

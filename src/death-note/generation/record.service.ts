@@ -328,6 +328,16 @@ export class DeathNoteGenerationService {
     );
     const latestTaskMap = new Map(latestTasks.map((t) => [t.userId, t]));
 
+    // 区服：概览页要显示每个玩家属于哪个区服（同族纠正后的真实值）
+    const shardMap = new Map<string, string | null>();
+    for (const chunk of chunkIdsIn(userIds)) {
+      const rows = await this.prisma.client.user.findMany({
+        where: { pubgId: { in: chunk } },
+        select: { pubgId: true, shardId: true },
+      });
+      for (const r of rows) shardMap.set(r.pubgId, r.shardId);
+    }
+
     return generations.map((gen) => {
       const latestTask = latestTaskMap.get(gen.userId);
       const firstCreatedAt = firstTaskMap.get(gen.userId);
@@ -338,6 +348,7 @@ export class DeathNoteGenerationService {
         // （踩过：列表显示 Unknown，用户点「生成」→ 拿 'Unknown' 去查 → 404 ×3）。
         // 用 accountId 短码兜底，至少能定位到是哪条记录。
         nickname: userMap.get(gen.userId) || shortAccountId(gen.userId),
+        shardId: shardMap.get(gen.userId) ?? null,
         isGenerated: gen.isGenerated,
         createdAt: gen.createdAt,
         dailyIncrementalEnabled: gen.dailyIncrementalEnabled,

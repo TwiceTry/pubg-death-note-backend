@@ -5,6 +5,24 @@
 // ==========================================
 
 /**
+ * 支持的区服（平台 shard）。
+ *
+ * ⚠️ 语义（2026-12-16 实测）：
+ * - **玩家**查询按「族」生效：PC（steam/kakao）互相能查到；主机（psn/xbox）互相能查到；
+ *   跨族查不到（404）。同一 PC 账号在 steam/kakao 下都能查到同一条记录，
+ *   但对局只属于一个区服（另一边 matches 为空）。
+ * - **比赛**是全局资源：同一个 matchId 用任意 shard 都能取，match 对象自带真实 shardId。
+ * - **战队**按族生效（PC 战队用 steam/kakao 都能查，psn/xbox 404）。
+ *
+ * Stadia 已停服，不列入。
+ */
+export const PUBG_SHARDS = ['steam', 'kakao', 'psn', 'xbox'] as const;
+export type PubgShard = (typeof PUBG_SHARDS)[number];
+
+/** 配置缺失时的兜底区服 */
+export const PUBG_DEFAULT_SHARD_FALLBACK: PubgShard = 'steam';
+
+/**
  * PUBG API 批量查询限制：每次最多查询10个用户
  */
 export const PUBG_API_MAX_BATCH_SIZE = 10;

@@ -12,9 +12,12 @@ import { getPlatform } from '../runtime';
  */
 
 const STORAGE_KEY = 'pdn.nickname';
+const SHARD_KEY = 'pdn.shard';
 
 export const useSessionStore = defineStore('session', () => {
   const nickname = ref('');
+  /** 当前玩家的区服（steam / kakao / psn / xbox）；空 = 旧链接/未指定 */
+  const shard = ref('');
 
   /**
    * 分享链接：指向 **H5 客户端的深链** `/n/<昵称>`（就是老链接的形状）。
@@ -26,7 +29,8 @@ export const useSessionStore = defineStore('session', () => {
   const shareUrl = computed(() => {
     if (!nickname.value) return '';
     try {
-      return `${getPlatform().baseUrl.replace(/\/+$/, '')}/n/${encodeURIComponent(nickname.value)}`;
+      const base = `${getPlatform().baseUrl.replace(/\/+$/, '')}/n/${encodeURIComponent(nickname.value)}`;
+      return shard.value ? `${base}?shard=${encodeURIComponent(shard.value)}` : base;
     } catch {
       return '';
     }
@@ -36,22 +40,35 @@ export const useSessionStore = defineStore('session', () => {
     try {
       const saved = getPlatform().storage.get(STORAGE_KEY);
       if (saved) nickname.value = saved;
+      const savedShard = getPlatform().storage.get(SHARD_KEY);
+      if (savedShard) shard.value = savedShard;
     } catch {
       /* 存储不可用就当没有 */
     }
     return nickname.value;
   }
 
-  function setNickname(name: string) {
+  /**
+   * 设置当前玩家。
+   *
+   * `nextShard` 不传时保留原值（同一个人切页面不该丢区服）；
+   * 传空串表示清空（新链接没带 shard 时不沿用上一个人的）。
+   */
+  function setNickname(name: string, nextShard?: string) {
     const trimmed = (name || '').trim();
     nickname.value = trimmed;
+    if (nextShard !== undefined) {
+      shard.value = (nextShard || '').trim();
+    }
     try {
       if (trimmed) getPlatform().storage.set(STORAGE_KEY, trimmed);
       else getPlatform().storage.remove(STORAGE_KEY);
+      if (shard.value) getPlatform().storage.set(SHARD_KEY, shard.value);
+      else getPlatform().storage.remove(SHARD_KEY);
     } catch {
       /* 存储不可用不影响本次会话 */
     }
   }
 
-  return { nickname, shareUrl, restore, setNickname };
+  return { nickname, shard, shareUrl, restore, setNickname };
 });

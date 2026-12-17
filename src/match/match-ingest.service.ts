@@ -449,6 +449,11 @@ export class MatchIngestService {
    * @returns 保存后的比赛记录
    */
   async saveMatch(matchId: string, matchData: MatchDataResult): Promise<any> {
+    // 比赛的真实归属（来自 match 响应）。matchId 全局唯一、任意 shard 都能取，
+    // 所以这个字段只用于展示/筛选，不影响拉取。
+    const shardId =
+      ((matchData.attributes as any).shardId as string | undefined) || undefined;
+
     return this.prisma.client.match.upsert({
       where: { id: matchId },
       update: {
@@ -456,6 +461,7 @@ export class MatchIngestService {
         mapName: matchData.attributes.mapName,
         matchType: (matchData.attributes as any).matchType ?? null,
         playedAt: new Date(matchData.attributes.createdAt),
+        ...(shardId ? { shardId } : {}),
         updatedAt: new Date(),
       },
       create: {
@@ -463,6 +469,7 @@ export class MatchIngestService {
         gameMode: matchData.attributes.gameMode,
         mapName: matchData.attributes.mapName,
         matchType: (matchData.attributes as any).matchType ?? null,
+        shardId: shardId ?? 'steam',
         playedAt: new Date(matchData.attributes.createdAt),
       },
     });

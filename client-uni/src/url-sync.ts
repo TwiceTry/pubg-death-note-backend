@@ -61,8 +61,13 @@ export function prettyUrlFor(
   query: Record<string, unknown> = {},
 ): string | null {
   if (typeof window === 'undefined') return null;
-  const nick = useSessionStore().nickname;
+  const store = useSessionStore();
+  const nick = store.nickname;
   const base = nick ? `/n/${enc(nick)}` : '/n/';
+  // 区服跟着链接走：分享出去才能落到同一个区服的同名玩家
+  const shardQ = store.shard ? `shard=${enc(store.shard)}` : '';
+  const q = (...parts: string[]) => parts.filter(Boolean).join('&');
+  const tail = (path: string) => (shardQ ? `${path}?${shardQ}` : path);
 
   switch (internalPath) {
     // 落地页就是根路由本身，不挂昵称
@@ -70,18 +75,19 @@ export function prettyUrlFor(
       return '/n/';
     case '/pages/index/index': {
       // 选中某一天时把日期带进地址栏 —— 分享出去就能精准到那一天
-      const date = query.date ? String(query.date) : '';
-      return date ? `${base}?date=${enc(date)}` : base;
+      const date = query.date ? `date=${enc(String(query.date))}` : '';
+      const qs = q(date, shardQ);
+      return qs ? `${base}?${qs}` : base;
     }
     case '/pages/victim/victim':
-      return `${base}/victim`;
+      return tail(`${base}/victim`);
     case '/pages/sniping/sniping':
-      return `${base}/sniping`;
+      return tail(`${base}/sniping`);
     case '/pages/sniping/ranking':
-      return `${base}/sniping/ranking`;
+      return tail(`${base}/sniping/ranking`);
     case '/pages/sniping/suspect': {
       const id = query.suspect ? String(query.suspect) : '';
-      return id ? `${base}/sniping/${enc(id)}` : `${base}/sniping`;
+      return id ? tail(`${base}/sniping/${enc(id)}`) : tail(`${base}/sniping`);
     }
     default:
       return null;
@@ -136,8 +142,13 @@ export function internalFromPath(pathname: string, search = ''): string | null {
 
   const rest = (m[2] || '').replace(/\/+$/, '');
 
-  // 记下昵称，供各页面直接用（路径里带昵称时以路径为准）
-  useSessionStore().setNickname(nick);
+  // 记下昵称 + 区服，供各页面直接用（路径里带昵称时以路径为准）
+  const store = useSessionStore();
+  const shard = new URLSearchParams(search).get('shard') ?? undefined;
+  // 换人且新链接没带 shard → 清空（不能沿用上一个人的区服）
+  const nextShard =
+    shard ?? (nick && store.nickname && store.nickname !== nick ? '' : undefined);
+  store.setNickname(nick, nextShard);
 
   // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
   if (!rest) {
