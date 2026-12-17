@@ -59,6 +59,11 @@ export const TASK_META: Record<TaskType, TaskMeta> = {
     resource: 'cpu',
   },
 
+  clan_refresh: {
+    label: '战队巡检',
+    hint: '向官方接口核对战队资料（名称/tag/等级/人数），新战队优先',
+    resource: 'io',
+  },
   nickname_refresh: {
     label: '昵称巡检',
     hint: '向官方接口核对昵称：更新当前昵称与改名历史',

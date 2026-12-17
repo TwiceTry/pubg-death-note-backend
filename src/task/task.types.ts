@@ -42,6 +42,8 @@ export const TASK_TYPES = [
   /** 重建狙击分析（重新跑 detector，重写 suspects / evidence） */
   /** 昵称巡检（拉最新昵称，更新 nickname_history） */
   'nickname_refresh',
+  /** 战队资料巡检（clans：名称/tag/等级/人数；1 战队 1 请求） */
+  'clan_refresh',
   /** 生成死亡笔记 */
   'death_note_generate',
   /**

@@ -445,10 +445,20 @@ export async function syncLocalMatchesForUsers(
 /** 新建玩家：只建记录，不调 API（昵称解析只查本地库） */
 export async function initDeathNotePlayer(
   nickname: string,
-): Promise<{ success: boolean; message?: string; userId?: string; nickname?: string }> {
-  const res = await apiFetch(`/tasks/death-note/${encodeURIComponent(nickname)}/init`, {
-    method: 'POST',
-  })
+  shard?: string,
+): Promise<{
+  success: boolean
+  message?: string
+  userId?: string
+  nickname?: string
+  shard?: string
+  corrected?: boolean
+}> {
+  const qs = shard ? `?shard=${encodeURIComponent(shard)}` : ''
+  const res = await apiFetch(
+    `/tasks/death-note/${encodeURIComponent(nickname)}/init${qs}`,
+    { method: 'POST' },
+  )
   return pick(await res.json())
 }
 
@@ -633,6 +643,17 @@ export interface RosterRow {
   namesCount: number
   lastCheckedAt: string | null
   changeCount: number
+  /** 战队（官方 players 接口 + clans 接口，由昵称巡检顺带刷新） */
+  clanId: string | null
+  clanName: string | null
+  clanTag: string | null
+  clanLevel: number | null
+  clanMemberCount: number | null
+  /** Innocent / TemporaryBan / PermanentBan；null = 还没巡检到 */
+  banType: string | null
+  /** 所在区服（steam / kakao / psn / xbox） */
+  shardId: string | null
+  profileUpdatedAt: string | null
 }
 
 export async function fetchRoster(params: {
@@ -654,6 +675,67 @@ export async function fetchRoster(params: {
   if (params.search) qs.set('search', params.search)
   if (params.changedOnly) qs.set('changedOnly', 'true')
   const res = await apiFetch(`/tasks/nicknames?${qs.toString()}`)
+  return pick(await res.json())
+}
+
+export interface ClanRow {
+  clanId: string
+  name: string | null
+  tag: string | null
+  level: number | null
+  memberCount: number | null
+  shardId: string
+  players: number
+  lastCheckedAt: string | null
+  nextCheckAt: string | null
+  failCount: number
+  lastError: string | null
+}
+
+export interface ClanPlayerRow {
+  pubgId: string
+  nickname: string
+  shardId: string | null
+  banType: string | null
+  profileUpdatedAt: string | null
+}
+
+export interface ClanListCounts {
+  all: number
+  synced: number
+  pending: number
+  failed: number
+}
+
+export async function fetchClans(params: {
+  page?: number
+  limit?: number
+  search?: string
+  filter?: 'all' | 'synced' | 'pending' | 'failed'
+}): Promise<{
+  items: ClanRow[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  counts: ClanListCounts
+}> {
+  const qs = new URLSearchParams()
+  if (params.page) qs.set('page', String(params.page))
+  if (params.limit) qs.set('limit', String(params.limit))
+  if (params.search) qs.set('search', params.search)
+  if (params.filter && params.filter !== 'all') qs.set('filter', params.filter)
+  const res = await apiFetch(`/tasks/clans?${qs.toString()}`)
+  return pick(await res.json())
+}
+
+export async function fetchClanPlayers(
+  clanId: string,
+  limit = 50,
+): Promise<{ items: ClanPlayerRow[]; total: number }> {
+  const res = await apiFetch(
+    `/tasks/clans/${encodeURIComponent(clanId)}/players?limit=${limit}`,
+  )
   return pick(await res.json())
 }
 

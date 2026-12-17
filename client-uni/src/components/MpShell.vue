@@ -17,7 +17,9 @@
     <view class="site-head">
       <text class="site-title">{{ t('shell.brand') }}</text>
       <text v-if="nickname" class="subtitle">
-        <text class="nick">{{ nickname }}</text>{{ t('shell.subtitleSuffix') }}
+        <text class="nick">{{ nickname }}</text>
+        <text v-if="session.shard" class="shard"> · {{ session.shard }}</text
+        >{{ t('shell.subtitleSuffix') }}
       </text>
     </view>
 
@@ -139,6 +141,11 @@ function goHome() {
   margin-bottom: 0;
   font-size: $fs-body;
   color: $c-text-2;
+}
+
+.shard {
+  opacity: 0.55;
+  font-size: 0.85em;
 }
 
 .nick {

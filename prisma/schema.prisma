@@ -19,6 +19,9 @@ model Match {
   // 对局类型：official / competitive / event / arcade / airoyale / tutorialatoz
   // 之前只在原始 JSON 里，查一次要读 150KB 文件；入库后前端可直接标记
   matchType String? @map("match_type")
+  /// 比赛真实归属（match 响应 `attributes.shardId`）。
+  /// 注意：matchId 是全局的，任意 shard 都能取；这个字段只用于展示/筛选。
+  shardId   String   @default("steam") @map("shard_id")
   playedAt  DateTime @map("played_at")
   dataPath  String? @map("data_path")
   createdAt DateTime @default(now()) @map("created_at")
@@ -79,16 +82,90 @@ model User {
   updatedAt DateTime @updatedAt @map("updated_at")
   createdAt DateTime @default(now()) @map("created_at")
 
+  // ---- 玩家档案（2026-12-16，来自 players 接口 + clans 接口）--------------
+  //
+  // 这几个字段**不参与昵称裁决**：昵称仍然只由 `planNicknameWrites()` 写，
+  // `nickname_history` 也只追加。这里是「官方接口顺带给的静态档案」，
+  // 由昵称巡检按批刷新（零额外 players 请求；clan 只在出现新 clanId 时查一次）。
+  /// 当前战队（`clan.<uuid>`）；资料（名称/tag/等级/人数）在 `clans` 表
+  clanId          String?   @map("clan_id")
+  /// 封禁状态：Innocent / TemporaryBan / PermanentBan（players 接口 attributes.banType）
+  banType         String?   @map("ban_type")
+  /// 所在区服（steam / kakao / psn / xbox）。
+  ///
+  /// ⚠️ 语义（2026-12-16 实测）：玩家查询按「族」生效，PC（steam/kakao）能互查，
+  /// 同一账号在两边都能查到，但**对局只属于一个区服**。所以这里记「有对局的那个
+  /// 区服」（新建时校验/纠正），不是 `players.attributes.shardId` 的回声值。
+  /// NULL 只可能出现在「P2 之前创建、且没巡检到」的记录上，读取时按默认区服处理。
+  shardId         String?   @map("shard_id")
+  titleId         String?   @map("title_id")
+  /// 上次从 players 接口取到档案的时间（NULL = 从未）
+  profileUpdatedAt DateTime? @map("profile_updated_at")
+
   userMatches UserMatch[]
   /// 这个玩家登记的死亡笔记（`death_note_generations`）
   generations DeathNoteGeneration[]
   /// 挂在这个玩家身上的任务（`tasks.user_id`，可空）
   tasks       Task[]
 
+  /// 昵称查询必须带区服（跨区可能同名）
+  @@index([shardId, nickname])
+  /// 「同战队」查询会按 clanId 过滤（狙击分析里同队多人出现是信号）
+  @@index([clanId])
   @@map("users")
 }
 
 // 用户-比赛关联表：记录用户参与的比赛
+/// 玩家-战队成员历史（追加式）。
+///
+/// 与 `nickname_history` 同构：
+/// ```
+/// users.clan_id == player_clan_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
+/// ```
+/// 写入**只有一处实现**：`planMembershipWrites()`（昵称与战队共用）。
+model PlayerClanHistory {
+  id          Int      @id @default(autoincrement())
+  pubgId      String   @map("pubg_id")
+  clanId      String   @map("clan_id")
+  firstSeenAt DateTime @map("first_seen_at")
+  lastSeenAt  DateTime @map("last_seen_at")
+
+  @@unique([pubgId, clanId])
+  @@index([pubgId, lastSeenAt])
+  @@index([clanId])
+  @@map("player_clan_history")
+}
+
+/// 战队资料（权威表，不是历史）。
+///
+/// 数据来自 `GET /shards/{shard}/clans/{clanId}`（**只能单个查**，接口无批量）。
+/// 昵称巡检发现新 clanId 时只**插行占位**（`next_check_at = now`），
+/// 由 `clan_refresh` 巡检补名称/tag/等级/人数。
+///
+/// 之所以不放在 `users` 上：同一个战队有很多玩家，资料应只存一份；
+/// 而且战队改名/人数变化与「玩家是谁」无关。
+model Clan {
+  clanId        String    @id @map("clan_id")
+  /// 该战队所属区服（PC：steam/kakao 都能查；主机：psn/xbox）
+  shardId       String    @map("shard_id")
+  name          String?
+  tag           String?
+  level         Int?
+  memberCount   Int?      @map("member_count")
+  /// 上次成功刷新时间（NULL = 还没刷过）
+  lastCheckedAt DateTime? @map("last_checked_at")
+  /// 下次到期时间（新战队/失败退避都靠它排序）
+  nextCheckAt   DateTime? @map("next_check_at")
+  failCount     Int       @default(0) @map("fail_count")
+  lastError     String?   @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([nextCheckAt])
+  @@index([shardId])
+  @@map("clans")
+}
+
 model UserMatch {
   id         Int       @id @default(autoincrement())
   userId     String    @map("user_id")

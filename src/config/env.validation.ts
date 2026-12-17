@@ -38,31 +38,16 @@ export const envSchema = Joi.object({
   // 另两种写法（优先级低于编号 Key）：逗号分隔 / 单个兜底
   PUBG_API_KEYS: Joi.string().description('逗号分隔的多个 Key'),
   PUBG_API_KEY: Joi.string().description('单个 Key（兜底写法）'),
-  PUBG_API_REGION: Joi.string()
+  /**
+   * 默认区服。仅用于「调用方没有指定 shard」的场景（存量数据、后台任务兜底）；
+   * 玩家记录自己的区服后，一律以 `users.shard_id` 为准。
+   */
+  PUBG_DEFAULT_SHARD: Joi.string()
+    .valid('steam', 'kakao', 'psn', 'xbox')
     .default('steam')
-    .description('PUBG API 区域 (steam, kakao, etc.)'),
-  PUBG_API_TIMEOUT: Joi.number()
-    .default(30000)
-    .description('PUBG API 请求超时时间 (ms)'),
-  PUBG_API_RETRY_COUNT: Joi.number()
-    .default(3)
-    .description('PUBG API 请求失败重试次数'),
-  PUBG_TELEMETRY_TIMEOUT: Joi.number()
-    .default(120000)
-    .description('遥测文件下载超时时间 (ms)，走 CDN，给得比 API 宽'),
-  // keyPool 的两道闸：配额（players 端点实测 10 次/分钟）+ 最小请求间隔
-  PUBG_API_QUOTA_PER_MINUTE: Joi.number()
-    .default(10)
-    .description('每个 Key 每分钟配额，keyPool 按它算放行间隔'),
-  PUBG_API_MIN_INTERVAL_MS: Joi.number()
-    .default(1000)
-    .description('两次请求之间的最小间隔 (ms)'),
-
-  // 数据库 (虽然是 SQLite 文件，但 Prisma 也需要 URL 格式)
-  DATABASE_URL: Joi.string().required(),
-
-  // 日志配置
-  LOG_DIR: Joi.string().default('./logs').description('日志文件存储目录'),
+    .description('默认区服（未显式指定时使用）'),
+  /** @deprecated 旧名，等价于 PUBG_DEFAULT_SHARD；保留一版并启动告警 */
+  PUBG_API_REGION: Joi.string().optional(),
 
   // HTTP 响应压缩（main.ts 里读的是原始字符串，所以别加 .convert 之类）
   ENABLE_COMPRESSION: Joi.string()

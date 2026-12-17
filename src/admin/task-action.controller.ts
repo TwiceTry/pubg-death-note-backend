@@ -11,6 +11,7 @@ import {
   HttpStatus,
   UseGuards,
   Body,
+  Query,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -366,15 +367,44 @@ export class TaskActionController {
    */
   /** 本地比赛文件按天统计（管理端「数据」页） */
 
+  /**
+   * 重新识别某个玩家的区服（管理端「选错了」的兜底）。
+   *
+   * `POST /pubg/tasks/players/:pubgId/shard/redetect`
+   * body: `{ "shard": "kakao" }`（可选，作为优先候选）
+   *
+   * 会按 accountId 在同族两个 shard 里各查一次，取最近对局更多的那个。
+   */
+  @Post('players/:pubgId/shard/redetect')
+  async redetectPlayerShard(
+    @Param('pubgId') pubgId: string,
+    @Body('shard') shard?: string,
+  ): Promise<Record<string, any>> {
+    const r = await this.pubgUserService.redetectShard(pubgId, shard);
+    return successResponse(
+      r,
+      r.changed
+        ? `已把区服识别为 ${r.shard}（最近对局 ${r.matches} 场）`
+        : `区服保持 ${r.shard}（最近对局 ${r.matches} 场）`,
+    );
+  }
+
   @Post('death-note/:nickname/init')
   async initDeathNote(
     @Param('nickname') nickname: string,
+    @Query('shard') shard?: string,
   ): Promise<Record<string, any>> {
     try {
-      const r = await this.pubgDeathNoteService.initDeathNotePlayer(nickname);
+      const r = await this.pubgDeathNoteService.initDeathNotePlayer(
+        nickname,
+        shard,
+      );
+      const hint = r.corrected
+        ? `已按对局纠正区服为 ${r.shard}`
+        : `区服 ${r.shard ?? '默认'}`;
       return successResponse(
         r,
-        `已新建「${nickname}」，接下来去「数据」页同步本地数据即可`,
+        `已新建「${nickname}」（${hint}），接下来去「数据」页同步本地数据即可`,
       );
     } catch (e) {
       // 原来这里 return { success:false } —— HTTP 200 的"失败"，
@@ -390,12 +420,16 @@ export class TaskActionController {
   @Post('death-note/generate/:nickname')
   async createDeathNoteGenerateTask(
     @Param('nickname') nickname: string,
+    @Query('shard') shard?: string,
   ): Promise<Record<string, any>> {
     validateNickname(nickname);
 
     let userInfo;
     try {
-      userInfo = await this.pubgUserService.getUserByNickname(nickname);
+      // 指定 shard 时按区服查（不传则用库里的 / 默认区服）
+      userInfo = await this.pubgUserService.getUserByNickname(nickname, {
+        shard,
+      });
     } catch (error) {
       if (error.response?.status === 404 || error.message?.includes('404')) {
         throw new HttpException(

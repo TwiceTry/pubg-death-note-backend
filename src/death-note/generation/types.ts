@@ -90,6 +90,8 @@ export interface DeathNoteStatusResult {
 export interface DeathNoteOverview {
   userId: string;
   nickname: string;
+  /** 所在区服（steam / kakao / psn / xbox）；NULL = 存量未识别 */
+  shardId: string | null;
   isGenerated: boolean;
   createdAt: Date;
   dailyIncrementalEnabled: boolean;

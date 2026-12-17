@@ -10,9 +10,19 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { ApiStatsService } from './api-stats.service';
 import { ApiKeyPool } from './api-key-pool';
 import { ApiRequestDetailService } from './api-request-detail.service';
-import { PubgMatchResponse, PubgPlayerInfo, PubgSeason } from './types';
+import {
+  PubgClanInfo,
+  PubgMatchResponse,
+  PubgPlayerInfo,
+  PubgSeason,
+} from './types';
 import type { TelemetryEvent } from '../telemetry/types';
-import { PUBG_API_MAX_BATCH_SIZE } from './constants';
+import {
+  PUBG_API_MAX_BATCH_SIZE,
+  PUBG_DEFAULT_SHARD_FALLBACK,
+  PUBG_SHARDS,
+  type PubgShard,
+} from './constants';
 
 // 旧的 ApiTokenConfig（token + 独立 limiter + 未使用的 lastUsed）已由 ApiKeyPool 取代
 
@@ -588,11 +598,31 @@ export class PubgApiService implements OnModuleInit {
    * @param axiosInstance - 可选的自定义 axios 实例（用于代理共享等场景）
    * @returns 完整的 match API 响应
    */
+  /**
+   * 解析区服：显式参数 > `PUBG_DEFAULT_SHARD` > 旧 `PUBG_API_REGION` > steam。
+   * 非法值直接抛，避免「查得到人但 0 场对局」这种静默错误。
+   */
+  private resolveShard(shard?: string): PubgShard {
+    if (shard) {
+      const s = shard.trim().toLowerCase();
+      if ((PUBG_SHARDS as readonly string[]).includes(s)) return s as PubgShard;
+      throw new Error(
+        `未知区服「${shard}」（可选：${PUBG_SHARDS.join(' / ')}）`,
+      );
+    }
+    const configured =
+      this.configService.get<string>('PUBG_DEFAULT_SHARD') ??
+      this.configService.get<string>('PUBG_API_REGION');
+    const s = (configured ?? '').trim().toLowerCase();
+    if ((PUBG_SHARDS as readonly string[]).includes(s)) return s as PubgShard;
+    return PUBG_DEFAULT_SHARD_FALLBACK;
+  }
+
   async getMatch(
     matchId: string,
     axiosInstance?: AxiosInstance,
   ): Promise<PubgMatchResponse> {
-    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+    const region = this.resolveShard();
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>(
       'PUBG_API_RETRY_COUNT',
@@ -699,10 +729,108 @@ export class PubgApiService implements OnModuleInit {
    * @param nicknames - 用户昵称（单个字符串或字符串数组）
    * @returns 玩家信息列表
    */
+  /**
+   * 官方 player 对象 → `PubgPlayerInfo`。
+   *
+   * 2026-12-16 之前这段映射在 4 个地方各抄一遍（`getPlayersByNicknames` /
+   * `getPlayersByAccountIds` / 单玩家 / 另一处批量），每加一个字段要改 4 处 ——
+   * `banType` / `titleId` / `patchVersion` 就是因此一直没被带出来。
+   */
+  private mapPlayer(user: any): PubgPlayerInfo {
+    const a = user?.attributes ?? {};
+    return {
+      id: user.id,
+      name: a.name,
+      clanId: a.clanId || undefined,
+      shardId: a.shardId || undefined,
+      titleId: a.titleId || undefined,
+      patchVersion: a.patchVersion || undefined,
+      banType: a.banType || undefined,
+      matches: user?.relationships?.matches?.data?.map((m: any) => m.id) || [],
+    };
+  }
+
+  /** clanId → 战队信息；命中缓存直接返回（含「查不到」的负缓存） */
+  private readonly clanCache = new Map<
+    string,
+    { at: number; info: PubgClanInfo | null }
+  >();
+
+  /** 战队信息缓存 TTL：改名/人数变化以天计，24h 足够 */
+  private static readonly CLAN_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  /** 查不到（404 / 战队解散）的负缓存 TTL，避免每轮都重试 */
+  private static readonly CLAN_NEGATIVE_TTL_MS = 6 * 60 * 60 * 1000;
+
+  /**
+   * 查战队信息（名称 / tag / 等级 / 人数）。
+   *
+   * 走同一个限流器与重试；结果按 clanId 缓存 24h（查不到缓存 6h）。
+   * 巡检时调用方应先按 clanId 去重，避免同一战队重复请求。
+   */
+  async getClanById(
+    clanId: string,
+    shard?: string,
+  ): Promise<PubgClanInfo | null> {
+    if (!clanId) return null;
+
+    const region = this.resolveShard(shard);
+    const cacheKey = `${region}:${clanId}`;
+    const hit = this.clanCache.get(cacheKey);
+    if (hit) {
+      const ttl =
+        hit.info !== null
+          ? PubgApiService.CLAN_CACHE_TTL_MS
+          : PubgApiService.CLAN_NEGATIVE_TTL_MS;
+      if (Date.now() - hit.at < ttl) return hit.info;
+    }
+
+    const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
+
+    try {
+      const res = await this.makeApiRequest<any>(
+        `https://api.pubg.com/shards/${region}/clans/${encodeURIComponent(clanId)}`,
+        {
+          headers: { Accept: 'application/vnd.api+json' },
+          timeout,
+        },
+        retryCount,
+        'clan',
+      );
+      const d = res?.data?.data;
+      const info: PubgClanInfo | null = d
+        ? {
+            id: d.id,
+            name: d.attributes?.clanName ?? '',
+            tag: d.attributes?.clanTag || undefined,
+            level: d.attributes?.clanLevel ?? undefined,
+            memberCount: d.attributes?.clanMemberCount ?? undefined,
+          }
+        : null;
+      this.clanCache.set(cacheKey, { at: Date.now(), info });
+      return info;
+    } catch (e) {
+      // 404 = 战队不存在/已解散（正常情况），按负缓存处理；其它错误不缓存
+      const status = (e as any)?.response?.status;
+      if (status === 404) {
+        this.clanCache.set(cacheKey, { at: Date.now(), info: null });
+        return null;
+      }
+      this.logger.warn(
+        `Clan lookup failed for ${clanId}: ${(e as Error)?.message ?? e}`,
+      );
+      return null;
+    }
+  }
+
   async getPlayersByNicknames(
     nicknames: string | string[],
+    shard?: string,
   ): Promise<PubgPlayerInfo[]> {
-    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+    const region = this.resolveShard(shard);
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>(
       'PUBG_API_RETRY_COUNT',
@@ -733,14 +861,7 @@ export class PubgApiService implements OnModuleInit {
       );
 
       if (response.data.data && response.data.data.length > 0) {
-        const players = response.data.data.map((user: any) => ({
-          id: user.id,
-          name: user.attributes.name,
-          clanId: user.attributes.clanId,
-          shardId: user.attributes.shardId,
-          matches:
-            user.relationships?.matches?.data?.map((m: any) => m.id) || [],
-        }));
+        const players = response.data.data.map((user: any) => this.mapPlayer(user));
         allResults.push(...players);
       }
     }
@@ -756,8 +877,11 @@ export class PubgApiService implements OnModuleInit {
    *
    * 每批最多 10 个（PUBG API 限制），走同一个限流器。
    */
-  async getPlayersByAccountIds(ids: string[]): Promise<PubgPlayerInfo[]> {
-    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+  async getPlayersByAccountIds(
+    ids: string[],
+    shard?: string,
+  ): Promise<PubgPlayerInfo[]> {
+    const region = this.resolveShard(shard);
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>(
       'PUBG_API_RETRY_COUNT',
@@ -808,8 +932,11 @@ export class PubgApiService implements OnModuleInit {
    * @param nickname - 用户昵称
    * @returns 玩家信息
    */
-  async getPlayerByNickname(nickname: string): Promise<PubgPlayerInfo> {
-    const players = await this.getPlayersByNicknames(nickname);
+  async getPlayerByNickname(
+    nickname: string,
+    shard?: string,
+  ): Promise<PubgPlayerInfo> {
+    const players = await this.getPlayersByNicknames(nickname, shard);
 
     if (players.length === 0) {
       throw new Error(`User with nickname "${nickname}" not found`);
@@ -827,8 +954,11 @@ export class PubgApiService implements OnModuleInit {
    * @param playerId - 玩家 ID
    * @returns 玩家信息
    */
-  async getPlayerById(playerId: string): Promise<PubgPlayerInfo> {
-    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+  async getPlayerById(
+    playerId: string,
+    shard?: string,
+  ): Promise<PubgPlayerInfo> {
+    const region = this.resolveShard(shard);
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>(
       'PUBG_API_RETRY_COUNT',
@@ -849,13 +979,7 @@ export class PubgApiService implements OnModuleInit {
 
     const user = response.data.data;
 
-    return {
-      id: user.id,
-      name: user.attributes.name,
-      clanId: user.attributes.clanId,
-      shardId: user.attributes.shardId,
-      matches: user.relationships?.matches?.data?.map((m: any) => m.id) || [],
-    };
+    return this.mapPlayer(user);
   }
 
   /**
@@ -871,8 +995,9 @@ export class PubgApiService implements OnModuleInit {
    */
   async getPlayersByIds(
     playerIds: string | string[],
+    shard?: string,
   ): Promise<PubgPlayerInfo[]> {
-    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+    const region = this.resolveShard(shard);
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>(
       'PUBG_API_RETRY_COUNT',
@@ -903,14 +1028,7 @@ export class PubgApiService implements OnModuleInit {
       );
 
       if (response.data.data && response.data.data.length > 0) {
-        const players = response.data.data.map((user: any) => ({
-          id: user.id,
-          name: user.attributes.name,
-          clanId: user.attributes.clanId,
-          shardId: user.attributes.shardId,
-          matches:
-            user.relationships?.matches?.data?.map((m: any) => m.id) || [],
-        }));
+        const players = response.data.data.map((user: any) => this.mapPlayer(user));
         allResults.push(...players);
       }
     }
@@ -931,8 +1049,8 @@ export class PubgApiService implements OnModuleInit {
    *
    * @returns 赛季列表
    */
-  async getAllSeasons(): Promise<PubgSeason[]> {
-    const region = this.configService.get<string>('PUBG_API_REGION', 'steam');
+  async getAllSeasons(shard?: string): Promise<PubgSeason[]> {
+    const region = this.resolveShard(shard);
     const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
     const retryCount = this.configService.get<number>(
       'PUBG_API_RETRY_COUNT',

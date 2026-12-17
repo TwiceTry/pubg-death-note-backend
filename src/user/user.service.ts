@@ -5,6 +5,7 @@ import { NicknameService } from './nickname.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { USER_CACHE_EXPIRY_MS } from '../api-client/constants';
+import { defaultShard, isShard, siblingShard } from './shard.util';
 
 @Injectable()
 export class UserService {
@@ -32,12 +33,12 @@ export class UserService {
    */
   async getUserByNickname(
     nickname: string,
-    opts: { localOnly?: boolean } = {},
+    opts: { localOnly?: boolean; shard?: string } = {},
   ): Promise<{ id: string; name: string }> {
     try {
-      // 1. 尝试从数据库获取
+      // 1. 尝试从数据库获取（指定 shard 时按区服过滤：跨区可能同名）
       let user = await this.prisma.client.user.findFirst({
-        where: { nickname },
+        where: { nickname, ...(opts.shard ? { shardId: opts.shard } : {}) },
       });
 
       if (user) {
@@ -49,8 +50,10 @@ export class UserService {
         if (shouldUpdate) {
           try {
             // 3. 调用 API 获取最新信息
-            const latestUserInfo =
-              await this.pubgApi.getPlayerByNickname(nickname);
+            const latestUserInfo = await this.pubgApi.getPlayerByNickname(
+              nickname,
+              opts.shard ?? user.shardId ?? undefined,
+            );
 
             // 4. 检查是否改名
             if (latestUserInfo.id !== user.pubgId) {
@@ -120,11 +123,110 @@ export class UserService {
    */
   async resolveFreshByNickname(
     nickname: string,
-  ): Promise<{ id: string; name: string }> {
-    const info = await this.pubgApi.getPlayerByNickname(nickname);
+    shard?: string,
+  ): Promise<{
+    id: string;
+    name: string;
+    shard?: string;
+    /** 是否因「所选区服 0 场对局」自动切到了同族另一个区服 */
+    corrected: boolean;
+  }> {
+    const primary = await this.pubgApi.getPlayerByNickname(nickname, shard);
+
+    /**
+     * 同族纠正。
+     *
+     * 实测：同一 PC 账号在 steam / kakao 都能查到，但**对局只属于一边**
+     * （另一边 `relationships.matches` 为空），而且**不报错**。如果不纠正，
+     * 用户给 steam 玩家选了 kakao，页面会显示「0 场」，像是数据丢了。
+     *
+     * 规则：所选 shard 查得到但 0 场 → 试同族另一个；那边有对局就以那边为准，
+     * 并把 `corrected` 返回给调用方提示「已按对局纠正为 xxx」。
+     * 两边都 0 场（新号 / 14 天没打）→ 尊重用户选择。
+     */
+    let info = primary;
+    let chosen = shard;
+    let corrected = false;
+
+    if (shard && (primary.matches?.length ?? 0) === 0) {
+      const sib = siblingShard(shard);
+      if (sib) {
+        try {
+          const alt = await this.pubgApi.getPlayerByNickname(nickname, sib);
+          if (alt.id === primary.id && (alt.matches?.length ?? 0) > 0) {
+            info = alt;
+            chosen = sib;
+            corrected = true;
+            this.logger.log(
+              `[区服] ${nickname} 在 ${shard} 无对局，按同族纠正为 ${sib}`,
+            );
+          }
+        } catch {
+          // 同族另一个 shard 查不到（正常：该账号不属于那边）
+        }
+      }
+    }
+
     // 写入口统一到 NicknameService：users 记最新、history 记历史
     await this.nicknameService.record(info.id, info.name);
-    return info;
+
+    // 区服由调用方决定（新建入口）；纠正后写实际有对局的那个
+    if (chosen) {
+      await this.prisma.client.user.updateMany({
+        where: { pubgId: info.id },
+        data: { shardId: chosen },
+      });
+    }
+
+    return { ...info, shard: chosen, corrected };
+  }
+
+  /**
+   * 重新识别某个玩家的区服（管理端「选错了」的兜底）。
+   *
+   * 依次在同族两个 shard 里按 accountId 查，取**最近对局更多**的那个；
+   * 都有对局时优先 `preferred`（用户当前选择）。返回是否发生变化。
+   */
+  async redetectShard(
+    pubgId: string,
+    preferred?: string,
+  ): Promise<{ shard: string; matches: number; changed: boolean }> {
+    const user = await this.prisma.client.user.findUnique({
+      where: { pubgId },
+      select: { shardId: true },
+    });
+    if (!user) {
+      throw new NotFoundException(`没有 accountId 为「${pubgId}」的玩家`);
+    }
+
+    const base = isShard(preferred) ? preferred : (user.shardId ?? defaultShard());
+    const candidates = [base, siblingShard(base)].filter(
+      (v): v is string => !!v,
+    );
+
+    let best = { shard: base, matches: -1 };
+    for (const s of candidates) {
+      try {
+        const p = await this.pubgApi.getPlayerById(pubgId, s);
+        const matches = p.matches?.length ?? 0;
+        if (matches > best.matches) best = { shard: s, matches };
+      } catch {
+        // 该 shard 查不到这个账号：跳过
+      }
+    }
+
+    const changed = best.shard !== user.shardId;
+    if (changed) {
+      await this.prisma.client.user.updateMany({
+        where: { pubgId },
+        data: { shardId: best.shard },
+      });
+      this.logger.log(
+        `[区服] ${pubgId} 重新识别：${user.shardId ?? '未设置'} → ${best.shard}（对局 ${best.matches}）`,
+      );
+    }
+
+    return { shard: best.shard, matches: Math.max(best.matches, 0), changed };
   }
 
   /**
@@ -138,7 +240,10 @@ export class UserService {
    * @param userId - 用户 ID
    * @returns 用户信息，包含用户 ID 和昵称
    */
-  async getUserById(userId: string): Promise<{ id: string; name: string }> {
+  async getUserById(
+    userId: string,
+    shard?: string,
+  ): Promise<{ id: string; name: string }> {
     try {
       // 1. 尝试从数据库获取
       let user = await this.prisma.client.user.findFirst({
@@ -151,7 +256,10 @@ export class UserService {
         if (shouldUpdate) {
           try {
             // 3. 调用 API 获取最新信息
-            const latestUserInfo = await this.pubgApi.getPlayerById(userId);
+            const latestUserInfo = await this.pubgApi.getPlayerById(
+              userId,
+              shard ?? user.shardId ?? undefined,
+            );
 
             // 4. 记一次当前昵称（统一走 NicknameService：users 是当前名权威，history 追加）
             await this.nicknameService.record(userId, latestUserInfo.name);

@@ -71,6 +71,17 @@ function logRuntimeDiagnostics(logger: DualOutputLoggerService): void {
       `NODE_ENV=${process.env.NODE_ENV ?? '(未设置)'} · TZ=${process.env.TZ ?? '(未设置)'}`,
     'Bootstrap',
   );
+
+  // 区服：默认值只用于「调用方没指定 shard」的兜底；玩家自己的 shard 存在 users 里
+  const defaultShard =
+    process.env.PUBG_DEFAULT_SHARD ?? process.env.PUBG_API_REGION ?? 'steam';
+  logger.log(`默认区服=${defaultShard}（玩家以 users.shard_id 为准）`, 'Bootstrap');
+  if (process.env.PUBG_API_REGION && !process.env.PUBG_DEFAULT_SHARD) {
+    logger.warn(
+      'PUBG_API_REGION 已更名为 PUBG_DEFAULT_SHARD，请更新 .env（旧名仅兼容一版）',
+      'Bootstrap',
+    );
+  }
   logger.log(
     `DB=${dbKind} LOG_DIR=${process.env.LOG_DIR ?? '(默认)'} ` +
       `GAME_DATA_DIR=${process.env.GAME_DATA_DIR ?? '(默认)'} · ` +

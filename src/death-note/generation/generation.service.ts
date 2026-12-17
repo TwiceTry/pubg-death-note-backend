@@ -565,14 +565,28 @@ export class DeathNoteGeneratorService {
    */
   async initDeathNotePlayer(
     nickname: string,
-  ): Promise<{ userId: string; nickname: string; source: 'api' }> {
+    shard?: string,
+  ): Promise<{
+    userId: string;
+    nickname: string;
+    source: 'api';
+    /** 实际采用的区服（可因同族纠正与传入值不同） */
+    shard?: string;
+    /** 是否发生了同族纠正 */
+    corrected: boolean;
+  }> {
     const name = (nickname || '').trim();
     if (!name) throw new Error('昵称不能为空');
 
     // ① 官方接口反查（唯一来源）
-    let info: { id: string; name: string };
+    let info: {
+      id: string;
+      name: string;
+      shard?: string;
+      corrected: boolean;
+    };
     try {
-      info = await this.userService.resolveFreshByNickname(name);
+      info = await this.userService.resolveFreshByNickname(name, shard);
     } catch (e: any) {
       const status = e?.response?.status;
       const reason =
@@ -602,7 +616,13 @@ export class DeathNoteGeneratorService {
     this.logger.log(
       `[新建] ${info.name} → ${userId}（来源 api 校验，仅建记录，未拉数据）`,
     );
-    return { userId, nickname: info.name, source: 'api' };
+    return {
+      userId,
+      nickname: info.name,
+      source: 'api',
+      shard: info.shard,
+      corrected: info.corrected,
+    };
   }
 
   /**
