@@ -183,11 +183,25 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 
 若将来要统一，`generate/delete` 可以再补 `_by_id` 变体，但优先级低。
 
+### 6.3 前端 / 客户端怎么接（已落地）
+
+两个端都在 **api 层**做一次翻译，**视图不用改**（继续传昵称）：
+
+| 端 | 文件 | 行为 |
+|---|---|---|
+| web | `frontend/src/api/identity.ts` | `resolvePubgId()` 5 分钟缓存（小写 key + 当前名双写），`death-note.ts` 的 8 个函数改走 `/death-note/id/:pubgId` |
+| 小程序/H5 | `client-core/src/api/identity.ts` | 同上，`death-note.ts` / `sniping.ts` 的 `base()` 改成 async，内部 `resolvePubgId()` |
+
+要点：
+- 客户端 `resolvePubgId` 会带上 `session.shard`，跨区同名时服务端直接命中，不返回 `candidates`
+- `/pubg/players/resolve` 与 `/names` 是**公开只读**（不挂 admin 鉴权），否则客户端分享链接没法自己解析
+- `withShard()` 在 ID 路径上不再需要（shard 只用于昵称消歧），已从这两处去掉
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |
 |---|---|---|
 | P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
 | P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | ✅ 死亡笔记 / 狙击 / 管理端读接口 |
-| P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 待做 |
+| P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 🚧 web + 客户端 api 层已改；`router.replace` 更正待做 |
 | P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |
