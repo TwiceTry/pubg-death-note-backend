@@ -33,6 +33,13 @@
  * 不判断机器人（`Monster.*`）。那是 roster 的业务规则，调用方自己过滤。
  */
 
+import {
+  pickCurrentValue,
+  planMembershipWrites,
+  type MembershipRow,
+  type MembershipWritePlan,
+} from './membership-write.util';
+
 /** 库里已有的一行历史 */
 export interface HistoryRow {
   id: number;
@@ -50,171 +57,90 @@ export interface NicknameObservation {
 }
 
 export interface NicknameWritePlan {
-  /** 库里还没有的 (id, name) 对，需要 create */
   toCreate: Array<{
     pubgId: string;
     nickname: string;
     firstSeenAt: Date;
     lastSeenAt: Date;
   }>;
-  /**
-   * 已存在、但时间窗需要推进的 (id, name) 对。
-   *
-   * `firstSeenAt` / `lastSeenAt` 是**本次观测**的时间窗；写库时仍要带
-   * `where ... gt/lt` 条件，因为并发/乱序下库里可能已被别人推得更远。
-   */
   toBump: Array<{
     pubgId: string;
     nickname: string;
     firstSeenAt: Date;
     lastSeenAt: Date;
   }>;
-  /**
-   * 只「确保存在」、**不推进时间**的 (id, name) 对。
-   *
-   * 用途：昵称巡检发现改名时，要把**旧名**归档进历史，但它的
-   * `lastSeenAt` 语义是「最后一次用这个名字打比赛的时间」，不能被巡检时刻刷掉
-   * （否则新旧名时间戳相同，当前名裁决只能靠 id 兜底 —— 2026-11 踩过）。
-   *
-   * 这些条目**不参与**当前名裁决。
-   */
-  toEnsure: Array<{
-    pubgId: string;
-    nickname: string;
-    at: Date;
-  }>;
-  /**
-   * 每个 pubgId 的「当前昵称」。
-   *
-   * 只包含**本次涉及的** pubgId；调用方据此决定 `users.nickname` 写什么。
-   */
+  /** 只归档、不推进时间、不参与当前名裁决（巡检发现改名时的旧名） */
+  toEnsure: Array<{ pubgId: string; nickname: string; at: Date }>;
+  /** 当前昵称（每个 pubgId 一条） */
   currentName: Map<string, string>;
 }
 
-/** 新建行的 id 视为 +∞（自增主键，一定比已有行大） */
-const NEW_ROW_ID = Number.POSITIVE_INFINITY;
+function toMembershipRows(rows: readonly HistoryRow[]): MembershipRow[] {
+  return rows.map((r) => ({
+    id: r.id,
+    ownerId: r.pubgId,
+    value: r.nickname,
+    firstSeenAt: r.firstSeenAt,
+    lastSeenAt: r.lastSeenAt,
+  }));
+}
 
-const pairKey = (pubgId: string, nickname: string) =>
-  `${pubgId}\u0000${nickname}`;
+function fromPlan(plan: MembershipWritePlan): NicknameWritePlan {
+  return {
+    toCreate: plan.toCreate.map((x) => ({
+      pubgId: x.ownerId,
+      nickname: x.value,
+      firstSeenAt: x.firstSeenAt,
+      lastSeenAt: x.lastSeenAt,
+    })),
+    toBump: plan.toBump.map((x) => ({
+      pubgId: x.ownerId,
+      nickname: x.value,
+      firstSeenAt: x.firstSeenAt,
+      lastSeenAt: x.lastSeenAt,
+    })),
+    toEnsure: plan.toEnsure.map((x) => ({
+      pubgId: x.ownerId,
+      nickname: x.value,
+      at: x.at,
+    })),
+    currentName: plan.currentValue,
+  };
+}
 
 /**
- * 计算写入计划。
+ * 计算昵称写入计划。
+ *
+ * 规则实现在 `membership-write.util.ts`（昵称与战队共用），这里只做字段映射。
  *
  * @param existing 这些 pubgId 在 `nickname_history` 里的**全部**已有行
- *                 （调用方按 pubgId 范围查好传进来；不要只传本场的）
  * @param observations 本次观测到的 (id, name, at)，可重复
  * @param opts.archiveOnly 只归档、不推进时间、不参与当前名裁决的 (id, name)
- *                         （昵称巡检归档旧名用，见 `NicknameWritePlan.toEnsure`）
  */
 export function planNicknameWrites(
   existing: readonly HistoryRow[],
   observations: readonly NicknameObservation[],
-  opts: { archiveOnly?: readonly { pubgId: string; nickname: string; at: Date }[] } = {},
+  opts: { archiveOnly?: readonly NicknameObservation[] } = {},
 ): NicknameWritePlan {
-  // ── 1. 观测去重：同一 (id, name) 多次出现时取时间窗的并集 ──────────
-  const agg = new Map<
-    string,
-    { pubgId: string; nickname: string; first: Date; last: Date }
-  >();
-  for (const o of observations) {
-    const pubgId = (o.pubgId ?? '').trim();
-    const nickname = (o.nickname ?? '').trim();
-    if (!pubgId || !nickname) continue; // 空值直接丢弃（与原实现一致）
-
-    const k = pairKey(pubgId, nickname);
-    const cur = agg.get(k);
-    if (!cur) {
-      agg.set(k, { pubgId, nickname, first: o.at, last: o.at });
-    } else {
-      if (o.at < cur.first) cur.first = o.at;
-      if (o.at > cur.last) cur.last = o.at;
-    }
-  }
-
-  // ── 2. 已有行索引 ────────────────────────────────────────────────
-  const rowByKey = new Map<string, HistoryRow>();
-  /** pubgId -> 该 id 当前最优候选（名字 + 排序键） */
-  const best = new Map<string, { name: string; last: number; id: number }>();
-  const consider = (pubgId: string, name: string, last: number, id: number) => {
-    const cur = best.get(pubgId);
-    if (!cur || last > cur.last || (last === cur.last && id > cur.id)) {
-      best.set(pubgId, { name, last, id });
-    }
-  };
-
-  for (const r of existing) {
-    rowByKey.set(pairKey(r.pubgId, r.nickname), r);
-    consider(r.pubgId, r.nickname, r.lastSeenAt.getTime(), r.id);
-  }
-
-  // ── 3. 逐对判定 create / bump，并更新当前名候选 ──────────────────
-  const toCreate: NicknameWritePlan['toCreate'] = [];
-  const toBump: NicknameWritePlan['toBump'] = [];
-
-  for (const [k, o] of agg) {
-    const row = rowByKey.get(k);
-
-    if (!row) {
-      toCreate.push({
-        pubgId: o.pubgId,
-        nickname: o.nickname,
-        firstSeenAt: o.first,
-        lastSeenAt: o.last,
-      });
-      // 新行的 id 最大 → 同时间戳下胜出
-      consider(o.pubgId, o.nickname, o.last.getTime(), NEW_ROW_ID);
-      continue;
-    }
-
-    const first = o.first < row.firstSeenAt ? o.first : row.firstSeenAt;
-    const last = o.last > row.lastSeenAt ? o.last : row.lastSeenAt;
-    if (first !== row.firstSeenAt || last !== row.lastSeenAt) {
-      toBump.push({
-        pubgId: o.pubgId,
-        nickname: o.nickname,
-        firstSeenAt: o.first,
-        lastSeenAt: o.last,
-      });
-    }
-    // 推进后的时间参与当前名裁决（id 不变）
-    consider(o.pubgId, o.nickname, last.getTime(), row.id);
-  }
-
-  const currentName = new Map<string, string>();
-  for (const [pubgId, b] of best) currentName.set(pubgId, b.name);
-
-  // ── 4. 只归档不推进（巡检发现改名时的旧名）──────────────────────
-  const toEnsure: NicknameWritePlan['toEnsure'] = [];
-  for (const a of opts.archiveOnly ?? []) {
-    const pubgId = (a.pubgId ?? '').trim();
-    const nickname = (a.nickname ?? '').trim();
-    if (!pubgId || !nickname) continue;
-    if (rowByKey.has(pairKey(pubgId, nickname))) continue; // 已存在，什么都不做
-    if (toCreate.some((c) => c.pubgId === pubgId && c.nickname === nickname)) {
-      continue;
-    }
-    toEnsure.push({ pubgId, nickname, at: a.at });
-  }
-
-  return { toCreate, toBump, toEnsure, currentName };
+  const plan = planMembershipWrites(
+    toMembershipRows(existing),
+    observations.map((o) => ({
+      ownerId: o.pubgId,
+      value: o.nickname,
+      at: o.at,
+    })),
+    {
+      archiveOnly: opts.archiveOnly?.map((o) => ({
+        ownerId: o.pubgId,
+        value: o.nickname,
+        at: o.at,
+      })),
+    },
+  );
+  return fromPlan(plan);
 }
 
-/**
- * 从一组历史行里挑出「当前昵称」。
- *
- * 与 SQL 的 `ORDER BY last_seen_at DESC, id DESC LIMIT 1` 等价 —— 校验脚本
- * （`tools/check-nickname-invariant.mjs`）用它做离线比对。
- */
+/** 从历史行里挑当前名（离线校验用；与 SQL 排序等价） */
 export function pickCurrentName(rows: readonly HistoryRow[]): string | null {
-  let win: HistoryRow | null = null;
-  for (const r of rows) {
-    if (
-      !win ||
-      r.lastSeenAt.getTime() > win.lastSeenAt.getTime() ||
-      (r.lastSeenAt.getTime() === win.lastSeenAt.getTime() && r.id > win.id)
-    ) {
-      win = r;
-    }
-  }
-  return win?.nickname ?? null;
+  return pickCurrentValue(toMembershipRows(rows));
 }
