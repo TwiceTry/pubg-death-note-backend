@@ -144,6 +144,8 @@ export class KillEventWriterService {
           weaponId: parsed.weaponId,
           distance: parsed.distance,
           isHeadshot: parsed.isHeadshot,
+          killerTeamId: parsed.killerTeamId,
+          victimTeamId: parsed.victimTeamId,
           timestamp: parsed.timestamp,
         })),
       });
@@ -170,6 +172,14 @@ export class KillEventWriterService {
     weaponId: string;
     distance: number;
     isHeadshot: boolean;
+    /**
+     * 本局队伍（`killer.teamId` / `victim.teamId`）。
+     *
+     * 用来判定「击杀队友」：`killerTeamId === victimTeamId`。
+     * 与长期战队无关 —— 比赛和遥测里都没有 clanId（见 docs/telemetry-io.md §8）。
+     */
+    killerTeamId: number | null;
+    victimTeamId: number | null;
     timestamp: Date;
   } | null {
     let killerId: string | null;
@@ -179,6 +189,8 @@ export class KillEventWriterService {
     let weaponId: string;
     let distance: number;
     let isHeadshot: boolean;
+    let killerTeamId: number | null;
+    let victimTeamId: number | null;
     let timestamp: Date;
 
     if (event._T === 'LogPlayerKillV2') {
@@ -197,6 +209,8 @@ export class KillEventWriterService {
       isHeadshot =
         event.killerDamageInfo?.damageReason === 'HeadShot' ||
         event.finishDamageInfo?.damageReason === 'HeadShot';
+      killerTeamId = this.toTeamId(event.killer?.teamId);
+      victimTeamId = this.toTeamId(event.victim?.teamId);
       timestamp = new Date(event._D);
     } else {
       killerId = event.character?.accountId || null;
@@ -209,6 +223,8 @@ export class KillEventWriterService {
       );
       distance = event.distance || 0;
       isHeadshot = event.isHeadshot || false;
+      killerTeamId = this.toTeamId(event.character?.teamId);
+      victimTeamId = this.toTeamId(event.victim?.teamId);
       timestamp = new Date(event.timestamp || event._D);
     }
 
@@ -232,8 +248,15 @@ export class KillEventWriterService {
       weaponId,
       distance,
       isHeadshot,
+      killerTeamId,
+      victimTeamId,
       timestamp,
     };
+  }
+
+  /** 遥测里的 teamId 是数字，但缺失/非法时要落 NULL 而不是 0 */
+  private toTeamId(v: unknown): number | null {
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
 
   /**

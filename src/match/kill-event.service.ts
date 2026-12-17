@@ -11,6 +11,7 @@ import type { MatchGroup, DayMatchGroup } from './types';
 import { UserMatchService } from './user-match.service';
 import { TimeUtil } from '../common/time.util';
 import { chunkIdsIn } from '../common/query-shape.util';
+import { isTeamKill } from './team-kill.util';
 
 @Injectable()
 export class KillEventService {
@@ -463,6 +464,8 @@ export class KillEventService {
       weaponId: string;
       distance: number;
       isHeadshot: boolean;
+      killerTeamId?: number | null;
+      victimTeamId?: number | null;
       timestamp: Date;
       match?: {
         playedAt: Date;
@@ -524,6 +527,7 @@ export class KillEventService {
           killerId: event.killerId,
           distance: event.distance,
           isHeadshot: event.isHeadshot,
+          isTeamKill: isTeamKill(event.killerTeamId, event.victimTeamId),
           timestamp: event.timestamp,
         });
       } else if (event.victimId === userId) {
@@ -540,6 +544,7 @@ export class KillEventService {
           killerId: event.killerId,
           distance: event.distance,
           isHeadshot: event.isHeadshot,
+          isTeamKill: isTeamKill(event.killerTeamId, event.victimTeamId),
           timestamp: event.timestamp,
         });
       }

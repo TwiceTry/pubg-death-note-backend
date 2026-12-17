@@ -17,6 +17,8 @@ export interface KillDetail {
   /** 厘米 */
   distance: number;
   isHeadshot: boolean;
+  /** 是否击杀队友（同队误伤）；老数据没有队伍信息时为 false */
+  isTeamKill?: boolean;
   matchTime: string;
   mapName: string;
 }

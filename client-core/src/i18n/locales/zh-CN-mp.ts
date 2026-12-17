@@ -96,6 +96,7 @@ export const zhCNMp: Record<MessageKey, string> = {
   'match.killedBySuffix': "击败",
   'match.detailLoading': "加载明细…",
   'match.headshot': "爆头",
+  'match.teamkill': '队友',
   'match.noneNear': "这一场没有任何人靠近过你。",
   'match.noneWorth': "这一场没有值得注意的人。",
   'sniping.overview.contact': "场有接触",

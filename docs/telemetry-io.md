@@ -145,3 +145,91 @@ node tools/bench-telemetry-io.mjs --variant main-zstd --matches 12
 | `v8.serialize` + `transferList` 零拷贝 | `v8.deserialize` 257~308ms ≈ 现在的结构化克隆反序列化，只省 IPC 的 ~10ms 拷贝 |
 | zstd 字典压缩 | 体积可再降 25%，但字典必须与档案同寿命保存，长期可读性风险不值得 |
 | 分片回传 / 背压降低停顿 | 最长停顿 366 / 372ms vs 整块 347ms，**没降**；单条消息回调计时 0ms —— 反序列化发生在 V8 投递阶段，JS 层切不开 |
+---
+
+## 8. 字段来源唯一性：哪些数据只能从哪来（2026-12-17 实测）
+
+这一节回答一个反复被问的问题：**"战队（clan）信息能不能从比赛/遥测里补？"**
+答案是否定的，而且不是实现没做，是数据源里根本没有。下面是穷举字段名 + 真实链路验证的证据。
+
+### 8.1 三个数据源各有什么
+
+| 数据源 | 有的字段 | 没有的 |
+|---|---|---|
+| **比赛 JSON** `/shards/{s}/matches/{id}` | `participant.attributes.stats`（23 个战斗统计 + `playerId` + `name`）、`roster.attributes.stats.teamId`（本局队伍）、`roster.relationships.team`（**恒为 null**）、`match.attributes.tags`（**恒为 null**） | `clanId` / 战队名 / tag |
+| **遥测**（`LogPlayerKillV2` 等） | `character.teamId`（本局队伍）、`teamSize`、`numAliveTeams`、`ownerTeamId`、`victim.teamId` | `clanId` / 战队名 / tag |
+| **players** `/shards/{s}/players?filter[...]` | `clanId`、`banType`、`shardId`、`titleId`、`patchVersion` | 战队名 / tag / 等级 / 人数 |
+| **clans** `/shards/{s}/clans/{clanId}` | `clanName`、`clanTag`、`clanLevel`、`clanMemberCount` | 成员列表（**没有**） |
+
+结论：**战队信息的唯一链路是 `players.clanId` → `clans/{clanId}`**。
+比赛与遥测里只有「本局临时队伍 `teamId`」，与长期战队无关（每局重排）。
+
+### 8.2 验证方法（可复跑）
+
+1. **字段名穷举**：把整份 match JSON 的所有键路径展开（54 个唯一键），筛
+   `clan|team|guild|squad|alliance|faction|club|party|org|tag` → 只有
+   `teamId` / `teamSize` / `teamKills` / `tags`（`tags` 恒 null）。
+2. **遥测同理**：8 个真实文件（每个 4 万+ 事件、271 个唯一键）扫描 → 组织类键只有
+   `teamId` / `teamSize` / `numStartTeams` / `numAliveTeams` / `numParticipatedTeams` /
+   `teamKillers_AccountId` / `ownerTeamId`。
+3. **真实链路**：取一个击杀活跃且**有战队**的玩家，拿他的 `clanId` / 战队名 / tag
+   去该场比赛的 JSON 与遥测里做精确字符串搜索。
+
+### 8.3 一次真实链路验证（留档）
+
+样本：玩家 `Yecallme`（`account.62285ddb…`），战队 **ZLT91**（tag `YE`，Lv.2，5 人），
+clanId `clan.896c13d4bd534b83a7404a7b622a19f3`，比赛 `a94950b4-d1a8-4ee8-b675-2bcb2c943231`
+（squad，本地遥测 47,393 事件）。
+
+| 搜索串 | 比赛 JSON | 遥测 |
+|---|---|---|
+| `clan.896c13d4…`（clanId） | **0** | **0** |
+| `ZLT91`（战队名） | **0** | **0** |
+| `"YE"`（tag，JSON 值精确匹配） | **0** | **0** |
+| `Yecallme`（玩家名） | 1 | 923 |
+
+> 注意：整份遥测里出现过 86 次 `clan` 子串，全部来自**玩家昵称**
+> （`Faze_Clanfrozen`），不是字段 —— 这正是"关键词搜索"会误判的地方，
+> 必须按字段路径验证。
+
+### 8.4 对实现的约束
+
+- **不要**尝试从 match/telemetry 反推战队，拿不到。
+- 玩家停止打比赛且没被昵称巡检扫到 → 战队信息就会停在旧值，这是数据源限制。
+- `teamId` 有独立价值（同队/队友识别），但那是**单场语义**，落 `KillEvent` 的
+  `killerTeamId` / `victimTeamId` 后可用于区分「击杀队友」与「击杀敌人」，
+  与战队无关。详见 §9。
+- 老数据（本次改动前入库的击杀）没有 teamId，需要重解析才能回填。
+
+---
+
+## 9. 同队击杀（`killerTeamId` / `victimTeamId`）
+
+### 9.1 为什么要落库
+
+`participant.stats.teamKills` 只在**个人总览**里有一个计数，回答不了：
+「这一枪是打在队友身上，还是敌人身上」。而遥测里 `LogPlayerKillV2` 的
+`killer` 与 `victim` 都带 `teamId`（实测确认）：
+
+```json
+"killer": { "name": "Treasure_WTMlon", "teamId": 13, "accountId": "account.…" },
+"victim": { "name": "LILLL135",      "teamId": 14, "accountId": "account.…" }
+```
+
+所以判定规则很简单：
+
+```
+isTeamKill = killerTeamId != null && victimTeamId != null && killerTeamId === victimTeamId
+```
+
+### 9.2 落库与语义
+
+```
+kill_events.killer_team_id  INTEGER NULL   本局击杀者队伍（NULL = 老数据）
+kill_events.victim_team_id  INTEGER NULL   本局受害者队伍
+```
+
+- **只有 `teamId`，没有 `clanId`**：它是"这一局谁和谁一队"，与长期战队无关
+- PK 自雷 / 无击杀者（`killerId` 为空）时两个字段都为空 → `isTeamKill=false`
+- 老数据为 NULL：`isTeamKill` 为 `false`（无法判断，不猜测），
+  需要重解析该场才能回填
