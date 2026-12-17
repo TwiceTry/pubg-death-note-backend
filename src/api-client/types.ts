@@ -139,8 +139,32 @@ export interface PubgPlayerInfo {
    * 不能用这个字段（早期就踩过：3716 场只跑到 300 多场）。
    */
   matches?: string[];
+  /** 战队 ID（`clan.<uuid>`）；无战队时官方返回空串或缺失 */
   clanId?: string;
   shardId?: string;
+  titleId?: string;
+  /** 数据版本号，官方经常返回空串 */
+  patchVersion?: string;
+  /**
+   * 封禁状态：`Innocent` / `TemporaryBan` / `PermanentBan`。
+   *
+   * 对狙击分析有用：被封的账号往往已经不再出现，但历史上是重点对象。
+   */
+  banType?: string;
+}
+
+/**
+ * 战队信息（`GET /shards/{region}/clans/{clanId}`）。
+ *
+ * players 接口只给 `clanId`，名称/tag/等级要单独查 —— 但**按 clanId 可长期缓存**
+ * （战队改名/人数变化以天计），所以巡检时只有新 clanId 才产生请求。
+ */
+export interface PubgClanInfo {
+  id: string;
+  name: string;
+  tag?: string;
+  level?: number;
+  memberCount?: number;
 }
 
 /** 赛季信息 */

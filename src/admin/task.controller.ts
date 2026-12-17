@@ -217,7 +217,15 @@ export class TaskController {
     const [rows, total] = await Promise.all([
       prisma.user.findMany({
         where,
-        select: { pubgId: true, nickname: true },
+        select: {
+          pubgId: true,
+          nickname: true,
+          // 玩家侧档案（P4）：战队资料已拆到 clans 表，下面单独 join
+          clanId: true,
+          banType: true,
+          shardId: true,
+          profileUpdatedAt: true,
+        },
         orderBy: { pubgId: 'asc' },
         skip: offset,
         take: l,
@@ -240,6 +248,25 @@ export class TaskController {
       (countRows as any[]).map((r) => [r.pubgId, Number(r._count?._all ?? 0)]),
     );
 
+    // 战队资料（P4 拆表）：只对当前页的 clanId 查一次
+    const clanIds = [...new Set(rows.map((r: any) => r.clanId).filter(Boolean))];
+    const clanRows = clanIds.length
+      ? await prisma.clan.findMany({
+          // qs-allow: 当前页 clanId（≤50 条）
+          where: { clanId: { in: clanIds } },
+          select: {
+            clanId: true,
+            name: true,
+            tag: true,
+            level: true,
+            memberCount: true,
+          },
+        })
+      : [];
+    const clanMap = new Map<string, any>(
+      clanRows.map((c: any) => [c.clanId as string, c]),
+    );
+
     const checks = ids.length
       ? await prisma.nicknameCheckState.findMany({
           // qs-allow: 当前页 ids（≤50 条）
@@ -257,6 +284,15 @@ export class TaskController {
         namesCount: countMap.get(r.pubgId) ?? 1,
         lastCheckedAt: c?.lastCheckedAt ?? null,
         changeCount: c?.changeCount ?? 0,
+        // ---- 档案（官方接口顺带字段；NULL = 还没巡检到）----
+        clanId: r.clanId ?? null,
+        clanName: clanMap.get(r.clanId)?.name ?? null,
+        clanTag: clanMap.get(r.clanId)?.tag ?? null,
+        clanLevel: clanMap.get(r.clanId)?.level ?? null,
+        clanMemberCount: clanMap.get(r.clanId)?.memberCount ?? null,
+        banType: r.banType ?? null,
+        shardId: r.shardId ?? null,
+        profileUpdatedAt: r.profileUpdatedAt ?? null,
       };
     });
     const payload = {
@@ -668,6 +704,134 @@ export class TaskController {
       types: listTaskMeta(),
       scheduler: this.scheduler.snapshot(),
       globalPaused: this.scheduler.isGlobalPaused(),
+    });
+  }
+
+  /**
+   * 战队资料列表（数据 → 战队信息页）。
+   *
+   * `GET /api/v1/pubg/tasks/clans?page=1&limit=20&search=&filter=all|synced|pending|failed`
+   *
+   * 数据来自 `clans`（战队权威）；`players` 是「库里当前属于该战队的账号数」
+   * （`users.clan_id` 分组），与官方 `memberCount`（战队总人数）不是一回事：
+   * 官方是全战队人数，我们只统计自己库里的玩家。
+   *
+   * ⚠️ 路由必须排在 `@Get(':taskId')` 之前（`:taskId` 是单段通配）。
+   */
+  @Get('clans')
+  async clans(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('filter') filter?: string,
+  ): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const p = Math.max(Number(page) || 1, 1);
+    const l = Math.min(Math.max(Number(limit) || 20, 1), 200);
+    const kw = (search || '').trim();
+
+    const conditions: any[] = [];
+    if (kw) {
+      conditions.push({
+        OR: [
+          { clanId: { contains: kw } },
+          { name: { contains: kw } },
+          { tag: { contains: kw } },
+        ],
+      });
+    }
+    if (filter === 'synced') conditions.push({ lastCheckedAt: { not: null } });
+    else if (filter === 'pending') conditions.push({ lastCheckedAt: null });
+    else if (filter === 'failed') conditions.push({ failCount: { gt: 0 } });
+    const where = conditions.length ? { AND: conditions } : {};
+
+    // 战队表是按「玩家见过的战队」建的，量级 = 玩家数/战队平均人数（当前几十）。
+    // 为了按「库内玩家数」排序，这里整表取回再内存分页；如果将来上万再加 SQL 排序。
+    const [rows, all, synced, failed] = await Promise.all([
+      prisma.clan.findMany({ where, orderBy: [{ memberCount: 'desc' }, { clanId: 'asc' }] }),
+      prisma.clan.count(),
+      prisma.clan.count({
+        where: { lastCheckedAt: { not: null }, failCount: 0 },
+      }),
+      prisma.clan.count({ where: { failCount: { gt: 0 } } }),
+    ]);
+
+    const ids = rows.map((r: any) => r.clanId);
+    const playerCounts = ids.length
+      ? await prisma.user.groupBy({
+          by: ['clanId'],
+          // qs-allow: 战队列表整表（量级几十~几千）
+          where: { clanId: { in: ids } },
+          _count: { _all: true },
+        })
+      : [];
+    const countMap = new Map<string, number>(
+      playerCounts.map((c: any) => [c.clanId, Number(c._count?._all ?? 0)]),
+    );
+
+    const items = rows
+      .map((r: any) => ({
+        clanId: r.clanId,
+        name: r.name,
+        tag: r.tag,
+        level: r.level,
+        memberCount: r.memberCount,
+        shardId: r.shardId,
+        players: countMap.get(r.clanId) ?? 0,
+        lastCheckedAt: r.lastCheckedAt ? new Date(r.lastCheckedAt).toISOString() : null,
+        nextCheckAt: r.nextCheckAt ? new Date(r.nextCheckAt).toISOString() : null,
+        failCount: r.failCount,
+        lastError: r.lastError,
+      }))
+      .sort((a: any, b: any) => b.players - a.players || a.clanId.localeCompare(b.clanId));
+
+    const total = items.length;
+    const pageItems = items.slice((p - 1) * l, p * l);
+    return successResponse({
+      ...this.paged(pageItems, p, l, total),
+      counts: { all, synced, pending: all - synced, failed },
+    });
+  }
+
+  /**
+   * 某个战队在库里的玩家（数据页展开行）。
+   *
+   * `GET /api/v1/pubg/tasks/clans/:clanId/players`
+   */
+  @Get('clans/:clanId/players')
+  async clanPlayers(
+    @Param('clanId') clanId: string,
+    @Query('limit') limit?: string,
+  ): Promise<Record<string, any>> {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const l = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const [rows, total] = await Promise.all([
+      prisma.user.findMany({
+        where: { clanId },
+        select: {
+          pubgId: true,
+          nickname: true,
+          shardId: true,
+          banType: true,
+          profileUpdatedAt: true,
+        },
+        orderBy: { nickname: 'asc' },
+        take: l,
+      }),
+      prisma.user.count({ where: { clanId } }),
+    ]);
+    return successResponse({
+      items: rows.map((r: any) => ({
+        pubgId: r.pubgId,
+        nickname: r.nickname,
+        shardId: r.shardId,
+        banType: r.banType,
+        profileUpdatedAt: r.profileUpdatedAt
+          ? new Date(r.profileUpdatedAt).toISOString()
+          : null,
+      })),
+      total,
+      limit: l,
     });
   }
 

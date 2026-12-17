@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ApiClientModule } from '../api-client/api-client.module';
 import { NicknameService } from './nickname.service';
+import { PlayerProfileService } from './player-profile.service';
+import { ClanService } from './clan.service';
 import { UserService } from './user.service';
 
 /**
@@ -30,7 +32,7 @@ import { UserService } from './user.service';
  */
 @Module({
   imports: [ApiClientModule],
-  providers: [UserService, NicknameService],
-  exports: [UserService, NicknameService],
+  providers: [UserService, NicknameService, PlayerProfileService, ClanService],
+  exports: [UserService, NicknameService, PlayerProfileService, ClanService],
 })
 export class UserModule {}
