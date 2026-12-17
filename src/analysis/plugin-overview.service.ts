@@ -128,11 +128,14 @@ export class PluginOverviewService {
   ): Promise<PluginMetric[]> {
     if (name === 'player_profile' || name === 'roster') {
       const [accounts, nicknames, clans, clansSynced, last] = await Promise.all([
+        // 玩家数：users 一行一个账号（nickname_history 已随快照模型删除）
         this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(DISTINCT pubg_id) AS c FROM nickname_history',
+          'SELECT COUNT(*) AS c FROM users',
         ),
+        // 「昵称数」= 历史里出现过的不同 (账号, 昵称) 组合数，
+        // 快照表里同一昵称会有多行（每次变化一行），所以必须 DISTINCT
         this.prisma.rawQuery<Array<{ c: number }>>(
-          'SELECT COUNT(*) AS c FROM nickname_history',
+          'SELECT COUNT(*) AS c FROM (SELECT DISTINCT pubg_id, nickname FROM user_info_history)',
         ),
         this.prisma.rawQuery<Array<{ c: number }>>(
           'SELECT COUNT(*) AS c FROM clans',

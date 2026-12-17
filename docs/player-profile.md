@@ -295,7 +295,7 @@ flowchart TB
 | POST | `/pubg/tasks/death-note/:nickname/init?shard=kakao` | 新建玩家；同族纠正时返回 `corrected=true` |
 | POST | `/pubg/tasks/death-note/generate/:nickname?shard=kakao` | 生成死亡笔记 |
 | POST | `/pubg/tasks/players/:pubgId/shard/redetect` | 重新识别区服（选错时兜底） |
-| GET | `/pubg/plugins/player_profile/overview` | 插件总览：accounts / nicknames / clans / clansSynced / analyzed / lastSeen |
+| GET | `/pubg/plugins/player_profile/overview` | 插件总览：`accounts`（`users` 行数）/ `nicknames`（`user_info_history` 里不同账号+昵称组合数）/ `clans` / `clansSynced` / `analyzed` / `lastSeen`（最新 `observed_at`） |
 | POST | `/admin/scheduled/tasks/clan_refresh/run` | 手动触发战队巡检 |
 
 ---
