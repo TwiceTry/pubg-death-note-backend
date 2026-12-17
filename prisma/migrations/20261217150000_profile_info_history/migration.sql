@@ -1,13 +1,19 @@
 -- 玩家/战队信息历史统一为「快照式历史表」（2026-12-17）
 --
--- users / clans 只存当前值；任何一项变化写一行历史快照。
+-- users / clans 只存当前值；任何一项**被观测到**的变化写一行历史快照。
 --   user_info_history    玩家：nickname / clan_id / ban_type / shard_id
 --   clan_info_history    战队：name / tag / level / member_count
 --   player_check_state   巡检游标（替代 nickname_check_state，去掉冗余列）
 --
--- 旧的 nickname_history / player_clan_history 删除：
---   它们的「区间」语义本身是错的（A→B→A 会合并成 [A: 最早..最晚]），
---   且「何时变」无法表达。下面按 first_seen_at 升序**近似还原**成变化序列。
+-- 三条口径（详见 docs/player-profile.md §1）：
+-- 1. **未观测字段写 NULL**，不继承当前值 —— 否则重放旧比赛写出的行会声称
+--    「那时他属于现在的战队」。
+-- 2. **不存 changes**：变化明细在读取时用「上一行 vs 这一行」重算（省空间）。
+-- 3. `source` 决定这次观测了哪些字段（match=昵称 / scan=昵称+战队+封禁 /
+--    manual=区服 / migrated=昵称）。
+--
+-- 旧的 nickname_history / player_clan_history 删除：它们的「区间」语义本身是错的
+-- （A→B→A 会合并成 [A: 最早..最晚]），且「何时变」无法表达。
 
 CREATE TABLE "user_info_history" (
   "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -16,7 +22,6 @@ CREATE TABLE "user_info_history" (
   "clan_id" TEXT,
   "ban_type" TEXT,
   "shard_id" TEXT,
-  "changes" TEXT NOT NULL,
   "observed_at" DATETIME NOT NULL,
   "source" TEXT NOT NULL
 );
@@ -33,7 +38,6 @@ CREATE TABLE "clan_info_history" (
   "tag" TEXT,
   "level" INTEGER,
   "member_count" INTEGER,
-  "changes" TEXT NOT NULL,
   "observed_at" DATETIME NOT NULL,
   "source" TEXT NOT NULL
 );
@@ -42,25 +46,19 @@ CREATE INDEX "clan_info_history_observed_at_idx" ON "clan_info_history"("observe
 
 -- ① 昵称序列（近似还原）
 --
--- ⚠️ 排序键必须是 **last_seen_at**（不是 first_seen_at）：
---    「最后一次用这个名字」才决定它在时间线上的先后；按 first_seen_at 排会把
---    「晚出现但已经换掉」的旧名排到最后，导致最后一行 ≠ users.nickname
---    （2026-12-17 实测 6 个账号因此不一致）。
+-- 排序键必须是 **last_seen_at**（不是 first_seen_at）：「最后一次用这个名字」
+-- 才决定它在时间线上的先后。按 first_seen_at 排会把「晚出现但已换掉」的旧名
+-- 排到最后，导致最后一行 ≠ users.nickname（2026-12-17 实测 6 个账号因此不一致）。
+--
+-- clan/ban/shard 一律 NULL：这些历史**从未落库**，不能拿当前值冒充当时的观测。
 INSERT INTO "user_info_history"
-  ("pubg_id", "nickname", "clan_id", "ban_type", "shard_id", "changes", "observed_at", "source")
+  ("pubg_id", "nickname", "clan_id", "ban_type", "shard_id", "observed_at", "source")
 SELECT
   "pubg_id",
   "nickname",
   NULL,
   NULL,
   NULL,
-  CASE
-    WHEN "prev_nickname" IS NULL THEN '{}'
-    ELSE json_object(
-      'nickname',
-      json_object('from', "prev_nickname", 'to', "nickname")
-    )
-  END,
   "last_seen_at",
   'migrated'
 FROM (
@@ -76,29 +74,7 @@ FROM (
 )
 ORDER BY "pubg_id" ASC, "last_seen_at" ASC;
 
--- ② 当前快照：把 users 上的 clan_id / ban_type / shard_id 补到「最新一行」
---    只在该玩家还没有完全一致的行时插入（避免与序列最后一行重复）
-INSERT INTO "user_info_history"
-  ("pubg_id", "nickname", "clan_id", "ban_type", "shard_id", "changes", "observed_at", "source")
-SELECT
-  u."pubg_id",
-  u."nickname",
-  u."clan_id",
-  u."ban_type",
-  u."shard_id",
-  '{}',
-  CURRENT_TIMESTAMP,
-  'migrated'
-FROM "users" u
-WHERE NOT EXISTS (
-  SELECT 1 FROM "user_info_history" h
-  WHERE h."pubg_id" = u."pubg_id"
-    AND h."nickname" = u."nickname"
-    AND IFNULL(h."clan_id", '') = IFNULL(u."clan_id", '')
-    AND IFNULL(h."ban_type", '') = IFNULL(u."ban_type", '')
-);
-
--- ③ 巡检游标：只保留 pubg_id + last_checked_at（换表名，去掉冗余列）
+-- ② 巡检游标：只保留 pubg_id + last_checked_at（换表名，去掉冗余列）
 CREATE TABLE "player_check_state" (
   "pubg_id" TEXT NOT NULL PRIMARY KEY,
   "last_checked_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -108,9 +84,10 @@ INSERT INTO "player_check_state" ("pubg_id", "last_checked_at", "last_source")
 SELECT "pubg_id", "last_checked_at", 'scan' FROM "nickname_check_state";
 CREATE INDEX "player_check_state_last_checked_at_idx" ON "player_check_state"("last_checked_at");
 
--- ④ 旧表退场
---    player_clan_history 不迁移：它的 first_seen_at 是 profile_updated_at 近似值，
---    且「玩家当前属于哪个战队」已写入 ② 的当前快照行。
+-- ③ 旧表退场
+--    player_clan_history 不迁移：它的 first_seen_at 是 profile_updated_at 近似值。
+--    users 上现有的 clan_id / ban_type 保持不动（作为「当前值」），
+--    下一次 players 巡检会写出第一条 source='scan' 的历史行。
 DROP TABLE "nickname_history";
 DROP TABLE "player_clan_history";
 DROP TABLE "nickname_check_state";

@@ -248,27 +248,21 @@ async function togglePlayers(clanId: string) {
   }
 }
 
-/** changes JSON → 人话（与 RosterView 同一套字段名） */
-function changeText(changes: string): string {
-  try {
-    const obj = JSON.parse(changes) as Record<
-      string,
-      { from: string | number | null; to: string | number | null }
-    >;
-    const label: Record<string, string> = {
-      name: '名称',
-      tag: 'tag',
-      level: '等级',
-      memberCount: '人数',
-    };
-    const val = (v: string | number | null) => (v === null ? '∅' : String(v));
-    const txt = Object.entries(obj)
-      .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
-      .join('；');
-    return txt || '首次查到';
-  } catch {
-    return changes;
-  }
+/** 变化明细 → 人话（与 RosterView 同一套字段名） */
+function changeText(
+  changes: Record<string, { from: string | number | null; to: string | number | null }>,
+): string {
+  const label: Record<string, string> = {
+    name: '名称',
+    tag: 'tag',
+    level: '等级',
+    memberCount: '人数',
+  };
+  const val = (v: string | number | null) => (v === null ? '∅' : String(v));
+  const txt = Object.entries(changes)
+    .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
+    .join('；');
+  return txt || '首次查到';
 }
 
 function isBanned(banType: string | null): boolean {

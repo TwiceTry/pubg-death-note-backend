@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { chunkIdsIn } from '../common/query-shape.util';
 import {
   planPlayerHistory,
+  type HistorySource,
   type PlayerSnapshot,
 } from './info-history.util';
 
@@ -13,8 +14,7 @@ export interface NicknameObservation {
   at: Date;
 }
 
-/** 历史行来源：比赛解析 / 巡检 / 手工 */
-export type HistorySource = 'match' | 'scan' | 'manual';
+export type { HistorySource };
 
 /**
  * 玩家信息的唯一写入入口（昵称部分）。
@@ -136,13 +136,13 @@ export class NicknameService {
     }
 
     // ③ 逐个 diff
+    // 未观测字段一律 NULL：`source='match'` 只证明昵称，不能拿当前战队顶替
     const historyRows: Array<{
       pubgId: string;
       nickname: string;
       clanId: string | null;
       banType: string | null;
       shardId: string | null;
-      changes: string;
       observedAt: Date;
       source: string;
     }> = [];
@@ -160,32 +160,31 @@ export class NicknameService {
         historyRows.push({
           pubgId: id,
           nickname: o.nickname,
-          clanId: prev.clanId,
-          banType: prev.banType,
-          shardId: prev.shardId,
-          changes: JSON.stringify({
-            nickname: { from: null, to: o.nickname },
-          }),
+          clanId: null,
+          banType: null,
+          shardId: null,
           observedAt: o.at,
           source,
         });
         continue;
       }
 
+      // 本服务只观测昵称 —— 其余字段传 null，内核按 source 只比较 nickname
       const next: PlayerSnapshot = {
         nickname: o.nickname,
-        // 昵称服务只管昵称，其他字段沿用当前值（不能覆盖成 null）
-        clanId: prev?.clanId ?? null,
-        banType: prev?.banType ?? null,
-        shardId: prev?.shardId ?? null,
+        clanId: null,
+        banType: null,
+        shardId: null,
       };
-      const plan = planPlayerHistory(prev, next);
+      const plan = planPlayerHistory(prev, next, source);
       if (!plan) continue; // 昵称没变 → 不写历史
 
       historyRows.push({
         pubgId: id,
-        ...next,
-        changes: plan.changes,
+        nickname: next.nickname,
+        clanId: null,
+        banType: null,
+        shardId: null,
         observedAt: o.at,
         source,
       });

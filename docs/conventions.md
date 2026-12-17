@@ -749,35 +749,27 @@ node tools/check-api-shape.mjs          # 响应信封
 | `users` | `user_info_history` | `nickname` / `clan_id` / `ban_type` / `shard_id` |
 | `clans` | `clan_info_history` | `name` / `tag` / `level` / `member_count` |
 
-**任何一项变化写一行快照**（不是「一个属性一张表」，也不是「每次巡检都留一行」）：
+**观测到变化就写一行快照**；没变化不写。
+
+### 18.2 三条口径（不要改）
+
+1. **`source` 决定观测字段**（`OBSERVED_FIELDS`）：
+   `match`→昵称、`scan`→昵称+战队+封禁、`manual`→区服、`migrated`→昵称。
+2. **未观测字段写 `NULL`**，不继承当前值 —— 否则重放旧比赛会伪造「那时的战队」。
+   `null` 是二义的（「确实没有」vs「没查」），只能靠 `source` 区分。
+3. **不存 `changes`**：读取时用「上一行 vs 这一行」重算（`computeChanges()`，
+   必须按时间**正序**，否则 from/to 会反）。
+
+### 18.3 重放保护
+
+比赛遥测里的 `name` 是**比赛时刻**的名字，不是当前名。所以：
 
 ```
-changes: {"nickname":{"from":"A","to":"B"},"clanId":{"from":null,"to":"clan.x"}}
+observed_at = playedAt（不是 now）
+if (playedAt < 已有最新历史) → 只补一行「过去的事实」，不改 users 当前值
 ```
 
-- 基线行 `changes = '{}'`（首次入库）
-- 没变化 → **不写**（只更新巡检游标）
-- `observedAt` 是我们观测到的时刻，不是真实变化时刻
-
-### 18.2 为什么不用「值 + 观测区间」
-
-旧模型（`nickname_history` / `player_clan_history`）是 `unique(owner, value)` +
-`first_seen_at` / `last_seen_at`。三个硬伤：
-
-1. **区间会合并**：A→B→A 时 A 行变成 `[最早, 最晚]`，页面显示「A 用了整段时间」——错的
-2. **表达不了「何时变的」**：只有「用过哪些」
-3. **一个属性一张表**：加封禁历史就要再开一张表、再抄一遍写入规则
-
-### 18.3 写入规则（唯一实现在 `src/user/info-history.util.ts`）
-
-| 场景 | 行为 |
-|---|---|
-| 首次 | 写基线行 |
-| 有变化 | 写一行（快照 = 新值，`changes` 带 `from/to`），同时更新当前值 |
-| 无变化 | 不写 |
-| **重放老比赛**（`at` 早于已有历史） | 只补一行「过去的事实」，**绝不更新当前值** |
-
-空串一律归一成 `null`，否则 `''` 与 `null` 会被反复判成变化。
+否则解析 2024 年的比赛会把 `users.nickname` 顶成 2024 年的名字。
 
 ### 18.4 校验
 
@@ -785,8 +777,8 @@ changes: {"nickname":{"from":"A","to":"B"},"clanId":{"from":null,"to":"clan.x"}}
 bun run build && node tools/check-info-history.mjs
 ```
 
-8 项：当前值 == 最新快照（昵称/战队/封禁）、每个账号有历史、首行是基线、
-`changes` 合法 JSON、`clan_id` 可回溯、内核纯函数 8 个边界。
+10 项：内核纯函数 10 个边界 + 当前值 == 最近快照（按字段）、
+`match/migrated` 行不得含战队/封禁/区服、无孤儿、`source` 合法。
 
 > 旧的 `check-nickname-invariant` / `check-clan-invariant` / `check-player-profile` /
 > `check-nickname-equivalence` 已删除（区间断言失效、依赖已删表/已删内核）。

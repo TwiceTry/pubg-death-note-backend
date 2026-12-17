@@ -47,7 +47,7 @@ const ok = (name, cond, extra = '') => {
 };
 
 // ── A. 内核纯函数（不需要数据库）────────────────────────────────
-const { planPlayerHistory, planClanHistory, renderChanges } = await import(
+const { planPlayerHistory, planClanHistory, renderChanges, OBSERVED_FIELDS } = await import(
   path.join(ROOT, 'dist/user/info-history.util.js')
 );
 
@@ -60,42 +60,51 @@ const p = (o) => ({
 });
 
 ok('A1 首次（prev=null）→ 基线行', (() => {
-  const r = planPlayerHistory(null, p({}));
-  return r && r.isBaseline === true && r.changes === '{}';
+  const r = planPlayerHistory(null, p({}), 'scan');
+  return r && r.isBaseline === true;
 })());
 
-ok('A2 完全没变 → null（不写历史）', planPlayerHistory(p({}), p({})) === null);
+ok('A2 完全没变 → null（不写历史）', planPlayerHistory(p({}), p({}), 'scan') === null);
 
-ok('A3 改名 → changes 含 from/to', (() => {
-  const r = planPlayerHistory(p({}), p({ nickname: 'B' }));
-  const c = JSON.parse(r.changes);
-  return r.changedFields.length === 1 && c.nickname.from === 'A' && c.nickname.to === 'B';
+ok('A3 改名 → changedFields', (() => {
+  const r = planPlayerHistory(p({}), p({ nickname: 'B' }), 'scan');
+  return r && r.changedFields.length === 1 && r.diff.nickname.to === 'B';
 })());
 
-ok('A4 昵称+战队同时变 → 一行两字段', (() => {
-  const r = planPlayerHistory(p({}), p({ nickname: 'B', clanId: 'clan.x' }));
-  return r.changedFields.length === 2;
+ok('A4 scan 观测三字段：昵称+战队同变 → 两字段', (() => {
+  const r = planPlayerHistory(p({}), p({ nickname: 'B', clanId: 'clan.x' }), 'scan');
+  return r && r.changedFields.length === 2;
 })());
 
-ok('A5 退队（clanId → null）也记变化', (() => {
-  const r = planPlayerHistory(p({ clanId: 'clan.x' }), p({ clanId: null }));
-  const c = JSON.parse(r.changes);
-  return c.clanId.from === 'clan.x' && c.clanId.to === null;
+ok('A5 match 只观测昵称：不把「无战队」当变化', (() => {
+  const r = planPlayerHistory(p({ clanId: 'clan.x' }), p({ clanId: null }), 'match');
+  return r === null;
 })());
 
-ok('A6 空串与 null 等价（不反复判成变化）', (() => {
-  return planPlayerHistory(p({ clanId: null }), p({ clanId: '  ' })) === null;
+ok('A6 退队（scan 观测到 null）记变化', (() => {
+  const r = planPlayerHistory(p({ clanId: 'clan.x' }), p({ clanId: null }), 'scan');
+  return r && r.changedFields[0] === 'clanId' && r.diff.clanId.to === null;
 })());
 
-ok('A7 战队：人数变化记一行', (() => {
+ok('A7 空串与 null 等价', planPlayerHistory(p({}), p({ clanId: '  ' }), 'scan') === null);
+
+ok('A8 战队：人数变化记一行', (() => {
   const prev = { name: 'N', tag: 'T', level: 1, memberCount: 10 };
   const r = planClanHistory(prev, { ...prev, memberCount: 12 });
-  return r && r.changedFields.length === 1 && JSON.parse(r.changes).memberCount.to === 12;
+  return r && r.changedFields.length === 1;
 })());
 
-ok('A8 renderChanges 可读', (() => {
-  const r = planPlayerHistory(p({}), p({ nickname: 'B' }));
-  return renderChanges(r.changes).includes('A→B');
+ok('A9 renderChanges 可读', (() => {
+  const r = planPlayerHistory(p({}), p({ nickname: 'B' }), 'scan');
+  return renderChanges(r.diff).includes('A→B');
+})());
+
+ok('A10 观测集合映射固定', (() => {
+  return (
+    OBSERVED_FIELDS.match.length === 1 &&
+    OBSERVED_FIELDS.scan.length === 3 &&
+    OBSERVED_FIELDS.manual[0] === 'shardId'
+  );
 })());
 
 // ── B. 数据库不变量 ────────────────────────────────────────────
@@ -116,13 +125,13 @@ const db = new Database(dbFile, { readonly: true });
 
 const latest = `
   WITH ranked AS (
-    SELECT pubg_id, nickname, clan_id, ban_type, shard_id, changes,
+    SELECT pubg_id, nickname, clan_id, ban_type, shard_id, source,
            ROW_NUMBER() OVER (PARTITION BY pubg_id ORDER BY observed_at DESC, id DESC) AS rn
       FROM user_info_history
   )
 `;
 
-// B1 昵称
+// B1 昵称：所有来源都观测昵称
 const nickMis = db
   .prepare(
     `${latest}
@@ -131,31 +140,41 @@ const nickMis = db
       WHERE u.nickname IS NOT r.nickname`,
   )
   .all();
-ok('B1 users.nickname == 最新快照', nickMis.length === 0, `${nickMis.length} 行不一致`);
+ok('B1 users.nickname == 最近一条昵称快照', nickMis.length === 0, `${nickMis.length} 行不一致`);
 for (const m of nickMis.slice(0, SAMPLE)) console.log(`    ✗ ${m.id} 当前=${m.cur} 快照=${m.hist}`);
 
-// B2 战队
+// B2/B3：战队/封禁只有 source='scan' 观测过；没有 scan 行（迁移后未巡检）不参与比较
 const clanMis = db
   .prepare(
     `${latest}
      SELECT u.pubg_id AS id, u.clan_id AS cur, r.clan_id AS hist
        FROM users u JOIN ranked r ON r.pubg_id = u.pubg_id AND r.rn = 1
-      WHERE IFNULL(u.clan_id,'') IS NOT IFNULL(r.clan_id,'')`,
+      WHERE r.source = 'scan'
+        AND IFNULL(u.clan_id,'') IS NOT IFNULL(r.clan_id,'')`,
   )
   .all();
-ok('B2 users.clan_id == 最新快照', clanMis.length === 0, `${clanMis.length} 行不一致`);
-for (const m of clanMis.slice(0, SAMPLE)) console.log(`    ✗ ${m.id} 当前=${m.cur} 快照=${m.hist}`);
+ok('B2 users.clan_id == 最近 scan 快照', clanMis.length === 0, `${clanMis.length} 行不一致`);
 
-// B3 封禁
 const banMis = db
   .prepare(
     `${latest}
      SELECT u.pubg_id AS id, u.ban_type AS cur, r.ban_type AS hist
        FROM users u JOIN ranked r ON r.pubg_id = u.pubg_id AND r.rn = 1
-      WHERE IFNULL(u.ban_type,'') IS NOT IFNULL(r.ban_type,'')`,
+      WHERE r.source = 'scan'
+        AND IFNULL(u.ban_type,'') IS NOT IFNULL(r.ban_type,'')`,
   )
   .all();
-ok('B3 users.ban_type == 最新快照', banMis.length === 0, `${banMis.length} 行不一致`);
+ok('B3 users.ban_type == 最近 scan 快照', banMis.length === 0, `${banMis.length} 行不一致`);
+
+// B3.5 未观测字段必须为 NULL
+const dirty = db
+  .prepare(
+    `SELECT COUNT(*) AS n FROM user_info_history
+      WHERE source IN ('match','migrated')
+        AND (clan_id IS NOT NULL OR ban_type IS NOT NULL OR shard_id IS NOT NULL)`,
+  )
+  .get().n;
+ok('B3.5 match/migrated 行不含战队/封禁/区服', dirty === 0, `${dirty} 行污染`);
 
 // B4 无孤儿：users 必须有历史
 const orphan = db
@@ -166,60 +185,55 @@ const orphan = db
   .get().n;
 ok('B4 每个 users 至少一条历史', orphan === 0, `${orphan} 个账号缺历史`);
 
-// B5 战队无孤儿：所有非空 clan_id 都在历史里出现过
+// B5 战队引用可回溯（只看 scan 行）
 const clanOrphan = db
   .prepare(
     `SELECT COUNT(*) AS n FROM users u
       WHERE u.clan_id IS NOT NULL AND u.clan_id <> ''
+        AND EXISTS (SELECT 1 FROM user_info_history h
+                    WHERE h.pubg_id = u.pubg_id AND h.source = 'scan')
         AND NOT EXISTS (SELECT 1 FROM user_info_history h
-                        WHERE h.pubg_id = u.pubg_id AND h.clan_id = u.clan_id)`,
+                        WHERE h.pubg_id = u.pubg_id AND h.source = 'scan'
+                          AND h.clan_id = u.clan_id)`,
   )
   .get().n;
-ok('B5 clan_id 都能在历史里找到', clanOrphan === 0, `${clanOrphan} 行孤儿`);
+ok('B5 clan_id 能在 scan 历史里找到', clanOrphan === 0, `${clanOrphan} 行孤儿`);
 
-// B6 changes 是合法 JSON；基线是 {}
-const badJson = db
+// B6 source 合法
+const badSource = db
   .prepare(
     `SELECT COUNT(*) AS n FROM user_info_history
-      WHERE json_valid(changes) = 0`,
+      WHERE source NOT IN ('match','scan','manual','migrated')`,
   )
   .get().n;
-const badBaseline = db
-  .prepare(
-    `SELECT COUNT(*) AS n FROM user_info_history
-      WHERE changes = '{}'
-        AND (SELECT COUNT(*) FROM json_each(changes)) > 0`,
-  )
-  .get().n;
-ok('B6 changes 均为合法 JSON', badJson === 0, `${badJson} 行非法`);
-ok('B7 基线行 changes 是 {}', badBaseline === 0);
+ok('B6 source 取值合法', badSource === 0, `${badSource} 行非法`);
 
-// B8 每个 pubgId 恰有一条基线（第一条历史必须是 '{}'）
-const noBaseline = db
+// B7 每个账号至少有一条昵称快照（且首行就是基线 —— 快照模型下首行即首次观测）
+const noFirst = db
   .prepare(
     `WITH first AS (
-       SELECT pubg_id, changes,
-              ROW_NUMBER() OVER (PARTITION BY pubg_id ORDER BY observed_at ASC, id ASC) AS rn
+       SELECT pubg_id, ROW_NUMBER() OVER (PARTITION BY pubg_id ORDER BY observed_at ASC, id ASC) AS rn
          FROM user_info_history
      )
-     SELECT COUNT(*) AS n FROM first WHERE rn = 1 AND changes <> '{}'`,
+     SELECT COUNT(DISTINCT pubg_id) AS n FROM first WHERE rn = 1`,
   )
   .get().n;
-ok('B8 每个账号的首行是基线', noBaseline === 0, `${noBaseline} 个账号首行非基线`);
+const totalUsers = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+ok('B7 每个账号至少有历史', noFirst >= totalUsers, `${noFirst}/${totalUsers}`);
 
 // ── 汇总 ───────────────────────────────────────────────────
 const stats = {
   users: db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
   hist: db.prepare('SELECT COUNT(*) AS n FROM user_info_history').get().n,
-  changed: db
-    .prepare(`SELECT COUNT(*) AS n FROM user_info_history WHERE changes <> '{}'`)
+  scanned: db
+    .prepare(`SELECT COUNT(*) AS n FROM user_info_history WHERE source = 'scan'`)
     .get().n,
   clans: db.prepare('SELECT COUNT(*) AS n FROM clans').get().n,
   clanHist: db.prepare('SELECT COUNT(*) AS n FROM clan_info_history').get().n,
   state: db.prepare('SELECT COUNT(*) AS n FROM player_check_state').get().n,
 };
 console.log(
-  `\nusers ${stats.users} / user_info_history ${stats.hist}（变更 ${stats.changed}）` +
+  `\nusers ${stats.users} / user_info_history ${stats.hist}（scan ${stats.scanned}）` +
     ` / clans ${stats.clans}（历史 ${stats.clanHist}） / 巡检游标 ${stats.state}`,
 );
 

@@ -102,6 +102,7 @@ export class ClanService {
             memberCount: c.memberCount,
           },
           next,
+          'scan',
         );
 
         await this.prisma.client.$transaction(async (tx) => {
@@ -111,7 +112,6 @@ export class ClanService {
                 clanId: c.clanId,
                 shardId: c.shardId,
                 ...next,
-                changes: plan.changes,
                 observedAt: now,
                 source: 'scan',
               },
@@ -130,7 +130,7 @@ export class ClanService {
         });
         if (plan) {
           this.logger.log(
-            `Clan info changed: ${c.clanId} ${Object.keys(JSON.parse(plan.changes)).join(',')}`,
+            `Clan info changed: ${c.clanId} ${plan.changedFields.join(',')}`,
           );
         }
         res.ok++;

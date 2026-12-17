@@ -1,4 +1,5 @@
 // src/pubg/pubg-task.controller.ts
+import { computeChanges } from '../user/info-history.util';
 import {
   Controller,
   Get,
@@ -179,7 +180,6 @@ export class TaskDataController {
           clanId: true,
           banType: true,
           shardId: true,
-          changes: true,
           observedAt: true,
           source: true,
         },
@@ -190,17 +190,21 @@ export class TaskDataController {
         select: { nickname: true },
       }),
     ]);
-    // 每条历史都是「变化后的完整快照」：nickname 与 users 相同即当前值
+    // 变化明细**不存库**，读取时用「上一行 vs 这一行」重算（省空间）
+    // rows 是倒序（新→旧）；重算需要正序，结果再翻回来对齐
+    const changes = computeChanges([...rows].reverse(), {
+      kind: 'player',
+    }).reverse();
     const current = user?.nickname ?? null;
     return successResponse({
       pubgId,
-      items: rows.map((r) => ({
+      items: rows.map((r, i) => ({
         nickname: r.nickname,
         clanId: r.clanId,
         banType: r.banType,
         shardId: r.shardId,
-        /** 本次变化明细（JSON 字符串），基线行是 '{}' */
-        changes: r.changes,
+        /** 计算出来的变化明细；基线/无变化为 {} */
+        changes: changes[i],
         isCurrent: r.nickname === current,
         observedAt: toIsoString(r.observedAt),
         source: r.source,

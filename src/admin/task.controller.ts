@@ -22,6 +22,7 @@ import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { successResponse } from '../common/api-response';
+import { computeChanges } from '../user/info-history.util';
 
 const nicknamesCache = new Map<string, { at: number; value: any }>();
 
@@ -860,14 +861,18 @@ export class TaskController {
       orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
       take: l,
     });
+    // rows 是倒序（新→旧）；重算需要正序，结果再翻回来对齐
+    const changes = computeChanges([...rows].reverse(), {
+      kind: 'clan',
+    }).reverse();
     return successResponse({
       clanId,
-      items: rows.map((r: any) => ({
+      items: rows.map((r: any, i: number) => ({
         name: r.name,
         tag: r.tag,
         level: r.level,
         memberCount: r.memberCount,
-        changes: r.changes,
+        changes: changes[i],
         observedAt: r.observedAt ? new Date(r.observedAt).toISOString() : null,
         source: r.source,
       })),

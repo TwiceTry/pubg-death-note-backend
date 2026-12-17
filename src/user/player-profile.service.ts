@@ -91,7 +91,6 @@ export class PlayerProfileService {
       clanId: string | null;
       banType: string | null;
       shardId: string | null;
-      changes: string;
       observedAt: Date;
       source: string;
     }> = [];
@@ -111,13 +110,16 @@ export class PlayerProfileService {
         shardId: prev.shardId,
       };
 
-      const plan = planPlayerHistory(prev, next);
+      // players 接口同时返回 name/clanId/banType —— 一次全量核对
+      const plan = planPlayerHistory(prev, next, 'scan');
       if (!plan) continue;
 
       historyRows.push({
         pubgId: p.id,
-        ...next,
-        changes: plan.changes,
+        nickname: next.nickname,
+        clanId: next.clanId,
+        banType: next.banType,
+        shardId: null, // players 返回的 shardId 是「回声值」，不记
         observedAt: now,
         source: 'scan',
       });

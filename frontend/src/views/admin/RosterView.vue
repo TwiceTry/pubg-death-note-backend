@@ -130,7 +130,10 @@
                   <span class="hist-nick">{{ h.nickname }}</span>
                   <AdTag v-if="i === 0" tone="ok">当前</AdTag>
                   <!-- 变化明细：昵称 A→B / 战队 X→∅ / 封禁 ∅→TemporaryBan -->
-                  <span v-if="h.changes !== '{}'" class="hist-change">
+                  <span
+                    v-if="Object.keys(h.changes).length"
+                    class="hist-change"
+                  >
                     {{ changeText(h.changes) }}
                   </span>
                   <span v-else class="hist-change dim">首次入库</span>
@@ -277,30 +280,24 @@ function clanTitle(r: RosterRow): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-/** changes JSON → 人话：`昵称 A→B；战队 clan.x→∅` */
-function changeText(changes: string): string {
-  try {
-    const obj = JSON.parse(changes) as Record<
-      string,
-      { from: string | number | null; to: string | number | null }
-    >;
-    const label: Record<string, string> = {
-      nickname: '昵称',
-      clanId: '战队',
-      banType: '封禁',
-      shardId: '区服',
-      name: '名称',
-      tag: 'tag',
-      level: '等级',
-      memberCount: '人数',
-    };
-    const val = (v: string | number | null) => (v === null ? '∅' : String(v));
-    return Object.entries(obj)
-      .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
-      .join('；');
-  } catch {
-    return changes;
-  }
+/** 变化明细 → 人话：`昵称 A→B；战队 clan.x→∅` */
+function changeText(
+  changes: Record<string, { from: string | number | null; to: string | number | null }>,
+): string {
+  const label: Record<string, string> = {
+    nickname: '昵称',
+    clanId: '战队',
+    banType: '封禁',
+    shardId: '区服',
+    name: '名称',
+    tag: 'tag',
+    level: '等级',
+    memberCount: '人数',
+  };
+  const val = (v: string | number | null) => (v === null ? '∅' : String(v));
+  return Object.entries(changes)
+    .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
+    .join('；');
 }
 
 function isBanned(banType: string | null): boolean {

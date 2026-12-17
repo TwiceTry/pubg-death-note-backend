@@ -174,14 +174,12 @@ model UserInfoHistory {
   id          Int      @id @default(autoincrement())
   pubgId      String   @map("pubg_id")
 
-  /// 快照：这次变化后的值
+  /// 快照：这次**观测到**的值。未观测的字段一律 NULL（不知道就是不知道，
+  /// 不拿当前值顶替 —— 否则重放旧比赛写出的行会声称「那时他属于现在的战队」）。
   nickname    String
   clanId      String?  @map("clan_id")
   banType     String?  @map("ban_type")
   shardId     String?  @map("shard_id")
-
-  /// {"nickname":{"from":"A","to":"B"},"clanId":{"from":null,"to":"clan.x"}}
-  changes     String
 
   observedAt  DateTime @map("observed_at")
   /// scan（巡检）| match（比赛解析）| manual（重新识别）| migrated（迁移旧数据）
@@ -208,7 +206,6 @@ model ClanInfoHistory {
   level       Int?
   memberCount Int?      @map("member_count")
 
-  changes     String
   observedAt  DateTime  @map("observed_at")
   /// scan（战队巡检）| migrated
   source      String

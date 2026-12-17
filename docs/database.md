@@ -28,64 +28,54 @@ grep -rn '\$queryRaw\|\$executeRaw' src
 
 ## 玩家信息：当前在 users，历史在 user_info_history（快照式）
 
-同一个账号的所有可变信息只有**一个**权威位置：
-
 | 表 | 角色 | 内容 |
 |---|---|---|
 | `users` | **当前值（权威）** | `nickname` / `clan_id` / `ban_type` / `shard_id`，一个账号一行 |
-| `user_info_history` | **历史（快照式）** | 任何一项变化写一行：完整快照 + `changes`（JSON）+ `observed_at` |
+| `user_info_history` | **历史（快照式）** | 每次观测到变化一行，只含**这次观测到的字段** |
 | `player_check_state` | 巡检游标 | `last_checked_at` / `last_source`，不含业务数据 |
 
-`user_info_history` 的关键设计：
+三条口径：
 
-```jsonc
-{
-  "nickname": "New",          // 变化后的完整快照
-  "clanId": "clan.x",
-  "banType": "Innocent",
-  "shardId": "steam",
-  "changes": "{\"nickname\":{\"from\":\"Old\",\"to\":\"New\"}}",
-  "observedAt": "2026-12-17T...",
-  "source": "scan"            // match | scan | manual | migrated
-}
+1. **`source` 决定观测字段**：`match`→昵称；`scan`→昵称+战队+封禁；`manual`→区服；
+   `migrated`→昵称（见 `src/user/info-history.util.ts` 的 `OBSERVED_FIELDS`）
+2. **未观测字段写 NULL**，不继承当前值（否则重放旧比赛会伪造「那时的战队」）
+3. **不存 `changes`**：变化明细在读取时用「上一行 vs 这一行」重算
+
 ```
+用户 A：2026-08 比赛（叫 Tinky，没查战队）
+  → 一行 observed_at=2026-08-13, nickname='Tinky', clan_id=NULL, source='match'
 
-- **没有变化就不写行**（不是每个巡检周期都留痕）
-- 基线行 `changes = '{}'`（首次入库）
-- `observedAt` 是**我们观测到的时刻**，不是真实改名时刻（官方不提供）
-- `nickname` 必须是独立列：狙击分析用「曾用名」`LIKE` 查人
+用户 A：2026-12 巡检（叫 Molla，战队 clan.xxx）
+  → 一行 observed_at=2026-12-17, nickname='Molla', clan_id='clan.xxx',
+        ban_type='Innocent', source='scan'
+```
 
 ### 为什么废掉「值 + 观测区间」
 
-2026-12-17 之前是 `nickname_history`（`unique(pubgId, nickname)` + first/last_seen_at）。
-它有两个硬伤：
+旧表 `nickname_history` 是 `unique(pubgId, nickname)` + `first_seen_at`/`last_seen_at`：
 
 ```
 A(1月) → B(3月) → A(5月)
-库里：  (A) first=1月 last=5月    ← 区间被合并，显示成「A 用了 4 个月」
-        (B) first=3月 last=3月
+库里：(A) first=1月 last=5月   ← 区间被合并，显示成「A 用了 4 个月」
 ```
 
 1. 区间语义错（A→B→A 无法表达）
-2. 表达不了「何时变的」，只有「用过哪些」
-
-换成快照后：一次变化一行、`changes` 带 `from/to`、加字段不用加表。
+2. 表达不了「何时变的」
+3. 加一个属性就要再开一张表
 
 ### 谁在写
 
 | 写入方 | 写什么 | `source` |
 |---|---|---|
-| `NicknameService.recordMany()` | 昵称（比赛遥测 / 巡检 / 手工） | `match` / `scan` / `manual` |
+| `NicknameService.recordMany()` | 昵称 | `match` / `scan` / `manual` |
 | `PlayerProfileService.applyPlayers()` | `clan_id` + `ban_type` | `scan` |
 | `ClanService.refreshDue()` | 战队资料（另表） | `scan` |
 
-规则只有一处实现：`src/user/info-history.util.ts` 的 `planPlayerHistory()`。
+规则只有一处实现：`src/user/info-history.util.ts`。
 
 ### 外键
 
-**没有数据库级外键**，一致性靠脚本守：
-`node tools/check-info-history.mjs`（8 项：当前值 == 最新快照、无孤儿、首行是基线、
-`changes` 是合法 JSON、战队引用可回溯）。
+无数据库级外键，一致性靠 `node tools/check-info-history.mjs`（10 项）。
 
 ---
 
@@ -95,11 +85,11 @@ A(1月) → B(3月) → A(5月)
 |---|---|
 | `users.clan_id` | 玩家**当前**属于哪个战队 |
 | `clans` | 战队**当前**资料（name/tag/level/member_count + 巡检状态） |
-| `clan_info_history` | 战队资料**变化**历史（name/tag/level/member_count 任一项变一行） |
+| `clan_info_history` | 战队资料**变化**历史（任一项变一行） |
 
 ```
 users.clan_id → clans.clan_id（必须存在；否则是孤儿）
-clans 当前值 == clan_info_history 最新一行的同名/同 tag/同等级/同人数
+clans 当前值 == 最新一条 clan_info_history（`changes` 读取时重算）
 ```
 
 为什么战队资料不放在 `users` 上：同一个战队几十个玩家，放 `users` 就是几十份副本。

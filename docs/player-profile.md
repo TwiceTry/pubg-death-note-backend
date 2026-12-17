@@ -8,12 +8,12 @@
 
 ## 1. 数据模型
 
-`users` / `clans` 只存**当前值**；两张历史表存**每次变化后的完整快照**。
+`users` / `clans` 只存**当前值**；两张历史表存每次「观测到变化」的快照。
 
 ```mermaid
 erDiagram
-    users ||--o{ user_info_history : "任何一项变化一行"
-    clans ||--o{ clan_info_history : "任何一项变化一行"
+    users ||--o{ user_info_history : "观测到变化就一行"
+    clans ||--o{ clan_info_history : "观测到变化就一行"
     users }o--|| clans : "clan_id 当前值"
     users ||--|| player_check_state : "巡检游标"
 
@@ -29,11 +29,10 @@ erDiagram
     user_info_history {
         int id PK
         string pubg_id
-        string nickname "变化后的值"
-        string clan_id "变化后的值"
-        string ban_type "变化后的值"
-        string shard_id "变化后的值"
-        string changes "JSON 变化明细，基线是 {}"
+        string nickname "本次观测值"
+        string clan_id "未观测=NULL"
+        string ban_type "未观测=NULL"
+        string shard_id "未观测=NULL"
         datetime observed_at "观测时刻"
         string source "match|scan|manual|migrated"
     }
@@ -42,11 +41,11 @@ erDiagram
         string clan_id PK
         string shard_id
         string name "当前"
-        string tag "当前"
-        int level "当前"
-        int member_count "当前（官方全队人数）"
+        string tag
+        int level
+        int member_count "官方全队人数"
         datetime last_checked_at "NULL=待同步"
-        datetime next_check_at "到期时间"
+        datetime next_check_at
         int fail_count
     }
 
@@ -54,46 +53,73 @@ erDiagram
         int id PK
         string clan_id
         string shard_id
-        string name "变化后的值"
-        string tag "变化后的值"
-        int level "变化后的值"
-        int member_count "变化后的值"
-        string changes "JSON"
+        string name
+        string tag
+        int level
+        int member_count
         datetime observed_at
         string source
     }
 
     player_check_state {
         string pubg_id PK
-        datetime last_checked_at "巡检轮转游标"
+        datetime last_checked_at
         string last_source
     }
 ```
 
+### 三条口径（改代码前先读）
+
+**① `source` 决定这次观测了哪些字段**
+
+| 数据源 | 能证明什么 | `source` | 观测字段 |
+|---|---|---|---|
+| 比赛遥测 / match JSON | 只有 `name`（实测遥测里身份字段只有 `accountId/name/teamId/type`） | `match` | `nickname` |
+| `players` 接口（昵称巡检） | `name` + `clanId` + `banType` | `scan` | `nickname` `clanId` `banType` |
+| `redetect` / 新建选区服 | 只能核对区服 | `manual` | `shardId` |
+| 迁移旧数据 | 只能还原昵称序列 | `migrated` | `nickname` |
+
+映射常量：`src/user/info-history.util.ts` 的 `OBSERVED_FIELDS`。
+
+**② 未观测字段写 `NULL`，不继承当前值**
+
+否则重放 2024 年的比赛会写出「那时他属于现在的战队」这种假事实。
+
+`null` 是二义的，所以不能靠「非 null 即观测」判断：
+
+```
+players 接口明确没有战队  → clan_id = NULL  ← 「确实没有」
+重放旧比赛，根本没查战队  → clan_id = NULL  ← 「不知道」
+```
+
+只有 `source` 能区分（`scan` 是全量观测，`match` 只观测昵称）。
+
+**③ 不存 `changes`**
+
+变化明细在**读取时重算**（`computeChanges()`，按时间正序逐字段比较，
+只在该行观测过该字段时参与），省一列空间，也不会与快照不一致。
+
 ### 不变量（`tools/check-info-history.mjs` 守）
 
 ```
-users.nickname  == user_info_history 最新一行（observed_at DESC, id DESC）的 nickname
-users.clan_id   == 同上的 clan_id
-users.ban_type  == 同上的 ban_type
-每个 users 至少一条历史（首次入库必写基线，changes='{}'）
-每个账号的首行必须是基线
-clan_id 非空 → 能在 user_info_history 里找到
+users.nickname  == 最近一条「观测过昵称」的行（所有 source 都观测昵称）
+users.clan_id   == 最近一条 source='scan' 的行（没有 scan 行则不比较）
+users.ban_type  == 同上
+source IN ('match','migrated') 的行：clan_id / ban_type / shard_id 必须为 NULL
+每个 users 至少一条历史
+source 取值合法
 ```
 
-### 为什么是快照而不是「一个属性一张表」
+### 为什么用快照而不是「一个属性一张表」
 
-2026-12-17 之前是 `nickname_history` + `player_clan_history` 两张「值 + 观测区间」表，
-有三个硬伤：
+2026-12-17 之前是 `nickname_history` + `player_clan_history`（`unique(owner,value)` +
+`first_seen_at`/`last_seen_at`），三个硬伤：
 
 | 问题 | 表现 |
 |---|---|
-| **区间会合并** | A(1月)→B(3月)→A(5月)，`(pubgId,'A')` 只有一行 `[1月,5月]` —— 页面显示「A 从 1 月用到 5 月」，错的 |
-| **表达不了「何时变的」** | 只能看出「用过哪些」，看不出先后事件 |
-| **一个属性一张表** | 加封禁历史就要再开一张表 + 再抄一遍写入规则 |
-
-快照式历史解决全部三点：一次变化一行、`changes` 里带 `from/to`、加字段不用加表。
-代价是未变字段在行里重复 —— 但变化极少（改名 4k 人、换队数百），可接受。
+| **区间会合并** | A(1月)→B(3月)→A(5月)，`(pubgId,'A')` 只有一行 `[1月,5月]` —— 页面显示「A 用了整段时间」，错的 |
+| **表达不了「何时变的」** | 只有「用过哪些」 |
+| **一个属性一张表** | 加封禁历史又要开表 + 抄一遍写入规则 |
 
 ### 当前值 vs 历史
 
@@ -101,8 +127,11 @@ clan_id 非空 → 能在 user_info_history 里找到
 |---|---|
 | 他现在叫什么 / 在哪个队 / 被封了吗 | `users` |
 | 他以前叫什么（含曾用名模糊查人） | `user_info_history.nickname`（独立列 + 索引） |
-| 什么时候改的名 / 换的队 / 被封 | `user_info_history.changes` + `observed_at` |
+| 什么时候改的名 / 换的队 / 被封 | 历史行 + `computeChanges()` 重算的 `changes` |
 | 这支战队以前叫什么 / 人数怎么变的 | `clan_info_history` |
+
+> ⚠️ `users.nickname` 的准确含义是「**最后一次被观测到的昵称**」，不等于「他现在一定叫这个」。
+> 改名后不再打比赛、又没被巡检扫到的玩家会一直显示旧名 —— 页面应显示最后确认时间。
 
 ## 2. 巡检流程
 
@@ -186,37 +215,36 @@ stateDiagram-v2
 ```mermaid
 flowchart TD
     A[拿到官方最新数据] --> B[读 users / clans 当前快照]
-    B --> C{"逐字段 diff<br/>空串按 null 归一"}
+    B --> C{"只 diff OBSERVED_FIELDS[source]<br/>空串按 null 归一"}
     C -- 全等 --> D[不写历史<br/>只更新巡检时间]
-    C -- 有差异 --> E["写 1 行历史<br/>快照=新值 + changes={字段:{from,to}}"]
-    C -- 首次无快照 --> F["写基线行<br/>changes='{}'"]
+    C -- 有差异 --> E["写 1 行历史<br/>观测字段=新值，其余 NULL"]
+    C -- 首次无快照 --> F["写基线行"]
     E --> G[写 users / clans 当前值]
     F --> G
 ```
 
-| 场景 | 写历史 | changes |
+| 场景 | 写历史 | 说明 |
 |---|---|---|
-| 首次入库 | ✅ 基线 | `{}` |
-| 只改昵称 | ✅ | `{"nickname":{"from":"A","to":"B"}}` |
-| 昵称+战队同时变 | ✅ **一行** | 两个字段都在 |
-| 只改封禁 | ✅ | `{"banType":{"from":"Innocent","to":"PermanentBan"}}` |
-| 退队 | ✅ | `{"clanId":{"from":"clan.x","to":null}}` |
-| 什么都没变 | ❌ | — |
-| **重放老比赛** | 只补「过去的事实」行 | `{"nickname":{"from":null,"to":"老名"}}`，**不改当前值** |
+| 首次入库 | ✅ 基线 | 只含本次观测的字段 |
+| 只改昵称（遥测） | ✅ | `clan_id/ban_type NULL` |
+| 昵称+战队同变（巡检） | ✅ **一行** | 两字段都是新值 |
+| 退队（players 返回无战队） | ✅ | `clan_id = NULL` 且 source=`scan`（表示「核对过，确实没有」） |
+| 什么都没变 | ❌ | 只更新巡检游标 |
+| **重放老比赛** | 只补「过去的事实」行 | `observed_at` 用比赛时间，**不动当前值** |
 
-「重放保护」很关键：解析 2024 年的比赛时 `observedAt` 早于已有历史，
-如果直接 diff 会把 `users.nickname` 覆盖成旧名。
+「重放保护」是核心：解析 2024 年的比赛时 `observed_at` 早于已有历史，
+若直接 diff 会把 `users.nickname` 覆盖成旧名。
 
-三个调用方共用同一个内核：
+三个调用方共用同一内核：
 
-| 写入方 | 写什么 | source |
+| 写入方 | 观测字段 | source |
 |---|---|---|
-| `NicknameService.recordMany()` | 昵称（比赛遥测 / 巡检 / 手工） | `match` / `scan` / `manual` |
-| `PlayerProfileService.applyPlayers()` | clanId + banType | `scan` |
-| `ClanService.refreshDue()` | 战队 name/tag/level/memberCount | `scan` |
+| `NicknameService.recordMany()` | nickname | `match` / `scan` / `manual` |
+| `PlayerProfileService.applyPlayers()` | nickname + clanId + banType | `scan` |
+| `ClanService.refreshDue()` | name/tag/level/memberCount | `scan` |
 
 > 2026-12-17 删除了 `membership-write.util.ts` / `nickname-write.util.ts` /
-> `clan-write.util.ts`（「值 + 区间」模型的实现），以及 `player_clan_history` 表。
+> `clan-write.util.ts` 与 `player_clan_history` 表。
 
 ## 4. 控制器与接口
 
@@ -260,10 +288,10 @@ flowchart TB
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/pubg/tasks/nicknames` | 玩家档案分页；每条含 `shardId` / `clanId` / `clanTag` / `clanName` / `clanLevel` / `clanMemberCount` / `banType` / `profileUpdatedAt` |
-| GET | `/pubg/tasks/nicknames/:pubgId/history` | 某人信息历史（时间线：`nickname/clanId/banType/shardId + changes + observedAt + source`） |
+| GET | `/pubg/tasks/nicknames/:pubgId/history` | 某人信息历史时间线；`changes` 为**读取时重算**（不落库） |
 | GET | `/pubg/tasks/clans` | 战队列表：`page/limit/search/filter=all\|synced\|pending\|failed`，返回 `counts{all,synced,pending,failed}` |
 | GET | `/pubg/tasks/clans/:clanId/players` | 该战队在库里的玩家（`users.clan_id` 分组） |
-| GET | `/pubg/tasks/clans/:clanId/history` | 战队资料变更历史（`clan_info_history`，最多 100 条） |
+| GET | `/pubg/tasks/clans/:clanId/history` | 战队资料变更历史（`clan_info_history` 最多 100 条，`changes` 同为重算） |
 | POST | `/pubg/tasks/death-note/:nickname/init?shard=kakao` | 新建玩家；同族纠正时返回 `corrected=true` |
 | POST | `/pubg/tasks/death-note/generate/:nickname?shard=kakao` | 生成死亡笔记 |
 | POST | `/pubg/tasks/players/:pubgId/shard/redetect` | 重新识别区服（选错时兜底） |
@@ -344,6 +372,9 @@ flowchart TB
    没有 `clanId`/名称/tag（穷举 + 真实链路验证见 `telemetry-io.md §8`）。
 3. **停止打比赛的玩家**：战队信息会停在最后一次巡检的值，这是数据源限制。
 4. **读接口跨区同名 409 未实现**：当前库内昵称唯一，读路径仍按昵称聚合。
-5. **迁移只做了近似还原**：`nickname_history` 的区间本来就被合并过，迁移按
-   `last_seen_at` 升序生成变化序列（`source='migrated'`），仍无法还原
-   A→B→A 的真实先后；迁移前的战队/封禁变化从未落库，只补在「当前快照」那一行。
+5. **迁移只还原了昵称**：`nickname_history` 的区间本来就被合并过，迁移按
+   `last_seen_at` 升序生成序列（`source='migrated'`），仍无法还原 A→B→A 的真实先后。
+   **迁移前的战队/封禁变化从未落库，迁移行里一律 NULL** —— 不拿当前值冒充历史值。
+   想补齐只能等下一次 `players` 巡检写出第一条 `source='scan'` 的历史行。
+6. **改名不会实时同步到 `users.nickname`**：比赛遥测能更新活跃玩家的昵称，
+   但「改名后不再打比赛」的人只能等巡检（默认只覆盖重点人群）。

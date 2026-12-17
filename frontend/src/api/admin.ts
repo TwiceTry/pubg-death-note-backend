@@ -734,7 +734,7 @@ export interface ClanHistoryItem {
   tag: string | null
   level: number | null
   memberCount: number | null
-  changes: string
+  changes: Record<string, { from: string | number | null; to: string | number | null }>
   observedAt: string | null
   source: string
 }
@@ -766,8 +766,8 @@ export interface InfoHistoryItem {
   clanId: string | null
   banType: string | null
   shardId: string | null
-  /** 本次变化明细（JSON 字符串），基线行是 '{}' */
-  changes: string
+  /** 本次变化明细（后端读取时重算）；基线/无变化为 {} */
+  changes: Record<string, { from: string | number | null; to: string | number | null }>
   isCurrent: boolean
   observedAt: string
   source: string
