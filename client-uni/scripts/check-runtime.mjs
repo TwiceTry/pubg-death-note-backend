@@ -111,6 +111,48 @@ ok(
     '/n/andySOSOS/sniping?shard=steam',
 );
 
+// ── 1.1 嫌疑人页：URL 用昵称，不是 accountId
+{
+  store.setNickname('andySOSOS', 'steam');
+  // 生成：内部 suspect 是 accountId，但有 name → URL 用 name
+  const u1 = urlSync.prettyUrlFor('/pages/sniping/suspect', {
+    suspect: 'account.b1a0753c8b3a464da64279e4f594379f',
+    name: 'BadGuy',
+  });
+  ok(
+    'prettyUrlFor：嫌疑人 URL 用昵称',
+    u1 === '/n/andySOSOS/sniping/BadGuy?shard=steam',
+    String(u1),
+  );
+  // 没有 name 时降级用 ID（不阻塞渲染）
+  const u2 = urlSync.prettyUrlFor('/pages/sniping/suspect', {
+    suspect: 'account.unknown_id',
+  });
+  ok(
+    'prettyUrlFor：缺昵称时降级用 ID',
+    u2 === '/n/andySOSOS/sniping/account.unknown_id?shard=steam',
+    String(u2),
+  );
+  // 解析：/n/昵称/sniping/嫌疑人昵称 → 内部路由，suspect 与 name 都是该昵称
+  const inner = urlSync.internalFromPath('/n/andySOSOS/sniping/BadGuy', '');
+  ok(
+    'internalFromPath：嫌疑人昵称进内部路由',
+    inner === '/pages/sniping/suspect?suspect=BadGuy&name=BadGuy',
+    String(inner),
+  );
+  // 老链接（ID）仍可用
+  const innerOld = urlSync.internalFromPath(
+    '/n/andySOSOS/sniping/account.b1a0753c8b3a464da64279e4f594379f',
+    '',
+  );
+  ok(
+    'internalFromPath：老的 ID 链接仍可用',
+    innerOld ===
+      '/pages/sniping/suspect?suspect=account.b1a0753c8b3a464da64279e4f594379f&name=account.b1a0753c8b3a464da64279e4f594379f',
+    String(innerOld).slice(0, 60),
+  );
+}
+
 // ── 2. 真的打后端（客户端无 admin token，验证公开性）
 const { resolvePubgId, clearIdentityCache } = await import('@core/api/identity');
 let me;

@@ -25,9 +25,22 @@ export interface ResolvedIdentity {
 
 const CACHE_TTL_MS = 5 * 60_000;
 const cache = new Map<string, { value: ResolvedIdentity; at: number }>();
+/** pubgId → 昵称（同步反查用：生成分享 URL 时不能 await） */
+const byId = new Map<string, string>();
 
 export function clearIdentityCache(): void {
   cache.clear();
+  byId.clear();
+}
+
+/**
+ * pubgId → 昵称（**同步**，仅用于拼 URL / 文案）。
+ *
+ * 没解析过就返回 `null`，调用方降级用 ID —— 不能在渲染路径上 await，
+ * 所以这里只读缓存。URL 生成允许「降级成 ID」，因为解析一次之后就会补上。
+ */
+export function cachedNicknameOf(pubgId: string): string | null {
+  return byId.get(pubgId) ?? null;
 }
 
 export async function resolvePubgId(nickname: string): Promise<ResolvedIdentity> {
@@ -63,6 +76,7 @@ export async function resolvePubgId(nickname: string): Promise<ResolvedIdentity>
   };
   cache.set(key, { value, at: Date.now() });
   cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+  byId.set(value.pubgId, value.nickname);
   return value;
 }
 

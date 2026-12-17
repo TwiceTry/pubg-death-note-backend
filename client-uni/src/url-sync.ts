@@ -1,5 +1,6 @@
 import { useSessionStore } from '@core';
 import { resolvePubgId } from '@core/api/identity';
+import { cachedNicknameOf } from '@core/api/identity';
 
 /**
  * 地址栏「老链接形状」的兼容层（只作用于 H5）。
@@ -87,8 +88,16 @@ export function prettyUrlFor(
     case '/pages/sniping/ranking':
       return tail(`${base}/sniping/ranking`);
     case '/pages/sniping/suspect': {
+      // URL 用**昵称**（人看得懂）；内部仍是 accountId。
+      // 真值以 query.suspect 为准，展示名优先 query.name，其次缓存反查。
       const id = query.suspect ? String(query.suspect) : '';
-      return id ? tail(`${base}/sniping/${enc(id)}`) : tail(`${base}/sniping`);
+      const display =
+        (query.name ? String(query.name) : '') ||
+        cachedNicknameOf(id) ||
+        id;
+      return display
+        ? tail(`${base}/sniping/${enc(display)}`)
+        : tail(`${base}/sniping`);
     }
     default:
       return null;
@@ -183,8 +192,12 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
   if (rest === '/sniping/ranking') return '/pages/sniping/ranking';
   if (rest.startsWith('/sniping/')) {
-    const id = decodeURIComponent(rest.slice('/sniping/'.length));
-    if (id) return `/pages/sniping/suspect?suspect=${enc(id)}`;
+    // 路径里可能是**昵称**（新链接）或 accountId（老链接）。
+    // 都原样作为 suspect 传下去：后端 findSuspect 两种都认。
+    const key = decodeURIComponent(rest.slice('/sniping/'.length));
+    if (key) {
+      return `/pages/sniping/suspect?suspect=${enc(key)}&name=${enc(key)}`;
+    }
   }
   // 不认识的子路径：回落地页，别白屏
   return '/pages/landing/landing';

@@ -208,6 +208,21 @@ cd client-uni && bun scripts/check-runtime.mjs   # 用户端真实逻辑（需�
 - `/players/resolve` 与 `/names` 是**公开只读**（不挂 admin 鉴权），否则客户端分享链接没法自己解析
 - `withShard()` 在 ID 路径上不再需要（shard 只用于昵称消歧），已从这两处去掉
 
+### 6.3.1 URL 里凡是「人」都用昵称（含子路径）
+
+| URL | 昵称段 | ID 段 |
+|---|---|---|
+| `/n/<昵称>` | 玩家 | — |
+| `/n/<昵称>/sniping` | 玩家 | — |
+| `/n/<昵称>/sniping/ranking` | 玩家 | — |
+| `/n/<昵称>/sniping/<嫌疑人昵称>` | 玩家 + 嫌疑人 | — |
+| `/admin/players/<昵称>` | 玩家 | — |
+
+嫌疑人 ID **不进 URL**：跳转时带 `?suspect=<id>&name=<昵称>`，页面把它转成
+`/n/<昵称>/sniping/<嫌疑人昵称>`；解析回来时 `suspect` 直接传昵称（后端
+`findSuspect` 先按 `suspectUserId` 查、查不到再按昵称/曾用名查，两种都认）。
+缓存里拿不到昵称时降级显示 ID（不阻塞渲染）。
+
 ### 6.4 改名后自动更正 URL
 
 `resolve()` 返回 `matchedBy: 'history'` 时就地更正地址栏（不刷新、不进历史）：

@@ -249,6 +249,8 @@ const session = useSessionStore();
 
 const loading = ref(true);
 const suspectId = ref('');
+/** 嫌疑人的显示名（URL 里用它；请求仍用 suspectId） */
+const suspectName = ref('');
 const info = ref<SnipingSuspect | null>(null);
 const evidence = ref<SnipingEvidence[]>([]);
 
@@ -301,10 +303,15 @@ usePageTitle(() =>
 
 onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));
+  suspectName.value = decodeURIComponent(String(query?.name || ''));
   // 分享卡片进来时，昵称在 query 里（对方本地没有存储）
   const name = readNickFromQuery(query);
   enableShareMenu();
-  syncPrettyUrl('/pages/sniping/suspect', { suspect: suspectId.value });
+  // URL 用昵称（人看得懂），请求仍用 suspectId
+  syncPrettyUrl('/pages/sniping/suspect', {
+    suspect: suspectId.value,
+    name: suspectName.value || undefined,
+  });
   if (!suspectId.value || !name) {
     loading.value = false;
     return;
