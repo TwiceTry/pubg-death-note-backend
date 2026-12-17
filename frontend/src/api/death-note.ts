@@ -1,4 +1,5 @@
 import { apiFetch } from './http';
+import { resolvePubgId } from './identity';
 import type {
   DeathNoteResponse,
   AvailableDatesResponse,
@@ -52,7 +53,8 @@ export async function fetchMatches(
   if (params.lifetime) query.set('lifetime', '1');
 
   const qs = query.toString();
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/matches${qs ? '?' + qs : ''}`;
+  const { pubgId } = await resolvePubgId(nickname);
+  const url = `${getApiBase()}/death-note/id/${pubgId}/matches${qs ? '?' + qs : ''}`;
   const res = await apiFetch(url);
   return unwrap(res);
 }
@@ -60,7 +62,8 @@ export async function fetchMatches(
 export async function fetchAvailableDates(
   nickname: string,
 ): Promise<AvailableDatesResponse> {
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/available-dates`;
+  const { pubgId } = await resolvePubgId(nickname);
+  const url = `${getApiBase()}/death-note/id/${pubgId}/available-dates`;
   const res = await apiFetch(url);
   return unwrap(res);
 }
@@ -80,13 +83,15 @@ export async function fetchOpponents(
   nickname: string,
   q: string,
 ): Promise<{ items: OpponentRow[] }> {
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/opponents?q=${encodeURIComponent(q)}`;
+  const { pubgId } = await resolvePubgId(nickname);
+  const url = `${getApiBase()}/death-note/id/${pubgId}/opponents?q=${encodeURIComponent(q)}`;
   const res = await apiFetch(url);
   return unwrap(res);
 }
 
 export async function fetchSnipers(nickname: string): Promise<SnipersResponse> {
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/snipers`;
+  const { pubgId } = await resolvePubgId(nickname);
+  const url = `${getApiBase()}/death-note/id/${pubgId}/snipers`;
   const res = await apiFetch(url);
   return unwrap(res);
 }
@@ -95,7 +100,11 @@ export async function fetchVictimHistory(
   nickname: string,
   victimNickname: string,
 ): Promise<VictimHistoryResponse> {
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/victim/${encodeURIComponent(victimNickname)}`;
+  const [me, other] = await Promise.all([
+    resolvePubgId(nickname),
+    resolvePubgId(victimNickname),
+  ]);
+  const url = `${getApiBase()}/death-note/id/${me.pubgId}/victim/${other.pubgId}`;
   const res = await apiFetch(url);
   return unwrap(res);
 }
@@ -104,7 +113,11 @@ export async function fetchKilledBy(
   nickname: string,
   killerNickname: string,
 ): Promise<VictimHistoryResponse> {
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/killed-by/${encodeURIComponent(killerNickname)}`;
+  const [me, other] = await Promise.all([
+    resolvePubgId(nickname),
+    resolvePubgId(killerNickname),
+  ]);
+  const url = `${getApiBase()}/death-note/id/${me.pubgId}/killed-by/${other.pubgId}`;
   const res = await apiFetch(url);
   return unwrap(res);
 }
@@ -119,7 +132,8 @@ export async function fetchMatchKillDetails(
   nickname: string,
   matchId: string,
 ): Promise<{ kills: any[]; deaths: any[] }> {
-  const url = `${getApiBase()}/death-note/nickname/${encodeURIComponent(nickname)}/match/${encodeURIComponent(matchId)}/kill-details`;
+  const { pubgId } = await resolvePubgId(nickname);
+  const url = `${getApiBase()}/death-note/id/${pubgId}/match/${encodeURIComponent(matchId)}/kill-details`;
   const res = await apiFetch(url);
   return unwrap(res);
 }

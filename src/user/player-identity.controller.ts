@@ -6,14 +6,16 @@ import {
   HttpStatus,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import { PlayerIdentityService } from './player-identity.service';
-import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { successResponse } from '../common/api-response';
 
 /**
  * 玩家标识：昵称 ↔ pubgId 的翻译接口。
+ *
+ * **公开只读**（不加 admin 鉴权）：客户端（小程序/web 分享链接）也要用它
+ * 把 URL 里的昵称换成 pubgId，否则每个读接口都得自己解析一遍。
+ * 只查本地库、无写操作、无敏感字段。
  *
  * ## 分工（见 `docs/player-identity.md`）
  *
@@ -27,7 +29,6 @@ import { successResponse } from '../common/api-response';
  * （业务接口的响应里通常已经带了 `nickname`，多数场景不需要额外调）。
  */
 @Controller('pubg/players')
-@UseGuards(AdminAuthGuard)
 export class PlayerIdentityController {
   constructor(private readonly identity: PlayerIdentityService) {}
 
