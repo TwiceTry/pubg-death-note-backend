@@ -686,7 +686,7 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 
 ### 10.2 每个插件的代码都在 `analysis/plugins/<name>/`
 
-**roster**（玩家名册，`core`）
+**player_profile**（玩家档案，`core`；2026-12-17 由 `roster` 更名）
 
 ```
 src/analysis/plugins/roster/

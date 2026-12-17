@@ -25,7 +25,7 @@
 | `OverviewView` | `/admin` | KPI 概览 + 最近任务 + 常用操作（含**清理接口缓存**） |
 | `DeathNoteManageView` | `/admin/players` | 玩家管理（新建 / 增量 / 同步 / 推荐位 / 删除） |
 | `PlayerDetailView` | `/admin/players/:nickname` | 玩家逐场详情（筛选、每场各环节产出、单场重解析） |
-| `RosterView` | `/admin/data/nicknames` | 名册（账号 + 昵称历史） |
+| `RosterView` | `/admin/data/players` | 玩家档案（账号 + 昵称/区服/战队/封禁 + 战队 tab） |
 | `DataSyncView` | `/admin/data/matches` | 比赛入库与对账（**重跑分析** 统一管线 + **解析性能**开关） |
 | `SnipingDataView` | `/admin/data/sniping` | 狙击产出（嫌疑人、档位、证据） |
 | `ScheduledTaskView` | `/admin/scheduled` | 定时任务（cron、作用范围、下次执行） |

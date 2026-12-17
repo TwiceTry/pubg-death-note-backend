@@ -75,7 +75,7 @@
 | `/admin/players` | `DeathNoteManageView` | 玩家列表 |
 | `/admin/players/:nickname` | `PlayerDetailView` | 玩家对局详情 |
 | `/admin/data` | `DataSyncView` | 数据同步 |
-| `/admin/roster` | `RosterView` | 名册（全量账号） |
+| `/admin/data/players` | `RosterView` | 玩家档案（全量账号 + 战队 tab） |
 | `/admin/scheduled` | `ScheduledTaskView` | 定时任务 |
 | `/admin/tasks` | `TaskListView` | 异步任务 |
 | `/admin/api` | `ApiMonitorView` | API 监控 |

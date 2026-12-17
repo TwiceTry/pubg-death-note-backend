@@ -124,7 +124,6 @@ model User {
   @@map("users")
 }
 
-// 用户-比赛关联表：记录用户参与的比赛
 /// 玩家-战队成员历史（追加式）。
 ///
 /// 与 `nickname_history` 同构：
@@ -175,6 +174,7 @@ model Clan {
   @@map("clans")
 }
 
+// 用户-比赛关联表：记录用户参与的比赛
 model UserMatch {
   id         Int       @id @default(autoincrement())
   userId     String    @map("user_id")

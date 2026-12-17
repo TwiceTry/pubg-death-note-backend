@@ -25,7 +25,7 @@ Prisma 7           ORM（SQLite + better-sqlite3 adapter，单文件 prisma/dev.
 TypeScript 5.9     strict 模式
 ```
 
-**规模**：约 2.8 万行 TS / 100 个文件。最大的三块是 `analysis`（管线 + 三个插件：roster / kills / sniping，
+**规模**：约 2.8 万行 TS / 100 个文件。最大的三块是 `analysis`（管线 + 三个插件：player_profile（原 roster）/ kills / sniping，
 其中 sniping 的 core 算法占三分之一）、`match`（比赛入库 / 重解析）、
 `death-note`（读 + 生成）。
 
@@ -639,7 +639,8 @@ normal  : 其余
 analysis-runner.service  按「环节 × 场次」逐个执行，落库靠各插件自己
 analyzer.interface       分析器协议（每个分析器实现 run(ctx)）
 plugins/kills/           击杀事件（写 kill_events）
-plugins/roster/          玩家名册（写 users / user_matches / nickname_history）
+plugins/roster/          玩家档案（写 users / nickname_history / player_clan_history；
+                         战队资料由 clan_refresh 巡检写 clans）
 plugins/sniping/         狙击分析（写 sniper_* 全套）
 plugins.controller.ts    GET /plugins/client-tabs（客户端插件 tab）
 ```

@@ -328,7 +328,7 @@ GET /pubg/tasks/pipeline/config
   "enabledStages": ["roster", "kills", "sniping"],
   "stages": [
     {
-      "name": "roster", "label": "玩家名册", "order": 0,
+      "name": "player_profile", "label": "玩家档案", "order": 0,
       "core": true, "summary": "none", "tables": ["nickname_history"]
     }
   ]
@@ -480,6 +480,102 @@ GET /pubg/tasks/nicknames/:pubgId/history
 | 参数 | 位置 | 类型 | 必填 |
 |---|---|---|---|
 | `pubgId` | path | string | 是 |
+
+### 1.15.1 名册返回的档案字段
+
+`GET /pubg/tasks/nicknames` 的每条记录在 2026-12-16 之后多了档案字段
+（由昵称巡检写入，不额外请求）：
+
+| 字段 | 说明 |
+|---|---|
+| `shardId` | 所在区服（`steam` / `kakao` / `psn` / `xbox`） |
+| `clanId` / `clanTag` / `clanName` | 当前战队；tag/名称来自 `clans` join（还没同步则为 `null`） |
+| `clanLevel` / `clanMemberCount` | 战队等级 / 官方成员数 |
+| `banType` | `Innocent` / `TemporaryBan` / `PermanentBan`；`null` = 还没巡检到 |
+| `profileUpdatedAt` | 上次从 players 接口取到档案的时间 |
+
+### 1.15.2 战队列表
+
+```
+GET /pubg/tasks/clans?page=1&limit=20&search=&filter=all|synced|pending|failed
+```
+
+| 参数 | 位置 | 类型 | 默认 | 说明 |
+|---|---|---|---|---|
+| `page` | query | number | 1 | 页码 |
+| `limit` | query | number | 20 | 每页条数（≤200） |
+| `search` | query | string | — | 匹配 clanId / 名称 / tag |
+| `filter` | query | string | `all` | `synced`（已同步）/ `pending`（未查过）/ `failed`（`fail_count>0`） |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "items": [
+    {
+      "clanId": "clan.09b592136b984e53bea62e41bdf2f3fc",
+      "name": "77iio",
+      "tag": "0312",
+      "level": 16,
+      "memberCount": 98,
+      "shardId": "steam",
+      "players": 1,
+      "lastCheckedAt": "2026-12-17T00:59:38.000Z",
+      "nextCheckAt": "2026-12-24T00:59:38.000Z",
+      "failCount": 0,
+      "lastError": null
+    }
+  ],
+  "total": 62,
+  "page": 1,
+  "pageSize": 20,
+  "totalPages": 4,
+  "counts": { "all": 62, "synced": 61, "pending": 1, "failed": 1 }
+}
+```
+
+> `players` 是**库里**属于该战队的账号数（`users.clan_id` 分组），
+> 与官方 `memberCount`（全战队人数）不是一回事。
+
+### 1.15.3 某战队的库内玩家
+
+```
+GET /pubg/tasks/clans/:clanId/players?limit=50
+```
+
+返回 `items[]`：`pubgId` / `nickname` / `shardId` / `banType` / `profileUpdatedAt`，外加 `total`。
+
+### 1.15.4 重新识别玩家区服
+
+```
+POST /pubg/tasks/players/:pubgId/shard/redetect
+{ "shard": "kakao" }        // 可选：作为优先候选
+```
+
+同族两个 shard 各查一次，取「最近对局更多」的那个。
+
+```json
+{
+  "success": true,
+  "message": "区服保持 steam（最近对局 243 场）",
+  "shard": "steam",
+  "matches": 243,
+  "changed": false
+}
+```
+
+### 1.15.5 新建/生成时的区服参数
+
+```
+POST /pubg/tasks/death-note/:nickname/init?shard=kakao
+POST /pubg/tasks/death-note/generate/:nickname?shard=kakao
+```
+
+- 不传 → 用 `PUBG_DEFAULT_SHARD`（默认 `steam`）
+- 所选 shard 查得到人但**最近对局为 0** → 自动试同族另一个（`steam↔kakao` / `psn↔xbox`），
+  那边有对局就以那边为准，`init` 响应里 `corrected=true` 且 message 写「已按对局纠正区服为 xxx」
+- 非法值直接 400，不会静默回退
 
 ### 1.17 任务列表
 

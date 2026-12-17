@@ -77,6 +77,50 @@ const names = await nickname.currentNames(ids); // 读：users 优先，history 
 
 `users` 因此**不能删** —— 它同时承担「当前昵称」和「三张表的外键锚点」两个职责。
 
+## 战队：最新在 users，成员历史在 player_clan_history，资料在 clans
+
+昵称那套结构（当前值 + 追加式历史）**原样复制**到战队，另加一张资料表：
+
+| 表 | 角色 | 内容 |
+|---|---|---|
+| `users.clan_id` | **当前战队（权威）** | 一个账号一行；`NULL` = 无战队或还没巡检到 |
+| `player_clan_history` | **成员历史（追加式）** | `(pubgId, clanId)` 多行 + `firstSeenAt` / `lastSeenAt` |
+| `clans` | **战队资料（权威，一份）** | `name` / `tag` / `level` / `memberCount` + 巡检状态 |
+
+三者关系：
+
+```
+users.clan_id  ==  player_clan_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
+users.clan_id  →  clans.clan_id（必须存在；否则是孤儿）
+```
+
+为什么战队资料不放在 `users` 上：同一个战队有几十个玩家，放 `users` 就是几十份副本，
+改名/人数变化时要逐个更新。拆出来后，`clans` 一份，页面 join 即可。
+
+### 谁在写
+
+| 写入方 | 写什么 | 频率 |
+|---|---|---|
+| `PlayerProfileService.applyPlayers()` | `users.clan_id` / `ban_type` + 成员历史 + 给新 clanId **插 `clans` 占位行** | 跟随昵称巡检（每天） |
+| `ClanService.refreshDue()` | `clans` 的名称/tag/等级/人数 + `last_checked_at` / `next_check_at` | `clan_refresh` 每小时 40 个 |
+
+规则只有一处实现：`src/user/membership-write.util.ts` 的 `planMembershipWrites()`
+（`nickname-write.util.ts` 与 `clan-write.util.ts` 只做字段名映射）。
+
+### 巡检状态列（`clans` 上的运维字段）
+
+| 列 | 含义 |
+|---|---|
+| `last_checked_at` | 上次**成功**刷新时间；`NULL` = 还没查过（页面显示「待同步」） |
+| `next_check_at` | 下次到期时间；新队 = 立即，成功 +7 天，失败按 6h 指数退避（封顶 7 天） |
+| `fail_count` / `last_error` | 失败次数与原因；404（战队解散）也走退避，不会每小时重试 |
+
+### 外键
+
+**没有数据库级外键**，`player_clan_history` 与 `nickname_history` 一样是纯字符串关联。
+一致性靠脚本守：`node tools/check-clan-invariant.mjs`（4 项：当前值 == 历史最新、
+无孤儿 clanId、`clan_id` 取值合法、时间窗合法）。
+
 ## 0. 概览
 
 ```
