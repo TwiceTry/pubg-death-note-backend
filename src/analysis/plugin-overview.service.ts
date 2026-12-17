@@ -126,13 +126,19 @@ export class PluginOverviewService {
     name: string,
     coverage: PluginOverview['coverage'],
   ): Promise<PluginMetric[]> {
-    if (name === 'roster') {
-      const [accounts, nicknames, last] = await Promise.all([
+    if (name === 'player_profile' || name === 'roster') {
+      const [accounts, nicknames, clans, clansSynced, last] = await Promise.all([
         this.prisma.rawQuery<Array<{ c: number }>>(
           'SELECT COUNT(DISTINCT pubg_id) AS c FROM nickname_history',
         ),
         this.prisma.rawQuery<Array<{ c: number }>>(
           'SELECT COUNT(*) AS c FROM nickname_history',
+        ),
+        this.prisma.rawQuery<Array<{ c: number }>>(
+          'SELECT COUNT(*) AS c FROM clans',
+        ),
+        this.prisma.rawQuery<Array<{ c: number }>>(
+          "SELECT COUNT(*) AS c FROM clans WHERE last_checked_at IS NOT NULL",
         ),
         this.prisma.client.nicknameHistory.findFirst({
           orderBy: { lastSeenAt: 'desc' },
@@ -142,6 +148,8 @@ export class PluginOverviewService {
       return [
         { key: 'accounts', value: Number(accounts?.[0]?.c ?? 0) },
         { key: 'nicknames', value: Number(nicknames?.[0]?.c ?? 0) },
+        { key: 'clans', value: Number(clans?.[0]?.c ?? 0) },
+        { key: 'clansSynced', value: Number(clansSynced?.[0]?.c ?? 0) },
         { key: 'analyzed', value: coverage.analyzedMatches },
         {
           key: 'lastSeen',

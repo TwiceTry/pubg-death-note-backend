@@ -533,8 +533,8 @@ export const zhCN = {
   'sdata.unknownPlayer': '（未知玩家）',
 
   // ---------- 插件数据页 · 名册（global 插件） ----------
-  'rdata.title': '昵称',
-  'rdata.sub': '共 {n} 个账号 id · 改过名的保留全部历史昵称',
+  'rdata.title': '玩家档案',
+  'rdata.sub': '共 {n} 个账号 · 含昵称/区服/战队/封禁 · 改过名的保留全部历史昵称',
   'rdata.subCoverage': '已分析 {analyzed} / {total} 场',
   'rdata.stat.accounts': '账号数',
   'rdata.stat.accountsHint': '在比赛里出现过的 pubg id',
@@ -545,6 +545,36 @@ export const zhCN = {
   'rdata.stat.lastTask': '最近一次名册',
   'rdata.stat.never': '从未',
   'rdata.stat.neverHint': '还没跑过这个插件',
+
+  // ---------- 插件数据页 · 玩家档案（一页两 tab） ----------
+  'ppdata.title': '玩家档案',
+  'ppdata.tab.players': '玩家',
+  'ppdata.tab.clans': '战队',
+  'ppdata.subClans': '共 {n} 个战队 · 已同步 {synced} · 待同步 {pending}',
+  'ppdata.subClansLoading': '战队数据加载中…',
+
+  // ---------- 插件数据页 · 战队信息 ----------
+  'cdata.title': '战队信息',
+  'cdata.sub': '共 {n} 个战队 · 已同步 {synced} · 待同步 {pending}',
+  'cdata.searchPlaceholder': '搜索战队名 / tag / clanId',
+  'cdata.filter.all': '全部',
+  'cdata.filter.synced': '已同步',
+  'cdata.filter.pending': '待同步',
+  'cdata.filter.failed': '失败',
+  'cdata.col.clan': '战队',
+  'cdata.col.level': '等级',
+  'cdata.col.memberCount': '官方成员',
+  'cdata.col.players': '库内玩家',
+  'cdata.col.lastChecked': '上次刷新',
+  'cdata.col.status': '状态',
+  'cdata.status.pending': '待同步',
+  'cdata.status.failed': '失败（退避中）',
+  'cdata.never': '从未',
+  'cdata.empty': '没有匹配的战队',
+  'cdata.emptyHint': '战队来自昵称巡检发现的 clanId；点「查询」重新拉取',
+  'cdata.playersLoading': '加载中…',
+  'cdata.playersEmpty': '库里没有属于这个战队的玩家',
+  'cdata.card': '战队列表',
 
   // ---------- 插件数据页 · 通用总览（AdPluginOverview） ----------
   'pov.reanalyze': '重新解析',
@@ -563,6 +593,8 @@ export const zhCN = {
   'pov.metric.matches': '涉及场次',
   'pov.metric.accounts': '账号数',
   'pov.metric.nicknames': '昵称记录',
+  'pov.metric.clans': '战队数',
+  'pov.metric.clansSynced': '已同步战队',
   'pov.metric.lastSeen': '最近出现',
   'pov.allScope': '总览（全部场次）',
   'pov.allUsers': '汇总',

@@ -43,11 +43,12 @@ const router = createRouter({
         {
           path: 'data',
           name: 'admin-data',
-          redirect: '/admin/data/nicknames',
+          redirect: '/admin/data/players',
         },
         {
-          path: 'data/nicknames',
-          name: 'admin-data-nicknames',
+          // 一个插件（player_profile）一页；玩家/战队是页内两个顶级 tab
+          path: 'data/players',
+          name: 'admin-data-players',
           component: () => import('@/views/admin/RosterView.vue'),
         },
         {
@@ -67,8 +68,6 @@ const router = createRouter({
           name: 'admin-data-glossary',
           component: () => import('@/views/admin/GlossaryView.vue'),
         },
-        // 旧链接保持可用
-        { path: 'roster', redirect: '/admin/data/nicknames' },
         {
           path: 'scheduled',
           name: 'admin-scheduled',
@@ -95,11 +94,6 @@ const router = createRouter({
           name: 'admin-logs',
           component: () => import('@/views/admin/LogViewerView.vue'),
         },
-        // 「队列」已并入「任务」页，旧链接重定向
-        { path: 'jobs', redirect: '/admin/tasks' },
-        // 旧链接保持可用
-        { path: 'sync', redirect: '/admin/data/matches' },
-        { path: 'deathnote', redirect: '/admin/players' },
       ],
     },
     // 兜底：任何未匹配的路径都走 404 页。

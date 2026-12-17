@@ -576,3 +576,120 @@ this.prisma.task.findMany(...)
   `puppeteer` **故意不 trust**：容器里 `PUPPETEER_SKIP_DOWNLOAD=1`，不需要 Chromium。
 - 换依赖/升级版本后：`bun install` → 提交 `bun.lock`；再跑 `bun tools/check-env-contract.mjs`
   与 `bun run build` 确认没有只存在于 npm 树的隐式依赖。
+
+## 15. 区服（shard）：玩家按族、比赛全局、战队按族（2026-12-16 实测）
+
+支持的区服：`steam` / `kakao` / `psn` / `xbox`（Stadia 已停服）。常量在
+`src/api-client/constants.ts` 的 `PUBG_SHARDS`。
+
+### 15.1 语义（官方接口行为，已实测）
+
+| 对象 | 行为 | 结论 |
+|---|---|---|
+| **玩家** `players?filter[...]` | PC（steam/kakao）互查；主机（psn/xbox）互查；跨族 404 | 查询必须带 shard |
+| 玩家 `attributes.shardId` | 跟着查询路径变（steam 查→steam，kakao 查→kakao） | **不是**固有属性，别拿它当归属 |
+| 同一 PC 账号 | steam/kakao 都能查到同一条记录，但**对局只属于一边**（另一边 matches=0） | 选错区服不报错、只是没数据 → 必须校验 |
+| **比赛** `/matches/{id}` | 任意 shard 都能取；match 自带真实 `attributes.shardId` | 拉取不需要 shard；`matches.shard_id` 记真实归属 |
+| **战队** `/clans/{id}` | PC 族互通、主机族互通；跨族 404；响应无 shard 字段 | 查询带 shard；缓存 key 用 `shard:clanId` |
+| 遥测 | match 响应里是绝对 URL | 与 shard 无关 |
+
+### 15.2 落库约定
+
+```
+users.shard_id      玩家「有对局的那个区服」（新建时校验/纠正），NULL 按默认区服
+matches.shard_id    比赛真实归属（match 响应），只用于展示/筛选
+clans.shard_id      该战队从哪个区服查到（当前在 users 上的档案列，后续迁到 clans 表）
+tasks.params.shard  任务执行上下文（生成/增量/刷新）
+```
+
+- 配置 `PUBG_DEFAULT_SHARD` 只是**兜底**：存量数据、调用方没传 shard 时使用；
+  旧名 `PUBG_API_REGION` 兼容一版。
+- 巡检必须**按 `users.shard_id` 分组**发请求（把不同族的 id 混批会有一半查不到，
+  且不会报错 —— 表现是「这些人永远不更新」）。
+
+### 15.3 写入入口与纠正（P2）
+
+- **只有「新建」需要用户选区服**：`POST /pubg/tasks/death-note/:nickname/init?shard=kakao`；
+  入库后所有调用都用 `users.shard_id`，不再问用户。
+- **同族纠正**：所选 shard 查得到人但最近对局为 0 → 自动试同族另一个
+  （steam↔kakao / psn↔xbox）。那边有对局就以那边为准，响应里 `corrected=true`
+  且 `message` 会写「已按对局纠正区服为 xxx」。
+  两边都 0 场（新号 / 14 天没打）→ 尊重用户选择。
+- **兜底重识别**：`POST /pubg/tasks/players/:pubgId/shard/redetect`（body 可带
+  `{"shard":"kakao"}` 作为优先候选）—— 同族两边各查一次，取最近对局更多的。
+- 管理端「新建」有区服下拉（默认配置值）；名册页展示每个玩家的区服列。
+
+### 15.4 展示与链接（P3）
+
+- **管理端**：死亡笔记列表 / 名册页都显示区服徽标（`DeathNoteOverview.shardId`、`RosterRow.shardId`）。
+- **客户端（client-uni）**：
+  - 会话里保存 `shard`（`session.setNickname(name, shard)`），与昵称一起落到本地存储
+  - 分享链接与地址栏带 `?shard=`（`shareUrl`、`prettyUrlFor`）；旧链接不带 shard 时按默认区服
+  - 请求层统一由 `withShard(path)` 追加 `?shard=`，页面只关心昵称
+  - 页头副标题显示 `昵称 · 区服`
+- **读接口现状**：库里同一昵称目前只对应一个区服，读路径按昵称聚合即可；
+  **跨区同名消歧（409 + 候选）放到 P4**，与 `clans` / `player_clan_history` 改造一起做，
+  避免现在把「按昵称查」全量改成「先解析 pubgId 再查」。
+- **校验**：`node tools/check-shard-consistency.mjs`（取值合法、已生成玩家必须有区服、NULL 统计）。
+
+## 16. 战队：`users.clan_id` 当前值 + `player_clan_history` 历史 + `clans` 资料（2026-12-16）
+
+### 16.1 三张表各管什么
+
+| 表 | 角色 | 谁写 |
+|---|---|---|
+| `users.clan_id` | **当前战队**（权威，一行一个账号） | 昵称巡检（`PlayerProfileService`） |
+| `player_clan_history` | 玩家-战队**成员历史**（追加式，`unique(pubgId, clanId)`） | 同上（与昵称共用内核） |
+| `clans` | **战队资料**（名称/tag/等级/人数，一份） | `clan_refresh` 巡检 |
+
+不变量：
+
+```
+users.clan_id == player_clan_history 里该 pubgId 按 (last_seen_at DESC, id DESC) 的第一行
+users.clan_id 非空 → clans 里必须存在该 clanId
+```
+
+校验：`node tools/check-clan-invariant.mjs`。
+
+### 16.2 为什么拆成两个巡检
+
+| 任务 | 成本 | 周期 |
+|---|---|---|
+| `nickname_refresh` | 10 人/请求，800 人/轮 | 每天 03:30 |
+| `clan_refresh` | **1 战队/请求**（官方无批量接口） | 每小时 40 个（新队优先、7 天复查） |
+
+- 昵称巡检发现新 `clanId` 只往 `clans` **插占位行**（`next_check_at = now`），不发请求
+- `clan_refresh` 按 `next_check_at` 升序取到期行；成功后 7 天再查，失败 6h 起指数退避，404（解散）同样退避
+- 混在一起的后果：改名时效会被战队刷新拖累（两个成本模型差 10 倍）
+
+### 16.3 规则只有一处
+
+`src/user/membership-write.util.ts` 的 `planMembershipWrites()` 是「当前值 + 追加式历史」的唯一实现，
+昵称（`nickname-write.util.ts`）与战队（`clan-write.util.ts`）只做字段名映射。
+
+- `firstSeenAt` 只前移、`lastSeenAt` 只后移
+- 当前值取 `lastSeenAt` 最大（并列取 id 更大），与 SQL `ORDER BY last_seen_at DESC, id DESC` 恒等
+- 退队：本次观测没有 clanId → `users.clan_id = NULL`，历史行保留
+- 战队资料**不再存在 `users` 上**（原来同一战队每个玩家一份副本）
+
+### 16.4 前端呈现（2026-12-17）
+
+插件 `roster` 已更名 **`player_profile`（玩家档案）** —— 职责从「只采昵称」扩到
+「昵称 + 当前战队 + 封禁状态」。旧名 `roster` 在任务参数里由
+`AnalysisRunnerService` 的别名映射接住（core 插件不进白名单，库里无需迁移）。
+
+**插件数据页 = 一插件一页**，一个插件的多个产出维度用**页内顶级 tab** 区分
+（2026-12-17 修正：先拆成两个菜单页会让「插件 → 页面」变成一对多，规则没法写）。
+
+| 页面 | 路由 | 维度（tab） | 数据来源 | 接口 |
+|---|---|---|---|---|
+| 玩家档案 | `/admin/data/players` | 玩家 / 战队 | `users` + `nickname_history` + `clans` | `GET /pubg/tasks/nicknames`、`GET /pubg/tasks/clans`、`GET /pubg/tasks/clans/:id/players` |
+
+- 维度写进 URL：`?dim=clans`；两个维度各自有独立的 `search` / `page` / `clanSearch` /
+  `clanPage` / `clanFilter`，互不污染
+- **管理端不做旧链接兼容**（2026-12-17 明确）：路由改名/合并后直接删掉旧路径，
+  不留 redirect。管理端是内部工具，没有外部分享链接；留着 redirect 只会让
+  「一个页面有几个地址」这件事长期存在。客户端（`/n/*`、`/m/*`）相反 ——
+  分享链接必须永久兼容，那条 301 不能删
+- 战队 tab 的「库内玩家」≠ 官方 `memberCount`：前者是我们库里属于该战队的账号数
+- 战队 tab「待同步」= `last_checked_at IS NULL`；「失败」= `fail_count > 0`（退避中）

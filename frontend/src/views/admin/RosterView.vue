@@ -1,8 +1,8 @@
 <template>
   <AdPage>
-    <AdPageHead eyebrow="Data" :title="t('rdata.title')" :sub="subText">
+    <AdPageHead eyebrow="Plugin" :title="t('ppdata.title')" :sub="subText">
       <template #actions>
-        <AdButton size="sm" :loading="loading" @click="load">
+        <AdButton size="sm" :loading="loading" @click="onRefresh">
           {{ t('common.refresh') }}
         </AdButton>
       </template>
@@ -10,10 +10,18 @@
 
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
-    <!-- 插件总览（roster 是 global 插件：只有总量，没有按用户切换器） -->
-    <AdPluginOverview name="roster" />
+    <!-- 插件总览（player_profile 是 global 插件：只有总量，没有按用户切换器） -->
+    <AdPluginOverview name="player_profile" />
 
-    <AdCard :body-padding="false">
+    <!--
+      一个插件 = 一个数据页，产出维度用**顶级 tab** 区分。
+      之前拆成「玩家信息 / 战队信息」两个菜单页，会让「插件规范」变成
+      「一个插件可以对应多个页面」，规则就没法写了。
+    -->
+    <AdFilterTabs v-model="dimension" :items="dimensionTabs" class="dim-tabs" />
+
+    <!-- ── 维度一：玩家 ── -->
+    <AdCard v-if="dimension === 'players'" :body-padding="false">
       <template #head>
         <div class="ad-toolbar">
           <input
@@ -51,11 +59,11 @@
           <tr>
             <th style="width: 26%">昵称</th>
             <th style="width: 22%">accountId</th>
-            <th style="width: 8%">区服</th>
+            <th style="width: 9%">区服</th>
             <th style="width: 16%">战队</th>
             <th style="width: 8%; text-align: right">昵称数</th>
-            <th style="width: 12%">上次巡检</th>
-            <th style="width: 8%">状态</th>
+            <th style="width: 11%">上次巡检</th>
+            <th style="width: 9%">状态</th>
             <th style="text-align: right">操作</th>
           </tr>
         </template>
@@ -109,7 +117,7 @@
           </tr>
 
           <tr v-if="openId === r.pubgId" class="hist-row">
-            <td colspan="8">
+            <td colspan="7">
               <div v-if="historyLoading" class="hist-empty">加载中…</div>
               <ul v-else class="hist-list">
                 <li
@@ -131,7 +139,9 @@
       </AdTable>
 
       <template #foot>
-        <span>当前昵称取 <code>users.nickname</code>；战队/封禁/区服由昵称巡检顺带刷新</span>
+        <span
+          >当前昵称取 <code>users.nickname</code>（isCurrent 已删除）；战队/封禁由昵称巡检顺带刷新</span
+        >
         <span class="pager">
           <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)"
             >上一页</AdButton
@@ -146,6 +156,19 @@
         </span>
       </template>
     </AdCard>
+    <!-- ── 维度二：战队 ── -->
+    <ClanTab
+      v-else
+      :search="clanSearch"
+      :page="clanPage"
+      :filter="clanFilter"
+      :reload-token="clanReload"
+      @update:search="(v) => (q.clanSearch = v)"
+      @update:page="(v) => (q.clanPage = String(v))"
+      @update:filter="(v) => (q.clanFilter = v === 'all' ? '' : v)"
+      @update:counts="(c) => (clanCounts = c)"
+    />
+
   </AdPage>
 </template>
 
@@ -159,10 +182,13 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
+import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
+import ClanTab from '@/components/admin/ClanTab.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import {
   fetchNicknameHistory,
   fetchRoster,
+  type ClanListCounts,
   type RosterRow,
 } from '@/api/admin';
 import { t } from '@/i18n';
@@ -179,13 +205,46 @@ const error = ref('');
  * 搜什么、只看改过名的、第几页 —— 全部进 URL。
  * 名册是「查人」的工具页，链接能分享 = 能把「我看的是这一屏」直接发给同事。
  */
-const q = useQueryFilters({ search: '', changed: '', page: '1' });
+const q = useQueryFilters({
+  // 玩家维度
+  search: '',
+  changed: '',
+  page: '1',
+  // 战队维度（前缀区分，避免两个 tab 互相污染）
+  clanSearch: '',
+  clanPage: '1',
+  clanFilter: '',
+  // 当前维度
+  dim: 'players',
+});
 /**
  * 输入框用本地态，只有「查询/回车」才写进 URL。
  * 名册是 13 万行的查询，不能每敲一个字就查一次（防抖也还是嫌吵）。
  */
 const searchInput = ref(q.search);
 const page = computed(() => Math.max(Number(q.page) || 1, 1));
+
+/** 顶级 tab：玩家 / 战队（同一插件 player_profile 的两个产出维度） */
+const dimension = computed({
+  get: () => (q.dim === 'clans' ? 'clans' : 'players'),
+  set: (v: string) => {
+    q.dim = v === 'clans' ? 'clans' : '';
+  },
+});
+const clanCounts = ref<ClanListCounts | null>(null);
+const clanReload = ref(0);
+const clanSearch = computed(() => q.clanSearch || '');
+const clanPage = computed(() => Math.max(Number(q.clanPage) || 1, 1));
+const clanFilter = computed(() => q.clanFilter || 'all');
+
+const dimensionTabs = computed(() => [
+  { key: 'players', label: t('ppdata.tab.players') },
+  {
+    key: 'clans',
+    label: t('ppdata.tab.clans'),
+    count: clanCounts.value?.all,
+  },
+]);
 const changedOnly = computed({
   get: () => q.changed === '1',
   set: (v: boolean) => {
@@ -208,14 +267,6 @@ function short(id: string) {
   return id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
 }
 
-function fmt(iso: string | null) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  // 时刻 → 浏览器时区
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
-
 /** 战队 tooltip：名称 + 等级/人数（有的战队只有 id 没有 tag） */
 function clanTitle(r: RosterRow): string {
   const parts = [r.clanName || r.clanId || ''];
@@ -232,6 +283,14 @@ function banLabel(banType: string | null): string {
   if (banType === 'PermanentBan') return '永久封禁';
   if (banType === 'TemporaryBan') return '临时封禁';
   return banType || '封禁';
+}
+
+function fmt(iso: string | null) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  // 时刻 → 浏览器时区
+  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
 }
 
 async function load() {
@@ -297,7 +356,25 @@ async function toggleHistory(id: string) {
   }
 }
 
-const subText = computed(() => t('rdata.sub', { n: total.value.toLocaleString() }))
+const subText = computed(() => {
+  if (dimension.value === 'clans') {
+    const c = clanCounts.value;
+    return c
+      ? t('ppdata.subClans', {
+          n: c.all,
+          synced: c.synced,
+          pending: c.pending,
+        })
+      : t('ppdata.subClansLoading');
+  }
+  return t('rdata.sub', { n: total.value.toLocaleString() });
+});
+
+/** 顶栏刷新：按当前维度刷新对应数据 */
+function onRefresh() {
+  if (dimension.value === 'clans') clanReload.value++;
+  else load();
+}
 
 onMounted(load);
 
