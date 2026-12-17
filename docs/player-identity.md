@@ -197,11 +197,22 @@ node tools/check-identity-contract.mjs    # 需要服务已启动
 - `/pubg/players/resolve` 与 `/names` 是**公开只读**（不挂 admin 鉴权），否则客户端分享链接没法自己解析
 - `withShard()` 在 ID 路径上不再需要（shard 只用于昵称消歧），已从这两处去掉
 
+### 6.4 改名后自动更正 URL
+
+`resolve()` 返回 `matchedBy: 'history'` 时就地更正地址栏（不刷新、不进历史）：
+
+| 端 | 位置 | 做法 |
+|---|---|---|
+| web 管理端 | `views/admin/PlayerDetailView.vue` 的 `canonicalizeNickname()` | `router.replace({ name, params: { nickname: 当前名 }, query })` |
+| 小程序/H5 | `client-uni/src/url-sync.ts` 的 `canonicalizeNickname()` | 更新 `session.nickname`，下一次 `syncPrettyUrl` 写回新名；带竞态保护（只在会话仍是该旧名时改） |
+
+解析失败时**不覆盖 URL** —— 让页面正常显示「找不到该玩家」，便于排查而不是静默跳到别处。
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |
 |---|---|---|
 | P1 | `resolve` + `names` + 本文档 | ✅ 已完成 |
 | P2 | 后端 20+ 路由加 `/id/:pubgId/*`，`:nickname` 降级为入口别名，service 去昵称依赖 | ✅ 死亡笔记 / 狙击 / 管理端读接口 |
-| P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | 🚧 web + 客户端 api 层已改；`router.replace` 更正待做 |
+| P3 | 前端 / 客户端改为 ID 请求；URL 入口 resolve + `router.replace` 更正 | ✅ |
 | P4 | 收尾：报错文案、响应补齐 `pubgId`、删除不再需要的昵称查询 | 待做 |

@@ -1,4 +1,5 @@
 import { useSessionStore } from '@core';
+import { resolvePubgId } from '@core/api/identity';
 
 /**
  * 地址栏「老链接形状」的兼容层（只作用于 H5）。
@@ -118,6 +119,24 @@ export function syncPrettyUrl(
 }
 
 /**
+ * 把 URL 里的昵称校正成**当前名**（改过名的玩家，老分享链接仍带旧名）。
+ *
+ * 只更新会话里的昵称；地址栏由下一次 `syncPrettyUrl` 刷新。
+ * 竞态保护：只在会话仍然是这个旧名时才改（用户可能已经点到别人那里了）。
+ */
+async function canonicalizeNickname(nick: string): Promise<void> {
+  try {
+    const r = await resolvePubgId(nick);
+    const store = useSessionStore();
+    if (r.nickname && r.nickname !== nick && store.nickname === nick) {
+      store.setNickname(r.nickname, r.shardId ?? store.shard ?? undefined);
+    }
+  } catch {
+    /* 解析失败就保持原样，页面自己会显示「找不到」 */
+  }
+}
+
+/**
  * 老链接形状的地址 → 内部路由（`/pages/...`）；不是老链接就返回 null。
  *
  * 返回 null 的情况包括 uni 自己的 `/n/pages/...`、静态资源等。
@@ -149,6 +168,10 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   const nextShard =
     shard ?? (nick && store.nickname && store.nickname !== nick ? '' : undefined);
   store.setNickname(nick, nextShard);
+
+  // 老链接可能带着旧名：异步解析一次，改名了就更新会话
+  // （下次 syncPrettyUrl 会把地址栏换成新名；数据请求本来就按 pubgId 走，不受影响）
+  void canonicalizeNickname(nick);
 
   // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
   if (!rest) {

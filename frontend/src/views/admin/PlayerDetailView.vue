@@ -272,7 +272,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n';
 import { ref, computed, onMounted, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -295,10 +295,12 @@ import { useQueryFilters } from '@/composables/useQueryFilters';
 import { toast } from '@/composables/useAdminToast';
 import { confirmDialog } from '@/composables/useConfirm';
 import { conflictHint, errorText } from '@/api/errors';
+import { resolvePubgId } from '@/api/identity';
 import { useFormat } from '@/composables/useFormat';
 import { useI18nStore } from '@/stores/i18n';
 
 const route = useRoute();
+const router = useRouter();
 
 const { isArcadeMode, parseMode } = useFormat();
 
@@ -662,7 +664,33 @@ async function rowReparse(matchId: string) {
   }
 }
 
+/**
+ * URL 里的昵称可能已经过时（玩家改过名，老分享链接还带着旧名）。
+ *
+ * 解析一次：`matchedBy === 'history'` 说明是曾用名，静默把地址栏换成当前名
+ * （`router.replace`，不刷新、不进历史），页面数据本来就按 pubgId 取，不受影响。
+ *
+ * 解析失败不覆盖 URL —— 让页面正常显示「找不到该玩家」，便于排查。
+ */
+async function canonicalizeNickname() {
+  const n = (route.params.nickname as string) || '';
+  if (!n) return;
+  try {
+    const r = await resolvePubgId(n);
+    if (r.nickname && r.nickname !== n) {
+      await router.replace({
+        name: route.name as string,
+        params: { ...route.params, nickname: r.nickname },
+        query: route.query,
+      });
+    }
+  } catch {
+    /* 找不到就保持原 URL */
+  }
+}
+
 onMounted(async () => {
+  void canonicalizeNickname();
   await reload();
   // 列头随 reload 一起回来（见 reload 里的 pipelineStages 赋值）
 });
@@ -670,6 +698,7 @@ watch(
   () => route.params.nickname,
   () => {
     q.page = '1';
+    void canonicalizeNickname();
     reload();
   },
 );
