@@ -49,6 +49,15 @@ model KillEvent {
   weaponId   String @map("weapon_id")
   distance   Float
   isHeadshot Boolean  @default(false) @map("is_headshot")
+  /// 本局击杀者/受害者队伍（遥测 `killer.teamId` / `victim.teamId`）。
+  ///
+  /// ⚠️ 这是**单场临时队伍**，与长期战队（clan）无关：每局重排，且比赛/遥测里
+  /// 都没有 clanId（见 docs/telemetry-io.md §8）。
+  /// 用途：区分「击杀队友」与「击杀敌人」——
+  /// `isTeamKill = killerTeamId != null && killerTeamId === victimTeamId`。
+  /// NULL = 该场尚未用新版本重解析（老数据）。
+  killerTeamId Int?   @map("killer_team_id")
+  victimTeamId Int?   @map("victim_team_id")
   timestamp  DateTime
 
   // ⚠️ 曾经的 @@index([killerId, matchId]) / @@index([victimId, matchId]) 已删除：
