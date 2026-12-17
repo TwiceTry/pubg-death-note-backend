@@ -149,8 +149,14 @@ POST /api/v1/pubg/players/names
 ## 6. 校验
 
 ```bash
-node tools/check-identity-contract.mjs    # 需要服务已启动
+node tools/check-identity-contract.mjs    # 接口契约（需要服务已启动）
+node tools/check-frontend-paths.mjs       # 前端产物真的走了 ID（需要先构建两端）
 ```
+
+**为什么需要第二个**：`vue-tsc` / `vite build` 通过不能证明前端改对了 ——
+2026-12-17 就踩过：`frontend/src/api/death-note.ts` 里 7 个函数早已没有调用方
+（`/n/` 迁到了 client-uni），改它们产物里自然 0 处 `/id/`。只有从 `index.html`
+找到真正被加载的 js 再 grep 才算验证。
 
 5 项：当前名解析、**曾用名解析（改名后老链接不 404）**、未知昵称 404 且文案用昵称、
 批量换名命中与 `missing`、超过 200 个明确拒绝。脚本自己造数据并在 `finally` 里还原。
