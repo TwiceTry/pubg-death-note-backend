@@ -234,6 +234,7 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { fetchNames } from '@core/api/identity';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -304,6 +305,26 @@ usePageTitle(() =>
 onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));
   suspectName.value = decodeURIComponent(String(query?.name || ''));
+
+  // 老链接：`/n/<昵称>/sniping/account.xxx` —— suspect 是 ID，没有 name。
+  // 先换名再把地址栏改写成昵称（用户看不到那串 ID）。
+  if (!suspectName.value && suspectId.value.startsWith('account.')) {
+    void (async () => {
+      try {
+        const map = await fetchNames([suspectId.value]);
+        const nick = map[suspectId.value]?.nickname;
+        if (nick) {
+          suspectName.value = nick;
+          syncPrettyUrl('/pages/sniping/suspect', {
+            suspect: suspectId.value,
+            name: nick,
+          });
+        }
+      } catch {
+        /* 换不到就保持 ID，不影响数据加载 */
+      }
+    })();
+  }
   // 分享卡片进来时，昵称在 query 里（对方本地没有存储）
   const name = readNickFromQuery(query);
   enableShareMenu();
