@@ -15,6 +15,7 @@ import {
   SniperQueryResponse,
 } from './death-note.types';
 import type { MatchGroup } from '../../match/types';
+import { isTeamKill } from '../../match/team-kill.util';
 
 /** 共享的空明细数组：每场都新建两个 [] 的话，几千场下来光是数组对象就很可观 */
 const EMPTY_DETAILS = Object.freeze([]) as unknown as any[];
@@ -136,6 +137,8 @@ export class DeathNoteService {
       killerName: event.killerName,
       victimId: event.victimId,
       victimName: event.victimName,
+      // 同队击杀（打自己人）：两队都有值且相等。老数据 teamId 为 NULL → false
+      isTeamKill: isTeamKill(event.killerTeamId, event.victimTeamId),
     }));
 
     return {
@@ -198,6 +201,8 @@ export class DeathNoteService {
       killerName: event.killerName,
       victimId: event.victimId,
       victimName: event.victimName,
+      // 同队击杀（打自己人）：两队都有值且相等。老数据 teamId 为 NULL → false
+      isTeamKill: isTeamKill(event.killerTeamId, event.victimTeamId),
     }));
 
     return {
@@ -765,6 +770,8 @@ export class DeathNoteService {
         weaponId: true,
         distance: true,
         isHeadshot: true,
+        killerTeamId: true,
+        victimTeamId: true,
         timestamp: true,
       },
     });
@@ -781,6 +788,7 @@ export class DeathNoteService {
         killerId: d.killerId,
         distance: Number(d.distance) || 0,
         isHeadshot: Number(d.isHeadshot) === 1,
+        isTeamKill: isTeamKill(d.killerTeamId, d.victimTeamId),
         timestamp: new Date(Number(d.timestamp)),
       };
       if (d.killerId === userId) kills.push(item);

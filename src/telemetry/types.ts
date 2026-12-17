@@ -69,14 +69,19 @@ export interface TelemetryKillEventV2 {
   killer?: {
     accountId: string;
     name: string;
+    /** 本局临时队伍（与长期战队无关；实测 killer/victim 都有） */
+    teamId?: number;
   } | null;
   victim?: {
     accountId: string;
     name: string;
+    /** 本局临时队伍；与 killer.teamId 相同即「击杀队友」 */
+    teamId?: number;
   } | null;
   character?: {
     accountId: string;
     name: string;
+    teamId?: number;
   } | null;
   finishDamageInfo?: {
     damageCauserName: string;

@@ -56,6 +56,13 @@ export interface MatchKillDetail {
   killerId: string | null;
   distance: number;
   isHeadshot: boolean;
+  /**
+   * 是否击杀队友（同队误伤）。
+   *
+   * `killerTeamId === victimTeamId`（遥测的单场临时队伍，与长期战队无关）。
+   * 老数据没有 teamId → `false`（无法判断，不猜测）。
+   */
+  isTeamKill?: boolean;
   timestamp: Date;
 }
 

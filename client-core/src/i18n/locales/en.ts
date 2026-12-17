@@ -102,6 +102,7 @@ export const en: Record<MessageKey, string> = {
   'match.killedBySuffix': '',
   'match.detailLoading': 'Loading details…',
   'match.headshot': 'Headshot',
+  'match.teamkill': 'Teammate',
   'match.noneNear': 'Nobody came close to you in this match.',
   'match.noneWorth': 'Nothing notable in this match.',
 

@@ -9,6 +9,8 @@
         {{ t('match.killedBySuffix') }}
       </text>
       <MpTag v-if="isAI" tone="neutral">AI</MpTag>
+      <!-- 同队误伤：击杀者与受害者是同一支临时队伍（与长期战队无关） -->
+      <MpTag v-if="item.isTeamKill" tone="watch">{{ t('match.teamkill') }}</MpTag>
     </view>
     <view class="kill-right">
       <text v-if="item.isHeadshot" class="kill-headshot">{{ t('match.headshot') }}</text>
