@@ -2,7 +2,7 @@
 
 > 一句话：**凡是人能看到的（URL、页面、日志、报错）用昵称；凡是机器之间传的（请求参数、存储、关联键）用 pubgId。**
 >
-> 两者之间只有**一个**翻译点：`GET /pubg/players/resolve` 与 `POST /pubg/players/names`。
+> 两者之间只有**一个**翻译点：`GET /players/resolve` 与 `POST /players/names`。
 
 ---
 
@@ -47,7 +47,7 @@ sequenceDiagram
     participant DB as SQLite
 
     U->>FE: 打开 /n/TGLTN
-    FE->>API: GET /pubg/players/resolve?nickname=TGLTN
+    FE->>API: GET /players/resolve?nickname=TGLTN
     API->>DB: users.nickname（当前名）
     alt 当前名未命中
         API->>DB: user_info_history.nickname（曾用名）
@@ -72,7 +72,7 @@ sequenceDiagram
 ### 4.1 昵称 → 玩家
 
 ```
-GET /api/v1/pubg/players/resolve?nickname=TGLTN&shard=steam
+GET /api/v1/players/resolve?nickname=TGLTN&shard=steam
 ```
 
 | 参数 | 说明 |
@@ -115,7 +115,7 @@ GET /api/v1/pubg/players/resolve?nickname=TGLTN&shard=steam
 ### 4.2 批量 ID → 昵称
 
 ```
-POST /api/v1/pubg/players/names
+POST /api/v1/players/names
 { "ids": ["account.aaa", "account.bbb"] }
 ```
 
@@ -151,7 +151,12 @@ POST /api/v1/pubg/players/names
 ```bash
 node tools/check-identity-contract.mjs    # 接口契约（需要服务已启动）
 node tools/check-frontend-paths.mjs       # 前端产物真的走了 ID（需要先构建两端）
+cd client-uni && bun scripts/check-runtime.mjs   # 用户端真实逻辑（需服务已启动）
 ```
+
+**用户端脚本为什么必须在 repo 里**：2026-12-17 客户端 `resolvePubgId` 请求的路径
+少了前缀（`/api/v1/players/...` vs 后端 `/api/v1/pubg/players/...`），
+类型检查、构建、产物 grep **全部通过**，只有真跑一次才 404。
 
 **为什么需要第二个**：`vue-tsc` / `vite build` 通过不能证明前端改对了 ——
 2026-12-17 就踩过：`frontend/src/api/death-note.ts` 里 7 个函数早已没有调用方
@@ -200,7 +205,7 @@ node tools/check-frontend-paths.mjs       # 前端产物真的走了 ID（需要
 
 要点：
 - 客户端 `resolvePubgId` 会带上 `session.shard`，跨区同名时服务端直接命中，不返回 `candidates`
-- `/pubg/players/resolve` 与 `/names` 是**公开只读**（不挂 admin 鉴权），否则客户端分享链接没法自己解析
+- `/players/resolve` 与 `/names` 是**公开只读**（不挂 admin 鉴权），否则客户端分享链接没法自己解析
 - `withShard()` 在 ID 路径上不再需要（shard 只用于昵称消歧），已从这两处去掉
 
 ### 6.4 改名后自动更正 URL
@@ -213,6 +218,11 @@ node tools/check-frontend-paths.mjs       # 前端产物真的走了 ID（需要
 | 小程序/H5 | `client-uni/src/url-sync.ts` 的 `canonicalizeNickname()` | 更新 `session.nickname`，下一次 `syncPrettyUrl` 写回新名；带竞态保护（只在会话仍是该旧名时改） |
 
 解析失败时**不覆盖 URL** —— 让页面正常显示「找不到该玩家」，便于排查而不是静默跳到别处。
+
+⚠️ **缓存 TTL 语义**：`resolvePubgId` 缓存 5 分钟。同一次会话里刚解析过旧名的话，
+改名后 5 分钟内仍返回旧结果（不会误改 URL，只是不纠正）。老链接被纠正发生在
+**新会话 / 缓存过期后** —— `client-uni/scripts/check-runtime.mjs` 里的改名用例
+会先 `clearIdentityCache()` 还原这个前提。
 
 ### 6.5 旧昵称路由的下线条件
 

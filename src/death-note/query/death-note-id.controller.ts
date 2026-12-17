@@ -26,7 +26,7 @@ import { successResponse } from '../../common/api-response';
  * | **请求参数 / 存储 / 关联键** | **pubgId** |
  *
  * 所以：
- * - 前端拿到 URL 里的昵称后，先 `GET /pubg/players/resolve` 换成 pubgId，
+ * - 前端拿到 URL 里的昵称后，先 `GET /players/resolve` 换成 pubgId，
  *   之后所有请求走这里（`/death-note/id/:pubgId/...`）；
  * - 老路由保留，给「直接打开老分享链接」兜底，内部仍按昵称查一次
  *   （`DeathNoteService.loadUser()` 单点识别）。等前端全量切完后可下线。

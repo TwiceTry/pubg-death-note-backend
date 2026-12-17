@@ -13,6 +13,10 @@ import { successResponse } from '../common/api-response';
 /**
  * 玩家标识：昵称 ↔ pubgId 的翻译接口。
  *
+ * 路径 `/api/v1/players/*` —— **不带 `pubg/` 前缀**：这是公共只读接口，与
+ * `/api/v1/death-note/*`、`/api/v1/sniping/*` 同级；`/api/v1/pubg/*` 是管理端专用。
+ * 客户端（小程序 / H5）也要用它，不能要求 admin token。
+ *
  * **公开只读**（不加 admin 鉴权）：客户端（小程序/web 分享链接）也要用它
  * 把 URL 里的昵称换成 pubgId，否则每个读接口都得自己解析一遍。
  * 只查本地库、无写操作、无敏感字段。
@@ -28,14 +32,14 @@ import { successResponse } from '../common/api-response';
  * 之后所有业务请求都用 pubgId；要显示名字时用 `/names` 批量换回来
  * （业务接口的响应里通常已经带了 `nickname`，多数场景不需要额外调）。
  */
-@Controller('pubg/players')
+@Controller('players')
 export class PlayerIdentityController {
   constructor(private readonly identity: PlayerIdentityService) {}
 
   /**
    * 昵称 → 玩家（入口解析）。
    *
-   * `GET /api/v1/pubg/players/resolve?nickname=TGLTN&shard=steam`
+   * `GET /api/v1/players/resolve?nickname=TGLTN&shard=steam`
    *
    * 命中当前名返回 `matchedBy: 'current'`；命中曾用名返回 `'history'`
    * （前端据此把 URL 换成本名，老链接不会 404）；同名多人返回 `candidates`。
@@ -62,7 +66,7 @@ export class PlayerIdentityController {
   /**
    * pubgId → 昵称（批量，展示用）。
    *
-   * `POST /api/v1/pubg/players/names`
+   * `POST /api/v1/players/names`
    * ```json
    * { "ids": ["account.aaa", "account.bbb"] }
    * → { "items": { "account.aaa": { "nickname": "A", "shardId": "steam" } } }

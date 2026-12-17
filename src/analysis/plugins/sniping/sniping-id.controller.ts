@@ -16,7 +16,7 @@ import { SnipingService } from './sniping.service';
  * `sniper_targets.user_id` 就是 accountId。
  *
  * 空态时 `nickname` 回填 `pubgId`（前端 P3 之前仍按字符串渲染，不会崩）；
- * P3 改成 ID 请求后，前端应优先用 `pubgId` 去 `/pubg/players/names` 换名。
+ * P3 改成 ID 请求后，前端应优先用 `pubgId` 去 `/players/names` 换名。
  */
 @Controller('sniping/id')
 export class SnipingIdController {

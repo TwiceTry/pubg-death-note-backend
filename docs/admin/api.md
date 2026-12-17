@@ -438,8 +438,8 @@ GET /pubg/tasks/local-matches/:date
 ### 1.14.9 玩家标识：昵称 ↔ pubgId
 
 ```
-GET  /pubg/players/resolve?nickname=TGLTN&shard=steam
-POST /pubg/players/names   { "ids": ["account.aaa", ...] }   // ≤200
+GET  /players/resolve?nickname=TGLTN&shard=steam
+POST /players/names   { "ids": ["account.aaa", ...] }   // ≤200
 ```
 
 - `resolve`：当前名或**曾用名**都能命中；命中曾用名时返回 `matchedBy:"history"`

@@ -26,7 +26,7 @@ export interface ResolvedIdentity {
   matchedBy: 'current' | 'history';
 }
 
-const API_BASE = '/api/v1/pubg';
+const API_BASE = '/api/v1';
 const CACHE_TTL_MS = 5 * 60_000;
 
 /** 昵称 → 身份（key 用小写，昵称大小写不敏感） */

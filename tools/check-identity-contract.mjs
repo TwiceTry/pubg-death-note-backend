@@ -9,8 +9,8 @@
  * 请求参数 / 存储 / 关联键      →  pubgId（稳定、唯一）
  * ```
  *
- * 所以必须有**一个**翻译点：`GET /pubg/players/resolve`（昵称→ID）、
- * `POST /pubg/players/names`（ID→昵称，批量）。
+ * 所以必须有**一个**翻译点：`GET /players/resolve`（昵称→ID）、
+ * `POST /players/names`（ID→昵称，批量）。
  * 本脚本自己造一次改名，验证「曾用名也能解析回当前账号」——
  * 这条能力决定了「改名后老分享链接不 404」。
  *
@@ -164,7 +164,7 @@ try {
   // ── 1. 当前名 → current
   {
     const res = await fetch(
-      `${PREFIX}/pubg/players/resolve?nickname=${encodeURIComponent(probeName)}`,
+      `${PREFIX}/players/resolve?nickname=${encodeURIComponent(probeName)}`,
       { headers },
     );
     const body = await res.json();
@@ -179,7 +179,7 @@ try {
   // ── 2. 曾用名 → history，且返回**当前**昵称（老链接不 404）
   {
     const res = await fetch(
-      `${PREFIX}/pubg/players/resolve?nickname=${encodeURIComponent(originalName)}`,
+      `${PREFIX}/players/resolve?nickname=${encodeURIComponent(originalName)}`,
       { headers },
     );
     const body = await res.json();
@@ -198,7 +198,7 @@ try {
   {
     const name = `ZZ_no_such_${Date.now().toString(36)}`;
     const res = await fetch(
-      `${PREFIX}/pubg/players/resolve?nickname=${encodeURIComponent(name)}`,
+      `${PREFIX}/players/resolve?nickname=${encodeURIComponent(name)}`,
       { headers },
     );
     const body = await res.json();
@@ -212,7 +212,7 @@ try {
 
   // ── 4. 批量换名：命中 + missing 分别返回
   {
-    const res = await fetch(`${PREFIX}/pubg/players/names`, {
+    const res = await fetch(`${PREFIX}/players/names`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -231,7 +231,7 @@ try {
 
   // ── 5. 超过上限时明确拒绝（不静默截断）
   {
-    const res = await fetch(`${PREFIX}/pubg/players/names`, {
+    const res = await fetch(`${PREFIX}/players/names`, {
       method: 'POST',
       headers,
       body: JSON.stringify({

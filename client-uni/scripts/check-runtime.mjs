@@ -1,0 +1,185 @@
+#!/usr/bin/env bun
+/**
+ * 用户端（小程序 / H5）运行时逻辑回归。
+ *
+ * ## 为什么要有这个
+ *
+ * `vue-tsc` 通过、`uni build` 成功、产物里有正确字符串 —— 这些都**不能证明**
+ * 用户端能用。2026-12-17 就踩过两次：
+ *
+ * 1. 客户端 `resolvePubgId` 请求 `/api/v1/players/resolve`，而后端接口当时挂在
+ *    `/api/v1/pubg/players/resolve` → 每个页面的第一次请求就 404，
+ *    但类型检查、构建、产物字符串核对**全部通过**。
+ * 2. `prettyUrlFor` 在 `typeof window === 'undefined'` 时返回 null，
+ *    这是对的；但如果测试不提供 window，会误判成 bug。
+ *
+ * 所以这里**直接执行 client-uni / client-core 的真实 TS 源码**
+ * （bun 可直接跑 TS，`@core` alias 由 client-uni/tsconfig.json 提供）：
+ *
+ * - 地址栏「老链接形状」⇄ 内部路由的双向翻译
+ * - `resolvePubgId` 真的打后端（验证路径、公开性、缓存）
+ * - **改名后自动纠正**：URL 是旧名时，session 会被换成当前名
+ *
+ * ```bash
+ * cd client-uni && bun scripts/check-runtime.mjs
+ * ```
+ *
+ * 前置：服务已启动（`bun ../src/main.ts`）。
+ */
+import { createPinia, setActivePinia } from 'pinia';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '../..');
+
+// ── H5 环境打桩（url-sync 的 `#ifdef H5` 分支会读 window / history）
+const replaced = [];
+globalThis.window = {
+  location: { pathname: '/', search: '' },
+  history: {
+    replaceState: (_s, _t, url) => replaced.push(url),
+  },
+};
+globalThis.uni = {
+  navigateTo() {},
+  redirectTo() {},
+  reLaunch() {},
+  switchTab() {},
+};
+
+const { installClientRuntime, useSessionStore } = await import('@core');
+const urlSync = await import('../src/url-sync.ts');
+
+let failed = 0;
+const ok = (name, cond, extra = '') => {
+  console.log(`${cond ? '✓' : '✗'} ${name}${extra ? ` — ${extra}` : ''}`);
+  if (!cond) failed++;
+};
+
+// ── 运行时（内存 storage，连真后端）
+const mem = new Map();
+const BASE = process.env.CLIENT_BASE_URL ?? 'http://127.0.0.1:3000';
+installClientRuntime({
+  platform: {
+    name: 'h5-check',
+    baseUrl: BASE,
+    timezone: () => 'Asia/Shanghai',
+    storage: {
+      get: (k) => mem.get(k) ?? null,
+      set: (k, v) => mem.set(k, v),
+      remove: (k) => mem.delete(k),
+    },
+  },
+  mode: 'http',
+  transport: { label: 'http', send: async () => ({ status: 200, body: {} }) },
+  timeoutMs: 5000,
+  retries: 0,
+});
+setActivePinia(createPinia());
+const store = useSessionStore();
+
+// ── 1. 地址栏 ⇄ 内部路由（纯函数，直接跑源码）
+ok(
+  'internalFromPath：/n/昵称 → 首页',
+  urlSync.internalFromPath('/n/andySOSOS', '') === '/pages/index/index',
+);
+ok(
+  'internalFromPath：/n/昵称/sniping → 狙击页',
+  urlSync.internalFromPath('/n/andySOSOS/sniping', '') === '/pages/sniping/sniping',
+);
+ok(
+  'internalFromPath：/n/昵称/sniping/ranking → 榜单',
+  urlSync.internalFromPath('/n/andySOSOS/sniping/ranking', '') ===
+    '/pages/sniping/ranking',
+);
+ok(
+  'internalFromPath：非老链接 → null',
+  urlSync.internalFromPath('/admin/data/players', '') === null,
+);
+
+store.setNickname('andySOSOS', 'steam');
+ok(
+  'prettyUrlFor：首页带昵称 + shard',
+  urlSync.prettyUrlFor('/pages/index/index', {}) === '/n/andySOSOS?shard=steam',
+  String(urlSync.prettyUrlFor('/pages/index/index', {})),
+);
+ok(
+  'prettyUrlFor：狙击页',
+  urlSync.prettyUrlFor('/pages/sniping/sniping', {}) ===
+    '/n/andySOSOS/sniping?shard=steam',
+);
+
+// ── 2. 真的打后端（客户端无 admin token，验证公开性）
+const { resolvePubgId, clearIdentityCache } = await import('@core/api/identity');
+let me;
+try {
+  me = await resolvePubgId('andySOSOS');
+  ok(
+    'resolvePubgId 请求成功（公开接口）',
+    me.pubgId.startsWith('account.') && me.matchedBy === 'current',
+    `${me.nickname} ${me.pubgId.slice(0, 12)}`,
+  );
+} catch (e) {
+  ok('resolvePubgId 请求成功（公开接口）', false, String(e?.message ?? e).slice(0, 80));
+}
+
+// ── 3. 改名后自动纠正（需要写库：造一次改名 → 用旧名解析 → session 被换成新名）
+const dbFile = path.join(ROOT, 'prisma/dev.db');
+if (!existsSync(dbFile)) {
+  console.log('· 跳过「改名纠正」：找不到 prisma/dev.db');
+} else if (me) {
+  const { PrismaService } = await import(`${ROOT}/dist/prisma/prisma.service.js`);
+  const { NicknameService } = await import(`${ROOT}/dist/user/nickname.service.js`);
+  const prisma = new PrismaService();
+  const nickname = new NicknameService(prisma);
+  const OLD = me.nickname;
+  const NEW = `ZZ_runtime_check_${Date.now().toString(36)}`;
+
+  try {
+    await nickname.recordMany(
+      [{ pubgId: me.pubgId, nickname: NEW, at: new Date() }],
+      { source: 'scan' },
+    );
+    // 关键：先清缓存 —— 模拟「用户下次打开」
+    //
+    // resolve 有 5 分钟 TTL，同一次会话里刚 resolve 过旧名的话，改名后
+    // 仍会命中旧缓存（这是 TTL 语义，不是 bug）。老链接被纠正发生在
+    // **新会话 / 缓存过期后**，测试必须还原这个前提。
+    clearIdentityCache();
+    store.setNickname(OLD, 'steam');
+    const internal = urlSync.internalFromPath(
+      `/n/${encodeURIComponent(OLD)}`,
+      '',
+    );
+    ok('旧名 URL 仍能进首页（不 404）', internal === '/pages/index/index');
+
+    await new Promise((r) => setTimeout(r, 800)); // 等 canonicalizeNickname
+    ok('session 被纠正成当前名', store.nickname === NEW, `session=${store.nickname}`);
+    ok('shard 保留', store.shard === 'steam', `shard=${store.shard}`);
+    ok(
+      '地址栏随后用新名',
+      urlSync.prettyUrlFor('/pages/index/index', {}) === `/n/${NEW}?shard=steam`,
+    );
+  } finally {
+    await nickname
+      .recordMany([{ pubgId: me.pubgId, nickname: OLD, at: new Date() }], {
+        source: 'scan',
+      })
+      .catch(() => {});
+    await prisma.client.userInfoHistory
+      .deleteMany({ where: { pubgId: me.pubgId, source: 'scan' } })
+      .catch(() => {});
+    await prisma.client.user
+      .updateMany({ where: { pubgId: me.pubgId }, data: { nicknameChanges: 0 } })
+      .catch(() => {});
+    const u = await prisma.client.user
+      .findUnique({ where: { pubgId: me.pubgId }, select: { nickname: true } })
+      .catch(() => null);
+    console.log(`· 已还原 users.nickname=${u?.nickname ?? '?'}`);
+  }
+}
+
+console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
+process.exit(failed === 0 ? 0 : 1);
