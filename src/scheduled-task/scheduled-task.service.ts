@@ -10,8 +10,16 @@ import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { NicknameService } from '../user/nickname.service';
+import { PlayerProfileService } from '../user/player-profile.service';
+import { ClanService, type ClanRefreshResult } from '../user/clan.service';
+import type { PubgPlayerInfo } from '../api-client/types';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
 import { safeJsonStringArray } from '../common/safe-json';
+import { chunkIdsIn } from '../common/query-shape.util';
+import { PUBG_DEFAULT_SHARD_FALLBACK } from '../api-client/constants';
+
+/** 存量记录没写 shard 时按默认区服处理（P2 之前的用户） */
+const DEFAULT_SHARD = PUBG_DEFAULT_SHARD_FALLBACK;
 
 /**
  * 单个用户的增量上限。超过就取消该任务继续下一个。
@@ -55,9 +63,13 @@ const SCHEDULED_TYPE_META: Record<
      * 执行入口（ScheduledTaskService 的方法名）。
      * 用名字而不是函数引用，避免对象初始化顺序问题。
      */
-    handler: 'executeDailyIncremental' | 'refreshNicknamesTask' | 'executeStageRun';
+    handler:
+      | 'executeDailyIncremental'
+      | 'refreshNicknamesTask'
+      | 'refreshClansTask'
+      | 'executeStageRun';
     /** 是否已经有同名任务在跑（用于防重入） */
-    runningKind?: 'daily_incremental' | 'nickname_refresh';
+    runningKind?: 'daily_incremental' | 'nickname_refresh' | 'clan_refresh';
   }
 > = {
   daily_incremental: {
@@ -75,6 +87,14 @@ const SCHEDULED_TYPE_META: Record<
     categories: ['sniper_leveled', 'death_note', 'roster_all'],
     handler: 'refreshNicknamesTask',
     runningKind: 'nickname_refresh',
+  },
+  clan_refresh: {
+    label: '战队巡检',
+    taskType: 'clan_refresh',
+    userSelectable: false,
+    categories: [],
+    handler: 'refreshClansTask',
+    runningKind: 'clan_refresh',
   },
   // 跑某个分析插件（补漏）。插件必须声明 schedulable。
   stage_run: {
@@ -121,6 +141,8 @@ export class ScheduledTaskService implements OnModuleInit {
 
   /** 巡检是否在跑（同样要防重入，且要让增量知道） */
   private nicknameRefreshRunning = false;
+  /** 战队资料巡检（`clans` 表，1 战队 1 请求） */
+  private clanRefreshRunning = false;
 
   constructor(
     private prisma: PrismaService,
@@ -137,6 +159,10 @@ export class ScheduledTaskService implements OnModuleInit {
     private analysisRunner: AnalysisRunnerService,
     // 昵称写入的唯一入口（2026-12-16 起巡检也走它，不再自己写两张表）
     private nicknameService: NicknameService,
+    // 档案（战队/封禁）：直接从 players 接口顺带字段落库
+    private playerProfile: PlayerProfileService,
+    // 战队资料巡检（clans 表）：1 战队 1 请求，与昵称巡检分开
+    private clanService: ClanService,
   ) {}
 
   async onModuleInit() {
@@ -147,6 +173,8 @@ export class ScheduledTaskService implements OnModuleInit {
     // 保证两条内置配置存在（历史 data 的 id 就是 type，ensureConfig 会复用）
     await this.ensureConfig('daily_incremental', '0 * * * *');
     await this.ensureConfig('nickname_refresh', '30 3 * * *');
+    // 战队巡检：每小时一小批（新战队优先、7 天复查）
+    await this.ensureConfig('clan_refresh', '0 * * * *');
 
     // 按配置注册 cron —— **不再硬编码两个类型**。
     // 新建的配置（POST /admin/scheduled/tasks）也会在下次启动或保存时被注册。
@@ -397,6 +425,9 @@ export class ScheduledTaskService implements OnModuleInit {
         case 'refreshNicknamesTask':
           // 走任务化入口，手动/定时触发都会在任务页留下记录
           return this.refreshNicknamesTask(800, cfg.id);
+        case 'refreshClansTask':
+          // 战队资料巡检：1 战队 1 请求，所以每轮只取一小批
+          return this.refreshClansTask(40, cfg.id);
         case 'executeStageRun':
           // pipeline.run 自带 @ExecutableTask，任务页能看到 pipeline_analyze 记录
           return this.executeStageRun(cfg.id);
@@ -452,6 +483,53 @@ export class ScheduledTaskService implements OnModuleInit {
     return this.executeNicknameRefresh(batchSize, configId);
   }
 
+  /**
+   * 战队资料巡检（`clans` 表）。
+   *
+   * 与昵称巡检分开的原因：clans 接口**只能单个查**（1 队 1 请求，10/分钟/key），
+   * 而昵称是 10 人/请求。混在一起会让改名时效被战队刷新拖累。
+   *
+   * 到期规则见 `ClanService.refreshDue()`：新队（next_check_at=now）优先，
+   * 成功后 7 天再查；失败按 6h 起指数退避，404（解散）也不会每小时重试。
+   */
+  @ExecutableTask({
+    type: 'clan_refresh',
+    async: true,
+    buildResult: (result) => {
+      const r = result as
+        | { checked?: number; ok?: number; failed?: number; notFound?: number }
+        | undefined;
+      return {
+        success: true,
+        message:
+          `战队巡检完成：检查 ${r?.checked ?? 0} 个，成功 ${r?.ok ?? 0}，` +
+          `失败 ${r?.failed ?? 0}（其中不存在 ${r?.notFound ?? 0}）`,
+        ...(result as Record<string, unknown>),
+      };
+    },
+  })
+  async refreshClansTask(
+    limit = 40,
+    configId?: string,
+  ): Promise<ClanRefreshResult> {
+    if (this.clanRefreshRunning) {
+      this.logger.warn('Clan refresh already running, skip');
+      return { checked: 0, ok: 0, notFound: 0, failed: 0 };
+    }
+    this.clanRefreshRunning = true;
+    try {
+      const r = await this.clanService.refreshDue(limit);
+      // 记录本次执行时间（沿用配置的 lastRunAt 语义）
+      await this.prisma.client.scheduledTaskConfig.updateMany({
+        where: configId ? { id: configId } : { type: 'clan_refresh' },
+        data: { lastRun: new Date() },
+      });
+      return r;
+    } finally {
+      this.clanRefreshRunning = false;
+    }
+  }
+
   async executeNicknameRefresh(
     batchSize = 800,
     configId?: string,
@@ -503,8 +581,23 @@ export class ScheduledTaskService implements OnModuleInit {
     const rows = await this.fetchRefreshCandidates(cat, batchSize);
 
     if (!rows.length) return { changed: 0, checked: 0 };
+
+    /**
+     * 巡检必须**按区服分组**发请求。
+     *
+     * `players?filter[playerIds]` 是按 shard 生效的（PC 与主机互查不到），
+     * 把不同区服的 id 混在一个批次里会有一半查不到 —— 表现是「这些人永远不更新」。
+     * 区服来自 `users.shard_id`（存量 NULL 按默认区服）。
+     */
+    const shardById = await this.loadShardMap(rows.map((r) => r.pubgId));
+    const candidates = rows.map((r) => ({
+      ...r,
+      shard: shardById.get(r.pubgId) ?? DEFAULT_SHARD,
+    }));
+
     this.logger.log(
-      `Nickname refresh: checking ${rows.length} accounts (rotating by lastCheckedAt)`,
+      `Nickname refresh: checking ${candidates.length} accounts across ` +
+        `${new Set(candidates.map((c) => c.shard)).size} shard(s)`,
     );
 
     let changed = 0;
@@ -512,10 +605,25 @@ export class ScheduledTaskService implements OnModuleInit {
     const checkedIds: string[] = [];
 
     const ctx = getCurrentTaskContext();
-    const totalBatches = Math.ceil(rows.length / BATCH);
+
+    /** 先把「区服 + 10 个一批」展开成执行单元，进度按单元算 */
+    const units: Array<{ shard: string; batch: typeof candidates }> = [];
+    const byShard = new Map<string, typeof candidates>();
+    for (const c of candidates) {
+      const list = byShard.get(c.shard) ?? [];
+      list.push(c);
+      byShard.set(c.shard, list);
+    }
+    for (const [shard, list] of byShard) {
+      for (let i = 0; i < list.length; i += BATCH) {
+        units.push({ shard, batch: list.slice(i, i + BATCH) });
+      }
+    }
+
+    const totalBatches = units.length;
     let batchIndex = 0;
 
-    for (let i = 0; i < rows.length; i += BATCH) {
+    for (const { shard, batch } of units) {
       ctx?.checkCancelled();
       batchIndex++;
       if (ctx && batchIndex % 5 === 0) {
@@ -523,16 +631,16 @@ export class ScheduledTaskService implements OnModuleInit {
           Math.round((batchIndex / totalBatches) * 100),
           {
             phase: '巡检昵称',
-            done: Math.min(batchIndex * BATCH, rows.length),
-            total: rows.length,
+            done: Math.min(batchIndex * BATCH, candidates.length),
+            total: candidates.length,
           },
         );
       }
-      const batch = rows.slice(i, i + BATCH);
-      let players: Array<{ id: string; name: string }> = [];
+      let players: PubgPlayerInfo[] = [];
       try {
         players = await this.pubgApi.getPlayersByAccountIds(
           batch.map((r) => r.pubgId),
+          shard,
         );
       } catch (e) {
         this.logger.warn(
@@ -540,6 +648,20 @@ export class ScheduledTaskService implements OnModuleInit {
         );
         continue;
       }
+
+      // 档案（战队/封禁/平台）与昵称是两件事：
+      //   · 昵称只在「改名」时才写（下面的 recordMany）
+      //   · 档案每轮都可以刷新，且**不碰昵称列**
+      // clan 名称按 clanId 去重 + 24h 缓存，所以这一步对巡检几乎零成本。
+      try {
+        await this.playerProfile.applyPlayers(players);
+      } catch (e) {
+        // 档案是附加信息，失败不能让整轮巡检中断
+        this.logger.warn(
+          `Player profile refresh failed: ${(e as Error)?.message ?? e}`,
+        );
+      }
+
       const byId = new Map(players.map((p) => [p.id, p.name]));
 
       for (const r of batch) {
@@ -783,6 +905,19 @@ export class ScheduledTaskService implements OnModuleInit {
     return this.attachLatestNicknames([...fresh, ...tail]);
   }
 
+  /** pubgId → 所在区服（缺省默认区服）。分块查，避免 SQLite 参数上限。 */
+  private async loadShardMap(ids: string[]): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    for (const chunk of chunkIdsIn([...new Set(ids)])) {
+      const rows = await this.prisma.client.user.findMany({
+        where: { pubgId: { in: chunk } },
+        select: { pubgId: true, shardId: true },
+      });
+      for (const r of rows) map.set(r.pubgId, r.shardId ?? DEFAULT_SHARD);
+    }
+    return map;
+  }
+
   /**
    * 按类别取 pubgId 列表（排除已巡检的）。
    *
@@ -794,60 +929,70 @@ export class ScheduledTaskService implements OnModuleInit {
     take: number,
     excludeIds: string[],
   ): Promise<string[]> {
+    /**
+     * ⚠️ 为什么**不在 SQL 里做 `notIn`**（2026-12-16 修）。
+     *
+     * `nickname_check_state` 是「巡检进度」，会一直增长（生产 1395 行）。
+     * 把它当 `notIn` 参数时，SQLite 的参数上限（999）会被突破：
+     *
+     * ```
+     * The query parameter limit supported by your database is exceeded.
+     * ```
+     *
+     * 于是**巡检在真实规模下直接失败**（任务记录 failed，但没人盯）。
+     * 现在改为「多取 K 条 + JS 里过滤」：按 pubgId 升序取 `take + K` 条，
+     * 其中最多有 K 条是已巡检的，剩下一定够 `take` 条未巡检的。
+     */
+    const exclude = new Set(excludeIds);
+    const limit = take + exclude.size;
+
     if (cat === 'roster_all') {
       const rows = await this.prisma.client.user.findMany({
-        where: {
-          pubgId: {
-            not: { startsWith: 'Monster.' },
-            ...(excludeIds.length ? { notIn: excludeIds } : {}),
-          },
-        },
+        where: { pubgId: { not: { startsWith: 'Monster.' } } },
         select: { pubgId: true },
         // 显式按 pubgId 排：巡检轮转要稳定顺序，否则每次拿到的批次不一样
         orderBy: { pubgId: 'asc' },
-        take,
+        take: limit,
       });
-      return rows.map((r) => r.pubgId);
+      return rows
+        .map((r) => r.pubgId)
+        .filter((id) => !exclude.has(id))
+        .slice(0, take);
     }
 
     if (cat === 'death_note') {
       const rows = await this.prisma.client.deathNoteGeneration.findMany({
-        where: {
-          isGenerated: true,
-          ...(excludeIds.length ? { userId: { notIn: excludeIds } } : {}),
-        },
+        where: { isGenerated: true },
         select: { userId: true },
         orderBy: { userId: 'asc' },
-        take,
+        take: limit,
       });
-      return rows.map((r) => r.userId);
+      return rows
+        .map((r) => r.userId)
+        .filter((id) => !exclude.has(id))
+        .slice(0, take);
     }
 
-    // sniper_leveled：alarm/watch ∪ 已生成死亡笔记的玩家
+    // sniper_leveled：alarm/watch/prelim ∪ 已生成死亡笔记的玩家
+    //
+    // 这里没有分页（distinct 全量），所以直接取全量再在 JS 里过滤 —— 与旧 SQL
+    // 的「UNION 后排除」等价，且不受参数上限影响。
     const [lvRows, genRows] = await Promise.all([
       this.prisma.client.sniperSuspect.findMany({
-        where: {
-          level: { in: ['alarm', 'watch', 'prelim'] },
-          ...(excludeIds.length
-            ? { suspectUserId: { notIn: excludeIds } }
-            : {}),
-        },
+        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
         select: { suspectUserId: true },
         distinct: ['suspectUserId'],
       }),
       this.prisma.client.deathNoteGeneration.findMany({
-        where: {
-          isGenerated: true,
-          ...(excludeIds.length ? { userId: { notIn: excludeIds } } : {}),
-        },
+        where: { isGenerated: true },
         select: { userId: true },
         distinct: ['userId'],
       }),
     ]);
-    const set = new Set([
-      ...lvRows.map((x) => x.suspectUserId),
-      ...genRows.map((x) => x.userId),
-    ]);
+    const set = new Set<string>();
+    for (const r of lvRows) if (r.suspectUserId) set.add(r.suspectUserId);
+    for (const r of genRows) if (r.userId) set.add(r.userId);
+    for (const id of exclude) set.delete(id);
     return [...set].sort().slice(0, take);
   }
 
@@ -859,48 +1004,56 @@ export class ScheduledTaskService implements OnModuleInit {
   ): Promise<string[]> {
     if (!orderedIds.length || need <= 0) return [];
 
-    if (cat === 'roster_all') {
-      const rows = await this.prisma.client.user.findMany({
-        // qs-allow: 批量候选 ≤ need/batch
-        where: { pubgId: { in: orderedIds, not: { startsWith: 'Monster.' } } },
-        select: { pubgId: true },
-      });
-      const ok = new Set(rows.map((r) => r.pubgId));
-      return orderedIds.filter((id) => ok.has(id)).slice(0, need);
+    /**
+     * 分块查成员资格。
+     *
+     * 2026-12-16：原来把 `orderedIds`（= 已巡检过的 id，生产 1395 条）整个塞进
+     * `in`，超过 SQLite 参数上限后巡检直接失败。改为按 `chunkIdsIn` 分块，
+     * 攒够 `need` 个就停 —— 顺序仍由调用方的 `orderedIds` 决定（lastCheckedAt 升序）。
+     */
+    const ok = new Set<string>();
+
+    for (const chunk of chunkIdsIn(orderedIds)) {
+      if (ok.size >= need) break;
+
+      if (cat === 'roster_all') {
+        const rows = await this.prisma.client.user.findMany({
+          where: { pubgId: { in: chunk, not: { startsWith: 'Monster.' } } },
+          select: { pubgId: true },
+        });
+        for (const r of rows) ok.add(r.pubgId);
+        continue;
+      }
+
+      if (cat === 'death_note') {
+        const rows = await this.prisma.client.deathNoteGeneration.findMany({
+          where: { isGenerated: true, userId: { in: chunk } },
+          select: { userId: true },
+          distinct: ['userId'],
+        });
+        for (const r of rows) ok.add(r.userId);
+        continue;
+      }
+
+      const [lvRows, genRows] = await Promise.all([
+        this.prisma.client.sniperSuspect.findMany({
+          where: {
+            level: { in: ['alarm', 'watch', 'prelim'] },
+            suspectUserId: { in: chunk },
+          },
+          select: { suspectUserId: true },
+          distinct: ['suspectUserId'],
+        }),
+        this.prisma.client.deathNoteGeneration.findMany({
+          where: { isGenerated: true, userId: { in: chunk } },
+          select: { userId: true },
+          distinct: ['userId'],
+        }),
+      ]);
+      for (const r of lvRows) if (r.suspectUserId) ok.add(r.suspectUserId);
+      for (const r of genRows) if (r.userId) ok.add(r.userId);
     }
 
-    if (cat === 'death_note') {
-      const rows = await this.prisma.client.deathNoteGeneration.findMany({
-        // qs-allow: 批量候选 ≤ need/batch
-        where: { isGenerated: true, userId: { in: orderedIds } },
-        select: { userId: true },
-        distinct: ['userId'],
-      });
-      const ok = new Set(rows.map((r) => r.userId));
-      return orderedIds.filter((id) => ok.has(id)).slice(0, need);
-    }
-
-    const [lvRows, genRows] = await Promise.all([
-      this.prisma.client.sniperSuspect.findMany({
-        where: {
-          level: { in: ['alarm', 'watch', 'prelim'] },
-          // qs-allow: 批量候选 ≤ need/batch
-          suspectUserId: { in: orderedIds },
-        },
-        select: { suspectUserId: true },
-        distinct: ['suspectUserId'],
-      }),
-      this.prisma.client.deathNoteGeneration.findMany({
-        // qs-allow: 批量候选 ≤ need/batch
-        where: { isGenerated: true, userId: { in: orderedIds } },
-        select: { userId: true },
-        distinct: ['userId'],
-      }),
-    ]);
-    const ok = new Set([
-      ...lvRows.map((x) => x.suspectUserId),
-      ...genRows.map((x) => x.userId),
-    ]);
     return orderedIds.filter((id) => ok.has(id)).slice(0, need);
   }
 
@@ -1076,9 +1229,12 @@ export class ScheduledTaskService implements OnModuleInit {
     }
   }
 
-  private isRunning(kind: 'daily_incremental' | 'nickname_refresh'): boolean {
+  private isRunning(
+    kind: 'daily_incremental' | 'nickname_refresh' | 'clan_refresh',
+  ): boolean {
     if (kind === 'daily_incremental') return this.dailyIncrementalRunning;
     if (kind === 'nickname_refresh') return this.nicknameRefreshRunning;
+    if (kind === 'clan_refresh') return this.clanRefreshRunning;
     return false;
   }
 
