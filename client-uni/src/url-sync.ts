@@ -249,9 +249,10 @@ export function internalFromPath(pathname: string, search = ''): string | null {
     // 都原样作为 suspect 传下去：后端 findSuspect 两种都认。
     const key = decodeURIComponent(rest.slice('/sniping/'.length));
     if (key) {
-      return finish(
-        `/pages/sniping/suspect?suspect=${enc(key)}&name=${enc(key)}`,
-      );
+      // 只传 suspect：新链接里它本身就是昵称，页面自己当显示名用；
+      // 老链接是 accountId，页面会去 /players/names 换名。
+      // （原来同时塞 name=key 与 suspect=key，同一个值出现两次，冗余）
+      return finish(`/pages/sniping/suspect?suspect=${enc(key)}`);
     }
   }
   // 不认识的子路径：回落地页，别白屏

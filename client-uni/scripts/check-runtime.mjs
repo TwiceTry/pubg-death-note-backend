@@ -145,9 +145,12 @@ ok(
   );
   ok(
     'internalFromPath：嫌疑人昵称进内部路由',
-    inner.path === '/pages/sniping/suspect' &&
-      inner.q.suspect === 'BadGuy' &&
-      inner.q.name === 'BadGuy',
+    inner.path === '/pages/sniping/suspect' && inner.q.suspect === 'BadGuy',
+    JSON.stringify(inner.q),
+  );
+  ok(
+    'internalFromPath：不再重复带 name（suspect 自己就是昵称）',
+    inner.q.name === undefined,
     JSON.stringify(inner.q),
   );
   ok(
@@ -271,7 +274,11 @@ if (!existsSync(dbFile)) {
       `/n/${encodeURIComponent(OLD)}`,
       '',
     );
-    ok('旧名 URL 仍能进首页（不 404）', internal === '/pages/index/index');
+    ok(
+      '旧名 URL 仍能进首页（不 404）',
+      parseInternal(internal).path === '/pages/index/index',
+      String(internal),
+    );
 
     await new Promise((r) => setTimeout(r, 800)); // 等 canonicalizeNickname
     ok('session 被纠正成当前名', store.nickname === NEW, `session=${store.nickname}`);

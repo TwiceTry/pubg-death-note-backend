@@ -310,6 +310,15 @@ onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));
   suspectName.value = decodeURIComponent(String(query?.name || ''));
 
+  // 从 URL 解析进来的（internalFromPath）只带 suspect：新链接里它就是昵称
+  if (
+    !suspectName.value &&
+    suspectId.value &&
+    !suspectId.value.startsWith('account.')
+  ) {
+    suspectName.value = suspectId.value;
+  }
+
   // 老链接：`/n/<昵称>/sniping/account.xxx` —— suspect 是 ID，没有 name。
   // 先换名再把地址栏改写成昵称（用户看不到那串 ID）。
   if (!suspectName.value && suspectId.value.startsWith('account.')) {
