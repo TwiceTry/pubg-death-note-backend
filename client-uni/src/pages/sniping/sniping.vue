@@ -93,7 +93,8 @@ import MpShareButton from '@/components/MpShareButton.vue';
 const session = useSessionStore();
 const i18n = useI18nStore();
 const dnStore = useDeathNoteStore();
-const { cal, onPickDate, onPickRange, onPickQuickRange } = useSnipingDateRange();
+const { cal, range, rangeKey, onPickDate, onPickRange, onPickQuickRange } =
+  useSnipingDateRange();
 
 const nickname = computed(() => session.nickname);
 
@@ -103,15 +104,6 @@ const focusMatchId = ref('');
 let listening = false;
 const loading = ref(false);
 const firstLoading = ref(true);
-
-const range = computed(() => {
-  const { start, end } = cal.selectedRange;
-  if (start && end) return { from: start, to: end };
-  if (cal.selectedDate) return { from: cal.selectedDate, to: cal.selectedDate };
-  return { from: undefined as string | undefined, to: undefined as string | undefined };
-});
-
-const rangeKey = computed(() => `${range.value.from || ''}~${range.value.to || ''}`);
 
 /** 空态文案按实际原因分三种（老实现的注释：笼统一句「稍后再来看看」是错的） */
 const emptyTitle = computed(() => {

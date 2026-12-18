@@ -940,12 +940,6 @@ watch(
   text-transform: uppercase;
 }
 
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
 /* ---------- 嫌疑人条 ---------- */
 
 /* ---------- 抽屉里的完整名单 ---------- */

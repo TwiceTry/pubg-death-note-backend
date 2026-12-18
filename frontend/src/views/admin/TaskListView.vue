@@ -1040,12 +1040,6 @@ onUnmounted(() => {
   text-align: right;
 }
 
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
 /* 调度器状态：CPU 1/1 · 排队 1 —— 解释「为什么任务在等待」 */
 .sched {
   font-variant-numeric: tabular-nums;

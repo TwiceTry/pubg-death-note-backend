@@ -456,12 +456,6 @@ td.op {
   color: var(--ink-3);
 }
 
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
 .clan {
   color: var(--ad-text-dim);
   font-size: 12px;

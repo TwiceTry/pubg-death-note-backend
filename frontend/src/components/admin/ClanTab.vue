@@ -322,11 +322,6 @@ watch(
   text-align: right;
   white-space: nowrap;
 }
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
 .section-title {
   margin: 8px 4px 2px;
   font-size: 12px;

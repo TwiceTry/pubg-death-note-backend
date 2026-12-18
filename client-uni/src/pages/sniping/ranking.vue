@@ -227,7 +227,8 @@ import MpShareButton from '@/components/MpShareButton.vue';
 const session = useSessionStore();
 const i18n = useI18nStore();
 const dnStore = useDeathNoteStore();
-const { cal, onPickDate, onPickRange, onPickQuickRange } = useSnipingDateRange();
+const { cal, range, onPickDate, onPickRange, onPickQuickRange } =
+  useSnipingDateRange();
 
 const nickname = computed(() => session.nickname);
 
@@ -240,13 +241,6 @@ const sort = ref('llr');
 /** 排序下拉是否展开（自定义面板，不用原生 picker） */
 const sortOpen = ref(false);
 const showMore = ref(false);
-
-const range = computed(() => {
-  const { start, end } = cal.selectedRange;
-  if (start && end) return { from: start, to: end };
-  if (cal.selectedDate) return { from: cal.selectedDate, to: cal.selectedDate };
-  return { from: undefined as string | undefined, to: undefined as string | undefined };
-});
 
 const currentLabel = computed(() => {
   const r = range.value;

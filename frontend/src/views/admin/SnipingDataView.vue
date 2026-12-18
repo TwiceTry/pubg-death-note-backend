@@ -303,9 +303,4 @@ onMounted(() => {
   text-decoration: underline;
 }
 
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
 </style>
