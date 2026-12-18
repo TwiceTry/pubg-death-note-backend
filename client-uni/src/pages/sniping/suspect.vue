@@ -234,7 +234,7 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
-import { fetchNames } from '@core/api/identity';
+import { fetchNames, resolvePubgId } from '@core/api/identity';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -317,6 +317,18 @@ onLoad(async (query) => {
     !suspectId.value.startsWith('account.')
   ) {
     suspectName.value = suspectId.value;
+  }
+
+  // 新链接里 suspect 是昵称：换成 pubgId 再发请求（「传输用 ID」）；
+  // 解析不到就保留原值，后端 findSuspect 两种都认（兼容）
+  if (suspectId.value && !suspectId.value.startsWith('account.')) {
+    try {
+      const r = await resolvePubgId(suspectId.value);
+      suspectId.value = r.pubgId;
+      if (!suspectName.value) suspectName.value = r.nickname;
+    } catch {
+      /* 昵称解析失败：保持原名，按昵称查 */
+    }
   }
 
   // 老链接：`/n/<昵称>/sniping/account.xxx` —— suspect 是 ID，没有 name。

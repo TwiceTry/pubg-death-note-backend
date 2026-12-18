@@ -93,7 +93,7 @@ import {
   useSessionStore,
   t,
 } from '@core';
-import { syncPrettyUrl, takeEntryQuery } from '@/url-sync';
+import { syncPrettyUrl, takeEntryQuery, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -190,7 +190,7 @@ async function onPickQuickRange(range: { start: string; end: string } | null) {
 }
 
 function goVictim() {
-  uni.navigateTo({ url: '/pages/victim/victim' });
+  uni.navigateTo({ url: withNickQuery('/pages/victim/victim') });
 }
 
 function copyShare() {

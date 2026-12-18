@@ -72,7 +72,7 @@ import {
   useSnipingCalendarStore,
   type SnipingStatus,
 } from '@core';
-import { syncPrettyUrl } from '@/url-sync';
+import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -161,7 +161,7 @@ watch(rangeKey, () => {
 });
 
 function goRanking() {
-  uni.navigateTo({ url: '/pages/sniping/ranking' });
+  uni.navigateTo({ url: withNickQuery('/pages/sniping/ranking') });
 }
 
 
@@ -205,7 +205,9 @@ usePageTitle(() =>
 onShow(() => {
   session.restore();
   enableShareMenu();
-  syncPrettyUrl('/pages/sniping/sniping');
+  syncPrettyUrl('/pages/sniping/sniping', {
+    focus: focusMatchId.value || undefined,
+  });
   void i18n.load();
 
   if (!listening) {

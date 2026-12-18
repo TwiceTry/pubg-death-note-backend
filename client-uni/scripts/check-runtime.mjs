@@ -199,6 +199,40 @@ ok(
   globalThis.window = saved;
 }
 
+// ── 1.3 focus 双向映射（狙击页「点某一场证据跳过来」）
+{
+  store.setNickname('andySOSOS', 'steam');
+  const u = urlSync.prettyUrlFor('/pages/sniping/sniping', { focus: 'match-abc' });
+  ok(
+    'prettyUrlFor：狙击页带 focus',
+    u === '/n/andySOSOS/sniping?focus=match-abc&shard=steam',
+    String(u),
+  );
+  const i = parseInternal(
+    urlSync.internalFromPath('/n/andySOSOS/sniping', 'focus=match-abc'),
+  );
+  ok(
+    'internalFromPath：focus 进内部路由',
+    i.path === '/pages/sniping/sniping' && i.q.focus === 'match-abc',
+    JSON.stringify(i.q),
+  );
+}
+
+// ── 1.4 内部路由没有 n 且 session 为空 → 回落地页（不再是「无主页面」）
+{
+  const { withNickQuery } = urlSync;
+  store.setNickname('andySOSOS', 'steam');
+  ok(
+    'withNickQuery：给跳转 url 补 n',
+    withNickQuery('/pages/victim/victim') === '/pages/victim/victim?n=andySOSOS',
+    withNickQuery('/pages/victim/victim'),
+  );
+  ok(
+    'withNickQuery：已有 n 不重复',
+    withNickQuery('/pages/index/index?n=x') === '/pages/index/index?n=x',
+  );
+}
+
 // ── 2. 真的打后端（客户端无 admin token，验证公开性）
 const { resolvePubgId, clearIdentityCache } = await import('@core/api/identity');
 let me;

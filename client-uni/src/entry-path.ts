@@ -52,6 +52,16 @@ export function applyEntryFromPath(): boolean {
   const internal = fromQuery
     ? '/pages/index/index'
     : internalFromPath(pathname, search);
+
+  // 直接打开内部路由（/n/pages/...）：它没有 n，只能靠 localStorage 的 session。
+  // 两头都空 → 回落地页（否则是「无主页面」，还可能显示上一次看的那个人的残留）
+  if (!internal && pathname.includes('/pages/')) {
+    const hasOwner = new URLSearchParams(search).get('n');
+    if (!hasOwner && !useSessionStore().restore()) {
+      window.location.replace('/n/');
+      return true;
+    }
+  }
   if (!internal) return false;
 
   // 注意：这里必须待在前缀 `/n` 下（`/n/pages/...` 或首页用 `/n/`）。

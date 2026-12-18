@@ -42,6 +42,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { t, useSessionStore } from '@core';
+import { withNickQuery } from '@/url-sync';
 
 /**
  * 站点外壳 —— `frontend/src/views/client/ClientLayout.vue` 的移植。
@@ -92,7 +93,7 @@ function switchTab(key: 'deathnote' | 'sniping') {
   const target = TABS.value.find((x) => x.key === key);
   if (!target) return;
   // 等价于老实现的 router.replace：不留历史栈，避免来回切 tab 越堆越深
-  uni.redirectTo({ url: target.url });
+  uni.redirectTo({ url: withNickQuery(target.url) });
 }
 
 /** 「回首页」= 落地页（`/n/`）。用 redirectTo：不把首页压进页面栈 */

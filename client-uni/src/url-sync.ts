@@ -83,8 +83,12 @@ export function prettyUrlFor(
     }
     case '/pages/victim/victim':
       return tail(`${base}/victim`);
-    case '/pages/sniping/sniping':
-      return tail(`${base}/sniping`);
+    case '/pages/sniping/sniping': {
+      // focus = 要展开的那一场（嫌疑人页点证据跳过来）
+      const focus = query.focus ? `focus=${enc(String(query.focus))}` : '';
+      const qs = q(focus, shardQ);
+      return `${base}/sniping${qs ? `?${qs}` : ''}`;
+    }
     case '/pages/sniping/ranking':
       return tail(`${base}/sniping/ranking`);
     case '/pages/sniping/suspect': {
@@ -197,6 +201,20 @@ function withOwner(internal: string, nick: string, shard?: string): string {
   return s ? `${path}?${s}` : path;
 }
 
+/**
+ * 内部导航用的 url 补上 `n=<当前玩家>`。
+ *
+ * 页面间 `uni.navigateTo({url:'/pages/victim/victim'})` 不带 n 时，那个 URL
+ * 只能靠 session；一旦被刷新/复制就丢主体（同 internalFromPath 漏 n 的问题）。
+ * 已经在 url 里有 n 就不重复加。
+ */
+export function withNickQuery(url: string): string {
+  const nick = useSessionStore().nickname;
+  if (!nick) return url;
+  if (/[?&]n=/.test(url)) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}n=${enc(nick)}`;
+}
+
 export function internalFromPath(pathname: string, search = ''): string | null {
   const path = pathname.replace(/\/+$/, '') || '/';
 
@@ -241,7 +259,12 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   }
   if (rest === '/victim') return finish('/pages/victim/victim');
   if (rest === '/sniping' || rest === '/sniping/matches') {
-    return finish('/pages/sniping/sniping');
+    const focus = new URLSearchParams(search).get('focus') || '';
+    return finish(
+      focus
+        ? `/pages/sniping/sniping?focus=${enc(focus)}`
+        : '/pages/sniping/sniping',
+    );
   }
   if (rest === '/sniping/ranking') return finish('/pages/sniping/ranking');
   if (rest.startsWith('/sniping/')) {
