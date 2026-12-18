@@ -685,10 +685,14 @@ export class ScheduledTaskService implements OnModuleInit {
         //
         // 规则实现见 `src/user/nickname-write.util.ts`，与
         // `NicknameService.record()`（单条）和 `RosterWriterService`（批量）共用。
-        // 快照式历史：只写「新值」一行，changes 里自带 from（旧值）
+        // ⚠️ source 必须是「只观测昵称」的那一种（match），不能写 scan：
+        //    scan 的观测集合是 nickname+clanId+banType，而这里只传了昵称，
+        //    内核会把 clanId 当成「观测到 null」→ 写出「他退队了」的假历史。
+        //    2026-12-18 实测 14 行被这样污染（同批 applyPlayers 刚写过真实 clan）。
+        //    source 的语义是「这次观测了哪些字段」，不是「谁触发的」。
         await this.nicknameService.recordMany(
           [{ pubgId: r.pubgId, nickname: cur, at: now }],
-          { source: 'scan' },
+          { source: 'match' },
         );
 
         // 巡检游标只记时间；「改过几次名」由 user_info_history 统计，

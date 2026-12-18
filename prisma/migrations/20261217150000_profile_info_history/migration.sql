@@ -77,7 +77,10 @@ ORDER BY "pubg_id" ASC, "last_seen_at" ASC;
 -- ② 巡检游标：只保留 pubg_id + last_checked_at（换表名，去掉冗余列）
 CREATE TABLE "player_check_state" (
   "pubg_id" TEXT NOT NULL PRIMARY KEY,
-  "last_checked_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- 时间戳统一存「秒 * 1000」的整数（Prisma DateTime 在 SQLite 的存法）。
+  -- ⚠️ 不能写 CURRENT_TIMESTAMP：那是文本，与整数混在同一列时
+  --    SQLite 排序会把文本排到数字前 → 「最新快照」取错行（2026-12-18 实测 68 行）。
+  "last_checked_at" DATETIME NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   "last_source" TEXT
 );
 INSERT INTO "player_check_state" ("pubg_id", "last_checked_at", "last_source")
