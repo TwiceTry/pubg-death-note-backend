@@ -52,6 +52,12 @@ globalThis.uni = {
 const { installClientRuntime, useSessionStore } = await import('@core');
 const urlSync = await import('../src/url-sync.ts');
 
+/** `/pages/x?a=b` → { path: '/pages/x', q: { a: 'b' } } */
+function parseInternal(u) {
+  const [path, qs] = String(u || '').split('?');
+  return { path, q: Object.fromEntries(new URLSearchParams(qs || '')) };
+}
+
 let failed = 0;
 const ok = (name, cond, extra = '') => {
   console.log(`${cond ? '✓' : '✗'} ${name}${extra ? ` — ${extra}` : ''}`);
@@ -81,19 +87,19 @@ setActivePinia(createPinia());
 const store = useSessionStore();
 
 // ── 1. 地址栏 ⇄ 内部路由（纯函数，直接跑源码）
-ok(
-  'internalFromPath：/n/昵称 → 首页',
-  urlSync.internalFromPath('/n/andySOSOS', '') === '/pages/index/index',
-);
-ok(
-  'internalFromPath：/n/昵称/sniping → 狙击页',
-  urlSync.internalFromPath('/n/andySOSOS/sniping', '') === '/pages/sniping/sniping',
-);
-ok(
-  'internalFromPath：/n/昵称/sniping/ranking → 榜单',
-  urlSync.internalFromPath('/n/andySOSOS/sniping/ranking', '') ===
-    '/pages/sniping/ranking',
-);
+{
+  const a = parseInternal(urlSync.internalFromPath('/n/andySOSOS', ''));
+  ok(
+    'internalFromPath：/n/昵称 → 首页',
+    a.path === '/pages/index/index',
+    a.path,
+  );
+  ok('internalFromPath：内部路由带 n=玩家', a.q.n === 'andySOSOS', JSON.stringify(a.q));
+  const b = parseInternal(urlSync.internalFromPath('/n/andySOSOS/sniping', ''));
+  ok('internalFromPath：/n/昵称/sniping → 狙击页', b.path === '/pages/sniping/sniping', b.path);
+  const c = parseInternal(urlSync.internalFromPath('/n/andySOSOS/sniping/ranking', ''));
+  ok('internalFromPath：/n/昵称/sniping/ranking → 榜单', c.path === '/pages/sniping/ranking', c.path);
+}
 ok(
   'internalFromPath：非老链接 → null',
   urlSync.internalFromPath('/admin/data/players', '') === null,
@@ -134,22 +140,33 @@ ok(
     String(u2),
   );
   // 解析：/n/昵称/sniping/嫌疑人昵称 → 内部路由，suspect 与 name 都是该昵称
-  const inner = urlSync.internalFromPath('/n/andySOSOS/sniping/BadGuy', '');
+  const inner = parseInternal(
+    urlSync.internalFromPath('/n/andySOSOS/sniping/BadGuy', ''),
+  );
   ok(
     'internalFromPath：嫌疑人昵称进内部路由',
-    inner === '/pages/sniping/suspect?suspect=BadGuy&name=BadGuy',
-    String(inner),
+    inner.path === '/pages/sniping/suspect' &&
+      inner.q.suspect === 'BadGuy' &&
+      inner.q.name === 'BadGuy',
+    JSON.stringify(inner.q),
+  );
+  ok(
+    'internalFromPath：嫌疑人路由带 n=玩家（这是谁的嫌疑人）',
+    inner.q.n === 'andySOSOS',
+    String(inner.q.n),
   );
   // 老链接（ID）仍可用
-  const innerOld = urlSync.internalFromPath(
-    '/n/andySOSOS/sniping/account.b1a0753c8b3a464da64279e4f594379f',
-    '',
+  const innerOld = parseInternal(
+    urlSync.internalFromPath(
+      '/n/andySOSOS/sniping/account.b1a0753c8b3a464da64279e4f594379f',
+      '',
+    ),
   );
   ok(
     'internalFromPath：老的 ID 链接仍可用',
-    innerOld ===
-      '/pages/sniping/suspect?suspect=account.b1a0753c8b3a464da64279e4f594379f&name=account.b1a0753c8b3a464da64279e4f594379f',
-    String(innerOld).slice(0, 60),
+    innerOld.path === '/pages/sniping/suspect' &&
+      innerOld.q.suspect === 'account.b1a0753c8b3a464da64279e4f594379f',
+    String(innerOld.q.suspect).slice(0, 30),
   );
 }
 

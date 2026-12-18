@@ -180,6 +180,23 @@ async function canonicalizeNickname(nick: string): Promise<void> {
  *
  * 返回 null 的情况包括 uni 自己的 `/n/pages/...`、静态资源等。
  */
+/**
+ * 给内部路由补上「这是谁的页面」—— `n=<玩家昵称>` 与 `shard`。
+ *
+ * uni-app 的 H5 路由是静态路径（`/pages/sniping/suspect`），不能带路径参数，
+ * 所以「谁的嫌疑人」只能放在 query 里。以前不带：直接打开或刷新
+ * `/n/pages/sniping/suspect?suspect=x` 就丢掉了玩家（只能看 localStorage 里的
+ * session），换设备 / 清缓存后变成「没有主体的嫌疑人页」。
+ */
+function withOwner(internal: string, nick: string, shard?: string): string {
+  const [path, qs] = internal.split('?');
+  const q = new URLSearchParams(qs || '');
+  if (nick) q.set('n', nick);
+  if (shard) q.set('shard', shard);
+  const s = q.toString();
+  return s ? `${path}?${s}` : path;
+}
+
 export function internalFromPath(pathname: string, search = ''): string | null {
   const path = pathname.replace(/\/+$/, '') || '/';
 
@@ -212,21 +229,29 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   // （下次 syncPrettyUrl 会把地址栏换成新名；数据请求本来就按 pubgId 走，不受影响）
   void canonicalizeNickname(nick);
 
+  // 内部路由都带上 n=<玩家> + shard（见 withOwner 的说明）
+  const ownerShard = store.shard || shard || '';
+  const finish = (internal: string) => withOwner(internal, nick, ownerShard);
+
   // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
   if (!rest) {
-    return date
-      ? `/pages/index/index?date=${enc(date)}`
-      : '/pages/index/index';
+    return finish(
+      date ? `/pages/index/index?date=${enc(date)}` : '/pages/index/index',
+    );
   }
-  if (rest === '/victim') return '/pages/victim/victim';
-  if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
-  if (rest === '/sniping/ranking') return '/pages/sniping/ranking';
+  if (rest === '/victim') return finish('/pages/victim/victim');
+  if (rest === '/sniping' || rest === '/sniping/matches') {
+    return finish('/pages/sniping/sniping');
+  }
+  if (rest === '/sniping/ranking') return finish('/pages/sniping/ranking');
   if (rest.startsWith('/sniping/')) {
     // 路径里可能是**昵称**（新链接）或 accountId（老链接）。
     // 都原样作为 suspect 传下去：后端 findSuspect 两种都认。
     const key = decodeURIComponent(rest.slice('/sniping/'.length));
     if (key) {
-      return `/pages/sniping/suspect?suspect=${enc(key)}&name=${enc(key)}`;
+      return finish(
+        `/pages/sniping/suspect?suspect=${enc(key)}&name=${enc(key)}`,
+      );
     }
   }
   // 不认识的子路径：回落地页，别白屏
