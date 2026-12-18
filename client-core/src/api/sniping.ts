@@ -12,7 +12,7 @@ import { levelLabel, levelTone } from '../utils/sniping';
 
 /** 路径前缀：按 pubgId（昵称在 api 层翻译一次并缓存） */
 async function base(nickname: string) {
-  const { pubgId } = await resolvePubgId(nickname);
+  const { pubgId } = await resolvePubgId(nickname, 'sniping');
   return `/sniping/id/${encodeURIComponent(pubgId)}`;
 }
 

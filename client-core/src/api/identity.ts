@@ -1,5 +1,6 @@
 import { getApi } from '../runtime';
 import { useSessionStore } from '../stores/session';
+import type { PlayerScene } from '../types';
 
 /**
  * 玩家标识：昵称 ↔ pubgId（见 `docs/player-identity.md`）。
@@ -43,7 +44,10 @@ export function cachedNicknameOf(pubgId: string): string | null {
   return byId.get(pubgId) ?? null;
 }
 
-export async function resolvePubgId(nickname: string): Promise<ResolvedIdentity> {
+export async function resolvePubgId(
+  nickname: string,
+  scene?: PlayerScene,
+): Promise<ResolvedIdentity> {
   const raw = (nickname ?? '').trim();
   if (!raw) throw new Error('昵称不能为空');
 
@@ -61,10 +65,15 @@ export async function resolvePubgId(nickname: string): Promise<ResolvedIdentity>
   const d = await getApi().get<any>('/players/resolve', {
     nickname: raw,
     ...(shard ? { shard } : {}),
+    ...(scene ? { scene } : {}),
   });
 
   if (d?.ambiguous) {
-    throw new Error(`「${raw}」对应多个玩家（跨区同名），请带上区服`);
+    const err = new Error(
+      `「${raw}」有 ${d.candidates?.length ?? 0} 个同名玩家，请选择是哪一个`,
+    ) as Error & { candidates?: unknown[] };
+    err.candidates = d.candidates ?? [];
+    throw err;
   }
   if (!d?.pubgId) throw new Error(`找不到玩家「${raw}」`);
 

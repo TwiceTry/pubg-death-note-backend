@@ -1030,7 +1030,7 @@ export async function fetchPlayerMatches(
   if (dims.type) qs.set('type', dims.type)
   if (dims.wins) qs.set('wins', '1')
   // 请求参数用 pubgId（昵称只出现在 URL / 展示层），见 docs/player-identity.md
-  const { pubgId } = await resolvePubgId(nickname)
+  const { pubgId } = await resolvePubgId(nickname, 'death-note')
   const res = await apiFetch(
     `/tasks/players/${encodeURIComponent(pubgId)}/matches?${qs.toString()}`,
   )
@@ -1225,7 +1225,7 @@ export async function fetchPlayerStages(nickname: string): Promise<{
   stages: PipelineStage[]
   disabledStages: string[]
 }> {
-  const { pubgId } = await resolvePubgId(nickname)
+  const { pubgId } = await resolvePubgId(nickname, 'death-note')
   const res = await apiFetch(
     `/tasks/players/${encodeURIComponent(pubgId)}/stages`,
   )
@@ -1236,7 +1236,7 @@ export async function setPlayerStages(
   nickname: string,
   disabledStages: string[],
 ): Promise<{ disabledStages: string[] }> {
-  const { pubgId } = await resolvePubgId(nickname)
+  const { pubgId } = await resolvePubgId(nickname, 'death-note')
   const res = await apiFetch(
     `/tasks/players/${encodeURIComponent(pubgId)}/stages`,
     { method: 'PUT', body: JSON.stringify({ disabledStages }) },

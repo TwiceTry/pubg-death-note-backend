@@ -245,6 +245,126 @@ try {
       String(body?.data?.message ?? '').slice(0, 40),
     );
   }
+  // ── 6. 历史重名：当前名 + 曾用名同时命中（昵称被复用）
+  //     带 scene → 选「该场景有数据」的那个；不带 → candidates 留给用户选
+  {
+    let A = null;
+    let B = null;
+    const gen = await prisma.client.deathNoteGeneration.findFirst({
+      select: { userId: true },
+    });
+    if (gen) {
+      A = await prisma.client.user.findUnique({
+        where: { pubgId: gen.userId },
+        select: { pubgId: true, nickname: true },
+      });
+      if (A) {
+        for (const u of await prisma.client.user.findMany({
+          where: { pubgId: { not: A.pubgId } },
+          select: { pubgId: true, nickname: true },
+          take: 8,
+          orderBy: { pubgId: 'desc' },
+        })) {
+          const g = await prisma.client.deathNoteGeneration.findUnique({
+            where: { userId: u.pubgId },
+          });
+          const sn = await prisma.client.sniperTarget.findUnique({
+            where: { userId: u.pubgId },
+          });
+          if (!g && !sn) {
+            B = u;
+            break;
+          }
+        }
+      }
+    }
+    if (!A || !B) {
+      console.log('· 跳过「历史重名」用例：找不到合适的账号对');
+    } else {
+      const dupName = `ZZ_dup_${Date.now().toString(36)}`;
+      const saved = await prisma.client.user.findMany({
+        where: { pubgId: { in: [A.pubgId, B.pubgId] } },
+        select: { pubgId: true, nickname: true, nicknameChanges: true },
+      });
+      // A：造一条「曾用名 = dupName」的历史（比现在早 30 天）
+      const oldRow = await prisma.client.userInfoHistory.create({
+        data: {
+          pubgId: A.pubgId,
+          nickname: dupName,
+          clanId: null,
+          banType: null,
+          shardId: null,
+          observedAt: new Date(Date.now() - 30 * 86400_000),
+          source: 'match',
+        },
+      });
+      // B：当前名改成 dupName（走内核，保持不变量）
+      await nickname.recordMany(
+        [{ pubgId: B.pubgId, nickname: dupName, at: new Date() }],
+        { source: 'match' },
+      );
+      try {
+        const r1 = await fetch(
+          `${PREFIX}/players/resolve?nickname=${encodeURIComponent(dupName)}`,
+        ).then((r) => r.json());
+        const cs = r1?.data?.candidates ?? [];
+        ok(
+          '历史重名：不带 scene → candidates（current + history）',
+          r1?.data?.ambiguous === true &&
+            cs.length === 2 &&
+            cs.some((c) => c.matchedBy === 'current' && c.pubgId === B.pubgId) &&
+            cs.some((c) => c.matchedBy === 'history' && c.pubgId === A.pubgId),
+          cs.map((c) => `${c.pubgId.slice(0, 12)}:${c.matchedBy}`).join(' '),
+        );
+
+        const r2 = await fetch(
+          `${PREFIX}/players/resolve?nickname=${encodeURIComponent(dupName)}&scene=death-note`,
+        ).then((r) => r.json());
+        ok(
+          '历史重名：scene=death-note 选「有死亡笔记数据」的 A',
+          r2?.data?.pubgId === A.pubgId && r2?.data?.matchedBy === 'history',
+          `${(r2?.data?.pubgId ?? '').slice(0, 12)}:${r2?.data?.matchedBy}`,
+        );
+
+        const r3 = await fetch(
+          `${PREFIX}/players/resolve?nickname=${encodeURIComponent(dupName)}&scene=sniping`,
+        ).then((r) => r.json());
+        ok(
+          '历史重名：scene=sniping 选「有狙击数据」的 A',
+          r3?.data?.pubgId === A.pubgId,
+          (r3?.data?.pubgId ?? '').slice(0, 12),
+        );
+      } finally {
+        await prisma.client.userInfoHistory
+          .delete({ where: { id: oldRow.id } })
+          .catch(() => {});
+        await nickname
+          .recordMany(
+            [{ pubgId: B.pubgId, nickname: saved.find((x) => x.pubgId === B.pubgId)?.nickname ?? B.nickname, at: new Date() }],
+            { source: 'match' },
+          )
+          .catch(() => {});
+        await prisma.client.userInfoHistory
+          .deleteMany({
+            where: {
+              pubgId: { in: [A.pubgId, B.pubgId] },
+              nickname: dupName,
+              source: 'match',
+            },
+          })
+          .catch(() => {});
+        for (const row of saved) {
+          await prisma.client.user
+            .updateMany({
+              where: { pubgId: row.pubgId },
+              data: { nicknameChanges: row.nicknameChanges },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+  }
+
 } finally {
   // ── 还原：把探针昵称改回原名，并删掉探针历史行
   if (probeUser && originalName) {

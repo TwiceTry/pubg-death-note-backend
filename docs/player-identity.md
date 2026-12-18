@@ -267,6 +267,42 @@ cd client-uni && bun scripts/check-runtime.mjs   # 用户端真实逻辑（需�
 
 ID 只作为**定位提示**（截断显示），不承担"这是谁"的表达。
 
+### 6.7 昵称被复用（当前名 / 曾用名重名）
+
+真实会发生：
+
+```
+A 2026-05 用名 X        2026-10 改名成 A2
+B                       2026-11 改名成 X
+```
+
+同一个 `/n/X` 有两种解释：**现在的 X（B）** 和 **当时叫 X 的 A（老分享链接）**。
+
+`resolve()` 的处理：
+
+```mermaid
+flowchart TD
+    N["/players/resolve?nickname=X&scene="] --> C["当前名命中<br/>users.nickname = X"]
+    N --> H["曾用名命中<br/>user_info_history.nickname = X"]
+    C --> M["合并候选（去重）<br/>current / history"]
+    H --> M
+    M --> K{"候选数"}
+    K -- 1 --> P["返回 player"]
+    K -- ">1 且有 scene" --> S["按场景过滤<br/>death-note: death_note_generations<br/>sniping: sniper_targets"]
+    S -- "剩 1 个" --> P
+    S -- "仍多个 / 都没数据" --> A["返回 candidates<br/>交给用户选"]
+    K -- ">1 且无 scene" --> A
+```
+
+- **曾用名查询无论当前名是否命中都会执行**（原来只有「当前名未命中」才回退历史，
+  会把老链接直接判给复用了名字的 B）
+- 候选带 `matchedBy`：`current`（现在的名字）/ `history`（曾用名）
+- `scene` 由调用方传：客户端 `death-note.ts` → `death-note`、`sniping.ts` → `sniping`；
+  管理端 `admin.ts` → `death-note`
+- 场景过滤**只在恰好剩 1 个时采用**；都（或都没）有数据就返回 `candidates`
+- `candidates` 响应形如 `{ ambiguous: true, candidates: [{pubgId,nickname,shardId,matchedBy}] }`；
+  两端 `identity.ts` 把候选挂在抛出的错误上（`err.candidates`），页面可据此做选择
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |

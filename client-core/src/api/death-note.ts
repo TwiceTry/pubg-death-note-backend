@@ -27,7 +27,7 @@ import type {
  * 见 `docs/player-identity.md`。这样改名后老链接也能落到同一个人。
  */
 const base = async (nickname: string) => {
-  const { pubgId } = await resolvePubgId(nickname);
+  const { pubgId } = await resolvePubgId(nickname, 'death-note');
   return `/death-note/id/${encodeURIComponent(pubgId)}`;
 };
 

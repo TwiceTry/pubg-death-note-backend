@@ -44,7 +44,12 @@ export function clearIdentityCache(): void {
  *   调用方可据此 `router.replace` 修正 URL（老分享链接不会 404）。
  * - 未找到抛错，message 里是昵称（用户可见）。
  */
-export async function resolvePubgId(nickname: string): Promise<ResolvedIdentity> {
+export type PlayerScene = 'death-note' | 'sniping';
+
+export async function resolvePubgId(
+  nickname: string,
+  scene?: PlayerScene,
+): Promise<ResolvedIdentity> {
   const raw = (nickname ?? '').trim();
   if (!raw) throw new Error('昵称不能为空');
 
@@ -52,16 +57,21 @@ export async function resolvePubgId(nickname: string): Promise<ResolvedIdentity>
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
 
+  const qs = scene ? `&scene=${encodeURIComponent(scene)}` : '';
   const res = await apiFetch(
-    `${API_BASE}/players/resolve?nickname=${encodeURIComponent(raw)}`,
+    `${API_BASE}/players/resolve?nickname=${encodeURIComponent(raw)}${qs}`,
   );
   const body = await res.json();
   const d = body?.data ?? {};
 
   if (d?.ambiguous) {
-    throw new Error(
-      `「${raw}」对应多个玩家（跨区同名），请从列表里选择或带上区服`,
-    );
+    // 同名多人（跨区 / 当前名与曾用名重名）：抛出的错误带上候选，
+    // 调用方可以据此让用户选（见 docs/player-identity.md §6.7）
+    const err = new Error(
+      `「${raw}」有 ${d.candidates?.length ?? 0} 个同名玩家，请选择是哪一个`,
+    ) as Error & { candidates?: unknown[] };
+    err.candidates = d.candidates ?? [];
+    throw err;
   }
   if (!d?.pubgId) {
     throw new Error(body?.message || `找不到玩家「${raw}」`);

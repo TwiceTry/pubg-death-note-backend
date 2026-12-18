@@ -48,8 +48,15 @@ export class PlayerIdentityController {
   async resolve(
     @Query('nickname') nickname: string,
     @Query('shard') shard?: string,
+    @Query('scene') scene?: string,
   ): Promise<Record<string, any>> {
-    const r = await this.identity.resolve(nickname, shard);
+    // scene：应用场景（death-note / sniping）。用于昵称被复用时按「谁在这个
+    // 场景有数据」消歧；给不出唯一结果时返回 candidates 交给用户选。
+    const r = await this.identity.resolve(
+      nickname,
+      shard,
+      scene === 'sniping' || scene === 'death-note' ? scene : undefined,
+    );
     if (r.player) {
       const msg =
         r.player.matchedBy === 'history'
@@ -59,7 +66,7 @@ export class PlayerIdentityController {
     }
     return successResponse(
       { ambiguous: true, candidates: r.candidates },
-      `「${nickname}」对应 ${r.candidates?.length ?? 0} 个玩家，请带上 shard 或从候选里选`,
+      `「${nickname}」对应 ${r.candidates?.length ?? 0} 个玩家（当前名 / 曾用名重名），请从候选里选`,
     );
   }
 
