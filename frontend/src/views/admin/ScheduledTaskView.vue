@@ -422,6 +422,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { useAsyncData } from '@/composables/useAsyncData';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -453,9 +454,7 @@ const configs = ref<ScheduledTaskConfig[]>([]);
 /** 任务名走术语表（后端定义） */
 const terms = useTermsStore();
 const users = ref<ScheduledUser[]>([]);
-const loading = ref(false);
 const saving = ref(false);
-const error = ref('');
 const editing = ref('');
 const rosterTotal = ref(0);
 const checkedTotal = ref(0);
@@ -609,24 +608,22 @@ function scopeLabel(c: ScheduledTaskConfig) {
 }
 
 
-async function load() {
-  loading.value = true;
-  error.value = '';
-  try {
-    const data: any = await fetchScheduledTasks();
-    configs.value = data.configs || [];
-    users.value = data.users || [];
-    rosterTotal.value = data.rosterTotal || 0;
-    checkedTotal.value = data.checkedTotal || 0;
-    refreshBatchSize.value = data.refreshBatchSize || 800;
-    categories.value = data.categories || {};
-    taskScopes.value = data.taskScopes || {};
-  } catch (e: any) {
-    error.value = e?.message || '加载失败';
-  } finally {
-    loading.value = false;
-  }
-}
+/** 定时任务配置（loading / error / 竞态保护见 useAsyncData） */
+const { loading, error, run: load } = useAsyncData(
+  () => fetchScheduledTasks(),
+  {
+    onSuccess: (data: any) => {
+      configs.value = data.configs || [];
+      users.value = data.users || [];
+      rosterTotal.value = data.rosterTotal || 0;
+      checkedTotal.value = data.checkedTotal || 0;
+      refreshBatchSize.value = data.refreshBatchSize || 800;
+      categories.value = data.categories || {};
+      taskScopes.value = data.taskScopes || {};
+    },
+    toError: (e: any) => e?.message || '加载失败',
+  },
+);
 
 function toggleEdit(c: ScheduledTaskConfig) {
   if (editing.value === c.id) {

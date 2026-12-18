@@ -290,6 +290,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n';
 import { ref, computed, onMounted, watch } from 'vue';
+import { useAsyncData } from '@/composables/useAsyncData';
 import { useRoute, useRouter } from 'vue-router';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -328,13 +329,8 @@ const nickname = computed(() => (route.params.nickname as string) || '');
 const resolverCandidates = ref<PlayerCandidate[]>([]);
 const rows = ref<PlayerMatchRow[]>([]);
 const i18n = useI18nStore();
-const loading = ref(false);
 const totalPages = ref(1);
 const counts = ref<Record<string, number>>({});
-/** 加载失败要说出来，而不是把表格清空假装"没有数据" */
-const loadError = ref('');
-/** 请求序号：快速连点筛选时，只让最后一次的结果落地，避免旧响应覆盖新响应 */
-let reqSeq = 0;
 
 /**
  * 一级筛选 + 二级维度筛选 + 页码，全部进 URL。
@@ -597,28 +593,27 @@ function stageSkipNote(r: PlayerMatchRow, st: PipelineStage): string | null {
     : t('player.stage.skip', { stage: st.label });
 }
 
-async function reload() {
-  if (!nickname.value) return;
-  const seq = ++reqSeq;
-  loading.value = true;
-  loadError.value = '';
-  try {
-    const d = await fetchPlayerMatches(
-      nickname.value,
-      page.value,
-      30,
-      q.filter,
-      {
-        from: q.from || undefined,
-        to: q.to || undefined,
-        team: q.team || undefined,
-        view: q.view || undefined,
-        type: q.type || undefined,
-        wins: onlyWins.value || undefined,
-      },
-    );
-    if (seq !== reqSeq) return;
-    if (d.success) {
+/**
+ * 对局列表：loading / error（loadError）/ 竞态保护都交给 useAsyncData。
+ * 加载失败要说出来，而不是把表格清空假装「没有数据」。
+ */
+const {
+  loading,
+  error: loadError,
+  run: reloadRaw,
+} = useAsyncData(
+  () =>
+    fetchPlayerMatches(nickname.value, page.value, 30, q.filter, {
+      from: q.from || undefined,
+      to: q.to || undefined,
+      team: q.team || undefined,
+      view: q.view || undefined,
+      type: q.type || undefined,
+      wins: onlyWins.value || undefined,
+    }),
+  {
+    onSuccess: (d) => {
+      if (!d.success) return;
       rows.value = d.items;
       // 列头跟着**这个玩家**的插件开关走（关掉 sniping 的人少一列）。
       // 后端在同一个响应里给，不用再查一次 —— 也避免「列表已加载但列还是旧的」。
@@ -631,16 +626,17 @@ async function reload() {
         hasSnipingTarget: d.hasSnipingTarget,
         isGenerated: d.isGenerated,
       };
-    }
-  } catch (e) {
-    // 原来这里 `rows.value = []` —— 请求失败被渲染成「这个玩家还没有对局记录」，
-    // 用户以为数据没了。现在明确报错。
-    if (seq !== reqSeq) return;
-    rows.value = [];
-    loadError.value = errorText(e);
-  } finally {
-    if (seq === reqSeq) loading.value = false;
-  }
+    },
+    onError: () => {
+      rows.value = [];
+    },
+  },
+);
+
+/** 没选玩家时不发请求 */
+function reload() {
+  if (!nickname.value) return Promise.resolve(undefined);
+  return reloadRaw();
 }
 
 /** AdPager 回调：带目标页码（不是 ±1 delta） */

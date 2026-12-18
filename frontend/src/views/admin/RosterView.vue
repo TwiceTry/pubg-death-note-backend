@@ -169,6 +169,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useAsyncData } from '@/composables/useAsyncData';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -192,13 +193,10 @@ import {
 } from '@/api/admin';
 import { t } from '@/i18n';
 import { useQueryFilters } from '@/composables/useQueryFilters';
-import { errorText } from '@/api/errors';
 
 const rows = ref<RosterRow[]>([]);
 const total = ref(0);
 const limit = 50;
-const loading = ref(false);
-const error = ref('');
 
 /**
  * 搜什么、只看改过名的、第几页 —— 全部进 URL。
@@ -251,9 +249,6 @@ const changedOnly = computed({
   },
 });
 
-/** 请求序号：翻页快时旧响应可能后到，会覆盖新页的数据 */
-let reqSeq = 0;
-
 const openId = ref('');
 const history = ref<InfoHistoryItem[]>([]);
 const historyLoading = ref(false);
@@ -273,28 +268,28 @@ function clanTitle(r: RosterRow): string {
 
 
 
-async function load() {
-  const seq = ++reqSeq;
-  loading.value = true;
-  error.value = '';
-  try {
-    const d = await fetchRoster({
+/**
+ * 名册列表：loading / error / 竞态保护都交给 useAsyncData
+ * （翻页快时旧响应可能后到，会覆盖新页数据）。
+ */
+const { loading, error, run: load } = useAsyncData(
+  () =>
+    fetchRoster({
       page: page.value,
       limit,
       search: q.search.trim(),
       changedOnly: changedOnly.value,
-    });
-    if (seq !== reqSeq) return;
-    rows.value = d.items || [];
-    total.value = d.total || 0;
-  } catch (e) {
-    if (seq !== reqSeq) return;
-    error.value = errorText(e);
-    rows.value = [];
-  } finally {
-    if (seq === reqSeq) loading.value = false;
-  }
-}
+    }),
+  {
+    onSuccess: (d) => {
+      rows.value = d.items || [];
+      total.value = d.total || 0;
+    },
+    onError: () => {
+      rows.value = [];
+    },
+  },
+);
 
 /** 复选框/回车这类「改了条件」的动作：把输入框内容同步进 URL，取数交给 watcher */
 function applySearch() {

@@ -143,7 +143,7 @@ import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import { fetchSuspects, type SuspectRow } from '@/api/admin';
-import { errorText } from '@/api/errors';
+import { useAsyncData } from '@/composables/useAsyncData';
 
 const terms = useTermsStore();
 
@@ -153,8 +153,6 @@ const accounts = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
 const level = ref('all');
-const loading = ref(false);
-const error = ref('');
 
 /**
  * 当前选中的分析对象（`''` = 全部）。
@@ -200,25 +198,23 @@ function toneOf(lv: string): 'bad' | 'warn' | 'info' | 'muted' {
 }
 
 
-async function reload(): Promise<void> {
-  loading.value = true;
-  error.value = '';
-  try {
-    const d = await fetchSuspects({
+/** 嫌疑列表：loading / error / 竞态保护见 useAsyncData */
+const { loading, error, run: reload } = useAsyncData(
+  () =>
+    fetchSuspects({
       level: level.value === 'all' ? undefined : level.value,
       page: page.value,
       limit: pageSize.value,
       target: targetKey.value || undefined,
-    });
-    rows.value = d.items ?? [];
-    total.value = d.total ?? 0;
-    accounts.value = d.totalAccounts ?? 0;
-  } catch (e) {
-    error.value = errorText(e);
-  } finally {
-    loading.value = false;
-  }
-}
+    }),
+  {
+    onSuccess: (d) => {
+      rows.value = d.items ?? [];
+      total.value = d.total ?? 0;
+      accounts.value = d.totalAccounts ?? 0;
+    },
+  },
+);
 
 /** 刷新 = 总览 + 明细一起（总览里的行数、最近任务会变） */
 async function reloadAll(): Promise<void> {

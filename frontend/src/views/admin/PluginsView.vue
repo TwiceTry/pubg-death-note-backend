@@ -160,6 +160,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useAsyncData } from '@/composables/useAsyncData';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -177,9 +178,7 @@ import {
   type PipelineStage,
 } from '@/api/admin';
 
-const loading = ref(false);
 const saving = ref(false);
-const error = ref('');
 const stages = ref<PipelineStage[]>([]);
 
 /**
@@ -272,20 +271,17 @@ async function purge(st: PipelineStage) {
   }
 }
 
-async function load() {
-  loading.value = true;
-  error.value = '';
-  try {
-    const d = await fetchPipelineConfig();
-    stages.value = d.stages ?? [];
-    enabledStages.value = d.enabledStages ?? [];
-    disabledBy.value = d.disabledBy ?? {};
-  } catch (e) {
-    error.value = errorText(e);
-  } finally {
-    loading.value = false;
-  }
-}
+/** 插件开关配置（loading / error / 竞态保护见 useAsyncData） */
+const { loading, error, run: load } = useAsyncData(
+  () => fetchPipelineConfig(),
+  {
+    onSuccess: (d) => {
+      stages.value = d.stages ?? [];
+      enabledStages.value = d.enabledStages ?? [];
+      disabledBy.value = d.disabledBy ?? {};
+    },
+  },
+);
 
 /**
  * 勾选即时生效，没有「保存」按钮。
