@@ -274,7 +274,11 @@ onShareAppMessage(() =>
         })
       : t('title.suspectPlain'),
     path: '/pages/sniping/suspect',
-    query: { suspect: suspectId.value || undefined },
+    // name 也带上：对方打开时不用再查一次昵称，URL 直接是 /n/<昵称>/sniping/<嫌疑人昵称>
+    query: {
+      suspect: suspectId.value || undefined,
+      name: suspectName.value || undefined,
+    },
   }),
 );
 

@@ -19,7 +19,7 @@
  * 2. 客户端产物含 `death-note/id/` 与 `sniping/id/`，**不含** `nickname/`
  * 3. 两个产物文件都真实存在（防止「改了源码但没重建」）
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,12 +43,51 @@ function entryJs(htmlPath, assetsDir) {
 
 const countOf = (text, needle) => text.split(needle).length - 1;
 
+/** 目录下最新的 mtime（递归），用来判断「改了源码但没重新构建」 */
+function newestMtime(dir) {
+  let newest = 0;
+  const walk = (d) => {
+    for (const name of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, name.name);
+      if (name.isDirectory()) walk(p);
+      else newest = Math.max(newest, statSync(p).mtimeMs);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return newest;
+}
+
+/**
+ * 产物是否比源码旧。
+ *
+ * 2026-12-18 踩到：`uni build` 输出 `client-uni/dist/`，而服务读 `public/n/`；
+ * 只跑 `uni build` 的话 `public/n` 还是旧产物，`check-frontend-paths` 也检查不出
+ * 新逻辑有没有生效（旧的产物同样含 players/resolve）。必须比 mtime。
+ */
+function checkFresh(label, srcDirs, artifact) {
+  if (!artifact) return;
+  const newest = Math.max(...srcDirs.map(newestMtime));
+  const built = statSync(artifact).mtimeMs;
+  ok(
+    `${label}：产物不比源码旧`,
+    built >= newest,
+    built >= newest
+      ? `产物 ${new Date(built).toISOString().slice(0, 16)}`
+      : `产物 ${new Date(built).toISOString().slice(0, 16)} < 源码 ${new Date(newest).toISOString().slice(0, 16)}（请重新构建）`,
+  );
+}
+
 // ── 管理端（frontend → public/）─────────────────────────────
 const adminJs = entryJs(
   path.join(ROOT, 'public/index.html'),
   path.join(ROOT, 'public/assets'),
 );
 ok('管理端：index.html 引用的 js 存在', !!adminJs, adminJs ?? '未找到（先 vite build）');
+checkFresh(
+  '管理端',
+  [path.join(ROOT, 'frontend/src')],
+  adminJs,
+);
 if (adminJs) {
   const s = readFileSync(adminJs, 'utf8');
   ok('管理端：含 players/resolve（昵称→ID 翻译层）', countOf(s, 'players/resolve') > 0);
@@ -62,6 +101,11 @@ const clientJs = entryJs(
   path.join(ROOT, 'public/n/assets'),
 );
 ok('客户端：index.html 引用的 js 存在', !!clientJs, clientJs ?? '未找到（先 uni build）');
+checkFresh(
+  '客户端',
+  [path.join(ROOT, 'client-uni/src'), path.join(ROOT, 'client-core/src')],
+  clientJs,
+);
 if (clientJs) {
   const s = readFileSync(clientJs, 'utf8');
   ok('客户端：含 players/resolve', countOf(s, 'players/resolve') > 0);
