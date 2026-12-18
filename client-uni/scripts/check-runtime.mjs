@@ -395,5 +395,42 @@ if (!existsSync(dbFile)) {
   }
 }
 
+// ── 5. 并发 resolve 去重：一页并发多个接口时只发一次 /players/resolve
+{
+  const identity = await import('@core/api/identity');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return {
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          success: true,
+          data: {
+            pubgId: 'account.ccc',
+            nickname: 'Same',
+            shardId: 'steam',
+            matchedBy: 'current',
+          },
+        }),
+      headers: { entries: () => [] },
+    };
+  };
+  identity.clearIdentityCache();
+  try {
+    const [a, b, c] = await Promise.all([
+      identity.resolvePubgId('same-nick'),
+      identity.resolvePubgId('same-nick'),
+      identity.resolvePubgId('same-nick'),
+    ]);
+    ok('并发 resolve 只发 1 次请求', calls === 1, `calls=${calls}`);
+    ok('并发 resolve 结果一致', a.pubgId === 'account.ccc' && b.pubgId === a.pubgId && c.pubgId === a.pubgId);
+  } finally {
+    globalThis.fetch = realFetch;
+    identity.clearIdentityCache();
+  }
+}
+
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed === 0 ? 0 : 1);

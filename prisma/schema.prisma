@@ -128,6 +128,10 @@ model User {
 
   /// 昵称查询必须带区服（跨区可能同名）
   @@index([shardId, nickname])
+  /// 按昵称单独查（`/players/resolve` 不带 shard 时用）：
+  /// 复合索引 (shard_id, nickname) 只能从最左列用起，`WHERE nickname=?`
+  /// 走不上 → 全表扫 30 万行（实测 46ms/次，页面每个接口前都要 resolve）。
+  @@index([nickname])
   /// 「同战队」查询会按 clanId 过滤（狙击分析里同队多人出现是信号）
   @@index([clanId])
   @@map("users")

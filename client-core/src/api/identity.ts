@@ -52,10 +52,19 @@ const CACHE_TTL_MS = 5 * 60_000;
 const cache = new Map<string, { value: ResolvedIdentity; at: number }>();
 /** pubgId → 昵称（同步反查用：生成分享 URL 时不能 await） */
 const byId = new Map<string, string>();
+/**
+ * 进行中的 resolve（并发去重）。
+ *
+ * 一页加载会并发发 5~10 个接口，每个接口前都要 `await resolvePubgId`：
+ * 没去重时它们都在缓存写入前 miss → 同时发 N 个 `/players/resolve`。
+ * 同 nickname 共用一个 Promise，只打一次网络。
+ */
+const inflight = new Map<string, Promise<ResolvedIdentity>>();
 
 export function clearIdentityCache(): void {
   cache.clear();
   byId.clear();
+  inflight.clear();
 }
 
 /**
@@ -78,56 +87,67 @@ export async function resolvePubgId(
   const key = raw.toLowerCase();
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  const pending = inflight.get(key);
+  if (pending) return pending;
 
-  // 带上当前会话的区服：跨区同名时服务端能直接命中，不返回 candidates
-  let shard = '';
-  try {
-    shard = useSessionStore().shard;
-  } catch {
-    /* 未初始化（测试/工具）时按未指定处理 */
-  }
-  const d = await getApi().get<any>('/players/resolve', {
-    nickname: raw,
-    ...(shard ? { shard } : {}),
-    ...(scene ? { scene } : {}),
-  });
-
-  if (d?.ambiguous) {
-    const candidates = (d.candidates ?? []) as PlayerCandidate[];
-    // 有选择器 → 让用户选（「不好区分就交给用户」）
-    if (candidateChooser && candidates.length) {
-      const picked = await candidateChooser(candidates);
-      if (picked) {
-        const value: ResolvedIdentity = {
-          pubgId: picked.pubgId,
-          nickname: picked.nickname,
-          shardId: picked.shardId ?? null,
-          matchedBy: picked.matchedBy === 'history' ? 'history' : 'current',
-        };
-        cache.set(key, { value, at: Date.now() });
-        cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
-        byId.set(value.pubgId, value.nickname);
-        return value;
-      }
+  const task = (async (): Promise<ResolvedIdentity> => {
+    // 带上当前会话的区服：跨区同名时服务端能直接命中，不返回 candidates
+    let shard = '';
+    try {
+      shard = useSessionStore().shard;
+    } catch {
+      /* 未初始化（测试/工具）时按未指定处理 */
     }
-    const err = new Error(
-      `「${raw}」有 ${candidates.length} 个同名玩家，请选择是哪一个`,
-    ) as Error & { candidates?: unknown[] };
-    err.candidates = candidates;
-    throw err;
-  }
-  if (!d?.pubgId) throw new Error(`找不到玩家「${raw}」`);
+    const d = await getApi().get<any>('/players/resolve', {
+      nickname: raw,
+      ...(shard ? { shard } : {}),
+      ...(scene ? { scene } : {}),
+    });
 
-  const value: ResolvedIdentity = {
-    pubgId: d.pubgId,
-    nickname: d.nickname ?? raw,
-    shardId: d.shardId ?? null,
-    matchedBy: d.matchedBy === 'history' ? 'history' : 'current',
-  };
-  cache.set(key, { value, at: Date.now() });
-  cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
-  byId.set(value.pubgId, value.nickname);
-  return value;
+    if (d?.ambiguous) {
+      const candidates = (d.candidates ?? []) as PlayerCandidate[];
+      // 有选择器 → 让用户选（「不好区分就交给用户」）
+      if (candidateChooser && candidates.length) {
+        const picked = await candidateChooser(candidates);
+        if (picked) {
+          const value: ResolvedIdentity = {
+            pubgId: picked.pubgId,
+            nickname: picked.nickname,
+            shardId: picked.shardId ?? null,
+            matchedBy: picked.matchedBy === 'history' ? 'history' : 'current',
+          };
+          cache.set(key, { value, at: Date.now() });
+          cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+          byId.set(value.pubgId, value.nickname);
+          return value;
+        }
+      }
+      const err = new Error(
+        `「${raw}」有 ${candidates.length} 个同名玩家，请选择是哪一个`,
+      ) as Error & { candidates?: unknown[] };
+      err.candidates = candidates;
+      throw err;
+    }
+    if (!d?.pubgId) throw new Error(`找不到玩家「${raw}」`);
+
+    const value: ResolvedIdentity = {
+      pubgId: d.pubgId,
+      nickname: d.nickname ?? raw,
+      shardId: d.shardId ?? null,
+      matchedBy: d.matchedBy === 'history' ? 'history' : 'current',
+    };
+    cache.set(key, { value, at: Date.now() });
+    cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+    byId.set(value.pubgId, value.nickname);
+    return value;
+  })();
+
+  inflight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    inflight.delete(key);
+  }
 }
 
 /** 批量 pubgId → 昵称（≤200） */

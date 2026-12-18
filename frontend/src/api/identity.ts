@@ -48,10 +48,13 @@ const CACHE_TTL_MS = 5 * 60_000;
 
 /** 昵称 → 身份（key 用小写，昵称大小写不敏感） */
 const cache = new Map<string, { value: ResolvedIdentity; at: number }>();
+/** 进行中的 resolve（并发去重）：一页并发多个接口时只发一次请求 */
+const inflight = new Map<string, Promise<ResolvedIdentity>>();
 
 /** 测试/切换账号时清空 */
 export function clearIdentityCache(): void {
   cache.clear();
+  inflight.clear();
 }
 
 /**
@@ -74,40 +77,51 @@ export async function resolvePubgId(
   const key = `${raw.toLowerCase()}|${shard}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  const pending = inflight.get(key);
+  if (pending) return pending;
 
-  const qs =
-    (scene ? `&scene=${encodeURIComponent(scene)}` : '') +
-    (shard ? `&shard=${encodeURIComponent(shard)}` : '');
-  const res = await apiFetch(
-    `${API_BASE}/players/resolve?nickname=${encodeURIComponent(raw)}${qs}`,
-  );
-  const body = await res.json();
-  const d = body?.data ?? {};
+  const task = (async (): Promise<ResolvedIdentity> => {
+    const qs =
+      (scene ? `&scene=${encodeURIComponent(scene)}` : '') +
+      (shard ? `&shard=${encodeURIComponent(shard)}` : '');
+    const res = await apiFetch(
+      `${API_BASE}/players/resolve?nickname=${encodeURIComponent(raw)}${qs}`,
+    );
+    const body = await res.json();
+    const d = body?.data ?? {};
 
-  if (d?.ambiguous) {
-    // 同名多人（跨区 / 当前名与曾用名重名）：抛出的错误带上候选，
-    // 调用方可以据此让用户选（见 docs/player-identity.md §6.7）
-    const candidates = (d.candidates ?? []) as PlayerCandidate[];
-    const err = new Error(
-      `「${raw}」有 ${candidates.length} 个同名玩家，请选择是哪一个`,
-    ) as Error & { candidates?: PlayerCandidate[] };
-    err.candidates = candidates;
-    throw err;
+    if (d?.ambiguous) {
+      // 同名多人（跨区 / 当前名与曾用名重名）：抛出的错误带上候选，
+      // 调用方可以据此让用户选（见 docs/player-identity.md §6.7）
+      const candidates = (d.candidates ?? []) as PlayerCandidate[];
+      const err = new Error(
+        `「${raw}」有 ${candidates.length} 个同名玩家，请选择是哪一个`,
+      ) as Error & { candidates?: PlayerCandidate[] };
+      err.candidates = candidates;
+      throw err;
+    }
+    if (!d?.pubgId) {
+      throw new Error(body?.message || `找不到玩家「${raw}」`);
+    }
+
+    const value: ResolvedIdentity = {
+      pubgId: d.pubgId,
+      nickname: d.nickname ?? raw,
+      shardId: d.shardId ?? null,
+      matchedBy: d.matchedBy === 'history' ? 'history' : 'current',
+    };
+    cache.set(key, { value, at: Date.now() });
+    // 同时用「当前名」也能命中，避免改名后同一人查两次
+    cache.set(`${value.nickname.toLowerCase()}|${shard}`, { value, at: Date.now() });
+    return value;
+  })();
+
+  inflight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    inflight.delete(key);
   }
-  if (!d?.pubgId) {
-    throw new Error(body?.message || `找不到玩家「${raw}」`);
-  }
-
-  const value: ResolvedIdentity = {
-    pubgId: d.pubgId,
-    nickname: d.nickname ?? raw,
-    shardId: d.shardId ?? null,
-    matchedBy: d.matchedBy === 'history' ? 'history' : 'current',
-  };
-  cache.set(key, { value, at: Date.now() });
-  // 同时用「当前名」也能命中，避免改名后同一人查两次
-  cache.set(`${value.nickname.toLowerCase()}|${shard}`, { value, at: Date.now() });
-  return value;
 }
 
 /** 批量 pubgId → 昵称（单次 ≤200） */
