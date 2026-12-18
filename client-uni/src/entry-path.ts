@@ -1,5 +1,11 @@
 import { useSessionStore } from '@core';
-import { installPopstateBridge, internalFromPath, setEntryQuery } from './url-sync';
+import {
+  flushEntryPretty,
+  installPopstateBridge,
+  internalFromPath,
+  markEntryPretty,
+  setEntryQuery,
+} from './url-sync';
 
 /**
  * H5 入口：把老链接（`/n/昵称`、`/n/昵称/victim` …）翻译成 uni 的内部路由。
@@ -54,6 +60,15 @@ export function applyEntryFromPath(): boolean {
   const [path, qs] = internal.split('?');
   const inBase = path === '/pages/landing/landing' ? '/n/' : `/n${path}`;
   window.history.replaceState({}, '', `${inBase}${qs ? `?${qs}` : ''}`);
+
+  // 这个临时地址是内部路由（uni-router 要读它匹配路由），用户会看到
+  // `/n/pages/...` 闪一下。记下漂亮 URL 目标，由 App onShow 立刻改回。
+  markEntryPretty(
+    path,
+    qs ? Object.fromEntries(new URLSearchParams(qs)) : {},
+  );
+  // 微任务里先试一次：如果框架的系统已 mount（路由已匹配），立刻改回，不闪
+  queueMicrotask(() => flushEntryPretty());
   return true;
   // #endif
 

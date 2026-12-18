@@ -128,6 +128,36 @@ export function syncPrettyUrl(
 }
 
 /**
+ * 启动时被临时改成内部路由的「漂亮 URL」记录。
+ *
+ * `applyEntryFromPath()` 为了让 uni-router 匹配路由，会把地址栏
+ * replaceState 成 `/n/pages/...`；页面 onLoad 里才改回漂亮 URL ——
+ * 中间这一帧用户能看到内部路径（**地址栏闪一下**）。
+ *
+ * 所以这里记下目标，由 App 的 onShow（早于页面 onLoad）立刻改回。
+ */
+let pendingPretty: { path: string; query: Record<string, unknown> } | null = null;
+
+export function markEntryPretty(
+  internalPath: string,
+  query: Record<string, unknown> = {},
+): void {
+  pendingPretty = { path: internalPath, query };
+}
+
+/** 把启动时临时写入的内部路由改回漂亮 URL（App onShow / onLaunch 调） */
+export function flushEntryPretty(): void {
+  if (!pendingPretty) return;
+  const p = pendingPretty;
+  pendingPretty = null;
+  try {
+    syncPrettyUrl(p.path, p.query);
+  } catch {
+    /* 失败就保持内部路由，页面自己的 syncPrettyUrl 还会再试 */
+  }
+}
+
+/**
  * 把 URL 里的昵称校正成**当前名**（改过名的玩家，老分享链接仍带旧名）。
  *
  * 只更新会话里的昵称；地址栏由下一次 `syncPrettyUrl` 刷新。

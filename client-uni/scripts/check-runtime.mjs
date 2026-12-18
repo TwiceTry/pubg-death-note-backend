@@ -153,6 +153,32 @@ ok(
   );
 }
 
+// ── 1.2 启动闪烁：entry-path 先把地址栏设成内部路由（uni-router 需要），
+//        必须**立刻**改回漂亮 URL（以前等页面 onLoad，用户会看到 /n/pages/... 闪一下）
+{
+  const saved = globalThis.window;
+  globalThis.window = {
+    location: { pathname: '/n/andySOSOS/sniping/vghbj', search: '' },
+    history: { replaceState: (_s, _t, url) => replaced.push(url) },
+    addEventListener() {},
+  };
+  const { applyEntryFromPath } = await import('../src/entry-path.ts');
+  replaced.length = 0;
+  applyEntryFromPath();
+  const first = replaced[0] ?? '';
+  await new Promise((r) => setTimeout(r, 0));
+  const last = replaced[replaced.length - 1] ?? '';
+  ok('启动：先设为内部路由（uni-router 能匹配）', first.startsWith('/n/pages/'), first);
+  // 带 ?shard=steam 也对：session 里已有 shard，分享链接要带上它才能落到同区服
+  ok(
+    '启动：立刻改回漂亮 URL（不再闪）',
+    last === '/n/andySOSOS/sniping/vghbj' ||
+      last === '/n/andySOSOS/sniping/vghbj?shard=steam',
+    last,
+  );
+  globalThis.window = saved;
+}
+
 // ── 2. 真的打后端（客户端无 admin token，验证公开性）
 const { resolvePubgId, clearIdentityCache } = await import('@core/api/identity');
 let me;
