@@ -152,6 +152,7 @@ POST /api/v1/players/names
 node tools/check-identity-contract.mjs    # 接口契约（需要服务已启动）
 node tools/check-frontend-paths.mjs       # 前端产物真的走了 ID（需要先构建两端）
 node tools/check-route-parity.mjs         # /id 路由覆盖 /nickname 的每个子路径
+node tools/check-client-api.mjs           # 客户端全接口 49 条用例（含非法参数）+ 耗时
 cd client-uni && bun scripts/check-runtime.mjs   # 用户端真实逻辑（需服务已启动）
 ```
 

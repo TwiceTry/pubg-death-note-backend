@@ -15,6 +15,7 @@ import {
 } from '../../common/validation.utils';
 import { GameDataI18nService } from '../../game-data-i18n/game-data-i18n.service';
 import { successResponse } from '../../common/api-response';
+import { validateDate } from '../../common/validation.utils';
 
 @Controller('death-note')
 export class DeathNoteController {
@@ -247,13 +248,7 @@ export class DeathNoteController {
       validateNickname(nickname);
 
       if (date) {
-        const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-        if (!dateRegex.test(date)) {
-          throw new HttpException(
-            'Invalid date format, use YYYY-MM-DD',
-            HttpStatus.BAD_REQUEST,
-          );
-        }
+        validateDate(date, 'date');
         // lifetime=1：KPI 按全部历史统计，与分页接口口径一致（列表仍只返回这一天）
         const result = await this.deathNoteService.getDeathNoteByDate(
           nickname,
@@ -264,13 +259,8 @@ export class DeathNoteController {
       }
 
       if (startDate && endDate) {
-        const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-        if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
-          throw new HttpException(
-            'Invalid date format, use YYYY-MM-DD',
-            HttpStatus.BAD_REQUEST,
-          );
-        }
+        validateDate(startDate, 'startDate');
+        validateDate(endDate, 'endDate');
         const result = await this.deathNoteService.getDeathNoteByDateRange(
           nickname,
           startDate,
@@ -291,6 +281,9 @@ export class DeathNoteController {
       );
       return successResponse(result);
     } catch (error) {
+      // 参数校验抛的是 400（date 格式 / pageSize 越界）—— 原样往上抛。
+      // 之前被包成 500，客户端只会看到「服务器错误」（2026-12-18 实测）。
+      if (error instanceof HttpException) throw error;
       this.logger.error(
         `Error getting death note matches for ${nickname}:`,
         error,

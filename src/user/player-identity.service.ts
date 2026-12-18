@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { chunkIdsIn } from '../common/query-shape.util';
 
@@ -67,7 +71,7 @@ export class PlayerIdentityService {
    */
   async resolve(nickname: string, shard?: string): Promise<ResolveResult> {
     const name = (nickname ?? '').trim();
-    if (!name) throw new NotFoundException('昵称不能为空');
+    if (!name) throw new BadRequestException('昵称不能为空');
 
     // ① 当前名
     const current = await this.prisma.client.user.findMany({

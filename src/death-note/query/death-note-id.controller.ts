@@ -10,6 +10,8 @@ import {
 import { DeathNoteService } from './death-note.service';
 import { DualOutputLoggerService } from '../../common/dual-output-logger.service';
 import { successResponse } from '../../common/api-response';
+import { validateDate } from '../../common/validation.utils';
+import { validatePaginationParams } from '../../common/validation.utils';
 
 /**
  * 死亡笔记：**按 pubgId 访问**的接口（P2）。
@@ -201,14 +203,8 @@ export class DeathNoteIdController {
   ) {
     try {
       const pageSize = limit ?? pageSizeLegacy;
-
       if (date) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-          throw new HttpException(
-            'Invalid date format, use YYYY-MM-DD',
-            HttpStatus.BAD_REQUEST,
-          );
-        }
+        validateDate(date, 'date');
         const result = await this.deathNoteService.getDeathNoteByDate(
           pubgId,
           date,
@@ -218,6 +214,8 @@ export class DeathNoteIdController {
       }
 
       if (startDate && endDate) {
+        validateDate(startDate, 'startDate');
+        validateDate(endDate, 'endDate');
         const result = await this.deathNoteService.getDeathNoteByDateRange(
           pubgId,
           startDate,
@@ -226,13 +224,21 @@ export class DeathNoteIdController {
         return successResponse(result);
       }
 
+      // 与老接口同一套分页校验（page 1+，pageSize 1~50）。
+      // 原来没有上限：limit=9999 会返回 3.9MB（实测），把响应和内存都拖垮。
+      const { page: pageNum, pageSize: pageSizeNum } = validatePaginationParams(
+        page,
+        pageSize,
+      );
       const result = await this.deathNoteService.getDeathNotePaginated(
         pubgId,
-        Number(page || 1),
-        Number(pageSize || 10),
+        pageNum,
+        pageSizeNum,
       );
       return successResponse(result);
     } catch (error) {
+      // 参数校验抛的是 400 —— 原样往上抛，别再被包成 500
+      if (error instanceof HttpException) throw error;
       this.logger.error(`Error getting death note for ${pubgId}:`, error);
       throw new HttpException(
         (error as Error)?.message || 'Failed to get death note data',
@@ -240,4 +246,5 @@ export class DeathNoteIdController {
       );
     }
   }
+
 }

@@ -45,6 +45,11 @@ export function validateDate(dateStr: string, fieldName = 'date'): void {
   if (isNaN(date.getTime())) {
     throw new BadRequestException(`${fieldName} is not a valid date`);
   }
+  // `2026-02-31` 能被 Date 解析成 03-03（静默进位）—— 回读比对拦掉，
+  // 否则「查 2 月 31 日」会查到 3 月 3 日的数据
+  if (date.toISOString().slice(0, 10) !== dateStr) {
+    throw new BadRequestException(`${fieldName} is not a valid date`);
+  }
 }
 
 export function validateMatchId(matchId: string, minLength = 32): void {
