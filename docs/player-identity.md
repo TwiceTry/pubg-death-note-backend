@@ -300,8 +300,14 @@ flowchart TD
 - `scene` 由调用方传：客户端 `death-note.ts` → `death-note`、`sniping.ts` → `sniping`；
   管理端 `admin.ts` → `death-note`
 - 场景过滤**只在恰好剩 1 个时采用**；都（或都没）有数据就返回 `candidates`
-- `candidates` 响应形如 `{ ambiguous: true, candidates: [{pubgId,nickname,shardId,matchedBy}] }`；
-  两端 `identity.ts` 把候选挂在抛出的错误上（`err.candidates`），页面可据此做选择
+- `candidates` 响应形如 `{ ambiguous: true, candidates: [{pubgId,nickname,shardId,matchedBy}] }`
+
+**「交给用户选」的落点**
+
+| 端 | 怎么做 |
+|---|---|
+| 客户端 | `bootstrap.ts` 注入 `setCandidateChooser`（`uni.showActionSheet`，最多 6 项）；`resolvePubgId` 遇到 ambiguous → 弹选择 → 选定后缓存并返回该候选；取消 → 抛错（错误带 `candidates`） |
+| 管理端 | `PlayerDetailView.vue` 捕获 `err.candidates` → 页面顶部显示候选条（昵称 + 当前名/曾用名 + shard）→ 点击后 `router.replace` 到该候选的当前名；跨区同名则带 `?shard=`（`identity.ts` 的 resolve 会读地址栏 shard） |
 
 ## 7. 分期
 

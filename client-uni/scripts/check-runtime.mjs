@@ -340,5 +340,60 @@ if (!existsSync(dbFile)) {
   }
 }
 
+// ── 4. 同名多人：注入 chooser 后 resolvePubgId 返回用户选中的候选
+//     （mock fetch，不依赖库里真有重名数据）
+{
+  const identity = await import('@core/api/identity');
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  identity.setCandidateChooser(async (cands) => {
+    asked = cands.length;
+    return cands[1];
+  });
+  globalThis.fetch = async () => ({
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        success: true,
+        data: {
+          ambiguous: true,
+          candidates: [
+            { pubgId: 'account.aaa', nickname: 'DupA', shardId: 'steam', matchedBy: 'current' },
+            { pubgId: 'account.bbb', nickname: 'DupB', shardId: 'steam', matchedBy: 'history' },
+          ],
+        },
+      }),
+    headers: { entries: () => [] },
+  });
+  identity.clearIdentityCache();
+  try {
+    const r = await identity.resolvePubgId('dup-name-mock');
+    ok('同名多人：chooser 被调用（2 个候选）', asked === 2, `asked=${asked}`);
+    ok(
+      '同名多人：resolve 返回用户选中的候选',
+      r.pubgId === 'account.bbb' && r.matchedBy === 'history',
+      `${r.pubgId} ${r.matchedBy}`,
+    );
+
+    // 用户取消 → 抛错，错误上仍带 candidates（调用方可兜底）
+    identity.clearIdentityCache();
+    identity.setCandidateChooser(async () => null);
+    try {
+      await identity.resolvePubgId('dup-name-mock2');
+      ok('同名多人：取消选择应抛错', false);
+    } catch (e) {
+      ok(
+        '同名多人：取消选择 → 抛错且带 candidates',
+        Array.isArray(e?.candidates) && e.candidates.length === 2,
+        `candidates=${e?.candidates?.length}`,
+      );
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    identity.setCandidateChooser(null);
+    identity.clearIdentityCache();
+  }
+}
+
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed === 0 ? 0 : 1);

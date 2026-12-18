@@ -24,6 +24,30 @@ export interface ResolvedIdentity {
   matchedBy: 'current' | 'history';
 }
 
+/** 同名候选（跨区同名 / 当前名与曾用名重名） */
+export interface PlayerCandidate {
+  pubgId: string;
+  nickname: string;
+  shardId: string | null;
+  matchedBy: 'current' | 'history';
+}
+
+/**
+ * 同名多人的选择器（由端层注入：client-uni 用 `uni.showActionSheet`）。
+ *
+ * 不注入时 `resolvePubgId` 在 ambiguous 时直接抛错（错误上带 `candidates`）。
+ * 注入后由用户选一个 —— 「不好区分就交给用户选」。
+ */
+let candidateChooser:
+  | ((candidates: PlayerCandidate[]) => Promise<PlayerCandidate | null>)
+  | null = null;
+
+export function setCandidateChooser(
+  fn: ((candidates: PlayerCandidate[]) => Promise<PlayerCandidate | null>) | null,
+): void {
+  candidateChooser = fn;
+}
+
 const CACHE_TTL_MS = 5 * 60_000;
 const cache = new Map<string, { value: ResolvedIdentity; at: number }>();
 /** pubgId → 昵称（同步反查用：生成分享 URL 时不能 await） */
@@ -69,10 +93,27 @@ export async function resolvePubgId(
   });
 
   if (d?.ambiguous) {
+    const candidates = (d.candidates ?? []) as PlayerCandidate[];
+    // 有选择器 → 让用户选（「不好区分就交给用户」）
+    if (candidateChooser && candidates.length) {
+      const picked = await candidateChooser(candidates);
+      if (picked) {
+        const value: ResolvedIdentity = {
+          pubgId: picked.pubgId,
+          nickname: picked.nickname,
+          shardId: picked.shardId ?? null,
+          matchedBy: picked.matchedBy === 'history' ? 'history' : 'current',
+        };
+        cache.set(key, { value, at: Date.now() });
+        cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+        byId.set(value.pubgId, value.nickname);
+        return value;
+      }
+    }
     const err = new Error(
-      `「${raw}」有 ${d.candidates?.length ?? 0} 个同名玩家，请选择是哪一个`,
+      `「${raw}」有 ${candidates.length} 个同名玩家，请选择是哪一个`,
     ) as Error & { candidates?: unknown[] };
-    err.candidates = d.candidates ?? [];
+    err.candidates = candidates;
     throw err;
   }
   if (!d?.pubgId) throw new Error(`找不到玩家「${raw}」`);

@@ -37,6 +37,28 @@
       </template>
     </AdPageHead>
 
+    <!-- 同名多人（跨区同名 / 当前名与曾用名重名）：让用户选一个 -->
+    <div v-if="resolverCandidates.length" class="pick">
+      <div class="pick__tip">
+        这个昵称对应 {{ resolverCandidates.length }} 个玩家，请选一个：
+      </div>
+      <div class="pick__list">
+        <button
+          v-for="c in resolverCandidates"
+          :key="c.pubgId"
+          type="button"
+          class="pick__item"
+          @click="pickCandidate(c)"
+        >
+          <b>{{ c.nickname }}</b>
+          <span class="pick__meta">
+            {{ c.matchedBy === 'history' ? '曾用名' : '当前名' }}
+            <template v-if="c.shardId"> · {{ c.shardId }}</template>
+          </span>
+        </button>
+      </div>
+    </div>
+
     <AdCard :body-padding="false">
       <!-- 一级筛选：快捷（全部 / 未解析 / 无证据…），计数直接标在页签上 -->
       <template #head>
@@ -295,7 +317,7 @@ import { useQueryFilters } from '@/composables/useQueryFilters';
 import { toast } from '@/composables/useAdminToast';
 import { confirmDialog } from '@/composables/useConfirm';
 import { conflictHint, errorText } from '@/api/errors';
-import { resolvePubgId } from '@/api/identity';
+import { resolvePubgId, type PlayerCandidate } from '@/api/identity';
 import { useFormat } from '@/composables/useFormat';
 import { useI18nStore } from '@/stores/i18n';
 
@@ -305,6 +327,8 @@ const router = useRouter();
 const { isArcadeMode, parseMode } = useFormat();
 
 const nickname = computed(() => (route.params.nickname as string) || '');
+/** 同名多人的候选（resolve 返回 ambiguous 时展示，让用户选） */
+const resolverCandidates = ref<PlayerCandidate[]>([]);
 const rows = ref<PlayerMatchRow[]>([]);
 const i18n = useI18nStore();
 const loading = ref(false);
@@ -677,6 +701,7 @@ async function canonicalizeNickname() {
   if (!n) return;
   try {
     const r = await resolvePubgId(n);
+    resolverCandidates.value = [];
     if (r.nickname && r.nickname !== n) {
       await router.replace({
         name: route.name as string,
@@ -684,8 +709,35 @@ async function canonicalizeNickname() {
         query: route.query,
       });
     }
-  } catch {
-    /* 找不到就保持原 URL */
+  } catch (e) {
+    // 同名多人：展示候选让用户选（其余错误保持原 URL，页面自己显示「找不到」）
+    const list = (e as { candidates?: PlayerCandidate[] })?.candidates;
+    if (Array.isArray(list) && list.length) {
+      resolverCandidates.value = list;
+    }
+  }
+}
+
+/** 点了某个候选：换成它的当前昵称（跨区同名则带 ?shard=）并重新加载 */
+function pickCandidate(c: PlayerCandidate) {
+  resolverCandidates.value = [];
+  const query: Record<string, string> = {};
+  for (const [k, v] of Object.entries(route.query)) {
+    if (typeof v === 'string') query[k] = v;
+  }
+  if (c.shardId) query.shard = c.shardId;
+  else delete query.shard;
+
+  if (c.nickname !== nickname.value) {
+    void router.replace({
+      name: route.name as string,
+      params: { ...route.params, nickname: c.nickname },
+      query,
+    });
+  } else {
+    // 同一个昵称但不同区服（跨区同名）：只改 ?shard= 并刷新
+    void router.replace({ query });
+    void reload();
   }
 }
 
@@ -712,6 +764,43 @@ watch(
 </script>
 
 <style scoped>
+.pick {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border, #333);
+  border-radius: 8px;
+  background: var(--ad-bg-2, rgba(255, 255, 255, 0.03));
+}
+.pick__tip {
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: var(--ad-text-dim, #aaa);
+}
+.pick__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pick__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ad-border, #444);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+.pick__item:hover {
+  border-color: var(--violet);
+}
+.pick__meta {
+  font-size: 12px;
+  color: var(--ad-text-dim, #aaa);
+}
+
 .back {
   color: var(--ink-2);
   font-size: var(--t-xs);

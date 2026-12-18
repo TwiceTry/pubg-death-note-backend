@@ -26,6 +26,23 @@ export interface ResolvedIdentity {
   matchedBy: 'current' | 'history';
 }
 
+/** 同名候选（跨区同名 / 当前名与曾用名重名） */
+export interface PlayerCandidate {
+  pubgId: string;
+  nickname: string;
+  shardId: string | null;
+  matchedBy: 'current' | 'history';
+}
+
+/** 当前地址栏的 ?shard=（管理端用它在跨区同名里选一个） */
+function urlShard(): string {
+  try {
+    return new URLSearchParams(window.location.search).get('shard') ?? '';
+  } catch {
+    return '';
+  }
+}
+
 const API_BASE = '/api/v1';
 const CACHE_TTL_MS = 5 * 60_000;
 
@@ -53,11 +70,14 @@ export async function resolvePubgId(
   const raw = (nickname ?? '').trim();
   if (!raw) throw new Error('昵称不能为空');
 
-  const key = raw.toLowerCase();
+  const shard = urlShard();
+  const key = `${raw.toLowerCase()}|${shard}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
 
-  const qs = scene ? `&scene=${encodeURIComponent(scene)}` : '';
+  const qs =
+    (scene ? `&scene=${encodeURIComponent(scene)}` : '') +
+    (shard ? `&shard=${encodeURIComponent(shard)}` : '');
   const res = await apiFetch(
     `${API_BASE}/players/resolve?nickname=${encodeURIComponent(raw)}${qs}`,
   );
@@ -67,10 +87,11 @@ export async function resolvePubgId(
   if (d?.ambiguous) {
     // 同名多人（跨区 / 当前名与曾用名重名）：抛出的错误带上候选，
     // 调用方可以据此让用户选（见 docs/player-identity.md §6.7）
+    const candidates = (d.candidates ?? []) as PlayerCandidate[];
     const err = new Error(
-      `「${raw}」有 ${d.candidates?.length ?? 0} 个同名玩家，请选择是哪一个`,
-    ) as Error & { candidates?: unknown[] };
-    err.candidates = d.candidates ?? [];
+      `「${raw}」有 ${candidates.length} 个同名玩家，请选择是哪一个`,
+    ) as Error & { candidates?: PlayerCandidate[] };
+    err.candidates = candidates;
     throw err;
   }
   if (!d?.pubgId) {
@@ -85,7 +106,7 @@ export async function resolvePubgId(
   };
   cache.set(key, { value, at: Date.now() });
   // 同时用「当前名」也能命中，避免改名后同一人查两次
-  cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+  cache.set(`${value.nickname.toLowerCase()}|${shard}`, { value, at: Date.now() });
   return value;
 }
 
