@@ -234,7 +234,8 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
-import { fetchNames, resolvePubgId } from '@core/api/identity';
+import { resolvePubgId } from '@core/api/identity';
+import { ensureNames, lookupName } from '@core/api/name-batch';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -336,8 +337,8 @@ onLoad(async (query) => {
   if (!suspectName.value && suspectId.value.startsWith('account.')) {
     void (async () => {
       try {
-        const map = await fetchNames([suspectId.value]);
-        const nick = map[suspectId.value]?.nickname;
+        await ensureNames([suspectId.value]);
+        const nick = lookupName(suspectId.value);
         if (nick) {
           suspectName.value = nick;
           syncPrettyUrl('/pages/sniping/suspect', {

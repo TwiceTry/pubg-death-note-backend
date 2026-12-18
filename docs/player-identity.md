@@ -309,6 +309,33 @@ flowchart TD
 | 客户端 | `bootstrap.ts` 注入 `setCandidateChooser`（`uni.showActionSheet`，最多 6 项）；`resolvePubgId` 遇到 ambiguous → 弹选择 → 选定后缓存并返回该候选；取消 → 抛错（错误带 `candidates`） |
 | 管理端 | `PlayerDetailView.vue` 捕获 `err.candidates` → 页面顶部显示候选条（昵称 + 当前名/曾用名 + shard）→ 点击后 `router.replace` 到该候选的当前名；跨区同名则带 `?shard=`（`identity.ts` 的 resolve 会读地址栏 shard） |
 
+### 6.8 批量换名（渲染时收集）
+
+接口响应里**只有 pubgId、没有 nickname** 的字段（如管理端任务列表的子任务行
+`c.userId`）—— 不要逐条请求昵称，用 `name-batch`：
+
+| 端 | 文件 | 导出 |
+|---|---|---|
+| 客户端 | `client-core/src/api/name-batch.ts`（经 `@core` 导出） | `playerName(id)` / `lookupName(id)` / `ensureNames(ids)` / `clearNameCache()` |
+| 管理端 | `frontend/src/api/name-batch.ts` | 同上 |
+
+流程：
+
+```
+渲染 playerName(id)
+  ├─ 缓存命中（TTL 5 分钟）→ 立即返回昵称
+  └─ 未命中 → 返回占位（截断 ID）、把 id 放进 pending
+      └─ 下一 tick（setTimeout 0）：合并本 tick 收集到的所有 id
+         → POST /players/names（≤200/次，分块）
+         → 写入响应式 Map → 模板自动更新
+```
+
+- **不要**在响应已带 `nickname` 的地方用它（直接渲染字段：零请求、零闪烁）
+- 占位会先出现（截断 ID），几百毫秒后变昵称；要减少闪烁可在数据到手后
+  `void ensureNames(ids)` 预热（管理端 `TaskListView` 展开子任务就是这么做的）
+- 返回的是**当前昵称**；历史事件要「事件当时叫什么」不能用它（要读事件里的 name 快照）
+- 单次请求上限 200，超过分块
+
 ## 7. 分期
 
 | 期 | 内容 | 状态 |

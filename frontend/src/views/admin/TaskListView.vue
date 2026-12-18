@@ -266,7 +266,9 @@
                 class="subrow"
               >
                 <span class="dot" :class="c.status" aria-hidden="true" />
-                <span class="subrow__name">{{ c.userId || c.type }}</span>
+                <span class="subrow__name">{{
+                  c.userId ? playerName(c.userId) : c.type
+                }}</span>
                 <span class="subrow__prog mono">{{ c.progress }}%</span>
                 <span class="subrow__hint">{{ resultHint(c) }}</span>
                 <AdTag :tone="statusTone(c.status)" class="subrow__tag">
@@ -333,6 +335,8 @@ import { toast } from '@/composables/useAdminToast';
 import { conflictHint, errorText, taskTypeLabel } from '@/api/errors';
 import { t } from '@/i18n';
 import { formatTaskResult } from '@/api/task-result';
+// 子任务行只有 userId（没有昵称）→ 渲染时收集、合并成一次 /players/names
+import { ensureNames, playerName } from '@/api/name-batch';
 import { useTermsStore } from '@/stores/terms';
 
 const store = useAdminStore();
@@ -458,6 +462,12 @@ async function toggleExpand(task: Task) {
   try {
     const d = await fetchTaskDetail(task.id);
     children[task.id] = d.task?.children ?? [];
+    // 子任务行只有 userId：先批量预热昵称（渲染时若还没到会先显示占位）
+    void ensureNames(
+      (children[task.id] ?? [])
+        .map((c: Task) => c.userId)
+        .filter((id): id is string => !!id),
+    );
   } catch {
     children[task.id] = [];
   } finally {

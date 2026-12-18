@@ -432,5 +432,64 @@ if (!existsSync(dbFile)) {
   }
 }
 
+// ── 6. 批量换名（渲染时收集 → 合并请求 → 批量更新）
+{
+  const nb = await import('@core/api/name-batch');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  let lastIds = [];
+  globalThis.fetch = async (_url, opts) => {
+    calls++;
+    const body = JSON.parse(String(opts?.body ?? '{}'));
+    lastIds = body.ids ?? [];
+    const items = {};
+    for (const id of lastIds) {
+      items[id] = { nickname: `N_${id.slice(-2)}`, shardId: 'steam' };
+    }
+    return {
+      status: 200,
+      text: async () => JSON.stringify({ success: true, data: { items } }),
+      headers: { entries: () => [] },
+    };
+  };
+  nb.clearNameCache();
+  try {
+    const ids = ['account.aa', 'account.ab', 'account.ac', 'account.ad', 'account.ae'];
+    // 同一 tick 里「渲染」5 个 id
+    const shown = ids.map((id) => nb.playerName(id));
+    ok(
+      '批量换名：未缓存时先返回占位（不是昵称）',
+      shown.every((s) => s.startsWith('account.')),
+      shown[0],
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    ok('批量换名：5 个 id 合并成 1 次请求', calls === 1, `calls=${calls}`);
+    ok('批量换名：请求里带齐 5 个 id', lastIds.length === 5, `ids=${lastIds.length}`);
+    ok(
+      '批量换名：拿到昵称后 playerName 返回昵称',
+      nb.playerName('account.aa') === 'N_aa',
+      nb.playerName('account.aa'),
+    );
+    ok('批量换名：已缓存不再请求', (() => {
+      nb.playerName('account.aa');
+      return calls === 1;
+    })());
+    ok(
+      '批量换名：lookupName 命中/未命中',
+      nb.lookupName('account.aa') === 'N_aa' && nb.lookupName('account.zz') === null,
+    );
+
+    // 超过单次上限（200）要分块
+    nb.clearNameCache();
+    calls = 0;
+    const many = Array.from({ length: 250 }, (_, i) => `account.m${i}`);
+    await nb.ensureNames(many);
+    ok('批量换名：250 个 id → 分 2 次请求（≤200/次）', calls === 2, `calls=${calls}`);
+  } finally {
+    globalThis.fetch = realFetch;
+    nb.clearNameCache();
+  }
+}
+
 console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
 process.exit(failed === 0 ? 0 : 1);
