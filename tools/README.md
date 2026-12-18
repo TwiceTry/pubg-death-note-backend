@@ -46,6 +46,7 @@
 | `check-api-shape.mjs` | 响应信封：代表端点必须是 `{success,data}`，404 走 Nest 异常格式（需服务已启动 + `.admin-token`） | 改 controller / 响应包装之后 |
 | `check-shard-consistency.mjs` | 区服一致性：取值合法、已生成玩家必须有区服、NULL 存量统计 | 改区服/玩家档案相关逻辑之后 |
 | `client-uni/scripts/check-runtime.mjs` | 用户端真实逻辑：URL⇄内部路由、resolve 真请求、**改名后 session 纠正** | 改客户端 api/url-sync 之后（`cd client-uni && bun scripts/check-runtime.mjs`，需服务） |
+| `check-route-parity.mjs` | 新旧控制器路由对照：`/id/:pubgId/*` 必须覆盖 `/nickname/:nickname/*` 的每个子路径（静态，不需服务） | 新增/改动 id 控制器之后 |
 | `check-frontend-paths.mjs` | 前端产物核对：index.html 引用的 js 里真的有 `players/resolve` / `/id/`，且没有旧昵称路径（构建通过≠改对了） | 改前端请求路径之后（需先构建两端） |
 | `check-identity-contract.mjs` | 昵称 ↔ pubgId 契约：当前名/曾用名解析、404 文案用昵称、批量换名与上限、**新旧路由返回一致** | 改玩家标识/URL 解析之后（需服务 + `.admin-token`） |
 | `check-no-raw-sql.mjs` | 业务代码不得新增 raw SQL（白名单登记存量 7 处） | 改了数据访问层之后（纯静态扫描，不需服务） |

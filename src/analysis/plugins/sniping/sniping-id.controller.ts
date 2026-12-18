@@ -79,6 +79,40 @@ export class SnipingIdController {
   }
 
   /** 只取可疑 id 列表（死亡笔记列表打标用） */
+  /**
+   * 逐场摘要（最近 N 场，每场信号数/击杀数）—— 按场查看用。
+   *
+   * ⚠️ 2026-12-18 补：第一版漏了这个路由，客户端 `/sniping/id/:id/matches`
+   * 直接 404，整个「按场查看」标签页空白。
+   */
+  @Get(':pubgId/matches')
+  async matchList(
+    @Param('pubgId') pubgId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const target = await this.sniping.findTargetByUserId(pubgId);
+    if (!target) return { nickname: pubgId, pubgId, items: [], total: 0 };
+    const pageSize = Math.min(Number(limit) || 50, 200);
+    const pageNum = Number(page);
+    const offsetNum =
+      pageNum > 0 ? (pageNum - 1) * pageSize : Math.max(Number(offset) || 0, 0);
+    const [rows, total] = await Promise.all([
+      this.sniping.matchSummaries(
+        target.id,
+        pageSize,
+        from || undefined,
+        to || undefined,
+        offsetNum,
+      ),
+      this.sniping.matchSummaryCount(target.id, from || undefined, to || undefined),
+    ]);
+    return { nickname: target.nickname, pubgId, items: rows, total };
+  }
+
   @Get(':pubgId/flagged-ids')
   async flaggedIds(@Param('pubgId') pubgId: string) {
     const target = await this.sniping.findTargetByUserId(pubgId);

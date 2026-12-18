@@ -167,6 +167,39 @@ try {
   ok('resolvePubgId 请求成功（公开接口）', false, String(e?.message ?? e).slice(0, 80));
 }
 
+// ── 2.1 狙击分析页：客户端 api 的**每个**函数都要通
+//
+// 2026-12-18 踩到：`SnipingIdController` 漏了 `:pubgId/matches`
+// （逐场摘要），客户端「按场查看」整个 404 空白。契约脚本当时只测了
+// status / board，所以必须把页面用到的函数都过一遍。
+if (me) {
+  const api = await import('@core/api/sniping');
+  const nick = me.nickname;
+  const st = await api.fetchSnipingStatus(nick, {});
+  ok('狙击 status', st.ready === true && st.matches > 0, `matches=${st.matches}`);
+  const rng = await api.fetchSnipingStatus(nick, { from: '2026-11-01', to: '2026-11-30' });
+  ok('狙击 status（带范围）', rng.ready === true && !!rng.counts, JSON.stringify(rng.counts));
+  const board = await api.fetchSnipingBoard(nick, { level: 'alarm', limit: 3 });
+  ok('狙击 board', Array.isArray(board.items), `items=${board.items?.length}`);
+  const matches = await api.fetchSnipingMatches(nick, 3);
+  ok(
+    '狙击 matches（逐场摘要）',
+    Array.isArray(matches.items) && typeof matches.total === 'number',
+    `items=${matches.items?.length} total=${matches.total}`,
+  );
+  const trans = await api.fetchSnipingTransitions(nick, 7);
+  ok('狙击 transitions', Array.isArray(trans.items), `items=${trans.items?.length}`);
+  const ratio = await api.fetchSnipingDailyRatio(nick);
+  ok('狙击 daily-ratio', Array.isArray(ratio.days), `days=${ratio.days?.length}`);
+  const flagged = await api.fetchFlaggedIds(nick);
+  ok('狙击 flagged-ids', Array.isArray(flagged.ids), `ids=${flagged.ids?.length}`);
+  const mid = matches.items?.[0]?.matchId;
+  if (mid) {
+    const md = await api.fetchSnipingMatchDetail(nick, mid);
+    ok('狙击 matchDetail', typeof md.found === 'boolean', `found=${md.found}`);
+  }
+}
+
 // ── 3. 改名后自动纠正（需要写库：造一次改名 → 用旧名解析 → session 被换成新名）
 const dbFile = path.join(ROOT, 'prisma/dev.db');
 if (!existsSync(dbFile)) {
