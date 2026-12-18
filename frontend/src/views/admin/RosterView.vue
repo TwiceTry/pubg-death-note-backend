@@ -83,7 +83,7 @@
                 >改过名</AdTag
               >
             </td>
-            <td class="mono dim" :title="r.pubgId">{{ short(r.pubgId) }}</td>
+            <td class="mono dim" :title="r.pubgId">{{ shortenId(r.pubgId) }}</td>
             <td class="mono dim">{{ r.shardId || 'steam' }}</td>
             <td>
               <span v-if="r.clanTag" class="clan mono" :title="clanTitle(r)"
@@ -93,7 +93,7 @@
             </td>
             <td class="num">{{ r.namesCount }}</td>
             <td class="mono dim">
-              {{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : '从未' }}
+              {{ r.lastCheckedAt ? shortDateTime(r.lastCheckedAt) : '从未' }}
             </td>
             <td>
               <AdTag v-if="isBanned(r.banType)" tone="bad">{{
@@ -126,7 +126,7 @@
                   class="hist-item"
                   :class="{ current: i === 0 }"
                 >
-                  <span class="hist-time mono">{{ fmt(h.observedAt) }}</span>
+                  <span class="hist-time mono">{{ shortDateTime(h.observedAt) }}</span>
                   <span class="hist-nick">{{ h.nickname }}</span>
                   <AdTag v-if="i === 0" tone="ok">当前</AdTag>
                   <!-- 变化明细：昵称 A→B / 战队 X→∅ / 封禁 ∅→TemporaryBan -->
@@ -148,18 +148,7 @@
         <span
           >当前昵称取 <code>users.nickname</code>（isCurrent 已删除）；战队/封禁由昵称巡检顺带刷新</span
         >
-        <span class="pager">
-          <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)"
-            >上一页</AdButton
-          >
-          <span class="mono">{{ page }} / {{ totalPages }}</span>
-          <AdButton
-            size="sm"
-            :disabled="page >= totalPages"
-            @click="go(page + 1)"
-            >下一页</AdButton
-          >
-        </span>
+        <AdPager :page="page" :total-pages="totalPages" @go="go" />
       </template>
     </AdCard>
     <!-- ── 维度二：战队 ── -->
@@ -184,6 +173,9 @@ import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdPager from '@/components/admin/ui/AdPager.vue';
+import { shortDateTime, shortenId } from '@/utils/format';
+import { banLabel, changeText, isBanned } from '@/utils/player';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
@@ -268,9 +260,6 @@ const historyLoading = ref(false);
 
 const totalPages = computed(() => Math.max(Math.ceil(total.value / limit), 1));
 
-function short(id: string) {
-  return id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
-}
 
 /** 战队 tooltip：名称 + 等级/人数（有的战队只有 id 没有 tag） */
 function clanTitle(r: RosterRow): string {
@@ -280,43 +269,9 @@ function clanTitle(r: RosterRow): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-/** 变化明细 → 人话：`昵称 A→B；战队 clan.x→∅` */
-function changeText(
-  changes: Record<string, { from: string | number | null; to: string | number | null }>,
-): string {
-  const label: Record<string, string> = {
-    nickname: '昵称',
-    clanId: '战队',
-    banType: '封禁',
-    shardId: '区服',
-    name: '名称',
-    tag: 'tag',
-    level: '等级',
-    memberCount: '人数',
-  };
-  const val = (v: string | number | null) => (v === null ? '∅' : String(v));
-  return Object.entries(changes)
-    .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
-    .join('；');
-}
 
-function isBanned(banType: string | null): boolean {
-  return !!banType && banType !== 'Innocent';
-}
 
-function banLabel(banType: string | null): string {
-  if (banType === 'PermanentBan') return '永久封禁';
-  if (banType === 'TemporaryBan') return '临时封禁';
-  return banType || '封禁';
-}
 
-function fmt(iso: string | null) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  // 时刻 → 浏览器时区
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
 
 async function load() {
   const seq = ++reqSeq;

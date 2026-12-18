@@ -275,17 +275,13 @@
         <span
           >{{ t('player.pager', { page, pages: totalPages, total: meta?.total.toLocaleString() ?? '—' }) }}</span
         >
-        <span class="pager">
-          <AdButton size="sm" :disabled="page <= 1" @click="changePage(-1)"
-            >{{ t('player.prev') }}</AdButton
-          >
-          <AdButton
-            size="sm"
-            :disabled="page >= totalPages"
-            @click="changePage(1)"
-            >{{ t('player.next') }}</AdButton
-          >
-        </span>
+        <AdPager
+          :page="page"
+          :total-pages="totalPages"
+          :prev-label="t('player.prev')"
+          :next-label="t('player.next')"
+          @go="goPage"
+        />
       </template>
     </AdCard>
   </AdPage>
@@ -299,6 +295,7 @@ import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdPager from '@/components/admin/ui/AdPager.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
@@ -646,11 +643,9 @@ async function reload() {
   }
 }
 
-function changePage(delta: number) {
-  const next = Math.min(
-    Math.max(page.value + delta, 1),
-    Math.max(totalPages.value, 1),
-  );
+/** AdPager 回调：带目标页码（不是 ±1 delta） */
+function goPage(p: number) {
+  const next = Math.min(Math.max(p, 1), Math.max(totalPages.value, 1));
   if (next === page.value) return;
   q.page = String(next);
 }

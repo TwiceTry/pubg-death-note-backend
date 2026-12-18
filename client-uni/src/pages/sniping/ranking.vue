@@ -203,13 +203,13 @@ import {
   useDeathNoteStore,
   useI18nStore,
   useSessionStore,
-  useSnipingCalendarStore,
   type SnipingStatus,
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
+import { useSnipingDateRange } from '@/composables/useSnipingDateRange';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';
 import MpSegmented, { type SegmentedOption } from '@/components/MpSegmented.vue';
@@ -227,7 +227,7 @@ import MpShareButton from '@/components/MpShareButton.vue';
 const session = useSessionStore();
 const i18n = useI18nStore();
 const dnStore = useDeathNoteStore();
-const cal = useSnipingCalendarStore();
+const { cal, onPickDate, onPickRange, onPickQuickRange } = useSnipingDateRange();
 
 const nickname = computed(() => session.nickname);
 
@@ -423,18 +423,7 @@ async function changeLevel(v: string) {
   await loadBoard();
 }
 
-function onPickDate(dateStr: string) {
-  cal.setDate(dateStr);
-}
-
-function onPickRange(start: string, end: string) {
-  cal.setRange(start, end);
-}
-
-function onPickQuickRange(r: { start: string; end: string } | null) {
-  if (!r) cal.clearSelection();
-  else cal.setRange(r.start, r.end);
-}
+/** 日历回调（onPickDate / onPickRange / onPickQuickRange）来自 useSnipingDateRange */
 
 watch(
   () => `${range.value.from || ''}~${range.value.to || ''}`,

@@ -270,9 +270,9 @@
               <span v-else class="t-desc">—</span>
             </td>
             <td class="mono dim">
-              {{ c.lastRun ? shortTs(c.lastRun) : t('sched.never') }}
+              {{ c.lastRun ? shortDateTime(c.lastRun) : t('sched.never') }}
             </td>
-            <td class="mono dim">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
+            <td class="mono dim">{{ c.nextRun ? shortDateTime(c.nextRun) : '—' }}</td>
             <td>
               <div class="tags">
                 <AdTag :tone="c.enabled ? 'ok' : 'muted'" dot>
@@ -435,6 +435,7 @@ import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
 import { confirmDialog } from '@/composables/useConfirm';
 import { conflictHint, errorText } from '@/api/errors';
+import { shortDateTime } from '@/utils/format';
 import {
   createScheduledTask,
   deleteScheduledTask,
@@ -607,12 +608,6 @@ function scopeLabel(c: ScheduledTaskConfig) {
   return c.type === 'nickname_refresh' ? '可疑 + 已生成玩家' : '全部玩家';
 }
 
-function shortTs(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  // 时刻 → 浏览器时区（绝对值，跟着用户所在时区走）
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
 
 async function load() {
   loading.value = true;

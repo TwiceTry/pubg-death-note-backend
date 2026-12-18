@@ -51,7 +51,7 @@
           <td class="num">{{ r.memberCount ?? '—' }}</td>
           <td class="num">{{ r.players }}</td>
           <td class="mono dim">
-            {{ r.lastCheckedAt ? fmt(r.lastCheckedAt) : t('cdata.never') }}
+            {{ r.lastCheckedAt ? shortDateTime(r.lastCheckedAt) : t('cdata.never') }}
           </td>
           <td>
             <AdTag v-if="r.failCount > 0" tone="bad">{{
@@ -86,8 +86,8 @@
                 :key="`${h.observedAt}-${i}`"
                 class="players-item"
               >
-                <span class="mono dim">{{ fmt(h.observedAt) }}</span>
-                <span>{{ changeText(h.changes) }}</span>
+                <span class="mono dim">{{ shortDateTime(h.observedAt) }}</span>
+                <span>{{ changeText(h.changes) || '首次查到' }}</span>
               </li>
             </ul>
 
@@ -122,15 +122,7 @@
         战队资料来自官方 <code>clans</code> 接口（只能单个查，1 队 = 1 请求）；
         「待同步」由 clan_refresh 巡检补
       </span>
-      <span class="pager">
-        <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)"
-          >上一页</AdButton
-        >
-        <span class="mono">{{ page }} / {{ totalPages }}</span>
-        <AdButton size="sm" :disabled="page >= totalPages" @click="go(page + 1)"
-          >下一页</AdButton
-        >
-      </span>
+      <AdPager :page="page" :total-pages="totalPages" @go="go" />
     </template>
   </AdCard>
 </template>
@@ -148,6 +140,9 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdPager from '@/components/admin/ui/AdPager.vue';
+import { shortDateTime } from '@/utils/format';
+import { banLabel, changeText, isBanned } from '@/utils/player';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
@@ -248,39 +243,9 @@ async function togglePlayers(clanId: string) {
   }
 }
 
-/** 变化明细 → 人话（与 RosterView 同一套字段名） */
-function changeText(
-  changes: Record<string, { from: string | number | null; to: string | number | null }>,
-): string {
-  const label: Record<string, string> = {
-    name: '名称',
-    tag: 'tag',
-    level: '等级',
-    memberCount: '人数',
-  };
-  const val = (v: string | number | null) => (v === null ? '∅' : String(v));
-  const txt = Object.entries(changes)
-    .map(([k, v]) => `${label[k] ?? k} ${val(v.from)}→${val(v.to)}`)
-    .join('；');
-  return txt || '首次查到';
-}
 
-function isBanned(banType: string | null): boolean {
-  return !!banType && banType !== 'Innocent';
-}
 
-function banLabel(banType: string | null): string {
-  if (banType === 'PermanentBan') return '永久封禁';
-  if (banType === 'TemporaryBan') return '临时封禁';
-  return banType || '封禁';
-}
 
-function fmt(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
 
 let reqSeq = 0;
 async function load() {

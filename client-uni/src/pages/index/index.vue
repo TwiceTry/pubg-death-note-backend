@@ -96,6 +96,7 @@ import {
 import { syncPrettyUrl, takeEntryQuery, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
+import { useShareClipboard } from '@/composables/useShareClipboard';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
@@ -193,13 +194,8 @@ function goVictim() {
   uni.navigateTo({ url: withNickQuery('/pages/victim/victim') });
 }
 
-function copyShare() {
-  if (!session.shareUrl) return;
-  uni.setClipboardData({
-    data: session.shareUrl,
-    success: () => uni.showToast({ title: t('shell.shareCopied'), icon: 'none' }),
-  });
-}
+/** 复制分享链接（组合式函数，见 composables/useShareClipboard.ts） */
+const { copyShare } = useShareClipboard();
 
 /** H5 深链：`/n/?n=昵称` 直接打开某个人的笔记（history 路由） */
 onLoad((query) => {

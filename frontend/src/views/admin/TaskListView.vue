@@ -170,7 +170,7 @@
               </span>
 
               <span class="when mono" :title="task.createdAt">{{
-                shortTs(task.createdAt)
+                shortDateTime(task.createdAt)
               }}</span>
               <span class="dur">{{ durationText(task) }}</span>
               <span class="hint" :title="resultHint(task)">{{
@@ -285,22 +285,14 @@
           {{ t('tasks.pager.info', { page: store.taskPage, pages: store.taskTotalPages, total: store.taskTotal }) }}
         </span>
         <span v-else>—</span>
-        <span v-if="store.tasks.length" class="pager">
-          <AdButton
-            size="sm"
-            :disabled="store.taskPage <= 1"
-            @click="changePage(-1)"
-          >
-            {{ t('tasks.pager.prev') }}
-          </AdButton>
-          <AdButton
-            size="sm"
-            :disabled="store.taskPage >= store.taskTotalPages"
-            @click="changePage(1)"
-          >
-            {{ t('tasks.pager.next') }}
-          </AdButton>
-        </span>
+        <AdPager
+          v-if="store.tasks.length"
+          :page="store.taskPage"
+          :total-pages="store.taskTotalPages"
+          :prev-label="t('tasks.pager.prev')"
+          :next-label="t('tasks.pager.next')"
+          @go="(p) => reload(p)"
+        />
       </template>
     </AdCard>
   </AdPage>
@@ -337,6 +329,8 @@ import { t } from '@/i18n';
 import { formatTaskResult } from '@/api/task-result';
 // 子任务行只有 userId（没有昵称）→ 渲染时收集、合并成一次 /players/names
 import { ensureNames, playerName } from '@/api/name-batch';
+import AdPager from '@/components/admin/ui/AdPager.vue';
+import { shortDateTime } from '@/utils/format';
 import { useTermsStore } from '@/stores/terms';
 
 const store = useAdminStore();
@@ -611,13 +605,6 @@ function paramsSummary(task: Task): string {
 
 const terms = useTermsStore();
 
-/** 任务列表里用短时间，完整日期在 title 上 */
-function shortTs(v: string) {
-  if (!v) return '—';
-  const d = new Date(v);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 function statusText(s: string) {
   // 状态名是领域术语（后端口径），走术语表；不再本地维护一份
@@ -712,9 +699,6 @@ function localizeMessage(msg: string): string {
   return msg.slice(0, 60);
 }
 
-function changePage(delta: number) {
-  void reload(store.taskPage + delta);
-}
 
 function refresh() {
   void reload(store.taskPage);

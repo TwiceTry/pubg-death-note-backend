@@ -69,12 +69,13 @@ import {
   useDeathNoteStore,
   useI18nStore,
   useSessionStore,
-  useSnipingCalendarStore,
   type SnipingStatus,
 } from '@core';
 import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
+import { useShareClipboard } from '@/composables/useShareClipboard';
+import { useSnipingDateRange } from '@/composables/useSnipingDateRange';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
@@ -92,7 +93,7 @@ import MpShareButton from '@/components/MpShareButton.vue';
 const session = useSessionStore();
 const i18n = useI18nStore();
 const dnStore = useDeathNoteStore();
-const cal = useSnipingCalendarStore();
+const { cal, onPickDate, onPickRange, onPickQuickRange } = useSnipingDateRange();
 
 const nickname = computed(() => session.nickname);
 
@@ -142,18 +143,7 @@ async function loadStatus() {
   }
 }
 
-function onPickDate(dateStr: string) {
-  cal.setDate(dateStr);
-}
-
-function onPickRange(start: string, end: string) {
-  cal.setRange(start, end);
-}
-
-function onPickQuickRange(r: { start: string; end: string } | null) {
-  if (!r) cal.clearSelection();
-  else cal.setRange(r.start, r.end);
-}
+/** 日历回调（onPickDate / onPickRange / onPickQuickRange）来自 useSnipingDateRange */
 
 // 区间变了：状态要按区间重算（档位计数是「这段时间内」独立算的）
 watch(rangeKey, () => {
@@ -181,13 +171,8 @@ onShareAppMessage(() =>
   }),
 );
 
-function copyShare() {
-  if (!session.shareUrl) return;
-  uni.setClipboardData({
-    data: session.shareUrl,
-    success: () => uni.showToast({ title: t('shell.shareCopied'), icon: 'none' }),
-  });
-}
+/** 复制分享链接（组合式函数） */
+const { copyShare } = useShareClipboard();
 
 /** 从嫌疑人详情页「点某一场证据」跳过来：`?focus=<matchId>` */
 onLoad((query) => {
