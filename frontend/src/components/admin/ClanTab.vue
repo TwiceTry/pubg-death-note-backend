@@ -316,6 +316,8 @@ watch(
   margin-left: 6px;
 }
 .num {
+  /* 与表头（等级 / 官方成员 / 库内玩家 的 text-align:right）对齐，展示审计 F3 同类 */
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .op {

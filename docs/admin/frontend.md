@@ -197,7 +197,7 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 |---|---|
 | F1 | API 监控首次加载（`loading && !loaded`）显示「加载中…」而不是「没有配置 API Key / 还没有请求」 |
 | F2 | 失败任务结果列走 `friendlyError()`：Prisma 异常压成「数据库错误：… / 数据库查询失败」、剥掉本机绝对路径与堆栈；完整原文放 `title` |
-| F3 | 狙击数据表补 `.num { text-align: right }`（之前只有表头右对齐） |
+| F3 | 狙击数据表 / 战队表补 `.num { text-align: right }`（之前只有表头右对齐；ClanTab 的 `.num` 只设了 tabular-nums） |
 | F4 | 任务列表分组行 `tabindex=0` + Enter/Space 展开、展开按钮 `aria-expanded`；`.thead` 对齐 AdTable 规格（34px / 10px / 600 / 0.08em / surface-2 底） |
 | F5 | `utils/format.ts` 新增 `formatNumber()`（千分位）；AdPluginOverview / 玩家详情筛选 / 名册昵称数改用它 |
 | F6 | `useFormat.formatDateTime` 统一为 `YYYY-MM-DD HH:mm`（不再 `toLocaleString` 斜杠+秒），空值统一 `—` |
