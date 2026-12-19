@@ -1,7 +1,7 @@
 # 客户端数据设计
 
-> 客户端读到的表：对局域（`Match` / `KillEvent` / `User` / `UserMatch`）、
-> 死亡笔记域、狙击分析域。
+> 客户端读到的表：对局域（`Match` / `KillEvent` / `User` / `UserMatch`，
+> 外加只存元数据、客户端暂不读的 `MatchReplay`）、死亡笔记域、狙击分析域。
 > 管理端专属的表见 `../admin/data.md`，数据库整体结构与运维见 `../database.md`。
 
 ---
@@ -10,13 +10,14 @@
 
 | 表 | 行数级 | 客户端读它做什么 |
 |---|---:|---|
-| `KillEvent` | 40 万 | 「我杀某人」「某人杀我」、每场击杀明细 |
-| `SniperSuspectState` | 26 万 | 狙击分析的算法中间态（客户端不直接读） |
-| `SniperMatchEvidence` | 17 万 | 逐场证据、按场列表 |
-| `SniperSuspect` | 14 万 | 嫌疑人对榜单 |
-| `NicknameHistory` | 14 万 | 名册的昵称历史 |
-| `Match` | 4 千 | 对局元数据、按天分组 |
-| `UserMatch` | 3.7 千 | 玩家 ↔ 对局的关联 |
+| `KillEvent` | ~8 千（只存与目标相关；2026-11 起过滤） | 「我杀某人」「某人杀我」、每场击杀明细 |
+| `SniperSuspectState` | ~30 万 | 狙击分析的算法中间态（客户端不直接读） |
+| `SniperMatchEvidence` | ~19 万 | 逐场证据、按场列表 |
+| `SniperSuspect` | ~16 万 | 嫌疑人对榜单 |
+| `NicknameHistory` | ~17 万 | 名册的昵称历史 |
+| `Match` | ~4.5 千 | 对局元数据、按天分组 |
+| `MatchReplay` | ~4.5 千 | 2D 回放抓取元数据（客户端暂不读） |
+| `UserMatch` | ~4 千 | 玩家 ↔ 对局的关联 |
 
 客户端所有重量级查询都加了 60 秒缓存，见 `backend.md §6`。
 
@@ -25,41 +26,56 @@
 ### 1.1 `Match` — 对局元数据
 
 ```
-id          PUBG 对局 uuid（主键，天然去重）
-mapName     地图 id，如 Tiger_Main  ← 不翻译，前端查 i18n 字典
-gameMode    solo / squad-fpp / sdm-fpp …
-matchType   official / competitive / event / arcade / airoyale / tutorialatoz
-playedAt    开始时间（UTC 毫秒）
-dataPath    本地原始 JSON 路径（game-data/match-data/…）
+id              PUBG 对局 uuid（主键，天然去重）
+mapName         地图 id，如 Tiger_Main  ← 不翻译，前端查 i18n 字典
+gameMode        solo / squad-fpp / sdm-fpp …
+matchType       official / competitive / event / arcade / airoyale / tutorialatoz
+shardId         对局归属区服（match 响应 attributes.shardId；只用于展示/筛选）
+playedAt        开始时间（UTC 毫秒）
+dataPath        match-data/ 下的相对路径（原始对局 JSON，如 2026-06-16/<uuid>.json）
+createdAt       入库时间
+updatedAt       最近一次更新/重解析时间
 ```
 
 **关键**：`matchType` 是后来才加进库的。之前只能读原始 JSON（150 KB/场），
 查一次要解文件；入库后前端可以直接按类型标记「街机/人形/竞技」。
 
-**`dataPath` 的作用**：指向磁盘上的原始遥测，重解析时用。**不是**数据源，
-真正的分析数据在 `KillEvent` 和 `sniper_match_evidence`。
+**`dataPath` 的作用**：指向磁盘上的原始对局 JSON（`game-data/match-data/…`），
+重解析/回溯源数据时用。**不是**分析数据本身 —— 真正的分析数据在 `KillEvent` 和 `sniper_match_evidence`。
+（遥测文件不在 `matches` 里存路径，由 `MatchPathService` 按 `matchId` + UTC 日期定位
+`telemetry-data/{日期}/{uuid}.json.zst`。）
+
+> ⚠️ `matches.id` 是 **UUID**；2D 回放接口要的是 canonical matchId
+> （`match.bro.official…`），存在 `match_replays.canonical_id`，从遥测
+> `LogMatchDefinition.MatchId` 提取。对局域的完整关系图见 `../database.md §2`。
 
 ### 1.2 `KillEvent` — 击杀事件（核心表）
 
 ```
-matchId     → Match.id
-killerId    PUBG account id（可能为空：环境击杀 / 自杀）
-victimId    必然有值
-weaponId    武器 id，如 WeapSLR_C
-distance    单位：厘米（原始值，前端 ÷100 显示米）
-isHeadshot  boolean
-timestamp   事件时间（UTC）
+matchId        → Match.id
+killerId       PUBG account id（可能为空：环境击杀 / 自杀）
+killerName     击杀者当时昵称（快照，不随改名漂移）
+victimId       必然有值
+victimName     受害者当时昵称
+weaponId       武器 id，如 WeapSLR_C
+distance       单位：厘米（原始遥测值，前端 ÷100 显示米）
+isHeadshot     boolean
+killerTeamId   本局击杀者队伍号（单场临时队伍，不是长期战队 clans；NULL = 老数据）
+victimTeamId   本局受害者队伍号（相等即队友击杀）
+timestamp      事件时间（UTC）
 ```
 
 **索引设计与对应查询**
 
 | 索引 | 支撑的查询 |
 |---|---|
-| `(killerId, timestamp)` | 「我杀了谁」按时间排序 |
+| `unique(matchId, victimId, timestamp)` | 重复 ingest 时幂等；「某场里谁杀了谁」走唯一索引前缀 |
+| `(killerId, timestamp)` | 「我杀了谁」按时间排序（同时支持「我的击杀」时间线） |
 | `(victimId, timestamp)` | 「谁杀了我」按时间排序 |
-| `(killerId, matchId)` | 某场里我杀了几个 |
-| `(victimId, matchId)` | 某场里我被谁杀（单场明细） |
-| `unique(matchId, victimId, timestamp)` | 重复 ingest 时幂等 |
+
+> 曾经的 `(killerId, matchId)` / `(victimId, matchId)` 已在 2026-12 删除：
+> 前者大部分被唯一索引前缀覆盖、后者查「我的击杀」改走 `(killerId, timestamp)`；
+> 删除后索引体积 163MB → 76MB，`OR(killerId, victimId)` 查询更快（见 `schema.prisma` 注释）。
 
 > 最后这个唯一约束是**防重复导入的兜底**——同一场比赛重复同步时，
 > 同一条击杀不会被写两遍。代价是写入变慢（每次都要查唯一索引），
@@ -82,6 +98,21 @@ UserMatch   userId + matchId（联合唯一）+ ranking + won + analyzedAt
 
 **为什么区分**：增量同步靠它判断「哪些场还没解析」。
 如果把「解析过但没证据」也当成 NULL，会反复重解析同一批场次。
+
+### 1.4 `MatchReplay` — 2D 回放元数据（2026-12-19 新增）
+
+```
+matchId       主键 = Match.id（同口径 uuid，文件名也是它）
+canonicalId   平台路由 ID（match.bro.official…）；回放接口只认它
+status        ok | unavailable（404）| error
+dataPath      相对 replay-data/ 的路径（{UTC 日期}/{uuid}.json.zst）
+sizeBytes / players / kills / matchSeconds   摘要（页面显示用）
+fetchedAt / lastError
+```
+
+- 文件本体在 `game-data/replay-data/{UTC 日期}/{uuid}.json.zst`（base64+gzip 解包后再 zstd）；
+- 对局入库时与遥测同批抓取（`fetchMatchDataFromApi`），失败记状态、不抛错；
+- 元数据表，**客户端暂不读**（分析等狙击侧对接）；管理端「数据 → 比赛」用它统计回放覆盖。
 
 ---
 

@@ -4,7 +4,7 @@
 > 各端的表细节见 `client/data.md`（对局/死亡笔记/狙击域）和
 > `admin/data.md`（任务调度/监控域）。
 >
-> SQLite + Prisma。**26 张表**，按业务域分 6 组（第 6 组「系统设置」里既有开关，也有游戏词表）。
+> SQLite + Prisma。**28 张表**，按业务域分 6 组（第 6 组「系统设置」里既有开关，也有游戏词表）。
 > 字段级注释在 `prisma/schema.prisma` 里（本文件不重复抄写），
 > 这里说明**结构关系、设计取舍、查询路径**，以及踩过的坑。
 
@@ -143,7 +143,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `game_glossary` | 334 | 1（`(category,key)` 唯一） | 游戏名词对照（地图/模式/武器/队伍/对局类型/模式归类）。**改它不用发版**，见 `architecture §游戏名词是数据` |
 | `game_term_seen` | ~130 | 1（`(category,key)` 唯一） | 名词出现统计（`count` / `first_seen_at` / `last_seen_at`），由 `glossary` 插件写；与字典相减 = 管理端「未收录」 |
 | `pipeline_default` | 个位数 | 0（主键） | 分析环节的全局默认开关 |
-| 其余 6 张 | 0–41 | — | 配置 / 日志 / 空表 |
+| 其余 8 张 | 0–41 | — | 配置 / 日志 / 空表（users / clans 及其历史、scheduled_task_configs、seasons、api_stats、sniper_ingest_runs、player_check_state 等） |
 
 ---
 
@@ -180,6 +180,162 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 │  AppSetting（运行期开关，key/value）          │
 └─────────────────────────────────────────────┘
 ```
+
+---
+
+## 2. 比赛数据域（对局 / 击杀 / 回放 / 玩家关联）
+
+> 这一域是「三种原始文件 + 4 张索引表」：磁盘上放 3 种原始文件，数据库只存
+> 对局元数据、与目标相关的击杀、玩家 × 对局关系、2D 回放抓取元数据。
+> 字段级注释在 `prisma/schema.prisma`；这里画关系与写入口。
+
+### 2.0 关系图（一张图）
+
+```
+原始文件（game-data/，UTC 日期分桶，文件名都是 matches.id 的 uuid）
+  match-data/{YYYY-MM-DD}/{uuid}.json          ── 对局响应（~150KB） ──▶ 生成 matches / user_matches / kill_events
+  telemetry-data/{YYYY-MM-DD}/{uuid}.json.zst  ── 遥测事件（30MB 原始，zstd） ──▶ 解析出 kill_events
+  replay-data/{YYYY-MM-DD}/{uuid}.json.zst     ── 2D 回放 JSON（base64+gzip 解包后 zstd） ──▶ match_replays 元数据
+
+数据库（4 张核心表，全部以 matches.id 为轴；2D 回放另有元数据表）
+
+matches（Match）
+  PK id (TEXT, PUBG 对局 UUID) · map_name / game_mode / match_type
+  shard_id（默认 steam）· played_at · data_path · created_at / updated_at
+    │
+    ├── 1 : N ───────▶ kill_events（KillEvent）
+    │                   PK id · FK match_id → matches.id（onDelete: Cascade）
+    │                   killer_id / killer_name / victim_id / victim_name
+    │                   weapon_id / distance / is_headshot / timestamp
+    │                   killer_team_id / victim_team_id（本局临时队伍，不等于战队 clans）
+    │                   UNIQUE(match_id, victim_id, timestamp)
+    │                   INDEX(killer_id, timestamp) · INDEX(victim_id, timestamp)
+    │
+    ├── 1 : 0..1 ────▶ match_replays（MatchReplay）
+    │                   PK match_id = matches.id（同一把钥匙；没有关系字段）
+    │                   canonical_id（match.bro.official…，回放接口只认它）
+    │                   status（ok | unavailable / 404 | error）
+    │                   data_path（相对 replay-data/）· size_bytes
+    │                   players · kills · match_seconds · fetched_at · last_error
+    │                   INDEX(status) · INDEX(fetched_at)
+    │
+    └── 1 : N ───────▶ user_matches（UserMatch） ── N : 1 ──▶ users（User）
+                        PK id（自增）                     PK id（自增）
+                        UNIQUE(user_id, match_id)          UNIQUE pubg_id  ◀── 被 user_matches.user_id 引用
+                        FK user_id → users.pubg_id         nickname
+                        FK match_id → matches.id
+                        ranking / won / analyzed_at
+                        INDEX(user_id) · INDEX(match_id)
+                        （两条 FK 都是 onDelete: Cascade）
+
+派生（属狙击分析域，不在这里展开）
+  sniper_match_evidence.match_id → matches.id（1:N）· UNIQUE(suspect_id, match_id)
+```
+
+**基数一句话**：
+
+| 关系 | 基数 | 说明 |
+|---|---|---|
+| `matches` ↔ `kill_events` | 1 : N | 只包含**与目标相关**的击杀（2026-11 起过滤；过滤前为全量） |
+| `matches` ↔ `match_replays` | 1 : 0..1 | 同一场最多一行；没抓过 / 失败看 `status`，JSON 本体在磁盘 |
+| `matches` ↔ `user_matches` ↔ `users` | 1 : N : 1 | 玩家 × 对局；`user_matches.user_id` 指向 `users.pubg_id`（不是 `users.id`） |
+
+### 2.1 `matches`（模型 `Match`）
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | TEXT | **PK** | PUBG 对局 UUID（如 `304d8d28-…`）；所有本地文件也以它命名 |
+| `map_name` | TEXT | NULL | 地图名（英文，展示时由 game-data-i18n 映射中文） |
+| `game_mode` | TEXT | NULL | 模式（squad / duo / solo…） |
+| `match_type` | TEXT | NULL | `official` / `competitive` / `event` / `arcade` / `airoyale` / `tutorialatoz` |
+| `shard_id` | TEXT | NOT NULL, 默认 `steam` | 对局归属区服（match 响应 `attributes.shardId`；只用于展示/筛选） |
+| `played_at` | DATETIME | NOT NULL | 对局开始时间（UTC 毫秒整数） |
+| `data_path` | TEXT | NULL | `match-data/` 下的相对路径（如 `2026-06-16/304d8d28-….json`） |
+| `created_at` | DATETIME | NOT NULL, 默认 now | 入库时间 |
+| `updated_at` | DATETIME | NOT NULL | 最近一次更新/重解析 |
+
+索引只有主键（量级 ~4.5 千行，都是按 `id` 直查；按天统计走 `played_at` 文件侧有些场景直接扫目录）。
+
+> ⚠️ `matches.id` 是 **UUID**，不是 2D 回放接口要的 canonical matchId
+> （`match.bro.official.pc-2018-…`）——后者存在 `match_replays.canonical_id`，
+> 从遥测 `LogMatchDefinition.MatchId` 提取。
+
+### 2.2 `kill_events`（模型 `KillEvent`）
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | INTEGER | **PK** 自增 | 击杀事件 id |
+| `match_id` | TEXT | **FK** → `matches.id`, NOT NULL | 所属对局 |
+| `killer_id` | TEXT | NULL | 击杀者 pubgId（空 = 环境/人机等无账号事件） |
+| `killer_name` | TEXT | NULL | 击杀者当时昵称（快照，避免随改名漂移） |
+| `victim_id` | TEXT | NOT NULL | 受害者 pubgId |
+| `victim_name` | TEXT | NOT NULL | 受害者当时昵称 |
+| `weapon_id` | TEXT | NOT NULL | 武器（如 `WeapAK47_C`） |
+| `distance` | REAL | NOT NULL | 击杀距离（原始遥测值，单位**厘米**；前端 ÷100 显示米） |
+| `is_headshot` | BOOLEAN | NOT NULL, 默认 false | 是否爆头 |
+| `killer_team_id` | INTEGER | NULL | 击杀者本局队伍号（单场临时队伍，**不是**长期战队 `clans`；NULL = 老数据未重解析） |
+| `victim_team_id` | INTEGER | NULL | 受害者本局队伍号（同上；`killer_team_id === victim_team_id` 即队友击杀） |
+| `timestamp` | DATETIME | NOT NULL | 击杀发生时间（UTC 毫秒整数） |
+
+约束/索引：
+
+- `UNIQUE(match_id, victim_id, timestamp)` —— 同一场里同一时刻同一受害者只记一次（遥测重解析幂等）；
+- `INDEX(killer_id, timestamp)`、`INDEX(victim_id, timestamp)` —— 支持「谁杀了谁」「我的击杀/死亡」按时间排序；
+- 数据量 ~8 千行（只存**与目标相关**的击杀）。
+
+### 2.3 `match_replays`（模型 `MatchReplay`，2D 回放元数据）
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `match_id` | TEXT | **PK** = `matches.id` | 本地对局 UUID（与文件名同口径） |
+| `canonical_id` | TEXT | NULL | 平台路由 ID（`match.bro.official…`）；接口只认它 |
+| `status` | TEXT | NOT NULL, 默认 `ok` | `ok` / `unavailable`（404）/ `error`；避免对不可用场次反复打非官方接口 |
+| `data_path` | TEXT | NULL | 相对 `replay-data/` 的路径（如 `2026-06-16/<uuid>.json.zst`） |
+| `size_bytes` | INTEGER | NULL | 落盘 zstd 字节数 |
+| `players` | INTEGER | NULL | 回放玩家数（`p[]` 长度） |
+| `kills` | INTEGER | NULL | 回放击杀数（`f[]` 长度） |
+| `match_seconds` | INTEGER | NULL | 回放时长（按 `f[].t` / `p[].t` 最大时间戳，秒） |
+| `fetched_at` | DATETIME | NOT NULL, 默认 now | 抓取时间（UTC 毫秒整数） |
+| `last_error` | TEXT | NULL | 失败原因（截断 300 字） |
+
+索引：`INDEX(status)`、`INDEX(fetched_at)`。文件本体在 `game-data/replay-data/{UTC 日期}/{uuid}.json.zst`。
+
+### 2.4 `user_matches`（模型 `UserMatch`）与 `users`（`User`，仅相关列）
+
+| 列（`user_matches`） | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | INTEGER | **PK** 自增 | 关联 id |
+| `user_id` | TEXT | **FK** → `users.pubg_id`（onDelete Cascade）, NOT NULL | 玩家 pubgId（**不是** `users.id`） |
+| `match_id` | TEXT | **FK** → `matches.id`（onDelete Cascade）, NOT NULL | 对局 id |
+| `ranking` | INTEGER | NULL | 本局名次 |
+| `won` | BOOLEAN | NOT NULL, 默认 false | 是否吃鸡/获胜 |
+| `analyzed_at` | DATETIME | NULL | 最近一次跑完分析管线的时间；NULL = 从未解析（区别于「解析过但没证据」） |
+| `created_at` / `updated_at` | DATETIME | NOT NULL | 时间戳 |
+
+约束/索引：`UNIQUE(user_id, match_id)`、`INDEX(user_id)`、`INDEX(match_id)`。
+`users` 侧被引用的列：`pubg_id`（TEXT，**UNIQUE**）、`nickname`（TEXT）、`id`（INTEGER 自增 PK，内部用）。
+
+### 2.5 三种原始数据 ↔ 落盘 ↔ 入库对照
+
+| 数据源 | 磁盘文件（`game-data/`） | 入哪些表 | 怎么来 |
+|---|---|---|---|
+| 对局（PUBG API match 响应） | `match-data/{YYYY-MM-DD}/{uuid}.json`（~150KB，明文） | `matches`（元数据 + `data_path`）、`user_matches`、`kill_events` | 下载对局时 `saveMatchData`（`MatchIngestService.fetchMatchDataFromApi`） |
+| 遥测（telemetry 事件数组） | `telemetry-data/{YYYY-MM-DD}/{uuid}.json.zst`（30MB 原始 → ~1.6MB） | `kill_events`（**没有遥测表**，文件常驻磁盘） | 与对局同批下载，worker 线程解析 |
+| 2D 回放（PUBG Bridge web-replay） | `replay-data/{YYYY-MM-DD}/{uuid}.json.zst`（解包后 ~430KB → ~100~150KB） | `match_replays`（元数据/摘要；JSON 本体只在磁盘） | 与遥测同批抓取（`ReplayService.ensureReplay`）；历史场次 `tools/backfill-replays.mjs` |
+
+- 三个目录都按 **UTC 日期**分桶（`TimeUtil.utcDayKey`），文件名都用 `matches.id` 的 uuid；
+- 管理端 **数据 → 比赛**（`DataSyncView`）按这三个目录对账：`matchFiles` / `telemetryFiles` / `replayFiles`，明细行标 `inDb`（已入库）与 `hasReplay`（已落盘回放）。
+
+### 2.6 谁写谁读（速查）
+
+| 动作 | 代码 | 写/读 |
+|---|---|---|
+| 下载一场（首次 / 增量 / 重解析） | `MatchIngestService.fetchMatchDataFromApi` | 写 `matches` / `user_matches` / `kill_events`，遥测解析出 `kill_events`，并调用 `ReplayService.ensureReplay` 写 `match_replays` + 回放文件 |
+| 回放抓取（幂等） | `src/replay/replay.service.ts` | 已有 `ok` 且文件在 → 跳过；404 记 `unavailable`；失败记 `error`，**不抛错**（不影响对局入库） |
+| 历史回放回填 | `tools/backfill-replays.mjs` | 扫 `matches` 缺回放的行 → 从遥测取 canonical → 抓 + 写盘 + upsert `match_replays` |
+| 本地文件对账（管理端） | `MatchQueryService.getLocalMatchStats / getLocalMatchDetail` | 只读目录与 `matches`（`inDb`）；`hasReplay` 查 `replay-data` 文件是否存在 |
+| 对局/击杀查询 | `MatchService` / `KillEventService` | 读 `matches` / `user_matches` / `kill_events` |
+| 狙击逐场证据（派生） | `sniper_match_evidence` | 由分析管线写；`match_id` 外键回 `matches.id` |
 
 ---
 
