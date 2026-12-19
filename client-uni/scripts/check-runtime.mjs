@@ -79,7 +79,8 @@ installClientRuntime({
     },
   },
   mode: 'http',
-  transport: { label: 'http', send: async () => ({ status: 200, body: {} }) },
+  // 注意：installClientRuntime 没有 transport 选项（按 mode 自建 http/uni/cloud 通路）。
+  // 需要打桩时改 globalThis.fetch（http 通路实时读它），不要在参数里写 transport。
   timeoutMs: 5000,
   retries: 0,
 });
@@ -223,14 +224,72 @@ ok(
   const { withNickQuery } = urlSync;
   store.setNickname('andySOSOS', 'steam');
   ok(
-    'withNickQuery：给跳转 url 补 n',
-    withNickQuery('/pages/victim/victim') === '/pages/victim/victim?n=andySOSOS',
+    'withNickQuery：给跳转 url 补 n 与 shard',
+    withNickQuery('/pages/victim/victim') ===
+      '/pages/victim/victim?n=andySOSOS&shard=steam',
     withNickQuery('/pages/victim/victim'),
   );
   ok(
     'withNickQuery：已有 n 不重复',
     withNickQuery('/pages/index/index?n=x') === '/pages/index/index?n=x',
   );
+}
+
+// ── 1.5 审计回归（client-frontend-audit C1）：切玩家必须清全部缓存
+{
+  const { useDeathNoteStore } = await import('@core');
+  const dn = useDeathNoteStore();
+  dn.availableDates = ['2026-12-01'];
+  dn.winDates = ['2026-12-01'];
+  dn.dailyTotals = { '2026-12-01': 3 };
+  dn.dailyRatios = { '2026-12-01': 0.2 };
+  dn.nickname = 'OLD';
+  dn.reset();
+  ok(
+    'C1：reset 清掉日期 / 吃鸡日 / 每日底色 / 旧昵称',
+    dn.availableDates.length === 0 &&
+      dn.winDates.length === 0 &&
+      Object.keys(dn.dailyTotals).length === 0 &&
+      Object.keys(dn.dailyRatios).length === 0 &&
+      dn.nickname === '',
+    `dates=${dn.availableDates.length} nick=${JSON.stringify(dn.nickname)}`,
+  );
+}
+
+// ── 1.6 审计回归（C3）：resolve 缓存 key 含 shard —— 切区服要重新解析
+{
+  const identity = await import('@core/api/identity');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return {
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          success: true,
+          data: {
+            pubgId: `account.s${calls}`,
+            nickname: 'DupSame',
+            shardId: 'steam',
+            matchedBy: 'current',
+          },
+        }),
+      headers: { entries: () => [] },
+    };
+  };
+  identity.clearIdentityCache();
+  try {
+    store.setNickname('DupSame', 'steam');
+    await identity.resolvePubgId('DupSame');
+    store.setNickname('DupSame', 'kakao');
+    await identity.resolvePubgId('DupSame');
+    ok('C3：切区服 → resolve 缓存不串（重新解析）', calls === 2, `calls=${calls}`);
+  } finally {
+    globalThis.fetch = realFetch;
+    store.setNickname('andySOSOS', 'steam');
+    identity.clearIdentityCache();
+  }
 }
 
 // ── 2. 真的打后端（客户端无 admin token，验证公开性）

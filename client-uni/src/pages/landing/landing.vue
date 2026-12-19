@@ -48,6 +48,7 @@
     </view>
 
     <view v-else-if="loading" class="loading">{{ t('common.loading') }}</view>
+    <view v-else-if="error" class="loading" @click="load">{{ error }}</view>
     <view v-else class="loading">{{ t('landing.featured.empty') }}</view>
 
     <!-- 底部说明 -->
@@ -64,6 +65,7 @@
 import { ref } from 'vue';
 import { onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
+  errorText,
   fetchFeaturedPlayers,
   t,
   useI18nStore,
@@ -90,10 +92,17 @@ const i18n = useI18nStore();
 const players = ref<FeaturedPlayer[]>([]);
 const loading = ref(true);
 
+/** 接口失败要显示出来（原来只有 try/finally → unhandled rejection，且页面只显示「暂无」） */
+const error = ref('');
+
 async function load() {
   loading.value = true;
+  error.value = '';
   try {
     players.value = await fetchFeaturedPlayers(8);
+  } catch (e) {
+    players.value = [];
+    error.value = errorText(e);
   } finally {
     loading.value = false;
   }

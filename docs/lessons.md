@@ -919,3 +919,23 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 （`withOwner` / `withNickQuery`），刷新/复制内部 URL 也不丢主体。
 详见 `player-identity.md §6.3.2`。
 
+### 10.9 客户端前端审计（`docs/client-frontend-audit.md`）修复要点
+
+审计 12 条逐条核对后改了这些（`client-frontend-audit` C1–C11）：
+
+| 条目 | 问题 | 修法 |
+|---|---|---|
+| C1 | 切玩家时 `death-note` store 只清 `days`，`availableDates/winDates/dailyTotals/dailyRatios/nickname` 留着；`ensureAvailableDates` 判 `length` 直接 return → 第二个玩家沿用第一个玩家的日期 | `reset()` 清全部玩家字段 + `availableFor` 记住日期属于谁 + `availableLoading` 按名复用 + 结果校验 `sessionSeq` |
+| C2 | 异步无序号竞态（`load()`、`loadDailyRatios`、`MpMatchAnalysis.toggle`…） | 加请求序号：非最新响应直接丢弃；`loading` 只由最新请求复位 |
+| C3 | `resolvePubgId` 缓存 key 只含昵称不含 shard；分享卡片 / `readNickFromQuery` 丢 shard | key 改 `昵称\|shard`；卡片 query 带 `shard`；`readNickFromQuery` 读 `shard`；`withNickQuery` 同时补 `n` 与 `shard` |
+| C4 | `sniping.vue` 的 `uni.$on('sniping:focus-match')` 无 `$off`、无发送方（纯死代码） | 删除（focus 走 `?focus=` / `onLoad` 读 query） |
+| C5 | `share-card` 的 `statsCache` 把失败（`null`）永久缓存 | 失败不写缓存（`delete`），下次重试 |
+| C6 | `index.vue` 的 `MpDayCard :key="idx"`（切天后展开状态串） | `:key="day.date"` |
+| C7 | `MpMatchAnalysis` `:key="rangeKey"` 不含玩家 + `toggle` 详情竞态 | key 改 `analysisKey = nickname\|rangeKey`；`toggle` 加 `detailSeq` |
+| C8 | `victim.vue` 防抖：清空输入不清 timer / 失败后同关键词不再重试 / 无卸载清理 | `clearDebounce` + `lastQueryKey=''`（失败时）+ `suggestSeq` + `onUnload` 清理 |
+| C9（部分） | `dayLabel` 手写「X 月 X 日」；`levelFilters` 把 `t()` 固化 | 改用已有 `fmtDayCn()`；label 模板里现算（`levelFilterLabel()`） |
+| C10 | 落地页 `load()` 只有 `try/finally`（失败变 unhandled rejection） | 加 `catch` + 错误文案（点一下重试） |
+| C11 | `check-runtime.mjs` 的 `transport` 参数被忽略（`ClientRuntimeOptions` 无此字段） | 删掉该字段，注释说明：打桩用 `globalThis.fetch` |
+
+**不改**（共识）：C9 全量词条化（单独任务）、C12 依赖声明/死文件/大组件拆分。
+

@@ -206,7 +206,9 @@ cd client-uni && bun scripts/check-runtime.mjs   # 用户端真实逻辑（需�
 | 小程序/H5 | `client-core/src/api/identity.ts` | 同上，`death-note.ts` / `sniping.ts` 的 `base()` 改成 async，内部 `resolvePubgId()` |
 
 要点：
-- 客户端 `resolvePubgId` 会带上 `session.shard`，跨区同名时服务端直接命中，不返回 `candidates`
+- 客户端 `resolvePubgId` 会带上 `session.shard`，跨区同名时服务端直接命中，不返回 `candidates`；
+  缓存 key 是 `昵称|shard`（不同区服不共用缓存），`shareCard` / `readNickFromQuery` /
+  `withNickQuery` 也都会带 `shard`（否则跨区同名的小程序分享卡片会落错账号）
 - `/players/resolve` 与 `/names` 是**公开只读**（不挂 admin 鉴权），否则客户端分享链接没法自己解析
 - `withShard()` 在 ID 路径上不再需要（shard 只用于昵称消歧），已从这两处去掉
 

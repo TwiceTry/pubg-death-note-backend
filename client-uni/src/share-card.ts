@@ -134,7 +134,8 @@ async function loadStats(
   } catch (e) {
     // 拿不到数据就不画：让平台用默认截图，不要把分享入口搞挂
     console.warn('[share-card] 取战绩失败', e);
-    statsCache.set(cacheKey, null);
+    // 失败不缓存（审计 C5）：否则一次网络抖动会永久显示空白卡
+    statsCache.delete(cacheKey);
     return null;
   }
 }

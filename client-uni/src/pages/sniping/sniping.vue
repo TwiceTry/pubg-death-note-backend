@@ -47,7 +47,7 @@
 
       <view v-if="nickname" class="analysis-wrap">
         <MpMatchAnalysis
-          :key="rangeKey"
+          :key="analysisKey"
           :nickname="nickname"
           :from="range.from"
           :to="range.to"
@@ -97,11 +97,12 @@ const { cal, range, rangeKey, onPickDate, onPickRange, onPickQuickRange } =
   useSnipingDateRange();
 
 const nickname = computed(() => session.nickname);
+/** MpMatchAnalysis 的 key：玩家 + 区间 —— 只含区间时切玩家不会重建（审计 C7） */
+const analysisKey = computed(() => `${nickname.value}|${rangeKey.value}`);
 
 const status = ref<SnipingStatus | null>(null);
-/** 嫌疑人页点「某一场证据」后要聚焦的场次（跨页走 uni 事件总线） */
+/** 嫌疑人页「点某一场证据」跳过来时带的场次（onLoad 读 query.focus） */
 const focusMatchId = ref('');
-let listening = false;
 const loading = ref(false);
 const firstLoading = ref(true);
 
@@ -186,13 +187,6 @@ onShow(() => {
     focus: focusMatchId.value || undefined,
   });
   void i18n.load();
-
-  if (!listening) {
-    listening = true;
-    uni.$on('sniping:focus-match', (matchId: string) => {
-      focusMatchId.value = String(matchId || '');
-    });
-  }
 
   const name = nickname.value;
   if (!name) {

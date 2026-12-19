@@ -65,8 +65,8 @@
           />
           <view style="margin-top: 15px">
             <MpDayCard
-              v-for="(day, idx) in store.days"
-              :key="idx"
+              v-for="day in store.days"
+              :key="day.date"
               :day="day"
               :nickname="store.nickname"
             />

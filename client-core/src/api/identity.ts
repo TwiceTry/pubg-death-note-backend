@@ -84,20 +84,21 @@ export async function resolvePubgId(
   const raw = (nickname ?? '').trim();
   if (!raw) throw new Error('昵称不能为空');
 
-  const key = raw.toLowerCase();
+  // 带上当前会话的区服：跨区同名时服务端能直接命中，不返回 candidates
+  let shard = '';
+  try {
+    shard = useSessionStore().shard;
+  } catch {
+    /* 未初始化（测试/工具）时按未指定处理 */
+  }
+  // 缓存 key 必须含 shard：同名跨区（steam/kakao 各有一个）不能共用缓存
+  const key = `${raw.toLowerCase()}|${shard}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
   const pending = inflight.get(key);
   if (pending) return pending;
 
   const task = (async (): Promise<ResolvedIdentity> => {
-    // 带上当前会话的区服：跨区同名时服务端能直接命中，不返回 candidates
-    let shard = '';
-    try {
-      shard = useSessionStore().shard;
-    } catch {
-      /* 未初始化（测试/工具）时按未指定处理 */
-    }
     const d = await getApi().get<any>('/players/resolve', {
       nickname: raw,
       ...(shard ? { shard } : {}),
@@ -117,7 +118,10 @@ export async function resolvePubgId(
             matchedBy: picked.matchedBy === 'history' ? 'history' : 'current',
           };
           cache.set(key, { value, at: Date.now() });
-          cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+          cache.set(`${value.nickname.toLowerCase()}|${shard}`, {
+            value,
+            at: Date.now(),
+          });
           byId.set(value.pubgId, value.nickname);
           return value;
         }
@@ -137,7 +141,10 @@ export async function resolvePubgId(
       matchedBy: d.matchedBy === 'history' ? 'history' : 'current',
     };
     cache.set(key, { value, at: Date.now() });
-    cache.set(value.nickname.toLowerCase(), { value, at: Date.now() });
+    cache.set(`${value.nickname.toLowerCase()}|${shard}`, {
+      value,
+      at: Date.now(),
+    });
     byId.set(value.pubgId, value.nickname);
     return value;
   })();

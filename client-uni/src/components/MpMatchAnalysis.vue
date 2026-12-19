@@ -31,7 +31,7 @@
           @click="lv.on = !lv.on"
         >
           <view class="dot"></view>
-          <text>{{ lv.label }}</text>
+          <text>{{ levelFilterLabel(lv.key) }}</text>
         </view>
       </view>
     </view>
@@ -234,6 +234,7 @@ import {
   durText,
   fetchSnipingMatchDetail,
   fetchSnipingMatches,
+  fmtDayCn,
   shortTime,
   useI18nStore,
   type SnipingMatchSummary,
@@ -241,16 +242,6 @@ import {
   levelLabel,
   t,
 } from '@core';
-const WEEK_KEY = [
-  'week.sun',
-  'week.mon',
-  'week.tue',
-  'week.wed',
-  'week.thu',
-  'week.fri',
-  'week.sat',
-];
-
 import MpButton from './MpButton.vue';
 import MpLevelTag from './MpLevelTag.vue';
 import MpSignalBadges from './MpSignalBadges.vue';
@@ -292,12 +283,20 @@ const detailLoading = ref('');
 const detail = ref<{ suspects?: SnipingMatchSuspect[] } | null>(null);
 const onlyImportant = ref(false);
 
+/**
+ * 档位勾选：只存 key/on，label 在模板里现取（`levelFilterLabel`）。
+ * 之前把 label 固化在 ref 初始化里 → 切语言后标签不跟着变（审计 C9）。
+ */
 const levelFilters = ref([
-  { key: 'alarm', label: levelLabel('alarm'), on: true },
-  { key: 'watch', label: levelLabel('watch'), on: true },
-  { key: 'prelim', label: levelLabel('prelim'), on: false },
-  { key: 'normal', label: t('level.normalShort'), on: false },
+  { key: 'alarm', on: true },
+  { key: 'watch', on: true },
+  { key: 'prelim', on: false },
+  { key: 'normal', on: false },
 ]);
+
+function levelFilterLabel(key: string): string {
+  return key === 'normal' ? t('level.normalShort') : levelLabel(key);
+}
 
 const activeLevels = computed(
   () => new Set(levelFilters.value.filter((f) => f.on).map((f) => f.key)),
@@ -341,12 +340,8 @@ const grouped = computed(() => {
 });
 
 function dayLabel(iso: string): string {
-  const day = (iso || '').slice(0, 10);
-  if (!day) return t('common.unknownDate');
-  const d = new Date(day + 'T00:00:00');
-  if (Number.isNaN(d.getTime())) return day;
-  const wd = t(WEEK_KEY[d.getDay()]);
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${wd}`;
+  // 走字典（原来手写「X 月 X 日」，英文 / 过审版仍是中文；已有 fmtDayCn）
+  return fmtDayCn((iso || '').slice(0, 10));
 }
 
 /** 这一场里的全部证据行（不预先按 top1/kill 过滤，交给档位勾选） */
@@ -410,21 +405,31 @@ async function loadMore() {
   await load(false);
 }
 
+/** 详情请求序号：快速点 A→B 时只让最后一次的结果落地（否则 A 迟到的响应会盖住 B） */
+let detailSeq = 0;
+
 async function toggle(matchId: string) {
   if (expanded.value === matchId) {
     expanded.value = '';
+    detail.value = null;
+    detailLoading.value = '';
+    detailSeq += 1; // 取消在途请求：它回来时发现序号变了会丢弃
     return;
   }
   expanded.value = matchId;
   detail.value = null;
   if (!props.nickname) return;
   detailLoading.value = matchId;
+  const my = ++detailSeq;
   try {
-    detail.value = await fetchSnipingMatchDetail(props.nickname, matchId);
+    const res = await fetchSnipingMatchDetail(props.nickname, matchId);
+    if (my !== detailSeq) return;
+    detail.value = res;
   } catch {
+    if (my !== detailSeq) return;
     detail.value = { suspects: [] };
   } finally {
-    detailLoading.value = '';
+    if (my === detailSeq) detailLoading.value = '';
   }
 }
 

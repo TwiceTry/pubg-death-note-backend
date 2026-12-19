@@ -89,11 +89,22 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     return '全部历史';
   });
 
+  /** 请求序号：翻页 / 切日期很快时，只让最后一次请求的结果落地 */
+  let loadSeq = 0;
+  /** 切换玩家（reset）时 +1：在途的旧玩家响应一律丢弃 */
+  let sessionSeq = 0;
+  /** 当前 availableDates 属于哪个玩家（ensure 用它判断能不能复用） */
+  let availableFor = '';
+
   async function load(name: string, params: FetchMatchesParams): Promise<boolean> {
+    const mySeq = ++loadSeq;
+    const mySession = sessionSeq;
     loading.value = true;
     error.value = '';
     try {
       const data = await fetchMatches(name, params);
+      // 过期响应（更晚的请求已发出 / 已经切换了玩家）→ 丢弃，不改状态
+      if (mySeq !== loadSeq || mySession !== sessionSeq) return false;
       if (!data.success) {
         error.value = data.message || '请求失败';
         return false;
@@ -116,12 +127,15 @@ export const useDeathNoteStore = defineStore('death-note', () => {
       const winSet = new Set<string>(winDates.value);
       for (const d of days.value) if (d.matches.some((m) => m.won)) winSet.add(d.date);
       winDates.value = [...winSet].sort().reverse();
+      // 这份日期缓存现在已经属于这个玩家了（ensure 才不会误判跳过）
+      availableFor = name;
       return true;
     } catch (e) {
+      if (mySeq !== loadSeq || mySession !== sessionSeq) return false;
       error.value = errorText(e) || '网络错误';
       return false;
     } finally {
-      loading.value = false;
+      if (mySeq === loadSeq) loading.value = false;
     }
   }
 
@@ -149,37 +163,52 @@ export const useDeathNoteStore = defineStore('death-note', () => {
     return load(name, { page, pageSize });
   }
 
-  let availableLoading: Promise<void> | null = null;
+  /** 在途的 available-dates 请求：按玩家记 name（同名复用；换玩家重发） */
+  let availableLoading: { name: string; promise: Promise<void> } | null = null;
 
   async function loadAvailableDates(name: string) {
-    if (availableLoading) return availableLoading;
-    availableLoading = (async () => {
+    if (availableLoading && availableLoading.name === name) {
+      return availableLoading.promise;
+    }
+    const mySession = sessionSeq;
+    const promise = (async () => {
       try {
         const data = await fetchAvailableDates(name);
+        // 切了玩家（reset）→ 旧玩家的日期不能写到新玩家身上
+        if (mySession !== sessionSeq) return;
         if (data.success) {
           availableDates.value = data.dates || [];
           winDates.value = data.winDates || [];
           dailyTotals.value = data.dailyTotals || {};
+          availableFor = name;
         }
       } catch (e) {
-        console.warn('[client-core] available-dates 加载失败', e);
+        if (mySession === sessionSeq) {
+          console.warn('[client-core] available-dates 加载失败', e);
+        }
       } finally {
-        availableLoading = null;
+        if (availableLoading?.name === name) availableLoading = null;
       }
     })();
-    return availableLoading;
+    availableLoading = { name, promise };
+    return promise;
   }
 
   /** 首屏必须有日期列表（否则「定位到最新一天」无从下手） */
   async function ensureAvailableDates(name: string) {
-    if (availableDates.value.length) return;
+    // 必须「属于这个玩家」才算命中：只判 length 会在切玩家时沿用上一个人的日期
+    if (availableDates.value.length && availableFor === name) return;
     await loadAvailableDates(name);
   }
 
   /** 每日同场占比（日历底色）—— 只有狙击页调，失败不影响主体 */
+  let ratioSeq = 0;
   async function loadDailyRatios(name: string) {
+    const my = ++ratioSeq;
+    const mySession = sessionSeq;
     try {
       const res = await fetchSnipingDailyRatio(name);
+      if (my !== ratioSeq || mySession !== sessionSeq) return;
       const m: Record<string, number> = {};
       for (const d of res?.days ?? []) m[d.date] = d.total > 0 ? d.alarmMatches / d.total : 0;
       dailyRatios.value = m;
@@ -189,6 +218,17 @@ export const useDeathNoteStore = defineStore('death-note', () => {
   }
 
   function reset() {
+    // 切玩家：**玩家相关的缓存全清** ——
+    // 只清 days 会让 ensureAvailableDates 直接 return（沿用上一个玩家的日期），
+    // 日历、吃鸡日、每日占比全串到别人身上（审计 C1）。
+    sessionSeq += 1;
+    availableFor = '';
+    availableLoading = null;
+    nickname.value = '';
+    availableDates.value = [];
+    winDates.value = [];
+    dailyTotals.value = {};
+    dailyRatios.value = {};
     days.value = [];
     lifetimeTotals.value = {};
     error.value = '';

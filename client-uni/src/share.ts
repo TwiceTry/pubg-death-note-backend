@@ -30,7 +30,9 @@ export function readNickFromQuery(query: Record<string, any> | undefined): strin
   const session = useSessionStore();
   if (raw) {
     const nick = decodeURIComponent(String(raw));
-    session.setNickname(nick);
+    // 卡片 / 深链带了区服就一起恢复（跨区同名要靠它落到对的人）
+    const shard = query?.shard ? decodeURIComponent(String(query.shard)) : undefined;
+    session.setNickname(nick, shard);
     return nick;
   }
   return session.restore();
@@ -51,9 +53,12 @@ export function shareCard(opts: {
   path: string;
   query?: Record<string, string | undefined>;
 }): { title: string; path: string; query: string; imageUrl?: string } {
-  const nick = useSessionStore().nickname;
+  const session = useSessionStore();
+  const nick = session.nickname;
   const q: Record<string, string> = {};
   if (nick) q.n = nick;
+  // 区服随卡片一起带：跨区同名时对方打开才不会落错账号
+  if (session.shard) q.shard = session.shard;
   for (const [k, v] of Object.entries(opts.query || {})) {
     if (v) q[k] = v;
   }

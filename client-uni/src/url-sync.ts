@@ -209,10 +209,14 @@ function withOwner(internal: string, nick: string, shard?: string): string {
  * 已经在 url 里有 n 就不重复加。
  */
 export function withNickQuery(url: string): string {
-  const nick = useSessionStore().nickname;
+  const session = useSessionStore();
+  const nick = session.nickname;
   if (!nick) return url;
   if (/[?&]n=/.test(url)) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}n=${enc(nick)}`;
+  let out = `${url}${url.includes('?') ? '&' : '?'}n=${enc(nick)}`;
+  // 区服也一起带上（跨区同名时内部路由复制/另开也能落对账号）
+  if (session.shard && !/[?&]shard=/.test(url)) out += `&shard=${enc(session.shard)}`;
+  return out;
 }
 
 export function internalFromPath(pathname: string, search = ''): string | null {

@@ -131,7 +131,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
 import {
   errorText,
   t,
@@ -175,6 +175,15 @@ const myNick = computed(() => session.nickname);
 
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let lastQueryKey = '';
+/** 建议请求序号：慢网下旧请求迟到的响应不能覆盖新输入的结果 */
+let suggestSeq = 0;
+
+function clearDebounce() {
+  if (debounce) {
+    clearTimeout(debounce);
+    debounce = null;
+  }
+}
 
 /**
  * 输入停顿 300ms 再查，避免每敲一个字符打一次接口。
@@ -186,6 +195,10 @@ function onInput() {
   showSuggest.value = true;
   if (!me) return;
   if (!q) {
+    // 清空输入：在途的防抖请求要取消，否则 300ms 后又把建议写回来（审计 C8）
+    clearDebounce();
+    lastQueryKey = '';
+    suggestSeq += 1;
     suggestions.value = [];
     suggesting.value = false;
     return;
@@ -193,16 +206,22 @@ function onInput() {
   const key = `${me}|${q}`;
   if (key === lastQueryKey) return;
   lastQueryKey = key;
-  if (debounce) clearTimeout(debounce);
+  clearDebounce();
   suggesting.value = true;
+  const my = ++suggestSeq;
   debounce = setTimeout(async () => {
+    debounce = null;
     try {
       const res = await fetchOpponents(me, q);
+      if (my !== suggestSeq) return; // 过期响应
       suggestions.value = res.items || [];
     } catch {
+      if (my !== suggestSeq) return;
+      // 失败要允许同关键词重试（原来 lastQueryKey 留在失败值上 → 再也搜不出来）
+      lastQueryKey = '';
       suggestions.value = [];
     } finally {
-      suggesting.value = false;
+      if (my === suggestSeq) suggesting.value = false;
     }
   }, 300);
 }
@@ -228,6 +247,7 @@ async function query() {
     return;
   }
 
+  if (loading.value) return;
   loading.value = true;
   try {
     const [a, b] = await Promise.all([
@@ -254,6 +274,11 @@ function goHome() {
 
 onLoad((query) => {
   readNickFromQuery(query);
+});
+
+onUnload(() => {
+  clearDebounce();
+  suggestSeq += 1;
 });
 
 /** 分享卡片：落到交手记录页（对手昵称不带上 —— 那是查询结果，不是位置） */
