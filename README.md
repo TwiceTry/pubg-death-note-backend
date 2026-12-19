@@ -4,30 +4,26 @@
 
 ## 项目亮点
 
-- **你的 PUBG 死亡笔记**：自动记录每一场对局中的每一次击杀，生成专属"死亡笔记"，让对手无处遁形
-- **反向验证，以彼之道还施彼身**：不仅能查自己击杀了谁，还能查谁击杀过你——输入对方昵称，一键还原对局真相
-- **一键分享，社交利器**：专属链接 `/n/你的昵称`，支持 URL 参数直达特定页面和数据状态，分享给好友随时查看
-- **狙击榜单**：自动统计与你互动频繁的玩家（相互击杀2次以上），一眼识别"老冤家"
-- **疑似狙击标记**：在死亡笔记中自动标记狙击榜单中的玩家，快速定位恩怨局
-- **AI 识别**：自动识别并标记 AI 玩家，区分真实对手与人机
-- **日期范围选择**：支持单选日期和日期范围选择，可跨月查看特定时间段的对局数据
-
-## 客户端界面
-
-![客户端界面](./docs/screenshot.png)
+- **你的 PUBG 死亡笔记**：按天翻看每一场对局（地图 / 模式 / 名次 / 击杀），日历视图 + 单日 / 跨月日期选择
+- **交手记录**：输入对方昵称，查你们互相杀过几次 —— `/n/<昵称>/victim`
+- **狙击分析**：同场统计、逐场证据、可疑度档位 —— `/n/<昵称>/sniping`
+- **排行榜**：谁最常盯着你？按可疑度排序、按档位查看 —— `/n/<昵称>/sniping/ranking`
+- **嫌疑人详情**：单个嫌疑人的逐场证据；老 ID 链接自动换成当前昵称
+- **专属分享链接**：`/n/<昵称>` 及其子页面都是可读路径，支持日期 / 场次 / 区服参数
+- **多端可用**：同一套代码编译成 H5、抖音小程序、微信小程序
+- **AI 识别**：自动标记 AI 玩家，区分真实对手与人机
 
 ## 功能特性
 
-- **死亡笔记生成**：自动拉取并解析 PUBG 玩家对局数据，生成完整的击杀记录汇总
-- **定时增量更新**：支持断点续传，按 cron 自动补充新对局数据
-- **反向击杀查询**：在已有记录中查询自己是否被某个玩家击杀过
-- **狙击榜单**：统计与你互动2次以上的玩家，按互动次数排序，支持展开查看详细对战记录
-- **疑似狙击标记**：死亡笔记中自动为狙击榜单玩家打上 🎯 标记，恩怨局一目了然
-- **AI 识别**：自动标记 AI 玩家，区分真实对手与人机
-- **专属分享链接**：每个玩家拥有专属链接 `/n/玩家昵称`，支持 URL 参数直达特定页面和数据状态
-- **日历视图**：按日期浏览击杀记录，支持单选日期和日期范围选择，可跨月选择
-- **URL 参数直达**：分享链接可直达特定日期、日期范围、互动记录或狙击榜单页面
-- **管理后台**：任务管理、数据同步、死亡笔记生成/增量更新/列表查看
+- **死亡笔记生成**：自动拉取并解析 PUBG 官方遥测数据，生成逐场击杀/死亡汇总；支持重跑、断点续传、增量更新
+- **定时任务**：按 cron 自动做「定时增量 / 昵称巡检 / 战队巡检」等（管理端可配置、可手动触发）
+- **玩家身份解析**：昵称 ↔ pubgId；同名 / 曾用名（历史重名）按场景消歧，必要时交给用户选
+- **狙击分析插件**：`sniping`（同场 / 距离 / 可疑度 / 逐场证据）、`roster`（玩家档案 / 战队）、`kills`（击杀事件）、`glossary`（词表）
+- **分析插件框架**：每个阶段一个 analyzer，加插件不改页面；契约见 `docs/plugin-contract.md`
+- **多端客户端**：H5 + 抖音 / 微信小程序；请求中间层可在「直连后端 / 云函数 `api-proxy`」间切换
+- **链接可读化**：`/n/<昵称>`、`/n/<昵称>/sniping/ranking` 等；旧位置 `/m/*` 301 到 `/n/*`
+- **管理后台**：概览 / 玩家 / 任务 / 定时任务 / 数据（玩家档案、比赛、狙击、词表）/ 插件 / API 监控 / 日志 / 运行时设置
+- **文档与自检**：`docs/` 有架构 / 接口 / 约定 / 踩坑记录（索引见 `docs/README.md`）；`tools/` 有 20+ 个自检与运维脚本
 
 ## 环境要求
 
@@ -70,26 +66,37 @@ bun run start:dev
 
 ### 客户端多端（H5 / 抖音小程序 / 微信小程序）
 
-客户端有独立的多端工程，一套业务代码编译到三个产物：
+**客户端只有一套实现**：`client-core/`（平台无关：接口 / store / transport / i18n）+ `client-uni/`（uni-app 壳）。
+老 web 端（`frontend/src/views/client`）已于 2026-12 删除；H5 产物在 `public/n/`，由后端挂在 `/n/*`，
+旧位置 `/m/*` 301 到 `/n/`（历史分享链接不失效）。
 
 ```bash
 cd client-uni
 npm install
 cp .env.example .env.local     # 填 VITE_API_BASE（小程序必填）/ VITE_TRANSPORT
 
-npm run dev:h5                 # 浏览器 http://localhost:5180/m/
-npm run build:h5:server        # → ../public/n（后端直接托管，同域免跨域）
+npm run dev:h5                 # 浏览器（H5，history 路由 base = /n/）
+npm run build:h5:server        # → ../public/n（后端托管，同域免跨域）
 npm run build:mp-toutiao       # → dist/build/mp-toutiao（抖音开发者工具导入）
 npm run build:mp-weixin        # → dist/build/mp-weixin
 ```
 
-**客户端目前双轨**：线上仍是 `frontend/` 的 web 实现（`/n/:nickname`）；
-uni-app 版（`/m/`）数据已通，但页面排布还没 1:1 对齐，移植清单见
-`docs/client/port-checklist.md`。对齐后再切换并删除老实现。
+> 也可从仓库根目录：`bun run client:dev` / `bun run build:client:h5|douyin|weixin` / `bun run client:smoke`。
 
-- 业务代码在 `client-core/`（平台无关），壳在 `client-uni/`
-- 请求统一走中间层，可在「直连后端 / 云函数 `api-proxy`」之间自动切换
-- 分层、云函数协议、新增平台清单：`docs/client/miniapp.md`
+**页面与地址**（H5 地址栏由 `client-uni/src/url-sync.ts` 双向映射成漂亮路径）：
+
+| 页面 | 地址 | 说明 |
+|---|---|---|
+| 落地页 | `/n/` | 站点介绍 + 推荐玩家 |
+| 死亡笔记 | `/n/<昵称>` | 日历 + 按天分组的对局（`?date=YYYY-MM-DD`） |
+| 交手记录 | `/n/<昵称>/victim` | 互相击杀记录 |
+| 狙击分析 | `/n/<昵称>/sniping` | 同场统计（`?focus=<matchId>` 自动展开该场） |
+| 排行榜 | `/n/<昵称>/sniping/ranking` | 档位页签 + 按可疑度排序 |
+| 嫌疑人详情 | `/n/<昵称>/sniping/<嫌疑人昵称>` | 逐场证据（旧 accountId 链接自动换名） |
+
+- 请求统一走中间层（直连 / 云函数自动切换）；小程序域名单一入口方案见 `docs/client/miniapp.md`
+- 分层、接口、页面细节见 `docs/client/miniapp.md`、`docs/client/api.md`、`docs/client/README.md`
+- 昵称解析 / 同名消歧 / 候选选择见 `docs/player-identity.md`；跨区同名用 `?shard=` 区分
 
 ### Docker 部署
 
@@ -120,7 +127,7 @@ docker compose logs -f
 `bun run start:prod`。Node 运行时仍受支持：`bun run build && bun run start:node`。
 
 > **新环境和老库都是同一条命令**，没有额外步骤：
-> - `./data` 为空 → 启动时应用基线迁移，建出 24 张表
+> - `./data` 为空 → 启动时应用基线迁移，建出 27 张表
 > - 老库（有数据、没有 `_prisma_migrations`）→ 启动时检测到就**自动基线化**再继续，数据不动
 >
 > 唯一例外：库里有**失败**的迁移记录（上次启动中途被打断），不会自动修 —— 日志会说清
@@ -141,34 +148,37 @@ docker compose logs -f
 
 ```
 ├── src/
-│   ├── main.ts                     # 应用入口
-│   ├── app.module.ts               # 根模块
-│   ├── common/                     # 共享工具（守卫、验证器、日志）
-│   ├── config/                     # 环境变量验证
-│   ├── constants.ts                # 全局常量
-│   ├── death-note/                 # 客户端模块（查询、展示）
-│   ├── prisma/                     # 数据库模块
-│   ├── pubg/                       # PUBG 模块（API 调用、数据解析、任务管理）
-│   │   ├── pubg-match.service.ts   # 比赛数据同步与遥测重解析
-│   │   ├── pubg-death-note.service.ts  # 死亡笔记生成与增量更新
-│   │   ├── kill-event.service.ts   # 击杀事件查询与狙击榜单统计
-│   │   ├── pubg-user.service.ts    # 玩家查询
-│   │   └── pubg-task.controller.ts # 管理后台任务接口
-│   ├── scheduled-task/             # 定时任务（定时增量更新）
-│   └── task/                       # 任务状态管理
-│       ├── task.service.ts         # 任务 CRUD 与执行
-│       └── task.decorator.ts       # @ExecutableTask 装饰器
-├── frontend/                       # 管理端（Vue 3 + TypeScript + Vite），详见 frontend/README.md
-├── client-core/                    # 客户端平台无关层（请求中间层 / 接口 / store），详见 docs/client/miniapp.md
-├── client-uni/                     # 客户端（uni-app：H5 / 抖音 / 微信小程序）
+│   ├── main.ts / app.module.ts     # 应用入口 / 根模块
+│   ├── admin/                      # 管理端接口（任务、缓存、日志、设置、插件管理）
+│   ├── analysis/                   # 分析插件框架 + plugins/{sniping,kills,roster,glossary}
+│   ├── api-client/                 # PUBG API Key 池、请求统计与 API 监控
+│   ├── bootstrap/                  # 启动初始化（迁移基线、预热）
+│   ├── common/                     # 管理员守卫、响应封装、时区中间件、日志、工具
+│   ├── config/                     # 环境变量校验（Joi）
+│   ├── death-note/                 # 死亡笔记：query（查询）/ generation（生成与任务）
+│   ├── game-data-i18n/             # 游戏数据中文名（地图 / 武器 / 模式）
+│   ├── i18n/                       # 术语表（任务类型 / 环节 / 档位）
+│   ├── match/                      # 对局 / 遥测入库、击杀事件、数据路径
+│   ├── prisma/                     # 数据库模块与查询形状工具
+│   ├── scheduled-task/             # 定时任务（cron 配置与调度）
+│   ├── system/                     # 运行时设置（worker 开关等）
+│   ├── task/                       # 任务状态机、运行器、调度器、进度注册
+│   ├── telemetry/                  # 遥测解析（zstd、worker 池）
+│   └── user/                       # 昵称历史、身份解析（resolve / 候选）、玩家档案、战队
+├── frontend/                       # 管理端（Vue 3 + TypeScript + Vite SPA），挂 /admin/*
+├── client-core/                    # 客户端平台无关层（api / stores / transport / i18n）
+├── client-uni/                     # 客户端壳（uni-app：H5 / 抖音 / 微信小程序）
 ├── public/                         # 构建产物：/admin = 管理端，/n = 客户端 H5
 ├── prisma/
-│   ├── schema.prisma               # 数据库模型
-│   └── migrations/                 # 数据库迁移
-├── Dockerfile
-├── docker-compose.yml
+│   ├── schema.prisma               # 数据库模型（27 张表）
+│   └── migrations/                 # 数据库迁移（12 个）
+├── tools/                          # 自检与运维脚本（check-* / migrate-deploy / healthcheck / stats …）
+├── docs/                           # 文档（完整索引见 docs/README.md）
+├── deploy/ · Dockerfile · docker-compose.yml
 └── .env.example                    # 本地开发模板（容器部署见 deploy/.env.docker.example）
 ```
+
+> 文档很多（架构 / 客户端 / 管理端 / 数据库 / 约定 / 踩坑），从 **`docs/README.md`** 的索引页开始看。
 
 > 旧版根目录的 `build.sh` / `clean.sh` 已移除（2026-12-16）：`clean.sh` 会连带删除
 > `game-data/`（PUBG 官方已不再保留的唯一遥测副本），误执行不可恢复。
@@ -183,9 +193,8 @@ docker compose logs -f
 
 | 变量 | 必填 | 说明 |
 |------|------|------|
-| `PUBG_API_KEY_1` | ✅ | PUBG 开发者 API Key |
-| `PUBG_API_KEY_2` / `_3` | ❌ | 备用 API Key，轮询使用 |
-| `PUBG_API_REGION` | ❌ | API 区域，默认 `steam` |
+| `PUBG_API_KEY_1` | ✅ | PUBG 开发者 API Key（也可配 `PUBG_API_KEY_2` / `_3`，或逗号分隔的 `PUBG_API_KEYS`、单个兜底 `PUBG_API_KEY`） |
+| `PUBG_DEFAULT_SHARD` | ❌ | 默认区服 `steam`（kakao / psn / xbox）；旧名 `PUBG_API_REGION` 仍接受但启动会告警 |
 | `PUBG_API_TIMEOUT` / `PUBG_API_RETRY_COUNT` | ❌ | 默认 `30000` ms / `3` 次 |
 | `PUBG_TELEMETRY_TIMEOUT` | ❌ | 遥测下载超时（走 CDN），默认 `120000` ms |
 | `PUBG_API_QUOTA_PER_MINUTE` / `PUBG_API_MIN_INTERVAL_MS` | ❌ | keyPool 的两道闸，默认 `10` 次/分钟 / `1000` ms |
@@ -194,37 +203,38 @@ docker compose logs -f
 | `READ_PROFILE` / `INGEST_PROFILE` | ❌ | 排障用的分段耗时开关（`=1` 打开），平时别开 |
 | `DATABASE_URL` | ✅ | SQLite 路径（容器里默认 `file:/app/data/dev.db`） |
 | `PORT` | ❌ | 服务端口，默认 `3000` |
+| `TZ` | ❌ | 业务时区，默认 `Asia/Shanghai`（按天分组 / 日历 / 时间展示都按它） |
+| `NODE_ENV` | ❌ | `development` / `production` / `test` |
 | `LOG_DIR` | ❌ | 日志目录（容器里默认 `/app/logs`） |
 | `GAME_DATA_DIR` | ❌ | 对局/遥测数据目录（容器里默认 `/app/game-data`） |
 | `ENABLE_COMPRESSION` / `COMPRESSION_LEVEL` | ❌ | gzip 开关 / 级别（1-9），默认 `true` / `6` |
 | `ADMIN_API_TOKEN` | ❌ | 管理端 Token，不填则启动时随机生成并写 `.admin-token` |
+| `ADMIN_TOKEN_FILE` | ❌ | Token 落盘路径；默认 production 容器 → `/app/data/.admin-token`，其它 → `<cwd>/.admin-token` |
+| `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE` | ❌ | Prisma 查询计划缓存上限，默认 `200` |
 
 > 2026-12-05 删掉了 7 个「声明了但代码从没读过」的变量：
 > `DATABASE_MAX_CONNECTIONS`、`QUEUE_CONCURRENCY`、`RATE_LIMIT_TTL`、
 > `RATE_LIMIT_MAX`、`CORS_ORIGINS`、`LOG_LEVEL`、`CACHE_TTL`
 > （缓存 TTL 实际是 `constants.ts` 里的 120 秒常量）。别再加回来。
 
-## URL 参数说明
+## URL 说明
 
-分享链接支持 URL 参数，可直达特定页面和数据状态：
+客户端（H5）只有一套页面，地址栏由 `client-uni/src/url-sync.ts` 映射为可读路径；
+旧 web 版的 `?tab=` 参数已废弃，历史链接 `/m/*` 会 301 到 `/n/*`。
 
-| URL 示例 | 说明 |
-|----------|------|
-| `/n/andySOSOS` | 死亡笔记默认页面 |
-| `/n/andySOSOS?tab=deathnote` | 死亡笔记页面 |
-| `/n/andySOSOS?tab=deathnote&date=2026-05-19` | 死亡笔记指定日期 |
-| `/n/andySOSOS?tab=deathnote&startDate=2026-05-01&endDate=2026-05-19` | 死亡笔记日期范围 |
-| `/n/andySOSOS?tab=victim` | 狙击榜单页面 |
-| `/n/andySOSOS?tab=victim&view=sniper` | 狙击榜单页面 |
-| `/n/andySOSOS?tab=victim&victim=FZY_DAPENSHEN` | 互动记录页面 |
+| 地址 | 说明 |
+|------|------|
+| `/n/` | 落地页（推荐玩家入口） |
+| `/n/<昵称>` | 死亡笔记（`?date=YYYY-MM-DD` 指定某天） |
+| `/n/<昵称>/victim` | 交手记录（互相击杀） |
+| `/n/<昵称>/sniping` | 狙击 / 同场分析（`?focus=<matchId>` 自动展开该场） |
+| `/n/<昵称>/sniping/ranking` | 排行榜（档位 + 可疑度排序） |
+| `/n/<昵称>/sniping/<嫌疑人昵称>` | 嫌疑人逐场证据（旧 accountId 链接自动换名） |
+| `/n/<任意路径>?shard=steam` | 跨区同名时用 `shard`（steam / kakao / psn / xbox）消歧 |
+| `/admin/...` | 管理后台（需 Admin Token，见启动日志 / `.admin-token`） |
 
-**参数说明：**
-- `tab`: 当前标签页 (`deathnote` 或 `victim`)
-- `date`: 单选日期 (格式: `YYYY-MM-DD`)
-- `startDate`: 日期范围开始日期
-- `endDate`: 日期范围结束日期
-- `victim`: 互动记录的目标玩家昵称
-- `view`: 视图类型 (`sniper` 表示狙击榜单)
+> 内部路由（`/n/pages/...`）只在 uni-app 路由匹配时短暂出现，页面 `onShow` 后会
+> `replaceState` 成可读路径；浏览器后退/前进由 popstate 桥接回内部路由。
 
 ## 许可证
 
