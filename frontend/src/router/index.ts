@@ -116,9 +116,30 @@ const router = createRouter({
  *
  * 用 area-client / area-admin 把两套 body 样式分开。
  */
+/** 每个路由的页面标题（多标签页可区分，UX-13） */
+const PAGE_TITLES: Record<string, string> = {
+  'admin-overview': '概览',
+  'admin-players': '玩家',
+  'admin-player-detail': '玩家详情',
+  'admin-data': '数据',
+  'admin-data-players': '玩家档案',
+  'admin-data-matches': '比赛',
+  'admin-data-sniping': '狙击',
+  'admin-data-glossary': '词表',
+  'admin-scheduled': '定时任务',
+  'admin-plugins': '插件',
+  'admin-tasks': '任务',
+  'admin-api': 'API 监控',
+  'admin-logs': '日志',
+  'not-found': '页面不存在',
+};
+
 router.afterEach((to) => {
   const isAdmin = to.path.startsWith('/admin');
   document.body.dataset.area = isAdmin ? 'admin' : 'client';
+  const name = typeof to.name === 'string' ? to.name : '';
+  const title = PAGE_TITLES[name];
+  document.title = title ? `${title} · PUBG Death Note` : 'PUBG Death Note';
 });
 
 export default router;

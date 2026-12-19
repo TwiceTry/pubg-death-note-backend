@@ -146,7 +146,7 @@
 
       <template #foot>
         <span
-          >当前昵称取 <code>users.nickname</code>（isCurrent 已删除）；战队/封禁由昵称巡检顺带刷新</span
+          >当前昵称以玩家档案为准；战队 / 封禁由昵称巡检顺带刷新</span
         >
         <AdPager :page="page" :total-pages="totalPages" @go="go" />
       </template>

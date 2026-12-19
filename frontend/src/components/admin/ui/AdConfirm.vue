@@ -9,7 +9,7 @@
         :aria-label="s.title"
         tabindex="-1"
         @keydown.esc.stop.prevent="settleConfirm(false)"
-        @keydown.enter.stop.prevent="canConfirm && settleConfirm(true)"
+        @keydown.enter="onEnter"
       >
         <h2 class="panel__title">{{ s.title }}</h2>
         <p v-if="s.message" class="panel__msg">{{ s.message }}</p>
@@ -70,6 +70,18 @@ let prevFocus: HTMLElement | null = null;
 const canConfirm = computed(
   () => !s.requireInput || s.input.trim() === s.requireInput,
 );
+
+/**
+ * Enter：焦点在按钮上时交给按钮自身处理（否则「取消」按钮按 Enter 会被
+ * 这里的确认逻辑截成确认，UX-11）；焦点在面板 / 输入框上才走确认。
+ */
+function onEnter(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null;
+  if (el && typeof el.closest === 'function' && el.closest('button')) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (canConfirm.value) settleConfirm(true);
+}
 
 watch(
   () => s.open,

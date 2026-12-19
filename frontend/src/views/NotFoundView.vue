@@ -41,18 +41,18 @@ function back() {
   font-size: 56px;
   font-weight: 200;
   letter-spacing: 0.1em;
-  color: var(--c-text-3);
+  color: #8a8496;
   line-height: 1;
 }
 .nf-title {
   margin-top: 14px;
   font-size: 17px;
-  color: var(--c-text-1);
+  color: #1f1633;
 }
 .nf-sub {
   margin-top: 8px;
   font-size: 13.5px;
-  color: var(--c-text-3);
+  color: #5b5568;
   line-height: 1.8;
 }
 .nf-actions {
@@ -62,21 +62,21 @@ function back() {
   justify-content: center;
 }
 .nf-btn {
-  background: var(--c-bg-2);
-  border: 1px solid var(--c-line-2);
-  border-radius: var(--r-md);
-  color: var(--c-text-1);
+  background: #ffffff;
+  border: 1px solid #cfcfdb;
+  border-radius: 8px;
+  color: #1f1633;
   font-size: 13px;
   padding: 8px 20px;
   cursor: pointer;
   transition: all 0.15s;
 }
 .nf-btn:hover {
-  border-color: var(--c-line-3);
-  background: var(--c-bg-3);
+  border-color: #8a8496;
+  background: #fafafb;
 }
 .nf-btn.ghost {
   background: transparent;
-  color: var(--c-text-2);
+  color: #5b5568;
 }
 </style>

@@ -169,6 +169,28 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 
 > 404 / 409 / 400 的约定与错误码表见 `../conventions.md §8`。
 
+### 0.6 UX 审计修复（`docs/admin/frontend-ux-audit.md`，2026-12-19）
+
+| 编号 | 修复 |
+|---|---|
+| UX-01 | Token 状态改为**校验结果**：`AdminLayout` 用轻量受保护接口校验（`fetchTaskList(1,1)`）才算「已连接」；无 Token 不渲染受保护页面、不拉 i18n/术语表、不轮询（首屏 0 个 401）；保存新 Token 校验通过后刷新页面重新加载 |
+| UX-02 | 定时任务 `typeLabel()` 改走术语表（`clan_refresh` 不再显示原始 key `sched.typeName.clan_refresh`） |
+| UX-03 | 概览「同步本地数据」→ `/admin/data/matches`（原来指向 `/admin/data` 被 redirect 到玩家档案） |
+| UX-04 | 概览 KPI 网格 3 列（`repeat(3,1fr)`，同步 1100px 媒体查询） |
+| UX-05 | 任务页副标题改为「手动触发与定时/自动任务」；类型筛选新增「定时/自动」组（`daily_incremental_batch` / `clan_refresh` / `nickname_refresh`）；失败任务结果列改读 `task.error`（放在 `result` 判空之前，截断 120 字） |
+| UX-06 | 定时任务「范围」新建/编辑统一用 `sched.scope.allCount`（全部（已生成笔记 N 人）），`CATEGORY_DEFS` 去掉写死的「约 16 万」 |
+| UX-07 | 「全部暂停」加确认框；无运行中/排队任务时禁用按钮（`hasActive`） |
+| UX-08 | 词表搜索无结果时显示「没有匹配的词条」（`glossary.emptySearch`） |
+| UX-09 | 404 页改用可读颜色（原来用了未定义的 `--c-text-*` 旧 token） |
+| UX-10 | 玩家详情列名「我 K/D」→「击杀 / 死亡」（实际展示的是 `myKills/myDeaths`） |
+| UX-11 | `index.html` 去掉 `user-scalable=no`；`AdConfirm` 的 Enter 只对非按钮焦点生效（焦点在「取消」按 Enter 不会再被劫持成确认） |
+| UX-12（部分） | 名册页外露文案去掉实现词：`users.nickname（isCurrent 已删除）` → 以玩家档案为准 |
+| UX-13 | `router.afterEach` 按路由设 `document.title`（`概览 · PUBG Death Note` 等） |
+| UX-14 | 运行时设置 `rt.hint` 去掉过期基准数字；worker 开关文案简化为「使用 worker 线程 / 主线程直读」 |
+| UX-15（部分） | `useAdminToast` 的自动关闭定时器在手动 `dismiss` 时一并清掉 |
+
+未做（留 backlog）：UX-12 全量命名统一、UX-15 的列表密度/操作收纳等。
+
 ---
 
 ## 1. 页面设计

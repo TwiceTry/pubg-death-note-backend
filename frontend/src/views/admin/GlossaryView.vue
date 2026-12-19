@@ -40,7 +40,11 @@
         </div>
       </template>
 
-      <AdEmpty v-if="!rows.length" state="empty" :text="t('glossary.empty')" />
+      <AdEmpty
+        v-if="!rows.length"
+        state="empty"
+        :text="q.trim() ? t('glossary.emptySearch') : t('glossary.empty')"
+      />
 
       <AdTable v-else :empty="false">
         <template #head>

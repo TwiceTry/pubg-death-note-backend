@@ -242,7 +242,7 @@ async function loadGlossaryMissing(): Promise<void> {
               </router-link>
             </li>
             <li>
-              <router-link to="/admin/data">
+              <router-link to="/admin/data/matches">
                 <span>{{ t('overview.action.sync') }}</span>
                 <span class="ad-hint">{{ t('overview.action.syncHint') }}</span>
               </router-link>
@@ -281,7 +281,7 @@ async function loadGlossaryMissing(): Promise<void> {
 /* ---------- 指标面板 ---------- */
 .kpis {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
   background: var(--surface);
@@ -437,9 +437,6 @@ async function loadGlossaryMissing(): Promise<void> {
   }
   .kpi:nth-child(3) {
     border-left: none;
-    border-top: 1px solid var(--hairline);
-  }
-  .kpi:nth-child(4) {
     border-top: 1px solid var(--hairline);
   }
   .cols {

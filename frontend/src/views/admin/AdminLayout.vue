@@ -28,7 +28,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18nStore } from '@/stores/i18n';
 import { useTasksStore } from '@/stores/tasks';
-import { setAdminToken, getAdminToken } from '@/api/admin';
+import { fetchTaskList, setAdminToken, getAdminToken } from '@/api/admin';
 import AdActivityBar from '@/components/admin/ui/AdActivityBar.vue';
 import AdConfirm from '@/components/admin/ui/AdConfirm.vue';
 import AdToaster from '@/components/admin/ui/AdToaster.vue';
@@ -94,27 +94,72 @@ const activeName = computed(() => {
 const i18nStore = useI18nStore();
 const tasks = useTasksStore();
 
+/** 连接状态：none 未配置 / checking 校验中 / ok 有效 / bad 无效（UX-01） */
+const tokenState = ref<'none' | 'checking' | 'ok' | 'bad'>(
+  getAdminToken() ? 'checking' : 'none',
+);
+
 /** 「已保存」提示的定时器：卸载时清（审计 A3） */
 let savedTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** 用轻量受保护接口校验 Token（和业务请求同一个 AdminAuthGuard） */
+async function verifyToken(): Promise<boolean> {
+  try {
+    await fetchTaskList(1, 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 校验当前 Token 并更新连接状态。
+ *
+ * UX-01：原来的「已连接」只看 Token 字符串非空 —— 错的 Token 也会显示已连接；
+ * 现在必须真调一次受保护接口，成功才算已连接。
+ */
+async function refreshConnection(previousToken: string) {
+  const v = token.value.trim();
+  if (!v) {
+    tokenState.value = 'none';
+    showToken.value = true;
+    tasks.stop();
+    return;
+  }
+  tokenState.value = 'checking';
+  const ok = await verifyToken();
+  tokenState.value = ok ? 'ok' : 'bad';
+  if (!ok) {
+    // 无效 Token：把输入框打开让用户重填
+    showToken.value = true;
+    tasks.stop();
+    return;
+  }
+  void i18nStore.load();
+  tasks.start();
+  // 首次连上 / 换了 Token：受保护页面是在没数据的状态渲染的 → 刷新一次重新加载
+  if (previousToken !== v) window.location.reload();
+}
+
 function saveToken() {
+  const prev = getAdminToken();
   const v = token.value.trim();
   setAdminToken(v);
   saved.value = true;
   if (savedTimer) clearTimeout(savedTimer);
   savedTimer = setTimeout(() => (saved.value = false), 1600);
-  // 填了 Token 才开始任务轮询（没有 Token 时请求只会 401 被静默，审计 A5）
-  if (v) tasks.start();
+  void refreshConnection(prev);
 }
 
-onMounted(() => {
-  void i18nStore.load();
+onMounted(async () => {
   const t = getAdminToken();
   if (t) token.value = t;
-  if (!t) showToken.value = true;
-  // 全站唯一的任务轮询器：跨页面常驻，左下角活动条 + 完成通知都靠它。
-  // 没有 Token 时不启动（等用户填好保存后再 start，审计 A5）
-  if (t) tasks.start();
+  if (!t) {
+    showToken.value = true;
+    tokenState.value = 'none';
+    return; // 没有 Token：不拉 i18n、不启动轮询、不渲染受保护页面（避免 6 个 401）
+  }
+  await refreshConnection(t);
 });
 
 onUnmounted(() => {
@@ -153,11 +198,17 @@ onUnmounted(() => {
       <div class="foot">
         <button
           class="conn"
-          :class="{ ok: !!token }"
+          :class="{ ok: tokenState === 'ok' }"
           @click="showToken = !showToken"
         >
           <span class="dot" aria-hidden="true" />
-          <span>{{ token ? '已连接' : '未连接' }}</span>
+          <span>{{
+            tokenState === 'ok'
+              ? '已连接'
+              : tokenState === 'bad'
+                ? 'Token 无效'
+                : '未连接'
+          }}</span>
           <span class="conn__hint">{{ showToken ? '收起' : 'Token' }}</span>
         </button>
 
@@ -182,15 +233,22 @@ onUnmounted(() => {
     </aside>
 
     <main class="main">
-      <div v-if="!token" class="need-token">
-        未配置 Token，请求会返回 401。在左下角填写。
+      <div v-if="tokenState === 'checking'" class="need-token">正在连接…</div>
+      <div v-else-if="tokenState !== 'ok'" class="need-token">
+        {{
+          tokenState === 'bad'
+            ? 'Token 无效或已过期，请在左下角重新填写后继续。'
+            : '还没有配置 Token，在左下角填写后即可使用。'
+        }}
       </div>
-      <div v-else-if="tasks.lastError" class="need-token" role="status">
-        任务轮询失败：{{ tasks.lastError }}
-      </div>
-      <div class="view">
-        <router-view />
-      </div>
+      <template v-else>
+        <div v-if="tasks.lastError" class="need-token" role="status">
+          任务轮询失败：{{ tasks.lastError }}
+        </div>
+        <div class="view">
+          <router-view />
+        </div>
+      </template>
     </main>
 
     <!-- 全局反馈层：任务活动条（持续性状态）+ toast（一次性事件）+ 确认框 -->

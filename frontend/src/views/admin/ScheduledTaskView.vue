@@ -196,7 +196,7 @@
                 <div class="radios">
                   <label class="radio">
                     <input v-model="draft.scopeType" type="radio" value="all" />
-                    <span>{{ t('sched.scope.all') }}</span>
+                    <span>{{ t('sched.scope.allCount', { n: users.length }) }}</span>
                   </label>
                   <label class="radio">
                     <input
@@ -360,7 +360,7 @@
                         type="radio"
                         value="category"
                       />
-                      <span>按类别</span>
+                      <span>{{ t('sched.scope.byCategory') }}</span>
                     </label>
                   </div>
 
@@ -498,7 +498,7 @@ const CATEGORY_DEFS = [
   {
     key: 'roster_all',
     label: '全部账号',
-    hint: '昵称表里所有见过的账号（当前约 16 万），巡检最慢的一档',
+    hint: '昵称表里所有见过的账号，巡检最慢的一档',
   },
 ];
 
@@ -524,8 +524,17 @@ const presets = [
  * 不属于任务类型，走界面文案。
  */
 function typeLabel(type: string): string {
-  if (type === 'nickname_refresh') return terms.taskLabel('nickname_refresh');
-  return t(`sched.typeName.${type}`);
+  // sched 独有概念（增量总批 / 跑插件）走界面文案
+  if (type === 'daily_incremental' || type === 'stage_run') {
+    return t(`sched.typeName.${type}`);
+  }
+  // 真正的任务类型 → 术语表（覆盖 clan_refresh / nickname_refresh 等全部）
+  const label = terms.taskLabel(type);
+  if (label && label !== type) return label;
+  // 术语表也没收录的，回退 sched 文案；再没有就显示 type 本身（不显示原始 key）
+  const key = `sched.typeName.${type}`;
+  const fromSched = t(key);
+  return fromSched === key ? type : fromSched;
 }
 
 /**

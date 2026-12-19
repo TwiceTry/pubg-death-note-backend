@@ -44,6 +44,7 @@
       <AdButton
         size="sm"
         :variant="globalPaused ? 'primary' : 'default'"
+        :disabled="!globalPaused && !hasActive"
         :title="
           globalPaused
             ? t('tasks.pauseAll.tipResume')
@@ -354,7 +355,6 @@ const q = useQueryFilters({ status: 'all', type: 'all', archived: '0' });
 const TYPE_GROUPS: Record<string, string[]> = {
   pipeline: ['pipeline_analyze'],
   deathnote: [
-    'daily_incremental_batch',
     'death_note_generate',
     'death_note_refresh_latest',
     // 更名前的标识：历史任务行仍要能归到「死亡笔记」分组
@@ -362,7 +362,9 @@ const TYPE_GROUPS: Record<string, string[]> = {
     'death_note_incremental_update',
     'death_note_resume',
   ],
-  sync: ['sync_local_matches', 'nickname_refresh'],
+  sync: ['sync_local_matches'],
+  // 定时/自动触发：之前只能在「全部」里和手动任务混着看（UX-05）
+  auto: ['daily_incremental_batch', 'clan_refresh', 'nickname_refresh'],
 };
 
 const typeFilters = computed(() => [
@@ -370,6 +372,7 @@ const typeFilters = computed(() => [
   { key: 'pipeline', label: t('tasks.filter.type.pipeline') },
   { key: 'deathnote', label: t('tasks.filter.type.deathnote') },
   { key: 'sync', label: t('tasks.filter.type.sync') },
+  { key: 'auto', label: t('tasks.filter.type.auto') },
 ]);
 
 /** 当前类型筛选对应的 type 数组（`all` → undefined，不传参） */
@@ -485,8 +488,17 @@ async function loadScheduler() {
 }
 
 async function toggleGlobalPause() {
+  const next = !globalPaused.value;
+  if (!next) {
+    // 暂停是全局生效（所有任务都不再取下一个工作项）→ 必须先确认（UX-07）
+    const ok = await confirmDialog({
+      title: t('tasks.pauseAll.confirmTitle'),
+      message: t('tasks.pauseAll.confirmBody'),
+      confirmText: t('tasks.pauseAll'),
+    });
+    if (!ok) return;
+  }
   try {
-    const next = !globalPaused.value;
     await setGlobalPause(next);
     globalPaused.value = next;
     toast.ok(next ? t('tasks.globalPausedOk') : t('tasks.globalResumedOk'));
@@ -652,13 +664,18 @@ function resultHint(task: Task): string {
     return parts.join(' · ');
   }
 
+  // 失败原因在 task.error（后端原样透出），result 通常为 null ——
+  // 必须放在 result 判空之前，否则失败行永远是空白（UX-05）
+  if (task.status === 'failed') {
+    const r0 = task.result as any;
+    const msg =
+      task.error ||
+      (r0 && typeof r0 === 'object' ? r0.error || r0.message : '');
+    return msg ? String(msg).replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  }
+
   const r = task.result;
   if (!r || typeof r !== 'object') return '';
-  const pick = (k: string) => (r as any)[k];
-  if (task.status === 'failed') {
-    const msg = pick('error') || pick('message');
-    return msg ? String(msg).slice(0, 60) : '';
-  }
   /**
    * 结果文案：后端给 `code + params`，这里按当前语言拼（`formatTaskResult`）。
    * 历史任务只有 `message`，它会兜底 —— 所以不用再猜字段名了。
@@ -708,6 +725,10 @@ function refresh() {
 let timer: ReturnType<typeof setInterval> | null = null;
 const hasRunning = computed(() =>
   store.tasks.some((t) => t.status === 'running'),
+);
+/** 有在跑/排队的任务时才允许「全部暂停」（UX-07） */
+const hasActive = computed(() =>
+  store.tasks.some((t) => t.status === 'running' || t.status === 'pending'),
 );
 
 watch(

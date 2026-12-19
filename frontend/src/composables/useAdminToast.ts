@@ -36,17 +36,25 @@ let seq = 0
 
 export const adminToasts = reactive<AdminToastItem[]>([])
 
+/** 每条 toast 的自动关闭定时器：手动 dismiss 时一并清掉（UX-15） */
+const timers = new Map<number, ReturnType<typeof setTimeout>>()
+
 function push(tone: AdminToastTone, text: string, hint?: string) {
   const id = ++seq
   adminToasts.push({ id, tone, text, hint })
   if (adminToasts.length > MAX) adminToasts.shift()
   // 失败信息给人看的时间长一点（要读、要判断、可能要复制）
-  setTimeout(() => dismiss(id), tone === 'bad' ? 6000 : 3000)
+  timers.set(id, setTimeout(() => dismiss(id), tone === 'bad' ? 6000 : 3000))
   return id
 }
 
 export function dismiss(id: number) {
-  const i = adminToasts.findIndex((t) => t.id === id)
+  const timer = timers.get(id)
+  if (timer) {
+    clearTimeout(timer)
+    timers.delete(id)
+  }
+  const i = adminToasts.findIndex((x) => x.id === id)
   if (i >= 0) adminToasts.splice(i, 1)
 }
 

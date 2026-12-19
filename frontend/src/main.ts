@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { useTermsStore } from './stores/terms'
+import { getAdminToken } from './api/admin'
 // 浏览器默认样式基线：必须最先引入，业务样式才能覆盖
 import './styles/reset.css'
 import './assets/client.css'
@@ -18,8 +19,11 @@ app.use(router)
  * 拉到后用版本号判断要不要覆盖，界面自己会重渲染。
  */
 {
-  const terms = useTermsStore()
-  void terms.load()
+  // 没有 Token 时不发请求（UX-01：未配置 Token 时会白打一次 401）
+  if (getAdminToken()) {
+    const terms = useTermsStore()
+    void terms.load()
+  }
 }
 
 app.mount('#app')
