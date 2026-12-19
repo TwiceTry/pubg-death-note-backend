@@ -49,7 +49,7 @@
           class="povkpi"
           :title="m.hint"
         >
-          <b>{{ m.value }}</b>
+          <b>{{ formatNumber(m.value) }}</b>
           <span>{{ labelOf(m) }}</span>
         </div>
       </div>
@@ -82,6 +82,7 @@
  * `<AdPluginOverview name="xxx" />` 即可；能不能按用户看由插件自己声明。
  */
 import { computed, onMounted, ref, watch } from 'vue';
+import { formatNumber } from '@/utils/format';
 import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
 import AdCard from '@/components/admin/ui/AdCard.vue';

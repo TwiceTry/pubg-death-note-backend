@@ -57,14 +57,14 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 26%">昵称</th>
-            <th style="width: 22%">accountId</th>
-            <th style="width: 9%">区服</th>
-            <th style="width: 16%">战队</th>
-            <th style="width: 8%; text-align: right">昵称数</th>
-            <th style="width: 11%">上次巡检</th>
-            <th style="width: 9%">状态</th>
-            <th style="text-align: right">操作</th>
+            <th scope="col" style="width: 26%">昵称</th>
+            <th scope="col" style="width: 22%">accountId</th>
+            <th scope="col" style="width: 9%">区服</th>
+            <th scope="col" style="width: 16%">战队</th>
+            <th scope="col" style="width: 8%; text-align: right">昵称数</th>
+            <th scope="col" style="width: 11%">上次巡检</th>
+            <th scope="col" style="width: 9%">状态</th>
+            <th scope="col" style="text-align: right">操作</th>
           </tr>
         </template>
 
@@ -91,7 +91,7 @@
               >
               <span v-else class="ad-muted">—</span>
             </td>
-            <td class="num">{{ r.namesCount }}</td>
+            <td class="num">{{ formatNumber(r.namesCount) }}</td>
             <td class="mono dim">
               {{ r.lastCheckedAt ? shortDateTime(r.lastCheckedAt) : '从未' }}
             </td>
@@ -175,7 +175,7 @@ import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdPager from '@/components/admin/ui/AdPager.vue';
-import { shortDateTime, shortenId } from '@/utils/format';
+import {shortDateTime, shortenId, formatNumber} from '@/utils/format';
 import { banLabel, changeText, isBanned } from '@/utils/player';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';

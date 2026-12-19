@@ -1,5 +1,14 @@
 <template>
-  <div class="ad-progress" :class="`ad-progress--${tone}`">
+  <div
+    class="ad-progress"
+    :class="`ad-progress--${tone}`"
+    role="progressbar"
+    aria-valuemin="0"
+    aria-valuemax="100"
+    :aria-valuenow="clamped"
+    :aria-valuetext="`${clamped}%`"
+    :aria-label="t('common.progress')"
+  >
     <div class="ad-progress__track" :style="{ height: height + 'px' }">
       <div class="ad-progress__fill" :style="{ width: clamped + '%' }" />
     </div>
@@ -9,6 +18,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '@/i18n'
 
 /**
  * 进度条。

@@ -6,6 +6,7 @@
           <th
             v-for="c in columns"
             :key="c.key"
+            scope="col"
             :class="{ 'ad-table__cell--num': c.align === 'right' }"
             :style="c.width ? { width: c.width } : undefined"
           >

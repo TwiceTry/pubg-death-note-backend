@@ -57,7 +57,7 @@ Sentry 官网有「暗色营销画布 + 浅色交易画布」两套世界，管�
 | `AdActivityBar` | 左下角常驻的「进行中任务」条（跨页面、可取消） | 每页各自的进度提示 |
 | `AdToaster` | toast 容器（一次性事件） | 各页 `message` 计算属性 |
 | `AdConfirm` | 确认框（替代 `window.confirm`） | 原生 `confirm` / `alert` |
-| `AdPager` | 表格脚部翻页（上一页 / 页码 / 下一页，`@go` 带目标页码） | 各页手写 `<span class="pager">` |
+| `AdPager` | 表格脚部翻页（上一页 / 页码 / 下一页 / **跳页输入**，`@go` 带目标页码） | 各页手写 `<span class="pager">` |
 
 > `ad-page`、`ad-toolbar`、`ad-eyebrow`、`ad-mono`、`ad-num`、`ad-hint`、`ad-link`、`ad-sep`
 > 是 `styles/admin-base.css` 里的原子类，页面可以直接用。
@@ -190,6 +190,23 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 | UX-15（部分） | `useAdminToast` 的自动关闭定时器在手动 `dismiss` 时一并清掉 |
 
 未做（留 backlog）：UX-12 全量命名统一、UX-15 的列表密度/操作收纳等。
+
+### 0.7 展示审计修复（`docs/admin/frontend-display-audit.md`，2026-12-19）
+
+| 编号 | 修复 |
+|---|---|
+| F1 | API 监控首次加载（`loading && !loaded`）显示「加载中…」而不是「没有配置 API Key / 还没有请求」 |
+| F2 | 失败任务结果列走 `friendlyError()`：Prisma 异常压成「数据库错误：… / 数据库查询失败」、剥掉本机绝对路径与堆栈；完整原文放 `title` |
+| F3 | 狙击数据表补 `.num { text-align: right }`（之前只有表头右对齐） |
+| F4 | 任务列表分组行 `tabindex=0` + Enter/Space 展开、展开按钮 `aria-expanded`；`.thead` 对齐 AdTable 规格（34px / 10px / 600 / 0.08em / surface-2 底） |
+| F5 | `utils/format.ts` 新增 `formatNumber()`（千分位）；AdPluginOverview / 玩家详情筛选 / 名册昵称数改用它 |
+| F6 | `useFormat.formatDateTime` 统一为 `YYYY-MM-DD HH:mm`（不再 `toLocaleString` 斜杠+秒），空值统一 `—` |
+| F7 | `AdPager` 增加跳页输入（Enter / 跳转按钮，超界禁用）；任务页页脚去掉重复页码，只留「共 N 条」 |
+| F8 | 定时任务行内「执行」改默认按钮（页面只剩「新建」一个实心主按钮）；API 监控刷新按钮统一 `size="sm"`；词表保存有改动时才是 primary |
+| F12 | `AdProgress` 加 `role="progressbar"` / `aria-valuenow` / `aria-valuetext` / `aria-label` |
+| F13（部分） | AdTable 的 `th` 与各页手写 `<th>` 全部补 `scope="col"` |
+
+未做（backlog）：F9 工具栏尺寸统一、F10 sticky 表头（需改 AdTable 滚动模型）、F11 名册信息列重排、F13 排序功能、F14 eyebrow/KPI 视觉漂移。
 
 ---
 

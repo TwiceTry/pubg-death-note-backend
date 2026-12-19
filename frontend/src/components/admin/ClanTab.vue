@@ -26,14 +26,14 @@
     <AdTable v-else :empty="false">
       <template #head>
         <tr>
-          <th style="width: 30%">战队</th>
-          <th style="width: 8%">区服</th>
-          <th style="width: 8%; text-align: right">等级</th>
-          <th style="width: 10%; text-align: right">官方成员</th>
-          <th style="width: 10%; text-align: right">库内玩家</th>
-          <th style="width: 14%">上次刷新</th>
-          <th style="width: 10%">状态</th>
-          <th style="text-align: right">操作</th>
+          <th scope="col" style="width: 30%">战队</th>
+          <th scope="col" style="width: 8%">区服</th>
+          <th scope="col" style="width: 8%; text-align: right">等级</th>
+          <th scope="col" style="width: 10%; text-align: right">官方成员</th>
+          <th scope="col" style="width: 10%; text-align: right">库内玩家</th>
+          <th scope="col" style="width: 14%">上次刷新</th>
+          <th scope="col" style="width: 10%">状态</th>
+          <th scope="col" style="text-align: right">操作</th>
         </tr>
       </template>
 

@@ -47,13 +47,13 @@
       <AdTable>
         <template #head>
           <tr>
-            <th style="width: 280px">{{ t('sched.col.task') }}</th>
-            <th style="width: 190px">{{ t('sched.col.cron') }}</th>
-            <th style="width: 190px">{{ t('sched.col.scope') }}</th>
-            <th style="width: 108px">{{ t('sched.col.lastRun') }}</th>
-            <th style="width: 108px">{{ t('sched.col.nextRun') }}</th>
-            <th style="width: 96px">{{ t('sched.col.status') }}</th>
-            <th style="text-align: right; width: 176px">{{ t('sched.col.ops') }}</th>
+            <th scope="col" style="width: 280px">{{ t('sched.col.task') }}</th>
+            <th scope="col" style="width: 190px">{{ t('sched.col.cron') }}</th>
+            <th scope="col" style="width: 190px">{{ t('sched.col.scope') }}</th>
+            <th scope="col" style="width: 108px">{{ t('sched.col.lastRun') }}</th>
+            <th scope="col" style="width: 108px">{{ t('sched.col.nextRun') }}</th>
+            <th scope="col" style="width: 96px">{{ t('sched.col.status') }}</th>
+            <th scope="col" style="text-align: right; width: 176px">{{ t('sched.col.ops') }}</th>
           </tr>
         </template>
 
@@ -292,12 +292,7 @@
                 <AdButton size="sm" @click="toggleEdit(c)">
                   {{ editing === c.id ? t('sched.action.collapse') : t('sched.action.configure') }}
                 </AdButton>
-                <AdButton
-                  size="sm"
-                  variant="primary"
-                  :disabled="c.running"
-                  @click="runNow(c)"
-                >
+                <AdButton size="sm" :disabled="c.running" @click="runNow(c)">
                   {{ t('sched.action.run') }}
                 </AdButton>
                 <AdButton size="sm" @click="toggleEnabled(c)">

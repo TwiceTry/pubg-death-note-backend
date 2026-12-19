@@ -10,7 +10,7 @@
         {{ t('api.bufferNote', { n: bufferCapacity }) }}
       </template>
       <template #actions>
-        <AdButton :loading="loading" @click="loadAll">{{ loading ? t('api.refreshing') : t('common.refresh') }}</AdButton>
+        <AdButton size="sm" :loading="loading" @click="loadAll">{{ loading ? t('api.refreshing') : t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
 
@@ -101,7 +101,8 @@
           </p>
         </article>
 
-        <div v-if="!keys.length" class="empty">{{ t('api.emptyKeys') }}</div>
+        <div v-if="loading && !loaded" class="empty">{{ t('common.loading') }}</div>
+        <div v-else-if="!keys.length" class="empty">{{ t('api.emptyKeys') }}</div>
       </div>
     </AdCard>
 
@@ -109,7 +110,11 @@
       <template #actions>
         <span class="ad-hint">{{ t('api.endpointsHint') }}</span>
       </template>
-      <AdTable :columns="statColumns" :empty="!stats.length" :empty-text="t('api.requestsEmpty')">
+      <AdTable
+        :columns="statColumns"
+        :empty="!stats.length"
+        :empty-text="loading && !loaded ? t('common.loading') : t('api.requestsEmpty')"
+      >
         <tr v-for="s in stats" :key="s.endpoint">
           <td class="mono">{{ s.endpoint }}</td>
           <td class="num">{{ s.totalRequests }}</td>
@@ -133,7 +138,7 @@
       <AdTable
         :columns="reqColumns"
         :empty="!requests.length"
-        empty-text="还没有请求"
+        :empty-text="loading && !loaded ? t('common.loading') : t('api.requestsEmpty')"
         max-height="460px"
       >
         <tr v-for="r in requests" :key="r.id" :class="{ 'row-failed': !r.success }">
@@ -254,6 +259,8 @@ const bufferCapacity = ref(500)
 const bufferSize = ref(0)
 const bufferMemory = ref(0)
 const loading = ref(false)
+/** 是否至少完成过一次加载（区分「首次加载中」与「真的没有数据」，F1） */
+const loaded = ref(false)
 
 const reqFilter = ref('all')
 const reqFilters = [
@@ -328,6 +335,7 @@ async function loadAll() {
     await Promise.all([loadKeys(), loadStats(), loadRequests()])
   } finally {
     loading.value = false
+    loaded.value = true
   }
 }
 

@@ -30,3 +30,15 @@ export function fmtBytes(n: number): string {
 export function shortenId(id: string): string {
   return id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
 }
+
+/**
+ * 数量加千分位（展示审计 F5：全站数字展示统一走这里）。
+ *
+ * 非数字（例如插件给的字符串指标）原样返回；空值统一用 `—`。
+ */
+export function formatNumber(n: number | string | null | undefined): string {
+  if (n == null || n === '') return '—';
+  const num = typeof n === 'number' ? n : Number(n);
+  if (!Number.isFinite(num)) return String(n);
+  return num.toLocaleString('zh-CN');
+}

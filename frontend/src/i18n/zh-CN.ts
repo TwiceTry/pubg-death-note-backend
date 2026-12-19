@@ -30,6 +30,9 @@ export const zhCN = {
   'common.unknown': '未知',
   'common.all': '全部',
   'common.hint.more': '更多',
+  'common.progress': '进度',
+  'pager.jump': '跳转',
+  'pager.jumpAria': '跳转到页码',
 
   // ---------- 侧栏 / 导航 ----------
   'nav.overview': '概览',
@@ -132,6 +135,7 @@ export const zhCN = {
   'tasks.sub.loading': '加载中…',
   'tasks.sub.empty': '没有子任务',
   'tasks.pager.info': '第 {page} / {pages} 页 · 共 {total} 条',
+  'tasks.pager.total': '共 {total} 条',
   'tasks.pager.prev': '上一页',
   'tasks.pager.next': '下一页',
   'tasks.duration.seconds': '耗时 {n} 秒',

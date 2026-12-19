@@ -90,8 +90,12 @@ export function useFormat() {
    * 实测该玩家 3461 场里有 35.7% 落在 UTC 16:00 之后，这个矛盾很常见。
    */
   function formatDateTime(dateStr: string): string {
-    if (!dateStr) return '-'
-    return new Date(dateStr).toLocaleString('zh-CN', { hour12: false })
+    if (!dateStr) return '—'
+    const d = new Date(dateStr)
+    if (Number.isNaN(d.getTime())) return '—'
+    // 展示审计 F6：统一 `YYYY-MM-DD HH:mm`（原来是 toLocaleString 的斜杠 + 秒）
+    const p = (x: number) => String(x).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
   }
 
   /**

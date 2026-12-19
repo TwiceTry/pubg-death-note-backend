@@ -88,7 +88,7 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th class="cb-th">
+            <th scope="col" class="cb-th">
               <input
                 type="checkbox"
                 :checked="allSelected"
@@ -97,14 +97,14 @@
                 @change="toggleAll"
               />
             </th>
-            <th>{{ t('players.col.nickname') }}</th>
-            <th>{{ t('players.col.status') }}</th>
-            <th>{{ t('players.col.latestTask') }}</th>
-            <th>{{ t('players.col.progress') }}</th>
-            <th>{{ t('players.col.daily') }}</th>
-            <th>{{ t('players.col.updatedAt') }}</th>
-            <th style="text-align: center">{{ t('players.col.featured') }}</th>
-            <th class="op-th" style="text-align: right">{{ t('players.col.ops') }}</th>
+            <th scope="col">{{ t('players.col.nickname') }}</th>
+            <th scope="col">{{ t('players.col.status') }}</th>
+            <th scope="col">{{ t('players.col.latestTask') }}</th>
+            <th scope="col">{{ t('players.col.progress') }}</th>
+            <th scope="col">{{ t('players.col.daily') }}</th>
+            <th scope="col">{{ t('players.col.updatedAt') }}</th>
+            <th scope="col" style="text-align: center">{{ t('players.col.featured') }}</th>
+            <th scope="col" class="op-th" style="text-align: right">{{ t('players.col.ops') }}</th>
           </tr>
         </template>
         <template v-for="record in filteredRecords" :key="record.nickname">

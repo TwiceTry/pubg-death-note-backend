@@ -123,11 +123,16 @@
                 'row--group': task.childCount,
                 'row--open': expanded[task.id],
               }"
+              :tabindex="task.childCount ? 0 : undefined"
+              :aria-expanded="task.childCount ? !!expanded[task.id] : undefined"
               @click="task.childCount ? toggleExpand(task) : undefined"
+              @keydown.enter.self="task.childCount ? toggleExpand(task) : undefined"
+              @keydown.space.prevent.self="task.childCount ? toggleExpand(task) : undefined"
             >
               <button
                 v-if="task.childCount"
                 class="expand"
+                :aria-expanded="!!expanded[task.id]"
                 :title="
                   expanded[task.id]
                     ? t('tasks.expand.close')
@@ -174,7 +179,7 @@
                 shortDateTime(task.createdAt)
               }}</span>
               <span class="dur">{{ durationText(task) }}</span>
-              <span class="hint" :title="resultHint(task)">{{
+              <span class="hint" :title="task.error || resultHint(task)">{{
                 resultHint(task)
               }}</span>
               <!--
@@ -283,7 +288,7 @@
 
       <template #foot>
         <span v-if="store.tasks.length">
-          {{ t('tasks.pager.info', { page: store.taskPage, pages: store.taskTotalPages, total: store.taskTotal }) }}
+          {{ t('tasks.pager.total', { total: formatNumber(store.taskTotal) }) }}
         </span>
         <span v-else>—</span>
         <AdPager
@@ -331,7 +336,7 @@ import { formatTaskResult } from '@/api/task-result';
 // 子任务行只有 userId（没有昵称）→ 渲染时收集、合并成一次 /players/names
 import { ensureNames, playerName } from '@/api/name-batch';
 import AdPager from '@/components/admin/ui/AdPager.vue';
-import { shortDateTime } from '@/utils/format';
+import {shortDateTime, formatNumber} from '@/utils/format';
 import { useTermsStore } from '@/stores/terms';
 
 const store = useAdminStore();
@@ -651,6 +656,36 @@ function durationText(task: Task) {
     : t('tasks.duration.hoursMinutes', { h: Math.floor(m / 60), m: m % 60 });
 }
 
+/**
+ * 失败原因原文 → 列表可读摘要（展示审计 F2）。
+ *
+ * 后端 `task.error` 是原始异常（可能含 Prisma 调用栈、本机绝对路径）：
+ * 列表只展示一句人话；完整原文留在 `title` 里供排障复制。
+ */
+function friendlyError(raw?: string | null): string {
+  const text = String(raw ?? '');
+  if (!text.trim()) return '';
+  if (/prisma/i.test(text)) {
+    // 底层数据库原因（若有）保留，否则统称数据库查询失败
+    const db =
+      text.match(
+        /(?:The query parameter|no such (?:table|column)|SQLITE_[A-Z]+|database is locked|UNIQUE constraint|Unknown column)[^\n]*/i,
+      ) || [];
+    return db[0] ? `数据库错误：${db[0].slice(0, 90)}` : '数据库查询失败（完整信息见 title）';
+  }
+  // 去本机绝对路径（/home/...、C:\... 等）
+  const cleaned = text.replace(
+    /(?:[A-Za-z]:)?[\\/](?:home|root|app|srv|var|usr|tmp|opt|Users)[\\/][^\s"'`:)]+/g,
+    '…',
+  );
+  // 压掉堆栈行
+  const flat = cleaned
+    .split('\n')
+    .filter((l) => !/^\s*at\s/.test(l))
+    .join(' ');
+  return flat.replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
 /** 从 result 里摘一句有价值的话（不同任务类型字段不同） */
 function resultHint(task: Task): string {
   // 队列任务：显示真实的工作项分布（done/total，失败时有 failed）
@@ -665,13 +700,13 @@ function resultHint(task: Task): string {
   }
 
   // 失败原因在 task.error（后端原样透出），result 通常为 null ——
-  // 必须放在 result 判空之前，否则失败行永远是空白（UX-05）
+  // 必须放在 result 判空之前，否则失败行永远是空白（UX-05）；展示前做人话化（F2）
   if (task.status === 'failed') {
     const r0 = task.result as any;
     const msg =
       task.error ||
       (r0 && typeof r0 === 'object' ? r0.error || r0.message : '');
-    return msg ? String(msg).replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+    return friendlyError(msg);
   }
 
   const r = task.result;
@@ -991,17 +1026,19 @@ onUnmounted(() => {
   background: transparent !important;
 }
 
+/* 表头对齐 AdTable 规格：34px / 10px / 600 / 0.08em 字距 / 浅底（展示审计 F4） */
 .thead {
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  height: 28px;
+  height: 34px;
   padding: 0 var(--s-4);
   border-bottom: 1px solid var(--hairline);
-  font-size: 11px;
-  font-weight: var(--w-medium);
+  background: var(--surface-2);
+  font-size: var(--t-micro, 10px);
+  font-weight: var(--w-semi);
   color: var(--ink-3);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-micro, 0.08em);
 }
 
 .thead .name,

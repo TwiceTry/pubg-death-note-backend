@@ -84,12 +84,12 @@
         <label class="field">
           <span class="field__label">{{ t('player.dim.team') }}</span>
           <select v-model="q.team" @change="applyDim">
-            <option value="">{{ t('player.dim.all', { n: sumOf(facets.team) }) }}</option>
-            <option value="solo">{{ t('player.team.solo', { n: facets.team.solo || 0 }) }}</option>
-            <option value="duo">{{ t('player.team.duo', { n: facets.team.duo || 0 }) }}</option>
-            <option value="squad">{{ t('player.team.squad', { n: facets.team.squad || 0 }) }}</option>
+            <option value="">{{ t('player.dim.all', { n: formatNumber(sumOf(facets.team)) }) }}</option>
+            <option value="solo">{{ t('player.team.solo', { n: formatNumber(facets.team.solo || 0) }) }}</option>
+            <option value="duo">{{ t('player.team.duo', { n: formatNumber(facets.team.duo || 0) }) }}</option>
+            <option value="squad">{{ t('player.team.squad', { n: formatNumber(facets.team.squad || 0) }) }}</option>
             <option v-if="facets.team.other" value="other">
-              {{ t('player.team.other', { n: facets.team.other }) }}
+              {{ t('player.team.other', { n: formatNumber(facets.team.other) }) }}
             </option>
           </select>
         </label>
@@ -97,36 +97,36 @@
         <label class="field">
           <span class="field__label">{{ t('player.dim.view') }}</span>
           <select v-model="q.view" @change="applyDim">
-            <option value="">{{ t('player.dim.all', { n: sumOf(facets.view) }) }}</option>
-            <option value="tpp">TPP {{ facets.view.tpp || 0 }}</option>
-            <option value="fpp">FPP {{ facets.view.fpp || 0 }}</option>
+            <option value="">{{ t('player.dim.all', { n: formatNumber(sumOf(facets.view)) }) }}</option>
+            <option value="tpp">TPP {{ formatNumber(facets.view.tpp || 0) }}</option>
+            <option value="fpp">FPP {{ formatNumber(facets.view.fpp || 0) }}</option>
           </select>
         </label>
 
         <label class="field">
           <span class="field__label">{{ t('player.dim.type') }}</span>
           <select v-model="q.type" @change="applyDim">
-            <option value="">{{ t('player.dim.all', { n: sumOf(facets.type) }) }}</option>
+            <option value="">{{ t('player.dim.all', { n: formatNumber(sumOf(facets.type)) }) }}</option>
             <option value="official">
-              {{ t('player.type.official', { n: facets.type.official || 0 }) }}
+              {{ t('player.type.official', { n: formatNumber(facets.type.official || 0) }) }}
             </option>
             <option v-if="facets.type.competitive" value="competitive">
-              {{ t('player.type.competitive', { n: facets.type.competitive }) }}
+              {{ t('player.type.competitive', { n: formatNumber(facets.type.competitive) }) }}
             </option>
             <option v-if="facets.type.event" value="event">
-              {{ t('player.type.event', { n: facets.type.event }) }}
+              {{ t('player.type.event', { n: formatNumber(facets.type.event) }) }}
             </option>
             <option v-if="facets.type.arcade" value="arcade">
-              {{ t('player.type.arcade', { n: facets.type.arcade }) }}
+              {{ t('player.type.arcade', { n: formatNumber(facets.type.arcade) }) }}
             </option>
             <option v-if="facets.type.airoyale" value="airoyale">
-              {{ t('player.type.airoyale', { n: facets.type.airoyale }) }}
+              {{ t('player.type.airoyale', { n: formatNumber(facets.type.airoyale) }) }}
             </option>
             <option v-if="facets.type.tutorialatoz" value="tutorialatoz">
-              {{ t('player.type.tutorialatoz', { n: facets.type.tutorialatoz }) }}
+              {{ t('player.type.tutorialatoz', { n: formatNumber(facets.type.tutorialatoz) }) }}
             </option>
             <option v-if="facets.type.custom" value="custom">
-              {{ t('player.type.custom', { n: facets.type.custom }) }}
+              {{ t('player.type.custom', { n: formatNumber(facets.type.custom) }) }}
             </option>
           </select>
         </label>
@@ -134,7 +134,7 @@
         <label class="switch">
           <input v-model="onlyWins" type="checkbox" @change="applyDim" />
           <span>{{ t('player.onlyWin') }}</span>
-          <span class="ad-muted mono">{{ facets.wins }}</span>
+          <span class="ad-muted mono">{{ formatNumber(facets.wins) }}</span>
         </label>
 
         <span class="ad-toolbar__spacer" />
@@ -165,16 +165,16 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 106px">{{ t('player.col.time') }}</th>
-            <th>{{ t('player.col.mapMode') }}</th>
-            <th class="num" style="width: 78px; text-align: right">{{ t('player.col.rank') }}</th>
-            <th class="num" style="width: 84px; text-align: right">{{ t('player.col.kd') }}</th>
-            <th class="mod" style="width: 84px; text-align: center">{{ t('player.col.meta') }}</th>
+            <th scope="col" style="width: 106px">{{ t('player.col.time') }}</th>
+            <th scope="col">{{ t('player.col.mapMode') }}</th>
+            <th scope="col" class="num" style="width: 78px; text-align: right">{{ t('player.col.rank') }}</th>
+            <th scope="col" class="num" style="width: 84px; text-align: right">{{ t('player.col.kd') }}</th>
+            <th scope="col" class="mod" style="width: 84px; text-align: center">{{ t('player.col.meta') }}</th>
             <!--
               分析列：按注册的 stage 动态生成。
               加一个 analyzer，这里自动多一列 —— 不再需要改这个模板。
             -->
-            <th
+            <th scope="col"
               v-for="st in visibleStages"
               :key="st.name"
               class="mod"
@@ -182,7 +182,7 @@
             >
               {{ st.label }}
             </th>
-            <th class="op-th" style="text-align: right">{{ t('player.col.ops') }}</th>
+            <th scope="col" class="op-th" style="text-align: right">{{ t('player.col.ops') }}</th>
           </tr>
         </template>
 
@@ -289,6 +289,7 @@
 
 <script setup lang="ts">
 import { t } from '@/i18n';
+import { formatNumber } from '@/utils/format';
 import { ref, computed, onMounted, watch } from 'vue';
 import { useAsyncData } from '@/composables/useAsyncData';
 import { useRoute, useRouter } from 'vue-router';

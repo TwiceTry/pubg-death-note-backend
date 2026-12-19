@@ -51,13 +51,13 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 26%">{{ t('sdata.col.suspect') }}</th>
-            <th style="width: 10%">{{ t('sdata.col.level') }}</th>
-            <th style="width: 11%; text-align: right">{{ t('sdata.col.llr') }}</th>
-            <th v-if="!targetKey" style="width: 20%">{{ t('sdata.col.target') }}</th>
-            <th style="width: 9%; text-align: right">{{ t('sdata.col.matches') }}</th>
-            <th style="width: 9%; text-align: right">{{ t('sdata.col.kills') }}</th>
-            <th style="width: 15%">{{ t('sdata.col.lastSeen') }}</th>
+            <th scope="col" style="width: 26%">{{ t('sdata.col.suspect') }}</th>
+            <th scope="col" style="width: 10%">{{ t('sdata.col.level') }}</th>
+            <th scope="col" style="width: 11%; text-align: right">{{ t('sdata.col.llr') }}</th>
+            <th scope="col" v-if="!targetKey" style="width: 20%">{{ t('sdata.col.target') }}</th>
+            <th scope="col" style="width: 9%; text-align: right">{{ t('sdata.col.matches') }}</th>
+            <th scope="col" style="width: 9%; text-align: right">{{ t('sdata.col.kills') }}</th>
+            <th scope="col" style="width: 15%">{{ t('sdata.col.lastSeen') }}</th>
           </tr>
         </template>
 
@@ -242,6 +242,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* 数值列右对齐（展示审计 F3：表头 text-align:right 而 td.num 原来没样式） */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .ov {
   display: flex;
   flex-wrap: wrap;

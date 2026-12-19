@@ -2,7 +2,13 @@
   <AdPage>
     <AdPageHead eyebrow="Data" :title="t('glossary.title')" :sub="subText">
       <template #actions>
-        <AdButton size="sm" :disabled="!dirtyCount" :loading="saving" @click="save">
+        <AdButton
+          size="sm"
+          :variant="dirtyCount ? 'primary' : 'default'"
+          :disabled="!dirtyCount"
+          :loading="saving"
+          @click="save"
+        >
           {{ dirtyCount ? t('glossary.saveN', { n: dirtyCount }) : t('glossary.saved') }}
         </AdButton>
       </template>
@@ -49,9 +55,9 @@
       <AdTable v-else :empty="false">
         <template #head>
           <tr>
-            <th style="width: 34%">{{ t('glossary.col.key') }}</th>
-            <th style="width: 46%">{{ t('glossary.col.label') }}</th>
-            <th style="width: 20%">{{ t('glossary.col.ops') }}</th>
+            <th scope="col" style="width: 34%">{{ t('glossary.col.key') }}</th>
+            <th scope="col" style="width: 46%">{{ t('glossary.col.label') }}</th>
+            <th scope="col" style="width: 20%">{{ t('glossary.col.ops') }}</th>
           </tr>
         </template>
 
