@@ -189,7 +189,101 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 > 对局元数据、与目标相关的击杀、玩家 × 对局关系、2D 回放抓取元数据。
 > 字段级注释在 `prisma/schema.prisma`；这里画关系与写入口。
 
-### 2.0 关系图（一张图）
+### 2.0 关系图（Mermaid ER）
+
+```mermaid
+erDiagram
+    MATCHES ||--o{ KILL_EVENTS : "1:N (match_id, Cascade)"
+    MATCHES ||--o| MATCH_REPLAYS : "1:0..1 (match_id 同键)"
+    MATCHES ||--o{ USER_MATCHES : "1:N (match_id, Cascade)"
+    USERS ||--o{ USER_MATCHES : "1:N (user_id -> users.pubg_id)"
+    MATCHES ||--o{ SNIPER_MATCH_EVIDENCE : "1:N (派生, match_id)"
+
+    MATCHES {
+        string id PK "PUBG 对局 UUID"
+        string map_name "地图英文名"
+        string game_mode "squad / duo / solo"
+        string match_type "official / competitive / ..."
+        string shard_id "默认 steam"
+        datetime played_at "UTC 毫秒"
+        string data_path "match-data/ 相对路径"
+        datetime created_at
+        datetime updated_at
+    }
+
+    KILL_EVENTS {
+        int id PK
+        string match_id FK "-> matches.id"
+        string killer_id "可空"
+        string killer_name
+        string victim_id
+        string victim_name
+        string weapon_id
+        float distance "厘米"
+        boolean is_headshot
+        int killer_team_id "本局临时队伍"
+        int victim_team_id "本局临时队伍"
+        datetime timestamp
+    }
+
+    MATCH_REPLAYS {
+        string match_id PK "= matches.id"
+        string canonical_id "match.bro.official..."
+        string status "ok | unavailable | error"
+        string data_path "相对 replay-data/"
+        int size_bytes
+        int players
+        int kills
+        int match_seconds
+        datetime fetched_at
+        string last_error
+    }
+
+    USER_MATCHES {
+        int id PK
+        string user_id FK "-> users.pubg_id"
+        string match_id FK "-> matches.id"
+        int ranking
+        boolean won
+        datetime analyzed_at "NULL=从未解析"
+        datetime created_at
+        datetime updated_at
+    }
+
+    USERS {
+        int id PK
+        string pubg_id UK "被 user_matches.user_id 引用"
+        string nickname
+        int nickname_changes
+        datetime created_at
+        datetime updated_at
+    }
+
+    SNIPER_MATCH_EVIDENCE {
+        int id PK
+        int suspect_id FK
+        int target_id "冗余"
+        string match_id FK "-> matches.id"
+        datetime played_at
+    }
+```
+
+约束/索引（图里放不下，列一下）：
+
+| 表 | 唯一约束 | 索引 |
+|---|---|---|
+| `matches` | —（PK `id`） | 仅 PK |
+| `kill_events` | `UNIQUE(match_id, victim_id, timestamp)` | `(killer_id, timestamp)` · `(victim_id, timestamp)` |
+| `match_replays` | —（PK `match_id`） | `(status)` · `(fetched_at)` |
+| `user_matches` | `UNIQUE(user_id, match_id)` | `(user_id)` · `(match_id)` |
+| `users` | `UNIQUE(pubg_id)` | — |
+
+> 三种原始文件（都在 `game-data/`，UTC 日期分桶、文件名是 `matches.id` 的 uuid）：
+> `match-data/{日期}/{uuid}.json` → `matches` / `user_matches` / `kill_events`；
+> `telemetry-data/{日期}/{uuid}.json.zst` → 解析出 `kill_events`；
+> `replay-data/{日期}/{uuid}.json.zst` → `match_replays` 元数据。
+
+### 2.0.1 关系图（文字版，适合 grep/终端）
 
 ```
 原始文件（game-data/，UTC 日期分桶，文件名都是 matches.id 的 uuid）

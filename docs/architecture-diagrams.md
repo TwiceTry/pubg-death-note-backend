@@ -16,7 +16,7 @@
 | 4 | [任务状态机](#4-任务状态机) | 任务可能处于哪些状态？怎么流转？ |
 | 5 | [并发闸门](#5-并发闸门) | 为什么点了三个任务只有一个在跑？ |
 | 6 | [数据流](#6-数据流) | 数据从 PUBG 到页面经过了什么？ |
-| 7 | [数据模型 ER](#7-数据模型er) | 22 张表之间的关系 |
+| 7 | [数据模型 ER](#7-数据模型er) | 28 张表之间的关系 |
 
 ---
 
@@ -335,13 +335,17 @@ flowchart TD
     API -->|"players/{id}<br/>注意：仅最近 14 天"| SVC["PubgApiService<br/>Key 池 + 限流 + 重试"]
 
     SVC -->|"比赛 JSON ~150KB<br/>遥测 ~30MB"| ZIP["压缩落盘（约 1/13）"]
-    ZIP --> FS[("game-data/{date}/<br/>matchId.json.gz")]
+    ZIP --> FS[("game-data/{date}/<br/>match-data: uuid.json<br/>telemetry-data: uuid.json.zst")]
 
-    FS -->|"postMessage"| WK["worker 线程<br/>readFile → gunzip → JSON.parse"]
+    FS -->|"postMessage"| WK["worker 线程<br/>readFile → zstd/gunzip → JSON.parse"]
     WK -->|"回传事件数组<br/>主线程阻塞 ~300–450ms（克隆）"| FIN["finalizeMatchProcessing<br/>唯一入口，保证顺序"]
 
     FIN --> K["parseAndSaveKillEvents"]
     FIN --> A["analyzeMatch"]
+    FIN -->|"遥测落盘后同批抓（canonical id 取自<br/>LogMatchDefinition.MatchId）"| R["ReplayService.ensureReplay"]
+    R -->|"GET bridge.pubg.com/web-replay<br/>base64+gzip 解包 → zstd"| RFS[("game-data/{date}/replay-data/<br/>uuid.json.zst")]
+    R --> RR[("match_replays<br/>status/canonical_id/摘要")]
+    RFS -.->|"历史场次用 tools/backfill-replays.mjs 回填"| RR
 
     K --> KE[("KillEvent<br/>只存与目标相关")]
     A --> AR["AnalysisRunner"] --> AN["sniping.analyzer"]
@@ -349,6 +353,7 @@ flowchart TD
 
     KE --> PAGE
     SN --> PAGE["客户端页面<br/>死亡笔记（含交手记录） / 狙击分析"]
+    RR --> ADPAGE["管理端 数据→比赛<br/>三种原始数据对账"]
 ```
 
 **读法**：
@@ -370,6 +375,7 @@ flowchart TD
 ```mermaid
 erDiagram
     Match ||--o{ KillEvent : has
+    Match ||--o| MatchReplay : "2D 回放元数据"
     Match ||--o{ UserMatch : has
     Match ||--o{ SniperMatchEvidence : evidence
     User ||--o{ UserMatch : plays
@@ -409,17 +415,33 @@ erDiagram
         float damage
         boolean kill
     }
+
+    MatchReplay {
+        string matchId PK
+        string canonicalId
+        string status
+        string dataPath
+        int sizeBytes
+        int players
+        int kills
+        int matchSeconds
+        datetime fetchedAt
+    }
 ```
 
-### 22 张表按域分组
+> 比赛数据域（`Match` / `KillEvent` / `MatchReplay` / `UserMatch` / `User`）的
+> 完整 ER + 字段/索引速查见 `database.md §2`。
+
+### 28 张表按域分组
 
 | 域 | 表 |
 |---|---|
-| 基础赛事 | `Match` `KillEvent` `UserMatch` `User` `Season` |
+| 基础赛事 | `Match` `KillEvent` `MatchReplay` `UserMatch` `User` `Clan` `UserInfoHistory` `ClanInfoHistory` `Season` |
 | 狙击 | `SniperTarget` `SniperSuspect` `SniperMatchEvidence` `SniperSuspectState` `SniperTransition` `SniperIngestRun` `SniperIngested` `SniperDetectorStats` |
 | 死亡笔记 | `DeathNoteGeneration`（进度在 `TaskItem`） |
-| 任务系统 | `Task` `TaskItem` `ScheduledTaskConfig` |
-| 运维 | `ApiKey` `ApiStats` `NicknameHistory` `NicknameCheckState` |
+| 任务系统 | `Task` `TaskItem` `ScheduledTaskConfig` `PipelineDefault` |
+| 运维 | `ApiKey` `ApiStats` `PlayerCheckState` |
+| 系统设置 | `AppSetting` `GameGlossary` `GameTermSeen` |
 
 ### 一个容易误解的地方：狙击数据是 per-target 的
 
