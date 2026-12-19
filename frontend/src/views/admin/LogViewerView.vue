@@ -82,6 +82,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { fmtBytes } from '@/utils/format';
 import { fetchLogChannels, readLog, type LogChannel } from '@/api/admin'
 import AdPage from '@/components/admin/ui/AdPage.vue'
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue'
@@ -198,12 +199,6 @@ function lineClass(l: string) {
   return ''
 }
 
-function fmtBytes(n: number) {
-  if (!n) return '0 B'
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
-}
 
 onMounted(async () => {
   await loadChannels()

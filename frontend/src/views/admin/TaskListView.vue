@@ -170,7 +170,7 @@
               </span>
 
               <span class="when mono" :title="task.createdAt">{{
-                shortTs(task.createdAt)
+                shortDateTime(task.createdAt)
               }}</span>
               <span class="dur">{{ durationText(task) }}</span>
               <span class="hint" :title="resultHint(task)">{{
@@ -266,7 +266,9 @@
                 class="subrow"
               >
                 <span class="dot" :class="c.status" aria-hidden="true" />
-                <span class="subrow__name">{{ c.userId || c.type }}</span>
+                <span class="subrow__name">{{
+                  c.userId ? playerName(c.userId) : c.type
+                }}</span>
                 <span class="subrow__prog mono">{{ c.progress }}%</span>
                 <span class="subrow__hint">{{ resultHint(c) }}</span>
                 <AdTag :tone="statusTone(c.status)" class="subrow__tag">
@@ -283,22 +285,14 @@
           {{ t('tasks.pager.info', { page: store.taskPage, pages: store.taskTotalPages, total: store.taskTotal }) }}
         </span>
         <span v-else>—</span>
-        <span v-if="store.tasks.length" class="pager">
-          <AdButton
-            size="sm"
-            :disabled="store.taskPage <= 1"
-            @click="changePage(-1)"
-          >
-            {{ t('tasks.pager.prev') }}
-          </AdButton>
-          <AdButton
-            size="sm"
-            :disabled="store.taskPage >= store.taskTotalPages"
-            @click="changePage(1)"
-          >
-            {{ t('tasks.pager.next') }}
-          </AdButton>
-        </span>
+        <AdPager
+          v-if="store.tasks.length"
+          :page="store.taskPage"
+          :total-pages="store.taskTotalPages"
+          :prev-label="t('tasks.pager.prev')"
+          :next-label="t('tasks.pager.next')"
+          @go="(p) => reload(p)"
+        />
       </template>
     </AdCard>
   </AdPage>
@@ -333,6 +327,10 @@ import { toast } from '@/composables/useAdminToast';
 import { conflictHint, errorText, taskTypeLabel } from '@/api/errors';
 import { t } from '@/i18n';
 import { formatTaskResult } from '@/api/task-result';
+// 子任务行只有 userId（没有昵称）→ 渲染时收集、合并成一次 /players/names
+import { ensureNames, playerName } from '@/api/name-batch';
+import AdPager from '@/components/admin/ui/AdPager.vue';
+import { shortDateTime } from '@/utils/format';
 import { useTermsStore } from '@/stores/terms';
 
 const store = useAdminStore();
@@ -458,6 +456,12 @@ async function toggleExpand(task: Task) {
   try {
     const d = await fetchTaskDetail(task.id);
     children[task.id] = d.task?.children ?? [];
+    // 子任务行只有 userId：先批量预热昵称（渲染时若还没到会先显示占位）
+    void ensureNames(
+      (children[task.id] ?? [])
+        .map((c: Task) => c.userId)
+        .filter((id): id is string => !!id),
+    );
   } catch {
     children[task.id] = [];
   } finally {
@@ -601,13 +605,6 @@ function paramsSummary(task: Task): string {
 
 const terms = useTermsStore();
 
-/** 任务列表里用短时间，完整日期在 title 上 */
-function shortTs(v: string) {
-  if (!v) return '—';
-  const d = new Date(v);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 function statusText(s: string) {
   // 状态名是领域术语（后端口径），走术语表；不再本地维护一份
@@ -702,9 +699,6 @@ function localizeMessage(msg: string): string {
   return msg.slice(0, 60);
 }
 
-function changePage(delta: number) {
-  void reload(store.taskPage + delta);
-}
 
 function refresh() {
   void reload(store.taskPage);
@@ -1044,12 +1038,6 @@ onUnmounted(() => {
   color: var(--ink-3);
   font-size: var(--t-xs);
   text-align: right;
-}
-
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
 }
 
 /* 调度器状态：CPU 1/1 · 排队 1 —— 解释「为什么任务在等待」 */

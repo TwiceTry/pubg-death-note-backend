@@ -69,12 +69,13 @@ import {
   useDeathNoteStore,
   useI18nStore,
   useSessionStore,
-  useSnipingCalendarStore,
   type SnipingStatus,
 } from '@core';
-import { syncPrettyUrl } from '@/url-sync';
+import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
+import { useShareClipboard } from '@/composables/useShareClipboard';
+import { useSnipingDateRange } from '@/composables/useSnipingDateRange';
 import MpShell from '@/components/MpShell.vue';
 import MpEntryBanner from '@/components/MpEntryBanner.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
@@ -92,7 +93,8 @@ import MpShareButton from '@/components/MpShareButton.vue';
 const session = useSessionStore();
 const i18n = useI18nStore();
 const dnStore = useDeathNoteStore();
-const cal = useSnipingCalendarStore();
+const { cal, range, rangeKey, onPickDate, onPickRange, onPickQuickRange } =
+  useSnipingDateRange();
 
 const nickname = computed(() => session.nickname);
 
@@ -102,15 +104,6 @@ const focusMatchId = ref('');
 let listening = false;
 const loading = ref(false);
 const firstLoading = ref(true);
-
-const range = computed(() => {
-  const { start, end } = cal.selectedRange;
-  if (start && end) return { from: start, to: end };
-  if (cal.selectedDate) return { from: cal.selectedDate, to: cal.selectedDate };
-  return { from: undefined as string | undefined, to: undefined as string | undefined };
-});
-
-const rangeKey = computed(() => `${range.value.from || ''}~${range.value.to || ''}`);
 
 /** 空态文案按实际原因分三种（老实现的注释：笼统一句「稍后再来看看」是错的） */
 const emptyTitle = computed(() => {
@@ -142,18 +135,7 @@ async function loadStatus() {
   }
 }
 
-function onPickDate(dateStr: string) {
-  cal.setDate(dateStr);
-}
-
-function onPickRange(start: string, end: string) {
-  cal.setRange(start, end);
-}
-
-function onPickQuickRange(r: { start: string; end: string } | null) {
-  if (!r) cal.clearSelection();
-  else cal.setRange(r.start, r.end);
-}
+/** 日历回调（onPickDate / onPickRange / onPickQuickRange）来自 useSnipingDateRange */
 
 // 区间变了：状态要按区间重算（档位计数是「这段时间内」独立算的）
 watch(rangeKey, () => {
@@ -161,7 +143,7 @@ watch(rangeKey, () => {
 });
 
 function goRanking() {
-  uni.navigateTo({ url: '/pages/sniping/ranking' });
+  uni.navigateTo({ url: withNickQuery('/pages/sniping/ranking') });
 }
 
 
@@ -181,13 +163,8 @@ onShareAppMessage(() =>
   }),
 );
 
-function copyShare() {
-  if (!session.shareUrl) return;
-  uni.setClipboardData({
-    data: session.shareUrl,
-    success: () => uni.showToast({ title: t('shell.shareCopied'), icon: 'none' }),
-  });
-}
+/** 复制分享链接（组合式函数） */
+const { copyShare } = useShareClipboard();
 
 /** 从嫌疑人详情页「点某一场证据」跳过来：`?focus=<matchId>` */
 onLoad((query) => {
@@ -205,7 +182,9 @@ usePageTitle(() =>
 onShow(() => {
   session.restore();
   enableShareMenu();
-  syncPrettyUrl('/pages/sniping/sniping');
+  syncPrettyUrl('/pages/sniping/sniping', {
+    focus: focusMatchId.value || undefined,
+  });
   void i18n.load();
 
   if (!listening) {

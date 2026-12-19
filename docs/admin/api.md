@@ -435,6 +435,18 @@ GET /pubg/tasks/local-matches/:date
 |---|---|---|---|
 | `date` | path | string | 是（`YYYY-MM-DD`） |
 
+### 1.14.9 玩家标识：昵称 ↔ pubgId
+
+```
+GET  /players/resolve?nickname=TGLTN&shard=steam
+POST /players/names   { "ids": ["account.aaa", ...] }   // ≤200
+```
+
+- `resolve`：当前名或**曾用名**都能命中；命中曾用名时返回 `matchedBy:"history"`
+  与**当前**昵称（前端据此把 URL 换掉，老分享链接不会 404）；同名多人返回 `candidates[]`
+- `names`：批量 ID → 昵称，只查本地库；未知 id 进 `missing`
+- 完整语义与边界见 `docs/player-identity.md`
+
 ### 1.15 名册分页
 
 ```

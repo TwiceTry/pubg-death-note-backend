@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onLaunch, onError } from '@dcloudio/uni-app';
+import { onLaunch, onShow, onError } from '@dcloudio/uni-app';
+import { flushEntryPretty } from './url-sync';
 
 /**
  * 应用根组件（uni-app 里它不渲染任何内容，`<style>` 才是全局样式表的落点）。
@@ -8,8 +9,14 @@ import { onLaunch, onError } from '@dcloudio/uni-app';
  * `body[data-area='client']` → `page`，单位保持 px。
  */
 onLaunch(() => {
-  // eslint-disable-next-line no-console
-  console.log('[app] launch');
+  // 启动时地址栏被换成内部路由（/n/pages/...），这里立刻改回漂亮 URL，
+  // 否则用户会看到地址栏闪一下（比页面的 onLoad 更早）
+  flushEntryPretty();
+});
+
+onShow(() => {
+  // 兜底：onLaunch 时路由可能还没匹配完，onShow 时一定好了
+  flushEntryPretty();
 });
 
 onError((err) => {

@@ -71,7 +71,7 @@ import {
   type FeaturedPlayer,
 } from '@core';
 import MpShareButton from '@/components/MpShareButton.vue';
-import { syncPrettyUrl } from '@/url-sync';
+import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, shareCard } from '@/share';
 
@@ -102,7 +102,7 @@ async function load() {
 function open(nickname: string) {
   session.setNickname(nickname);
   // push（不是 redirect）：从笔记页返回到落地页，符合「落地页是入口」的直觉
-  uni.navigateTo({ url: '/pages/index/index' });
+  uni.navigateTo({ url: withNickQuery('/pages/index/index') });
 }
 
 /** 分享卡片：落地页本身（对方点开就是首页） */

@@ -15,7 +15,8 @@
     "card:preview": "node scripts/render-share-card.mjs",
     "smoke": "esbuild scripts/smoke-api.ts --bundle --platform=node --format=esm --outfile=.smoke.mjs --log-level=warning && node .smoke.mjs",
     "build:h5:server": "UNI_OUTPUT_DIR=../public/n uni build",
-    "i18n:mp": "node scripts/build-mp-locale.mjs"
+    "i18n:mp": "node scripts/build-mp-locale.mjs",
+    "check:runtime": "bun scripts/check-runtime.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-alpha-5030820261124002",

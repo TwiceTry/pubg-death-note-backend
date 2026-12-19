@@ -270,9 +270,9 @@
               <span v-else class="t-desc">—</span>
             </td>
             <td class="mono dim">
-              {{ c.lastRun ? shortTs(c.lastRun) : t('sched.never') }}
+              {{ c.lastRun ? shortDateTime(c.lastRun) : t('sched.never') }}
             </td>
-            <td class="mono dim">{{ c.nextRun ? shortTs(c.nextRun) : '—' }}</td>
+            <td class="mono dim">{{ c.nextRun ? shortDateTime(c.nextRun) : '—' }}</td>
             <td>
               <div class="tags">
                 <AdTag :tone="c.enabled ? 'ok' : 'muted'" dot>
@@ -422,6 +422,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { useAsyncData } from '@/composables/useAsyncData';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -435,6 +436,7 @@ import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
 import { confirmDialog } from '@/composables/useConfirm';
 import { conflictHint, errorText } from '@/api/errors';
+import { shortDateTime } from '@/utils/format';
 import {
   createScheduledTask,
   deleteScheduledTask,
@@ -452,9 +454,7 @@ const configs = ref<ScheduledTaskConfig[]>([]);
 /** 任务名走术语表（后端定义） */
 const terms = useTermsStore();
 const users = ref<ScheduledUser[]>([]);
-const loading = ref(false);
 const saving = ref(false);
-const error = ref('');
 const editing = ref('');
 const rosterTotal = ref(0);
 const checkedTotal = ref(0);
@@ -607,31 +607,23 @@ function scopeLabel(c: ScheduledTaskConfig) {
   return c.type === 'nickname_refresh' ? '可疑 + 已生成玩家' : '全部玩家';
 }
 
-function shortTs(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  // 时刻 → 浏览器时区（绝对值，跟着用户所在时区走）
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
 
-async function load() {
-  loading.value = true;
-  error.value = '';
-  try {
-    const data: any = await fetchScheduledTasks();
-    configs.value = data.configs || [];
-    users.value = data.users || [];
-    rosterTotal.value = data.rosterTotal || 0;
-    checkedTotal.value = data.checkedTotal || 0;
-    refreshBatchSize.value = data.refreshBatchSize || 800;
-    categories.value = data.categories || {};
-    taskScopes.value = data.taskScopes || {};
-  } catch (e: any) {
-    error.value = e?.message || '加载失败';
-  } finally {
-    loading.value = false;
-  }
-}
+/** 定时任务配置（loading / error / 竞态保护见 useAsyncData） */
+const { loading, error, run: load } = useAsyncData(
+  () => fetchScheduledTasks(),
+  {
+    onSuccess: (data: any) => {
+      configs.value = data.configs || [];
+      users.value = data.users || [];
+      rosterTotal.value = data.rosterTotal || 0;
+      checkedTotal.value = data.checkedTotal || 0;
+      refreshBatchSize.value = data.refreshBatchSize || 800;
+      categories.value = data.categories || {};
+      taskScopes.value = data.taskScopes || {};
+    },
+    toError: (e: any) => e?.message || '加载失败',
+  },
+);
 
 function toggleEdit(c: ScheduledTaskConfig) {
   if (editing.value === c.id) {

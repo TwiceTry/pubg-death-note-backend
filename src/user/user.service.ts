@@ -196,7 +196,9 @@ export class UserService {
       select: { shardId: true },
     });
     if (!user) {
-      throw new NotFoundException(`没有 accountId 为「${pubgId}」的玩家`);
+      throw new NotFoundException(
+        `库里没有这个玩家（${pubgId.slice(0, 10)}…），请先在「死亡笔记」页新建`,
+      );
     }
 
     const base = isShard(preferred) ? preferred : (user.shardId ?? defaultShard());
@@ -310,6 +312,16 @@ export class UserService {
   // ============================================================
   // 公开 API - 用户管理
   // ============================================================
+
+  /**
+   * 按 pubgId 查询用户（**只查本地库**，不调 API）。
+   *
+   * 与 `getUserById()` 的区别：那个会顺手刷新（超过 1 天调 API），
+   * 读接口不该有这种副作用，所以单独一个纯本地方法。
+   */
+  async findUserById(pubgId: string) {
+    return this.prisma.client.user.findUnique({ where: { pubgId } });
+  }
 
   /**
    * 根据昵称查询用户（返回完整用户记录）

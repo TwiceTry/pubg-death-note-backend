@@ -35,6 +35,7 @@ export * from './transport/fallback';
 export * from './api/death-note';
 export * from './api/sniping';
 export * from './api/plugins';
+export * from './api/name-batch';
 
 export * from './stores/i18n';
 export * from './stores/death-note';

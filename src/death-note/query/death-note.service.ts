@@ -43,6 +43,24 @@ export class DeathNoteService {
    * 由管理端在「玩家」页打星标控制；这里只读，且只返回「点进去能看」需要的字段。
    * 一次最多 8 个 —— 落地页是介绍页，不是排行榜。
    */
+  /**
+   * 把「玩家标识」解析成 users 行。
+   *
+   * 入参约定（见 `docs/player-identity.md`）：
+   * - **新调用一律传 `pubgId`**（`account.xxx`）—— 稳定、唯一
+   * - 传昵称仅用于兼容旧路由 / 老分享链接，内部会按当前名查
+   *
+   * 判断只此一处：`account.` 前缀走 ID 查询，否则按昵称查。
+   * 等 P4 把旧路由全部摘掉后，这个分支即可删掉，只留 ID 查询。
+   */
+  private async loadUser(identifier: string) {
+    const id = (identifier ?? '').trim();
+    if (!id) return null;
+    return id.startsWith('account.')
+      ? this.pubgUserService.findUserById(id)
+      : this.pubgUserService.findUserByNickname(id);
+  }
+
   async getFeaturedPlayers(limit = 8) {
     const gens = await this.prisma.client.deathNoteGeneration.findMany({
       where: { featured: true, isGenerated: true },
@@ -105,8 +123,8 @@ export class DeathNoteService {
     victimNickname: string,
   ): Promise<VictimKillHistoryResponse> {
     const [cachedKiller, cachedVictim] = await Promise.all([
-      this.pubgUserService.findUserByNickname(nickname),
-      this.pubgUserService.findUserByNickname(victimNickname),
+      this.loadUser(nickname),
+      this.loadUser(victimNickname),
     ]);
 
     const [killEvents] = await Promise.all([
@@ -169,8 +187,8 @@ export class DeathNoteService {
     killerNickname: string,
   ): Promise<VictimKillHistoryResponse> {
     const [cachedVictim, cachedKiller] = await Promise.all([
-      this.pubgUserService.findUserByNickname(nickname),
-      this.pubgUserService.findUserByNickname(killerNickname),
+      this.loadUser(nickname),
+      this.loadUser(killerNickname),
     ]);
 
     const [deathEvents] = await Promise.all([
@@ -246,7 +264,7 @@ export class DeathNoteService {
       return cached;
     }
 
-    const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
+    const cachedUser = await this.loadUser(nickname);
     if (!cachedUser) {
       return this.createEmptyPaginatedResponse(nickname, page, pageSize);
     }
@@ -351,7 +369,7 @@ export class DeathNoteService {
       return cached;
     }
 
-    const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
+    const cachedUser = await this.loadUser(nickname);
     if (!cachedUser) {
       return { dates: [], winDates: [], dailyTotals: {} };
     }
@@ -400,7 +418,7 @@ export class DeathNoteService {
     const qq = (q || '').trim();
     if (!qq) return [];
 
-    const user = await this.pubgUserService.findUserByNickname(nickname);
+    const user = await this.loadUser(nickname);
     if (!user) return [];
     const me = user.pubgId;
 
@@ -461,7 +479,7 @@ export class DeathNoteService {
       return cached;
     }
 
-    const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
+    const cachedUser = await this.loadUser(nickname);
     if (!cachedUser) {
       return this.createEmptyPaginatedResponse(nickname, 1, 1);
     }
@@ -560,7 +578,7 @@ export class DeathNoteService {
       return cached;
     }
 
-    const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
+    const cachedUser = await this.loadUser(nickname);
     if (!cachedUser) {
       return this.createEmptyPaginatedResponse(nickname, 1, 1);
     }
@@ -756,7 +774,7 @@ export class DeathNoteService {
     nickname: string,
     matchId: string,
   ): Promise<{ kills: any[]; deaths: any[] }> {
-    const user = await this.pubgUserService.findUserByNickname(nickname);
+    const user = await this.loadUser(nickname);
     if (!user) return { kills: [], deaths: [] };
     const userId = user.pubgId;
 
@@ -824,7 +842,7 @@ export class DeathNoteService {
       return cached;
     }
 
-    const cachedUser = await this.pubgUserService.findUserByNickname(nickname);
+    const cachedUser = await this.loadUser(nickname);
     if (!cachedUser) {
       return { userId: '', nickname, totalSnipers: 0, snipers: [] };
     }

@@ -1,4 +1,5 @@
 import { installClientRuntime, type TransportMode } from '@core';
+import { setCandidateChooser } from '@core/api/identity';
 import { configureCloud, createCloudCaller } from './platform/cloud';
 import { createUniPlatform, detectPlatformName } from './platform/uni-platform';
 import { loadBrandFonts } from './fonts';
@@ -114,6 +115,24 @@ export function bootstrap(): BootstrapResult {
   // H5 可用 `?lang=en|zh-CN|zh-CN-mp` 临时覆盖（验收/调试用，不落盘）。
   bindLocaleStorage(platform.storage);
   initLocale(name, readLangOverride());
+
+  // 同名多人（跨区同名 / 当前名与曾用名重名）→ 让用户选。
+  // 用 uni.showActionSheet（H5 与小程序都支持）；最多 6 项是 uni 的限制。
+  setCandidateChooser(async (candidates) => {
+    const list = candidates.slice(0, 6);
+    return new Promise((resolve) => {
+      uni.showActionSheet({
+        itemList: list.map(
+          (c) =>
+            `${c.nickname}${c.matchedBy === 'history' ? '（曾用名）' : '（当前）'}${
+              c.shardId ? ` · ${c.shardId}` : ''
+            }`,
+        ),
+        success: (res) => resolve(list[res?.tapIndex ?? -1] ?? null),
+        fail: () => resolve(null),
+      });
+    });
+  });
 
   bootstrapped = true;
   return { platformName: name, mode, cloudAvailable: !!cloudCaller };

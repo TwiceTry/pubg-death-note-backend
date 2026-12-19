@@ -1,4 +1,6 @@
 import { useSessionStore } from '@core';
+import { resolvePubgId } from '@core/api/identity';
+import { cachedNicknameOf } from '@core/api/identity';
 
 /**
  * 地址栏「老链接形状」的兼容层（只作用于 H5）。
@@ -81,13 +83,25 @@ export function prettyUrlFor(
     }
     case '/pages/victim/victim':
       return tail(`${base}/victim`);
-    case '/pages/sniping/sniping':
-      return tail(`${base}/sniping`);
+    case '/pages/sniping/sniping': {
+      // focus = 要展开的那一场（嫌疑人页点证据跳过来）
+      const focus = query.focus ? `focus=${enc(String(query.focus))}` : '';
+      const qs = q(focus, shardQ);
+      return `${base}/sniping${qs ? `?${qs}` : ''}`;
+    }
     case '/pages/sniping/ranking':
       return tail(`${base}/sniping/ranking`);
     case '/pages/sniping/suspect': {
+      // URL 用**昵称**（人看得懂）；内部仍是 accountId。
+      // 真值以 query.suspect 为准，展示名优先 query.name，其次缓存反查。
       const id = query.suspect ? String(query.suspect) : '';
-      return id ? tail(`${base}/sniping/${enc(id)}`) : tail(`${base}/sniping`);
+      const display =
+        (query.name ? String(query.name) : '') ||
+        cachedNicknameOf(id) ||
+        id;
+      return display
+        ? tail(`${base}/sniping/${enc(display)}`)
+        : tail(`${base}/sniping`);
     }
     default:
       return null;
@@ -118,10 +132,89 @@ export function syncPrettyUrl(
 }
 
 /**
+ * 启动时被临时改成内部路由的「漂亮 URL」记录。
+ *
+ * `applyEntryFromPath()` 为了让 uni-router 匹配路由，会把地址栏
+ * replaceState 成 `/n/pages/...`；页面 onLoad 里才改回漂亮 URL ——
+ * 中间这一帧用户能看到内部路径（**地址栏闪一下**）。
+ *
+ * 所以这里记下目标，由 App 的 onShow（早于页面 onLoad）立刻改回。
+ */
+let pendingPretty: { path: string; query: Record<string, unknown> } | null = null;
+
+export function markEntryPretty(
+  internalPath: string,
+  query: Record<string, unknown> = {},
+): void {
+  pendingPretty = { path: internalPath, query };
+}
+
+/** 把启动时临时写入的内部路由改回漂亮 URL（App onShow / onLaunch 调） */
+export function flushEntryPretty(): void {
+  if (!pendingPretty) return;
+  const p = pendingPretty;
+  pendingPretty = null;
+  try {
+    syncPrettyUrl(p.path, p.query);
+  } catch {
+    /* 失败就保持内部路由，页面自己的 syncPrettyUrl 还会再试 */
+  }
+}
+
+/**
+ * 把 URL 里的昵称校正成**当前名**（改过名的玩家，老分享链接仍带旧名）。
+ *
+ * 只更新会话里的昵称；地址栏由下一次 `syncPrettyUrl` 刷新。
+ * 竞态保护：只在会话仍然是这个旧名时才改（用户可能已经点到别人那里了）。
+ */
+async function canonicalizeNickname(nick: string): Promise<void> {
+  try {
+    const r = await resolvePubgId(nick);
+    const store = useSessionStore();
+    if (r.nickname && r.nickname !== nick && store.nickname === nick) {
+      store.setNickname(r.nickname, r.shardId ?? store.shard ?? undefined);
+    }
+  } catch {
+    /* 解析失败就保持原样，页面自己会显示「找不到」 */
+  }
+}
+
+/**
  * 老链接形状的地址 → 内部路由（`/pages/...`）；不是老链接就返回 null。
  *
  * 返回 null 的情况包括 uni 自己的 `/n/pages/...`、静态资源等。
  */
+/**
+ * 给内部路由补上「这是谁的页面」—— `n=<玩家昵称>` 与 `shard`。
+ *
+ * uni-app 的 H5 路由是静态路径（`/pages/sniping/suspect`），不能带路径参数，
+ * 所以「谁的嫌疑人」只能放在 query 里。以前不带：直接打开或刷新
+ * `/n/pages/sniping/suspect?suspect=x` 就丢掉了玩家（只能看 localStorage 里的
+ * session），换设备 / 清缓存后变成「没有主体的嫌疑人页」。
+ */
+function withOwner(internal: string, nick: string, shard?: string): string {
+  const [path, qs] = internal.split('?');
+  const q = new URLSearchParams(qs || '');
+  if (nick) q.set('n', nick);
+  if (shard) q.set('shard', shard);
+  const s = q.toString();
+  return s ? `${path}?${s}` : path;
+}
+
+/**
+ * 内部导航用的 url 补上 `n=<当前玩家>`。
+ *
+ * 页面间 `uni.navigateTo({url:'/pages/victim/victim'})` 不带 n 时，那个 URL
+ * 只能靠 session；一旦被刷新/复制就丢主体（同 internalFromPath 漏 n 的问题）。
+ * 已经在 url 里有 n 就不重复加。
+ */
+export function withNickQuery(url: string): string {
+  const nick = useSessionStore().nickname;
+  if (!nick) return url;
+  if (/[?&]n=/.test(url)) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}n=${enc(nick)}`;
+}
+
 export function internalFromPath(pathname: string, search = ''): string | null {
   const path = pathname.replace(/\/+$/, '') || '/';
 
@@ -150,18 +243,40 @@ export function internalFromPath(pathname: string, search = ''): string | null {
     shard ?? (nick && store.nickname && store.nickname !== nick ? '' : undefined);
   store.setNickname(nick, nextShard);
 
+  // 老链接可能带着旧名：异步解析一次，改名了就更新会话
+  // （下次 syncPrettyUrl 会把地址栏换成新名；数据请求本来就按 pubgId 走，不受影响）
+  void canonicalizeNickname(nick);
+
+  // 内部路由都带上 n=<玩家> + shard（见 withOwner 的说明）
+  const ownerShard = store.shard || shard || '';
+  const finish = (internal: string) => withOwner(internal, nick, ownerShard);
+
   // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
   if (!rest) {
-    return date
-      ? `/pages/index/index?date=${enc(date)}`
-      : '/pages/index/index';
+    return finish(
+      date ? `/pages/index/index?date=${enc(date)}` : '/pages/index/index',
+    );
   }
-  if (rest === '/victim') return '/pages/victim/victim';
-  if (rest === '/sniping' || rest === '/sniping/matches') return '/pages/sniping/sniping';
-  if (rest === '/sniping/ranking') return '/pages/sniping/ranking';
+  if (rest === '/victim') return finish('/pages/victim/victim');
+  if (rest === '/sniping' || rest === '/sniping/matches') {
+    const focus = new URLSearchParams(search).get('focus') || '';
+    return finish(
+      focus
+        ? `/pages/sniping/sniping?focus=${enc(focus)}`
+        : '/pages/sniping/sniping',
+    );
+  }
+  if (rest === '/sniping/ranking') return finish('/pages/sniping/ranking');
   if (rest.startsWith('/sniping/')) {
-    const id = decodeURIComponent(rest.slice('/sniping/'.length));
-    if (id) return `/pages/sniping/suspect?suspect=${enc(id)}`;
+    // 路径里可能是**昵称**（新链接）或 accountId（老链接）。
+    // 都原样作为 suspect 传下去：后端 findSuspect 两种都认。
+    const key = decodeURIComponent(rest.slice('/sniping/'.length));
+    if (key) {
+      // 只传 suspect：新链接里它本身就是昵称，页面自己当显示名用；
+      // 老链接是 accountId，页面会去 /players/names 换名。
+      // （原来同时塞 name=key 与 suspect=key，同一个值出现两次，冗余）
+      return finish(`/pages/sniping/suspect?suspect=${enc(key)}`);
+    }
   }
   // 不认识的子路径：回落地页，别白屏
   return '/pages/landing/landing';

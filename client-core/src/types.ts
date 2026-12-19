@@ -111,3 +111,6 @@ export interface ClientTab {
   label: string;
   order?: number;
 }
+
+/** 应用场景：昵称被复用时按场景消歧（见 docs/player-identity.md） */
+export type PlayerScene = 'death-note' | 'sniping';

@@ -1,5 +1,5 @@
 import { getApi } from '../runtime';
-import { withShard } from './shard-query';
+import { resolvePubgId } from './identity';
 import { levelLabel, levelTone } from '../utils/sniping';
 
 /**
@@ -10,8 +10,10 @@ import { levelLabel, levelTone } from '../utils/sniping';
  * 小程序端只是同一份契约的第三个消费方。
  */
 
-function base(nickname: string) {
-  return withShard(`/sniping/nickname/${encodeURIComponent(nickname)}`);
+/** 路径前缀：按 pubgId（昵称在 api 层翻译一次并缓存） */
+async function base(nickname: string) {
+  const { pubgId } = await resolvePubgId(nickname, 'sniping');
+  return `/sniping/id/${encodeURIComponent(pubgId)}`;
 }
 
 export interface SnipingStatus {
@@ -135,22 +137,22 @@ export interface SnipingDailyRatio {
   watchMatches: number;
 }
 
-export function fetchSnipingStatus(
+export async function fetchSnipingStatus(
   nickname: string,
   params: { from?: string; to?: string } = {},
 ): Promise<SnipingStatus> {
-  return getApi().get<SnipingStatus>(`${base(nickname)}/status`, {
+  return getApi().get<SnipingStatus>(`${await base(nickname)}/status`, {
     from: params.from,
     to: params.to,
   });
 }
 
-export function fetchSnipingBoard(
+export async function fetchSnipingBoard(
   nickname: string,
   params: { level?: string; limit?: number; sort?: string; from?: string; to?: string } = {},
 ): Promise<{ nickname: string; items: SnipingSuspect[]; total?: number }> {
   return getApi().get<{ nickname: string; items: SnipingSuspect[]; total?: number }>(
-    `${base(nickname)}/board`,
+    `${await base(nickname)}/board`,
     {
       level: params.level,
       limit: params.limit,
@@ -162,11 +164,11 @@ export function fetchSnipingBoard(
 }
 
 /** 只取可疑 id 列表（打标用，比 board 轻 100 倍） */
-export function fetchFlaggedIds(nickname: string): Promise<{ ids: string[] }> {
-  return getApi().get<{ ids: string[] }>(`${base(nickname)}/flagged-ids`);
+export async function fetchFlaggedIds(nickname: string): Promise<{ ids: string[] }> {
+  return getApi().get<{ ids: string[] }>(`${await base(nickname)}/flagged-ids`);
 }
 
-export function fetchSnipingMatches(
+export async function fetchSnipingMatches(
   nickname: string,
   limit = 50,
   from?: string,
@@ -174,12 +176,12 @@ export function fetchSnipingMatches(
   offset = 0,
 ): Promise<{ nickname: string; items: SnipingMatchSummary[]; total: number }> {
   return getApi().get<{ nickname: string; items: SnipingMatchSummary[]; total: number }>(
-    `${base(nickname)}/matches`,
+    `${await base(nickname)}/matches`,
     { limit, offset, from, to },
   );
 }
 
-export function fetchSnipingMatchDetail(
+export async function fetchSnipingMatchDetail(
   nickname: string,
   matchId: string,
 ): Promise<{
@@ -189,35 +191,35 @@ export function fetchSnipingMatchDetail(
   total?: number;
   suspects?: SnipingMatchSuspect[];
 }> {
-  return getApi().get(`${base(nickname)}/match/${encodeURIComponent(matchId)}`);
+  return getApi().get(`${await base(nickname)}/match/${encodeURIComponent(matchId)}`);
 }
 
-export function fetchSnipingDailyRatio(nickname: string): Promise<{
+export async function fetchSnipingDailyRatio(nickname: string): Promise<{
   nickname: string;
   days: SnipingDailyRatio[];
 }> {
-  return getApi().get(`${base(nickname)}/daily-ratio`);
+  return getApi().get(`${await base(nickname)}/daily-ratio`);
 }
 
-export function fetchSnipingSuspect(nickname: string, suspect: string): Promise<SnipingSuspect> {
-  return getApi().get<SnipingSuspect>(`${base(nickname)}/suspect/${encodeURIComponent(suspect)}`);
+export async function fetchSnipingSuspect(nickname: string, suspect: string): Promise<SnipingSuspect> {
+  return getApi().get<SnipingSuspect>(`${await base(nickname)}/suspect/${encodeURIComponent(suspect)}`);
 }
 
-export function fetchSnipingEvidence(
+export async function fetchSnipingEvidence(
   nickname: string,
   suspect: string,
   limit = 200,
 ): Promise<{ suspect: string; items: SnipingEvidence[] }> {
-  return getApi().get(`${base(nickname)}/suspect/${encodeURIComponent(suspect)}/evidence`, {
+  return getApi().get(`${await base(nickname)}/suspect/${encodeURIComponent(suspect)}/evidence`, {
     limit,
   });
 }
 
-export function fetchSnipingTransitions(
+export async function fetchSnipingTransitions(
   nickname: string,
   days = 7,
 ): Promise<{ nickname: string; items: SnipingTransition[] }> {
-  return getApi().get(`${base(nickname)}/transitions`, { days });
+  return getApi().get(`${await base(nickname)}/transitions`, { days });
 }
 
 /** LLR → 该强度区间的历史命中率（人工标签实测标定） */

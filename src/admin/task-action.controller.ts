@@ -214,6 +214,7 @@ export class TaskActionController {
    */
   @Get('player/:nickname/stages')
   async getPlayerStages(@Param('nickname') nickname: string) {
+    // 旧入口：昵称（URL 可读 / 老链接兜底）
     const userId = await this.pubgUserService.getUserIdByNickname(nickname);
     if (!userId) {
       throw new HttpException(
@@ -234,6 +235,34 @@ export class TaskActionController {
     });
   }
 
+  /** 同上，但**按 pubgId**（`/pubg/tasks/players/:pubgId/stages`） */
+  @Get('players/:pubgId/stages')
+  async getPlayerStagesById(@Param('pubgId') pubgId: string) {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const user = await prisma.user.findUnique({
+      where: { pubgId },
+      select: { pubgId: true, nickname: true },
+    });
+    if (!user) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PLAYER_NOT_FOUND',
+          code: 'PLAYER_NOT_FOUND',
+          message: `找不到玩家：${pubgId}`,
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const enabled = new Set(await this.stagePref.globalEnabled());
+    return successResponse({
+      stages: this.stagePref.all().filter((s) => enabled.has(s.name)),
+      disabledStages: await this.stagePref.disabledFor(user.pubgId),
+      nickname: user.nickname,
+      pubgId: user.pubgId,
+    });
+  }
+
   /**
    * PUT /api/v1/pubg/tasks/player/:nickname/stages
    *
@@ -243,6 +272,36 @@ export class TaskActionController {
    * 全局开关代表「系统现在提供哪些能力」，单个玩家不该能打开一个
    * 全站关闭的插件。
    */
+  /** 同上，但**按 pubgId**（`/pubg/tasks/players/:pubgId/stages`） */
+  @Put('players/:pubgId/stages')
+  async setPlayerStagesById(
+    @Param('pubgId') pubgId: string,
+    @Body() body: { disabledStages: string[] },
+  ) {
+    const prisma = (this.pubgMatchService as any).prisma.client;
+    const user = await prisma.user.findUnique({
+      where: { pubgId },
+      select: { pubgId: true },
+    });
+    if (!user) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'PLAYER_NOT_FOUND',
+          code: 'PLAYER_NOT_FOUND',
+          message: `找不到玩家：${pubgId}`,
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const saved = await this.stagePref.setDisabledFor(
+      user.pubgId,
+      Array.isArray(body?.disabledStages) ? body.disabledStages : [],
+    );
+    return successResponse({ disabledStages: saved });
+  }
+
   @Put('player/:nickname/stages')
   async setPlayerStages(
     @Param('nickname') nickname: string,

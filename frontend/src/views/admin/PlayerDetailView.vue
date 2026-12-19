@@ -37,6 +37,28 @@
       </template>
     </AdPageHead>
 
+    <!-- 同名多人（跨区同名 / 当前名与曾用名重名）：让用户选一个 -->
+    <div v-if="resolverCandidates.length" class="pick">
+      <div class="pick__tip">
+        这个昵称对应 {{ resolverCandidates.length }} 个玩家，请选一个：
+      </div>
+      <div class="pick__list">
+        <button
+          v-for="c in resolverCandidates"
+          :key="c.pubgId"
+          type="button"
+          class="pick__item"
+          @click="pickCandidate(c)"
+        >
+          <b>{{ c.nickname }}</b>
+          <span class="pick__meta">
+            {{ c.matchedBy === 'history' ? '曾用名' : '当前名' }}
+            <template v-if="c.shardId"> · {{ c.shardId }}</template>
+          </span>
+        </button>
+      </div>
+    </div>
+
     <AdCard :body-padding="false">
       <!-- 一级筛选：快捷（全部 / 未解析 / 无证据…），计数直接标在页签上 -->
       <template #head>
@@ -253,17 +275,13 @@
         <span
           >{{ t('player.pager', { page, pages: totalPages, total: meta?.total.toLocaleString() ?? '—' }) }}</span
         >
-        <span class="pager">
-          <AdButton size="sm" :disabled="page <= 1" @click="changePage(-1)"
-            >{{ t('player.prev') }}</AdButton
-          >
-          <AdButton
-            size="sm"
-            :disabled="page >= totalPages"
-            @click="changePage(1)"
-            >{{ t('player.next') }}</AdButton
-          >
-        </span>
+        <AdPager
+          :page="page"
+          :total-pages="totalPages"
+          :prev-label="t('player.prev')"
+          :next-label="t('player.next')"
+          @go="goPage"
+        />
       </template>
     </AdCard>
   </AdPage>
@@ -272,11 +290,13 @@
 <script setup lang="ts">
 import { t } from '@/i18n';
 import { ref, computed, onMounted, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useAsyncData } from '@/composables/useAsyncData';
+import { useRoute, useRouter } from 'vue-router';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdPager from '@/components/admin/ui/AdPager.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
@@ -295,23 +315,22 @@ import { useQueryFilters } from '@/composables/useQueryFilters';
 import { toast } from '@/composables/useAdminToast';
 import { confirmDialog } from '@/composables/useConfirm';
 import { conflictHint, errorText } from '@/api/errors';
+import { resolvePubgId, type PlayerCandidate } from '@/api/identity';
 import { useFormat } from '@/composables/useFormat';
 import { useI18nStore } from '@/stores/i18n';
 
 const route = useRoute();
+const router = useRouter();
 
 const { isArcadeMode, parseMode } = useFormat();
 
 const nickname = computed(() => (route.params.nickname as string) || '');
+/** 同名多人的候选（resolve 返回 ambiguous 时展示，让用户选） */
+const resolverCandidates = ref<PlayerCandidate[]>([]);
 const rows = ref<PlayerMatchRow[]>([]);
 const i18n = useI18nStore();
-const loading = ref(false);
 const totalPages = ref(1);
 const counts = ref<Record<string, number>>({});
-/** 加载失败要说出来，而不是把表格清空假装"没有数据" */
-const loadError = ref('');
-/** 请求序号：快速连点筛选时，只让最后一次的结果落地，避免旧响应覆盖新响应 */
-let reqSeq = 0;
 
 /**
  * 一级筛选 + 二级维度筛选 + 页码，全部进 URL。
@@ -574,28 +593,27 @@ function stageSkipNote(r: PlayerMatchRow, st: PipelineStage): string | null {
     : t('player.stage.skip', { stage: st.label });
 }
 
-async function reload() {
-  if (!nickname.value) return;
-  const seq = ++reqSeq;
-  loading.value = true;
-  loadError.value = '';
-  try {
-    const d = await fetchPlayerMatches(
-      nickname.value,
-      page.value,
-      30,
-      q.filter,
-      {
-        from: q.from || undefined,
-        to: q.to || undefined,
-        team: q.team || undefined,
-        view: q.view || undefined,
-        type: q.type || undefined,
-        wins: onlyWins.value || undefined,
-      },
-    );
-    if (seq !== reqSeq) return;
-    if (d.success) {
+/**
+ * 对局列表：loading / error（loadError）/ 竞态保护都交给 useAsyncData。
+ * 加载失败要说出来，而不是把表格清空假装「没有数据」。
+ */
+const {
+  loading,
+  error: loadError,
+  run: reloadRaw,
+} = useAsyncData(
+  () =>
+    fetchPlayerMatches(nickname.value, page.value, 30, q.filter, {
+      from: q.from || undefined,
+      to: q.to || undefined,
+      team: q.team || undefined,
+      view: q.view || undefined,
+      type: q.type || undefined,
+      wins: onlyWins.value || undefined,
+    }),
+  {
+    onSuccess: (d) => {
+      if (!d.success) return;
       rows.value = d.items;
       // 列头跟着**这个玩家**的插件开关走（关掉 sniping 的人少一列）。
       // 后端在同一个响应里给，不用再查一次 —— 也避免「列表已加载但列还是旧的」。
@@ -608,23 +626,22 @@ async function reload() {
         hasSnipingTarget: d.hasSnipingTarget,
         isGenerated: d.isGenerated,
       };
-    }
-  } catch (e) {
-    // 原来这里 `rows.value = []` —— 请求失败被渲染成「这个玩家还没有对局记录」，
-    // 用户以为数据没了。现在明确报错。
-    if (seq !== reqSeq) return;
-    rows.value = [];
-    loadError.value = errorText(e);
-  } finally {
-    if (seq === reqSeq) loading.value = false;
-  }
+    },
+    onError: () => {
+      rows.value = [];
+    },
+  },
+);
+
+/** 没选玩家时不发请求 */
+function reload() {
+  if (!nickname.value) return Promise.resolve(undefined);
+  return reloadRaw();
 }
 
-function changePage(delta: number) {
-  const next = Math.min(
-    Math.max(page.value + delta, 1),
-    Math.max(totalPages.value, 1),
-  );
+/** AdPager 回调：带目标页码（不是 ±1 delta） */
+function goPage(p: number) {
+  const next = Math.min(Math.max(p, 1), Math.max(totalPages.value, 1));
   if (next === page.value) return;
   q.page = String(next);
 }
@@ -662,7 +679,61 @@ async function rowReparse(matchId: string) {
   }
 }
 
+/**
+ * URL 里的昵称可能已经过时（玩家改过名，老分享链接还带着旧名）。
+ *
+ * 解析一次：`matchedBy === 'history'` 说明是曾用名，静默把地址栏换成当前名
+ * （`router.replace`，不刷新、不进历史），页面数据本来就按 pubgId 取，不受影响。
+ *
+ * 解析失败不覆盖 URL —— 让页面正常显示「找不到该玩家」，便于排查。
+ */
+async function canonicalizeNickname() {
+  const n = (route.params.nickname as string) || '';
+  if (!n) return;
+  try {
+    const r = await resolvePubgId(n);
+    resolverCandidates.value = [];
+    if (r.nickname && r.nickname !== n) {
+      await router.replace({
+        name: route.name as string,
+        params: { ...route.params, nickname: r.nickname },
+        query: route.query,
+      });
+    }
+  } catch (e) {
+    // 同名多人：展示候选让用户选（其余错误保持原 URL，页面自己显示「找不到」）
+    const list = (e as { candidates?: PlayerCandidate[] })?.candidates;
+    if (Array.isArray(list) && list.length) {
+      resolverCandidates.value = list;
+    }
+  }
+}
+
+/** 点了某个候选：换成它的当前昵称（跨区同名则带 ?shard=）并重新加载 */
+function pickCandidate(c: PlayerCandidate) {
+  resolverCandidates.value = [];
+  const query: Record<string, string> = {};
+  for (const [k, v] of Object.entries(route.query)) {
+    if (typeof v === 'string') query[k] = v;
+  }
+  if (c.shardId) query.shard = c.shardId;
+  else delete query.shard;
+
+  if (c.nickname !== nickname.value) {
+    void router.replace({
+      name: route.name as string,
+      params: { ...route.params, nickname: c.nickname },
+      query,
+    });
+  } else {
+    // 同一个昵称但不同区服（跨区同名）：只改 ?shard= 并刷新
+    void router.replace({ query });
+    void reload();
+  }
+}
+
 onMounted(async () => {
+  void canonicalizeNickname();
   await reload();
   // 列头随 reload 一起回来（见 reload 里的 pipelineStages 赋值）
 });
@@ -670,6 +741,7 @@ watch(
   () => route.params.nickname,
   () => {
     q.page = '1';
+    void canonicalizeNickname();
     reload();
   },
 );
@@ -683,6 +755,43 @@ watch(
 </script>
 
 <style scoped>
+.pick {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border, #333);
+  border-radius: 8px;
+  background: var(--ad-bg-2, rgba(255, 255, 255, 0.03));
+}
+.pick__tip {
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: var(--ad-text-dim, #aaa);
+}
+.pick__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pick__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ad-border, #444);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+.pick__item:hover {
+  border-color: var(--violet);
+}
+.pick__meta {
+  font-size: 12px;
+  color: var(--ad-text-dim, #aaa);
+}
+
 .back {
   color: var(--ink-2);
   font-size: var(--t-xs);
@@ -829,12 +938,6 @@ watch(
   color: var(--bad);
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
-}
-
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
 }
 
 /* ---------- 嫌疑人条 ---------- */

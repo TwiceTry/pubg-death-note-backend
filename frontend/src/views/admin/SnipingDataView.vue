@@ -86,7 +86,7 @@
           </td>
           <td class="num">{{ r.matches ?? 0 }}</td>
           <td class="num">{{ r.kills ?? 0 }}</td>
-          <td class="mono dim">{{ fmt(r.lastSeenAt) }}</td>
+          <td class="mono dim">{{ shortDateTime(r.lastSeenAt) }}</td>
         </tr>
       </AdTable>
 
@@ -95,15 +95,13 @@
           {{ t('sdata.sortNote') }}
           {{ targetKey ? t('sdata.sortNoteOne') : '' }}
         </span>
-        <span class="pager">
-          <AdButton size="sm" :disabled="page <= 1" @click="go(page - 1)">
-            {{ t('sdata.prev') }}
-          </AdButton>
-          <span class="mono">{{ page }} / {{ totalPages }}</span>
-          <AdButton size="sm" :disabled="page >= totalPages" @click="go(page + 1)">
-            {{ t('sdata.next') }}
-          </AdButton>
-        </span>
+        <AdPager
+          :page="page"
+          :total-pages="totalPages"
+          :prev-label="t('sdata.prev')"
+          :next-label="t('sdata.next')"
+          @go="go"
+        />
       </template>
     </AdCard>
   </AdPage>
@@ -136,6 +134,8 @@ import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdPager from '@/components/admin/ui/AdPager.vue';
+import { shortDateTime } from '@/utils/format';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
@@ -143,7 +143,7 @@ import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import { fetchSuspects, type SuspectRow } from '@/api/admin';
-import { errorText } from '@/api/errors';
+import { useAsyncData } from '@/composables/useAsyncData';
 
 const terms = useTermsStore();
 
@@ -153,8 +153,6 @@ const accounts = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
 const level = ref('all');
-const loading = ref(false);
-const error = ref('');
 
 /**
  * 当前选中的分析对象（`''` = 全部）。
@@ -199,32 +197,24 @@ function toneOf(lv: string): 'bad' | 'warn' | 'info' | 'muted' {
   return 'muted';
 }
 
-function fmt(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('sv-SE', { hour12: false }).slice(5, 16);
-}
 
-async function reload(): Promise<void> {
-  loading.value = true;
-  error.value = '';
-  try {
-    const d = await fetchSuspects({
+/** 嫌疑列表：loading / error / 竞态保护见 useAsyncData */
+const { loading, error, run: reload } = useAsyncData(
+  () =>
+    fetchSuspects({
       level: level.value === 'all' ? undefined : level.value,
       page: page.value,
       limit: pageSize.value,
       target: targetKey.value || undefined,
-    });
-    rows.value = d.items ?? [];
-    total.value = d.total ?? 0;
-    accounts.value = d.totalAccounts ?? 0;
-  } catch (e) {
-    error.value = errorText(e);
-  } finally {
-    loading.value = false;
-  }
-}
+    }),
+  {
+    onSuccess: (d) => {
+      rows.value = d.items ?? [];
+      total.value = d.total ?? 0;
+      accounts.value = d.totalAccounts ?? 0;
+    },
+  },
+);
 
 /** 刷新 = 总览 + 明细一起（总览里的行数、最近任务会变） */
 async function reloadAll(): Promise<void> {
@@ -313,9 +303,4 @@ onMounted(() => {
   text-decoration: underline;
 }
 
-.pager {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
 </style>

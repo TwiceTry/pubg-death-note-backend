@@ -234,6 +234,8 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
+import { resolvePubgId } from '@core/api/identity';
+import { ensureNames, lookupName } from '@core/api/name-batch';
 import { usePageTitle } from '@/page-title';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -249,6 +251,8 @@ const session = useSessionStore();
 
 const loading = ref(true);
 const suspectId = ref('');
+/** 嫌疑人的显示名（URL 里用它；请求仍用 suspectId） */
+const suspectName = ref('');
 const info = ref<SnipingSuspect | null>(null);
 const evidence = ref<SnipingEvidence[]>([]);
 
@@ -271,7 +275,11 @@ onShareAppMessage(() =>
         })
       : t('title.suspectPlain'),
     path: '/pages/sniping/suspect',
-    query: { suspect: suspectId.value || undefined },
+    // name 也带上：对方打开时不用再查一次昵称，URL 直接是 /n/<昵称>/sniping/<嫌疑人昵称>
+    query: {
+      suspect: suspectId.value || undefined,
+      name: suspectName.value || undefined,
+    },
   }),
 );
 
@@ -301,10 +309,56 @@ usePageTitle(() =>
 
 onLoad(async (query) => {
   suspectId.value = decodeURIComponent(String(query?.suspect || ''));
+  suspectName.value = decodeURIComponent(String(query?.name || ''));
+
+  // 从 URL 解析进来的（internalFromPath）只带 suspect：新链接里它就是昵称
+  if (
+    !suspectName.value &&
+    suspectId.value &&
+    !suspectId.value.startsWith('account.')
+  ) {
+    suspectName.value = suspectId.value;
+  }
+
+  // 新链接里 suspect 是昵称：换成 pubgId 再发请求（「传输用 ID」）；
+  // 解析不到就保留原值，后端 findSuspect 两种都认（兼容）
+  if (suspectId.value && !suspectId.value.startsWith('account.')) {
+    try {
+      const r = await resolvePubgId(suspectId.value);
+      suspectId.value = r.pubgId;
+      if (!suspectName.value) suspectName.value = r.nickname;
+    } catch {
+      /* 昵称解析失败：保持原名，按昵称查 */
+    }
+  }
+
+  // 老链接：`/n/<昵称>/sniping/account.xxx` —— suspect 是 ID，没有 name。
+  // 先换名再把地址栏改写成昵称（用户看不到那串 ID）。
+  if (!suspectName.value && suspectId.value.startsWith('account.')) {
+    void (async () => {
+      try {
+        await ensureNames([suspectId.value]);
+        const nick = lookupName(suspectId.value);
+        if (nick) {
+          suspectName.value = nick;
+          syncPrettyUrl('/pages/sniping/suspect', {
+            suspect: suspectId.value,
+            name: nick,
+          });
+        }
+      } catch {
+        /* 换不到就保持 ID，不影响数据加载 */
+      }
+    })();
+  }
   // 分享卡片进来时，昵称在 query 里（对方本地没有存储）
   const name = readNickFromQuery(query);
   enableShareMenu();
-  syncPrettyUrl('/pages/sniping/suspect', { suspect: suspectId.value });
+  // URL 用昵称（人看得懂），请求仍用 suspectId
+  syncPrettyUrl('/pages/sniping/suspect', {
+    suspect: suspectId.value,
+    name: suspectName.value || undefined,
+  });
   if (!suspectId.value || !name) {
     loading.value = false;
     return;

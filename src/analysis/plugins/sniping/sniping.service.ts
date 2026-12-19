@@ -432,6 +432,40 @@ export class SnipingService {
     }
   }
 
+  /**
+   * 按 pubgId 找 target（`/sniping/id/:pubgId/*` 用）。
+   *
+   * `sniper_targets.user_id` 就是 accountId，与 `users.pubg_id` 同一套值。
+   * select 与 `findTargetByNickname` 保持一致（必须排除 `stateBlob`，20.9MB）。
+   */
+  async findTargetByUserId(pubgId: string) {
+    if (!pubgId) return null;
+    return this.prisma.client.sniperTarget.findFirst({
+      where: { userId: pubgId },
+      select: {
+        id: true,
+        userId: true,
+        nickname: true,
+        lastIngestAt: true,
+        processedMatches: true,
+      },
+    });
+  }
+
+  /**
+   * 按「玩家标识」找 target —— **唯一的识别点**。
+   *
+   * - `account.` 前缀 → 按 pubgId（新路由，稳定唯一）
+   * - 其他 → 按昵称（旧路由 / 老分享链接兜底）
+   */
+  async resolveTarget(identifier: string) {
+    const id = (identifier ?? '').trim();
+    if (!id) return null;
+    return id.startsWith('account.')
+      ? this.findTargetByUserId(id)
+      : this.findTargetByNickname(id);
+  }
+
   /** 按昵称找 target（大小写不敏感，前端可直接用 URL 里的昵称） */
   async findTargetByNickname(nickname: string) {
     if (!nickname) return null;

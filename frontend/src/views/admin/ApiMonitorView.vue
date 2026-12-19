@@ -159,6 +159,7 @@
 
 <script setup lang="ts">
 import { t } from '@/i18n';
+import { fmtBytes } from '@/utils/format';
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   addApiKey,
@@ -354,12 +355,6 @@ function shortUrl(u: string): string {
   }
 }
 
-function fmtBytes(n: number): string {
-  if (!n) return '0 B'
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
-}
 
 let timer: ReturnType<typeof setInterval> | null = null
 

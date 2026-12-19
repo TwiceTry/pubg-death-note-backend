@@ -1,5 +1,5 @@
 import { getApi } from '../runtime';
-import { withShard } from './shard-query';
+import { resolvePubgId } from './identity';
 import type {
   AvailableDatesResponse,
   DeathNoteResponse,
@@ -20,8 +20,16 @@ import type {
  * （store 里要区分「网络错」和「业务错」，在这里吞掉就没法区分了）。
  */
 
-const base = (nickname: string) =>
-  withShard(`/death-note/nickname/${encodeURIComponent(nickname)}`);
+/**
+ * 路径前缀：**先按 pubgId**（`/death-note/id/:pubgId`）。
+ *
+ * 入参仍是昵称（来自 URL / session），在 api 层翻译一次并缓存 ——
+ * 见 `docs/player-identity.md`。这样改名后老链接也能落到同一个人。
+ */
+const base = async (nickname: string) => {
+  const { pubgId } = await resolvePubgId(nickname, 'death-note');
+  return `/death-note/id/${encodeURIComponent(pubgId)}`;
+};
 
 export interface FetchMatchesParams {
   page?: number;
@@ -33,11 +41,11 @@ export interface FetchMatchesParams {
   lifetime?: boolean;
 }
 
-export function fetchMatches(
+export async function fetchMatches(
   nickname: string,
   params: FetchMatchesParams = {},
 ): Promise<DeathNoteResponse> {
-  return getApi().get<DeathNoteResponse>(`${base(nickname)}/matches`, {
+  return getApi().get<DeathNoteResponse>(`${await base(nickname)}/matches`, {
     page: params.page,
     limit: params.pageSize,
     date: params.date,
@@ -47,36 +55,36 @@ export function fetchMatches(
   });
 }
 
-export function fetchAvailableDates(nickname: string): Promise<AvailableDatesResponse> {
-  return getApi().get<AvailableDatesResponse>(`${base(nickname)}/available-dates`);
+export async function fetchAvailableDates(nickname: string): Promise<AvailableDatesResponse> {
+  return getApi().get<AvailableDatesResponse>(`${await base(nickname)}/available-dates`);
 }
 
 /** 「和我交过手的人」—— 对手查询页的输入联想 */
-export function fetchOpponents(nickname: string, q: string): Promise<{ items: OpponentRow[] }> {
-  return getApi().get<{ items: OpponentRow[] }>(`${base(nickname)}/opponents`, { q });
+export async function fetchOpponents(nickname: string, q: string): Promise<{ items: OpponentRow[] }> {
+  return getApi().get<{ items: OpponentRow[] }>(`${await base(nickname)}/opponents`, { q });
 }
 
-export function fetchSnipers(nickname: string): Promise<SnipersResponse> {
-  return getApi().get<SnipersResponse>(`${base(nickname)}/snipers`);
+export async function fetchSnipers(nickname: string): Promise<SnipersResponse> {
+  return getApi().get<SnipersResponse>(`${await base(nickname)}/snipers`);
 }
 
 /** 我击败过这个人多少次 */
-export function fetchVictimHistory(
+export async function fetchVictimHistory(
   nickname: string,
   victimNickname: string,
 ): Promise<VictimHistoryResponse> {
   return getApi().get<VictimHistoryResponse>(
-    `${base(nickname)}/victim/${encodeURIComponent(victimNickname)}`,
+    `${await base(nickname)}/victim/${encodeURIComponent(victimNickname)}`,
   );
 }
 
 /** 这个人击败过我多少次 */
-export function fetchKilledBy(
+export async function fetchKilledBy(
   nickname: string,
   killerNickname: string,
 ): Promise<VictimHistoryResponse> {
   return getApi().get<VictimHistoryResponse>(
-    `${base(nickname)}/killed-by/${encodeURIComponent(killerNickname)}`,
+    `${await base(nickname)}/killed-by/${encodeURIComponent(killerNickname)}`,
   );
 }
 
@@ -86,12 +94,12 @@ export function fetchKilledBy(
  * 区间查询只返回每场摘要 —— 一次区间可能几千场，全带上响应体到几 MB，
  * 而用户只会点开其中一两张卡片。小程序流量更贵，这条更重要。
  */
-export function fetchMatchKillDetails(
+export async function fetchMatchKillDetails(
   nickname: string,
   matchId: string,
 ): Promise<{ kills: any[]; deaths: any[] }> {
   return getApi().get<{ kills: any[]; deaths: any[] }>(
-    `${base(nickname)}/match/${encodeURIComponent(matchId)}/kill-details`,
+    `${await base(nickname)}/match/${encodeURIComponent(matchId)}/kill-details`,
   );
 }
 
