@@ -930,9 +930,12 @@ export interface LocalMatchDay {
   date: string
   matchFiles: number
   telemetryFiles: number
+  /** 2D 回放文件数（game-data/replay-data/{日期}/） */
+  replayFiles: number
   inDb: number
   matchBytes?: number
   telemetryBytes?: number
+  replayBytes?: number
 }
 
 export async function fetchLocalMatches(): Promise<{
@@ -942,9 +945,11 @@ export async function fetchLocalMatches(): Promise<{
   totalFiles: number
   totalInDb: number
   totalTelemetry?: number
+  totalReplay?: number
   totalBytes?: number
   missingDb?: number
   missingTelemetry?: number
+  missingReplay?: number
   range?: { from: string; to: string } | null
 }> {
   const res = await apiFetch('/tasks/local-matches')
@@ -960,6 +965,8 @@ export interface LocalMatchFile {
   /** 参与人数 */
   playerCount: number
   inDb: boolean
+  /** 这场有没有落盘的 2D 回放（replay-data/{日期}/） */
+  hasReplay: boolean
 }
 
 export async function fetchLocalMatchDetail(date: string): Promise<{

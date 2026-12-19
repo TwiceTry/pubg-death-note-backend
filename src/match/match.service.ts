@@ -65,9 +65,11 @@ export class MatchService {
       date: string;
       matchFiles: number;
       telemetryFiles: number;
+      replayFiles: number;
       inDb: number;
       matchBytes: number;
       telemetryBytes: number;
+      replayBytes: number;
     }>
   > {
     return this.query.getLocalMatchStats();
@@ -81,6 +83,7 @@ export class MatchService {
       gameMode: string | null;
       playerCount: number;
       inDb: boolean;
+      hasReplay: boolean;
     }>
   > {
     return this.query.getLocalMatchDetail(date);

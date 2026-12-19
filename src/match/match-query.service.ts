@@ -5,6 +5,7 @@ import * as path from 'path';
 import { TimeUtil } from '../common/time.util';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { MatchPathService } from './match-path.service';
+import { ReplayPathService } from '../replay/replay-path.service';
 
 /**
  * 本地文件的**统计与明细查询**（只读）。
@@ -26,6 +27,7 @@ export class MatchQueryService {
     private readonly pubgApi: PubgApiService,
     private readonly time: TimeUtil,
     private readonly paths: MatchPathService,
+    private readonly replayPaths: ReplayPathService,
   ) {}
 
   async getLocalMatchStats(): Promise<
@@ -33,9 +35,11 @@ export class MatchQueryService {
       date: string;
       matchFiles: number;
       telemetryFiles: number;
+      replayFiles: number;
       inDb: number;
       matchBytes: number;
       telemetryBytes: number;
+      replayBytes: number;
     }>
   > {
     // 加了体积统计后要 stat 每个文件（3800+ 次），给个 60 秒缓存
@@ -95,14 +99,18 @@ export class MatchQueryService {
       };
 
       const m = scan(this.paths.matchDir, ['.json']);
-      const t = scan(this.paths.telemetryDir, ['.json.gz', '.json']);
+      // 遥测 2026-12 起是 .json.zst —— 之前只扫 .json.gz/.json，zst 文件全漏统计
+      const t = scan(this.paths.telemetryDir, ['.json.zst', '.json.gz', '.json']);
+      const r = scan(this.replayPaths.replayDir, ['.json.zst', '.json.gz', '.json']);
       return {
         date,
         matchFiles: m.count,
         telemetryFiles: t.count,
+        replayFiles: r.count,
         inDb: dbByDate.get(date) || 0,
         matchBytes: m.bytes,
         telemetryBytes: t.bytes,
+        replayBytes: r.bytes,
       };
     });
 
@@ -123,6 +131,7 @@ export class MatchQueryService {
       gameMode: string | null;
       playerCount: number;
       inDb: boolean;
+      hasReplay: boolean;
     }>
   > {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
@@ -174,6 +183,7 @@ export class MatchQueryService {
         gameMode,
         playerCount,
         inDb: dbSet.has(ids[i]),
+        hasReplay: !!this.replayPaths.resolveReplayFile(ids[i], date),
       };
     });
 

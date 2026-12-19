@@ -124,6 +124,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
 | `KillEvent` | ~8 千 | 3 | **只存与目标相关**的击杀（2026-11 起过滤；过滤前是全量，约 43 万行） |
 | `Match` | ~4.5 千 | 1 | 对局元数据 |
+| `match_replays` | ~4.5 千 | 2 | 2D 回放抓取元数据（canonical_id / status / 摘要）；文件在 `game-data/replay-data/{UTC 日期}/{uuid}.json.zst` |
 | `sniper_ingested` | ~4 千 | 1 | 已处理场次的幂等集合 |
 | `user_matches` | ~3.9 千 | 3 | 玩家 × 对局 |
 | `sniper_transitions` | ~2 千 | 1 | 等级变更流水（点时间语义，含当时的昵称） |
@@ -151,6 +152,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 ```
 ┌─ 对局数据域 ────────────────────────────────┐
 │  Match ──┬── KillEvent                      │
+│          ├── MatchReplay（2D 回放元数据）    │
 │          └── UserMatch ── User              │
 └─────────────────────────────────────────────┘
         ↓ 死亡笔记生成

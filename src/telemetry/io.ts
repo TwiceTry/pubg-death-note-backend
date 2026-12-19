@@ -69,18 +69,18 @@ export function resolveTelemetryFile(filePath: string): string | null {
 }
 
 /**
- * 写入遥测（紧凑 JSON + zstd），落盘为 `<filePath>.zst`。
+ * 写入「紧凑 JSON + zstd」文件，落盘为 `<filePath>.zst`（遥测与 2D 回放共用）。
  *
  * **异步**：`zstdCompress` 在 libuv 线程池里跑，压缩 30MB 不再占住主线程
  * （旧实现 `gzipSync` 阻塞 256~367ms/场，首次批量拉取时肉眼可见地卡）。
  * 返回压缩前后的字节数与实际写入路径，便于在日志里观察压缩率。
  */
-export async function writeTelemetryFile(
+export async function writeCompressedJsonFile(
   filePath: string,
-  events: unknown,
+  data: unknown,
 ): Promise<{ raw: number; stored: number; path: string }> {
   const target = telemetryWritePath(filePath);
-  const json = JSON.stringify(events ?? []);
+  const json = JSON.stringify(data ?? []);
   const raw = Buffer.byteLength(json, 'utf-8');
   const packed = await new Promise<Buffer>((resolve, reject) => {
     zstdCompress(
@@ -99,6 +99,14 @@ export async function writeTelemetryFile(
   writeFileSync(tmp, packed);
   renameSync(tmp, target);
   return { raw, stored: packed.length, path: target };
+}
+
+/** 写入遥测（语义别名：实际是 writeCompressedJsonFile，zstd level 3） */
+export async function writeTelemetryFile(
+  filePath: string,
+  events: unknown,
+): Promise<{ raw: number; stored: number; path: string }> {
+  return writeCompressedJsonFile(filePath, events);
 }
 
 /**

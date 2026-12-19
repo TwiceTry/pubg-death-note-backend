@@ -38,6 +38,30 @@ model Match {
   @@map("matches")
   }
 
+/// 2D 回放（PUBG Bridge web-replay）元数据（2026-12-19）。
+///
+/// 原始文件在 `game-data/replay-data/{UTC 日期}/{match_id}.json.zst`；
+/// 本表只存「抓过哪场 / 状态 / canonical id / 摘要」，不存回放 JSON 本身。
+/// canonical_id 是平台路由形式（match.bro.official...），接口只认它；
+/// 与 `matches.id`（UUID）不同 —— 从遥测 `LogMatchDefinition.MatchId` 提取。
+model MatchReplay {
+  matchId      String    @id @map("match_id")
+  canonicalId  String?   @map("canonical_id")
+  /// ok | unavailable(404) | error
+  status       String    @default("ok")
+  dataPath     String?   @map("data_path")
+  sizeBytes    Int?      @map("size_bytes")
+  players      Int?
+  kills        Int?
+  matchSeconds Int?      @map("match_seconds")
+  fetchedAt    DateTime  @default(now()) @map("fetched_at")
+  lastError    String?   @map("last_error")
+
+  @@index([status])
+  @@index([fetchedAt])
+  @@map("match_replays")
+}
+
 // 击杀事件表：核心数据
 model KillEvent {
   id      Int    @id @default(autoincrement())

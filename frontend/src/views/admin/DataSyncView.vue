@@ -88,6 +88,11 @@
           :tone="local.missingTelemetry ? 'danger' : 'ok'"
           :hint="t('data.stat.daysUnit')"
         />
+        <AdStat
+          :label="t('data.stat.replay')"
+          :value="(local.totalReplay ?? 0).toLocaleString()"
+          :hint="t('data.stat.replayHint')"
+        />
       </div>
 
       <!-- 筛选 -->
@@ -145,8 +150,13 @@
             <span class="day mono">{{ d.date }}</span>
             <span class="cnt">{{ t('data.day.matches', { n: d.matchFiles }) }}</span>
             <span class="tel">{{ t('data.day.telemetry', { n: d.telemetryFiles }) }}</span>
+            <span class="rep">{{ t('data.day.replay', { n: d.replayFiles ?? 0 }) }}</span>
             <span class="size mono">{{
-              fmtSize((d.matchBytes || 0) + (d.telemetryBytes || 0))
+              fmtSize(
+                (d.matchBytes || 0) +
+                  (d.telemetryBytes || 0) +
+                  (d.replayBytes || 0),
+              )
             }}</span>
             <span class="ad-toolbar__spacer" />
             <AdTag :tone="d.inDb >= d.matchFiles ? 'ok' : 'bad'">
@@ -174,6 +184,11 @@
                 <span class="mode">{{ modeZh(f.gameMode) }}</span>
                 <span class="players mono">{{ t('data.file.players', { n: f.playerCount }) }}</span>
                 <span class="ad-toolbar__spacer" />
+                <AdTag :tone="f.hasReplay ? 'ok' : 'muted'">{{
+                  f.hasReplay
+                    ? t('data.file.hasReplay')
+                    : t('data.file.noReplay')
+                }}</AdTag>
                 <AdTag :tone="f.inDb ? 'ok' : 'bad'">{{
                   f.inDb ? t('data.file.inDb') : t('data.file.notInDb')
                 }}</AdTag>
@@ -372,9 +387,11 @@ const local = ref<{
   totalFiles: number;
   totalInDb: number;
   totalTelemetry?: number;
+  totalReplay?: number;
   totalBytes?: number;
   missingDb?: number;
   missingTelemetry?: number;
+  missingReplay?: number;
   range?: { from: string; to: string } | null;
 } | null>(null);
 /** 展开的日期 + 该天文件明细 */
@@ -677,7 +694,7 @@ async function doSync() {
 /* ---------- 概览 ---------- */
 .stats {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: var(--s-4);
   padding: var(--s-4);
   border-bottom: 1px solid var(--hairline);
@@ -777,7 +794,8 @@ async function doSync() {
   color: var(--ink);
 }
 
-.day-row .tel {
+.day-row .tel,
+.day-row .rep {
   color: var(--ink-3);
   font-size: var(--t-xs);
 }

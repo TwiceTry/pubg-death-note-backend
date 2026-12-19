@@ -413,17 +413,29 @@ GET /pubg/tasks/local-matches
 ```json
 {
   "success": true,
-  "items": [ { "date": "2026-11-17", "count": 14, "files": 14, "inDb": 14, "telemetry": 14, "bytes": 26123456 } ],
+  "items": [ {
+    "date": "2026-11-17",
+    "matchFiles": 14, "telemetryFiles": 14, "replayFiles": 12,
+    "inDb": 14,
+    "matchBytes": 26123456, "telemetryBytes": 15000000, "replayBytes": 1200000
+  } ],
   "totalDates": 153,
   "totalFiles": 3881,
   "totalInDb": 3881,
   "totalTelemetry": 3881,
+  "totalReplay": 3400,
   "totalBytes": 7483920192,
   "missingDb": 0,
   "missingTelemetry": 0,
+  "missingReplay": 20,
   "range": { "from": "2026-06-16", "to": "2026-11-17" }
 }
 ```
+
+- `items[]` 三种原始数据的文件数/字节数：`matchFiles`（`match-data`）、
+  `telemetryFiles`（`telemetry-data`，`.json.zst` / `.json.gz` / `.json`）、
+  `replayFiles`（`replay-data`，2D 回放）；
+- `totalReplay` / `missingReplay`：有回放的场次数与「缺回放的天数」（2026-12-19 加）。
 
 ### 1.14 某天本地数据明细
 
@@ -434,6 +446,9 @@ GET /pubg/tasks/local-matches/:date
 | 参数 | 位置 | 类型 | 必填 |
 |---|---|---|---|
 | `date` | path | string | 是（`YYYY-MM-DD`） |
+
+- 每项含 `matchId` / `playedAt` / `mapName` / `gameMode` / `playerCount` /
+  `inDb`（已入库）/ `hasReplay`（本场是否已落盘 2D 回放）；`hasReplay` 是 2026-12-19 加的。
 
 ### 1.14.9 玩家标识：昵称 ↔ pubgId
 

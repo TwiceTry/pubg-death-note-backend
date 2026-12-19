@@ -151,11 +151,14 @@ export class TaskController {
       totalFiles: sum('matchFiles'),
       totalInDb: sum('inDb'),
       totalTelemetry: sum('telemetryFiles'),
-      totalBytes: sum('matchBytes') + sum('telemetryBytes'),
-      // 异常日：入库数少于文件数（缺入库），或遥测数少于比赛数（缺遥测）
+      totalReplay: sum('replayFiles'),
+      totalBytes:
+        sum('matchBytes') + sum('telemetryBytes') + sum('replayBytes'),
+      // 异常日：入库数少于文件数（缺入库），或遥测/回放数少于比赛数（缺文件）
       missingDb: rows.filter((r: any) => r.inDb < r.matchFiles).length,
       missingTelemetry: rows.filter((r: any) => r.telemetryFiles < r.matchFiles)
         .length,
+      missingReplay: rows.filter((r: any) => r.replayFiles < r.matchFiles).length,
       range: rows.length
         ? { from: rows[rows.length - 1].date, to: rows[0].date }
         : null,

@@ -15,6 +15,7 @@ import { PipelineService } from './pipeline.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
 import { SeasonService } from './season.service';
+import { ReplayModule } from '../replay/replay.module';
 
 /**
  * 比赛域：比赛入库、重解析、击杀事件、用户对局、赛季。
@@ -37,6 +38,7 @@ import { SeasonService } from './season.service';
     SnipingModule,
     AnalysisModule,
     TaskModule,
+    ReplayModule,
   ],
   providers: [
     MatchService,
