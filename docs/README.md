@@ -39,6 +39,12 @@
 | **内存占用代码审计（重复实例/缓存/批处理清理）** | `memory-audit.md` |
 | **旧/新实现与约定并存代码审计（多轮迭代遗留）** | `coexistence-audit.md` |
 | **Bun 迁移阶段总结（现状/验证/对比/待办一页看完）** | `bun-migration-summary.md` |
+| **客户端前端代码审计（Vue 3 / uni-app 多端）** | `client-frontend-audit.md` |
+| **前端代码审计规则集（可复用规范/级别/流程）** | `frontend-audit-rules.md` |
+| **管理端前端代码审计（Vue 3 / Vite）** | `admin/frontend-audit.md` |
+| **管理端前端 UI/UX 与交互审计（真实浏览器走查）** | `admin/frontend-ux-audit.md` |
+| **管理端展示统一化、数据展示与表格交互专题审计（浏览器实测）** | `admin/frontend-display-audit.md` |
+| **管理端展示细节打磨与浏览体验优化（开源后台对标）** | `admin/frontend-polish-audit.md` |
 | **`tools/` 里哪个脚本干什么、改完代码该跑哪个** | `../tools/README.md` |
 | **昵称和 pubgId 怎么分工（URL 用昵称、内部用 ID）** | `player-identity.md` |
 | **玩家档案插件全景（表结构 / 巡检流程 / 接口 / 页面，含 Mermaid 图）** | `player-profile.md` |
@@ -59,6 +65,8 @@ docs/
 ├── memory-audit.md      内存占用代码审计报告（只读审计，2026-12-15）
 ├── coexistence-audit.md 旧/新实现与约定并存代码审计报告（只读审计，2026-12-15）
 ├── bun-migration-summary.md  Bun 迁移阶段总结（改动/验证/对比/待办，2026-12-15）
+├── client-frontend-audit.md 客户端前端（Vue 3 / uni-app）只读代码审计报告（2026-12-18）
+├── frontend-audit-rules.md  前端代码审计规则集（v1.0.0，2026-12-19）
 ├── plugins.md           插件教程：从 20 行骨架到检查清单（写新插件看这篇）
 ├── plugin-contract.md   插件契约：框架↔插件双向责任 + 现状对照
 ├── telemetry-io.md      遥测落盘格式 / 读写路径 / 决策记录 / 已否掉的方案
@@ -75,6 +83,10 @@ docs/
 └── admin/               ── 管理端 ──
     ├── README.md            总览：11 个页面 / 53 个接口 / 四层关系
     ├── frontend.md          页面设计
+    ├── frontend-audit.md    管理端前端代码审计报告（Vue 3 / Vite，2026-12-19）
+    ├── frontend-ux-audit.md 管理端前端 UI/UX 与交互审计报告（2026-12-19）
+    ├── frontend-display-audit.md 管理端展示统一化/数据展示/表格交互专题审计（2026-12-19）
+    ├── frontend-polish-audit.md 管理端展示细节打磨与浏览体验优化（开源后台对标，2026-12-19）
     ├── api.md               接口
     ├── backend.md           任务状态机 / 定时任务 / 数据同步
     └── data.md              Task / ScheduledTaskConfig / ApiStats / ApiKey
