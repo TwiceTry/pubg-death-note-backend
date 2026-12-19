@@ -861,3 +861,61 @@ npm ls better-sqlite3 --all   # 必须只剩根 13.2.0，不能有 nested 12.11.
 **可迁移教训**：去掉构建产物前，先盘点三类「隐式依赖 dist 布局」的东西：元数据/配置（tsconfig）、非 TS 静态资源（JSON/模板）、由 `__dirname` 拼接出的文件名（worker/asset）。逐项对源码布局验证，而不是只测 `main.ts` 能起来。
 
 **补测结论（2026-12-15 全量 4088 场）**：编译成 dist JS 再跑 Bun 相比直跑 TS 只快约 2.8%（同步约 8.4%）、RSS 平均/峰值低约 3%，远小于 Node→Bun 的差异；两者长跑内存都约 1~1.2GB、结束后仍有 ~0.8GB。详见 `docs/bun-benchmark.md`。所以直跑 TS 已拿到绝大部分收益，没必要为了几个百分点重新引入构建步骤。
+
+## 10. 2026-12-18 的一轮（玩家标识 / 参数校验 / 产物 / 索引）
+
+### 10.1 同一个时间列混了两种格式 → 排序「最新」取错行
+
+`player_check_state.last_checked_at` 的 `DEFAULT CURRENT_TIMESTAMP` 写的是文本，
+Prisma 写的是整数毫秒；SQLite 排序文本 > 数字 → `ORDER BY observed_at DESC`
+把旧快照排成最新。规则与修法见 `database.md §9.4`「第四次」小节：
+**时间列只存整数毫秒，迁移里禁 CURRENT_TIMESTAMP**。
+
+### 10.2 `recordMany(source)` 的语义 = 观测了哪些字段，不是「谁触发的」
+
+巡检里只传了昵称却用 `source:'scan'` → `clanId`/`banType` 被当成「观测到 null」→
+写出假的「退队」历史（同批 applyPlayers 刚写过真实 clan）。只传昵称的调用必须
+`source:'match'`。详见 `conventions.md §18.2`。
+
+### 10.3 新 controller 漏路由：静态对照胜过「我记得都写了」
+
+`SnipingIdController` 第一版写了 10 条，老 controller 有 11 条，漏了 `:pubgId/matches`。
+类型检查、构建、契约脚本（只测 status/board）都不报错。修法：
+`tools/check-route-parity.mjs` 静态对照「`/id` 的每个子路径 ⊇ `/nickname` 的每个子路径」。
+**新增/改 id 控制器之后必跑。**
+
+### 10.4 controller 的 catch 把 `HttpException` 包成 500
+
+`?startDate=bad` / `?limit=9999` 原本返回 500（catch 把 400 也吞了）。
+两处 catch 都先 `if (error instanceof HttpException) throw error` 再包 500。
+顺带：`validateDate` 补「回读比对」拦 `2026-02-31`（JS 会进位成 03-03 静默查错数据）。
+
+### 10.5 `uni build` 输出 `dist/`，服务读的是 `public/n/`
+
+改了客户端后只跑 `npx uni build`（默认输出 `client-uni/dist/`）→ 线上（服务）仍是旧产物。
+必须 `npm run build:h5:server`（`UNI_OUTPUT_DIR=../public/n`）。
+`tools/check-frontend-paths.mjs` 现在比 mtime（产物不能比源码旧）——
+字符串断言抓不到这种「旧产物同样含 players/resolve」。
+
+### 10.6 只测接口不测用户端：URL 前缀 404 和「死代码」
+
+- 客户端 `resolvePubgId` 请求 `/api/v1/players/resolve`，后端却挂在 `/api/v1/pubg/players/resolve`
+  → 每页第一个请求就 404；tsc/构建/产物 grep 全绿。补 `client-uni/scripts/check-runtime.mjs`
+  用 bun 直接跑客户端真实 TS 源码。
+- `frontend/src/api/death-note.ts` 的 7 个函数改了但**没有任何调用方**（/n/ 已迁到 client-uni）
+  → 产物里 0 处 `/id/`。清理死代码 + 从 `index.html` 解析真正加载的 js 再 grep。
+
+### 10.7 索引最左前缀：`WHERE nickname = ?` 用不上 `(shard_id, nickname)`
+
+`resolve` 全表扫 30 万行（46ms/次）；每个客户端接口前都 resolve → 整页慢。
+补单列 `users_nickname_idx` 后 3.5ms。另加 in-flight 去重（并发只发一次 resolve）。
+详见 `player-identity.md §6.9`。
+
+### 10.8 内部路由的「无主」与地址栏闪烁
+
+uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址栏换成内部路由
+`/n/pages/...`（uni-router 要读它），用户会看到闪一下；现在用 `markEntryPretty` /
+`flushEntryPretty` 在 App onShow/微任务里立刻改回，并把 `n=<玩家>&shard=` 补进内部路由
+（`withOwner` / `withNickQuery`），刷新/复制内部 URL 也不丢主体。
+详见 `player-identity.md §6.3.2`。
+

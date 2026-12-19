@@ -19,7 +19,7 @@
 > | `components/{DayCard,MatchCard,KillItem,StatsPanel}.vue` | `components/MpMatchCard.vue` / `MpMatchAnalysis.vue` / `MpSignalBadges.vue` … |
 > | `components/ui/App*`（9 个） | `components/Mp*`（小程序优先，样式内联为 scss） |
 > | vue-router 路由表 | `pages.json`（6 个页面）+ `url-sync.ts`（H5 地址 ↔ 页面） |
-> | `composables/*` | 无 `composables/` 目录，逻辑在 `url-sync.ts` / `page-title.ts` / `share.ts` / `fonts.ts` / `entry-path.ts` |
+> | `composables/*` | `client-uni/src/composables/`（`useShareClipboard` / `useSnipingDateRange`）；其余逻辑在 `url-sync.ts` / `page-title.ts` / `share.ts` / `fonts.ts` / `entry-path.ts` |
 > | `stores/{calendar,death-note}`（`frontend/src/stores`） | `client-core/src/stores/{calendar,death-note,session,i18n}`（calendar 两个实例：日历页与狙击页各一份） |
 >
 > 入口与挂载：`/n/`（H5 base 同上），产物 `public/n/`；`/m/*` 301 到 `/n/`。

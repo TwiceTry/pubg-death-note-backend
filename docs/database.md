@@ -226,6 +226,11 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | 当前昵称（名册页 / 按昵称找人） | `users` | `nickname`、`pubg_id` |
 | 巡检轮转（最久没查的） | `nickname_check_state` | `(lastCheckedAt)` |
 
+> **2026-12-18 补充**：`users.nickname` 原先**没有单列索引**（只有 `(shard_id, nickname)`）。
+> `resolve` 的 `WHERE nickname = ?`（不带 shard）用不上最左前缀 → SCAN users 30 万行（46ms/次）。
+> 迁移 `20261218000000_users_nickname_idx` 加了单列 `users_nickname_idx`：46ms → 3.5ms。
+> 复合索引只能从最左列用起 —— 查单列就补单列索引。
+
 ---
 
 ## 5. 运维
@@ -390,6 +395,16 @@ node tools/check-timestamps.mjs
 加字段或改 schema 后跑一次，比事后排查便宜得多。
 
 ---
+
+**第四次（2026-12-18）：同一列混了「文本」与「整数毫秒」**
+
+`player_check_state.last_checked_at` 的 `DEFAULT CURRENT_TIMESTAMP` 写入的是**文本**
+`'2026-12-17 15:00:00'`，而 Prisma 写的 DateTime 是「秒 × 1000」的**整数**；
+SQLite 比较时 **文本 > 整数** → `ORDER BY observed_at DESC` 把 `migrated` 旧快照排成最新
+（`check-info-history` 的 B1 报 68 行不一致）。
+
+- 修：DEFAULT 改为 `(CAST(strftime('%s','now') AS INTEGER) * 1000)`；dev 库 307,475 行文本转整数。
+- 规则：**时间列只存整数毫秒**，迁移 SQL 禁止 `CURRENT_TIMESTAMP` / `datetime('now')`。
 
 ### 9.5 迁移注意事项
 

@@ -755,6 +755,9 @@ node tools/check-api-shape.mjs          # 响应信封
 
 1. **`source` 决定观测字段**（`OBSERVED_FIELDS`）：
    `match`→昵称、`scan`→昵称+战队+封禁、`manual`→区服、`migrated`→昵称。
+   ⚠️ `source` 的语义是「这次观测了哪些字段」，不是「谁触发的」—— 巡检里只传昵称的
+   `recordMany` 必须用 `match`（用 `scan` 会把 `clanId`/`banType` 判成「观测到 null」，
+   写出假的「退队」历史；2026-12-18 实测 14 行）。
 2. **未观测字段写 `NULL`**，不继承当前值 —— 否则重放旧比赛会伪造「那时的战队」。
    `null` 是二义的（「确实没有」vs「没查」），只能靠 `source` 区分。
 3. **不存 `changes`**：读取时用「上一行 vs 这一行」重算（`computeChanges()`，

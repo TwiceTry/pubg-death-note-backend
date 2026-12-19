@@ -26,12 +26,22 @@
 | `pages/victim/victim` | `/n/<昵称>/victim` | 交手记录：我杀他 / 他杀我 |
 | `pages/sniping/sniping` | `/n/<昵称>/sniping` | 同场统计（按场逐局展开） |
 | `pages/sniping/ranking` | `/n/<昵称>/sniping/ranking` | 排行榜（档位页签 + 排序） |
-| `pages/sniping/suspect` | `/n/<昵称>/sniping/<嫌疑id>` | 单个嫌疑人的逐场证据 |
+| `pages/sniping/suspect` | `/n/<昵称>/sniping/<嫌疑人昵称>` | 单个嫌疑人的逐场证据（老链接仍可带 accountId，页面会自动换名） |
 
 > 小程序没有 URL：页面间靠 `uni.navigateTo` + `storage` 传昵称；
 > 标题用「保守口径」（对局记录 / 同场统计 / 同场排行 / 同场对象），见 `i18n.md`。
 
 详见 `frontend.md`（现役部分）与 `miniapp.md`。
+
+### 客户端组合式函数（`client-uni/src/composables/`）
+
+| 文件 | 用途 |
+|---|---|
+| `useShareClipboard.ts` | `copyShare()`：复制分享链接 + 轻提示（首页、狙击页共用） |
+| `useSnipingDateRange.ts` | 狙击页（按场 / 榜单）共用：`onPickDate` / `onPickRange` / `onPickQuickRange` + `range` / `rangeKey` |
+
+内部路由（`/n/pages/...`）都会带 `n=<玩家>&shard=`（`url-sync.ts` 的 `withOwner`），
+页面间跳转用 `withNickQuery` 补 `n` —— 见 `docs/player-identity.md §6.3.2`。
 
 ---
 

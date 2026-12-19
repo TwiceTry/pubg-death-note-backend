@@ -225,6 +225,21 @@ cd client-uni && bun scripts/check-runtime.mjs   # 用户端真实逻辑（需�
 `findSuspect` 先按 `suspectUserId` 查、查不到再按昵称/曾用名查，两种都认）。
 缓存里拿不到昵称时降级显示 ID（不阻塞渲染）。
 
+### 6.3.2 内部路由也带主体（`n=` / `shard`）与页面间跳转
+
+uni-app H5 的路由是静态路径：启动时 `entry-path.ts` 会把地址栏临时写成内部路由
+（`/n/pages/sniping/suspect?suspect=x`），随后页面 `syncPrettyUrl` 再改回漂亮 URL。
+
+- `internalFromPath()` 返回的**每条**内部路由都带 `n=<玩家>` + `shard`（`withOwner()`）：
+  直接打开 / 刷新 / 复制内部路由也能恢复「是谁的页面」（不再只靠 localStorage 的 session）
+- 页面间跳转用 `withNickQuery('/pages/...')` 自动补 `n=<当前玩家>`
+  （`index → victim`、`sniping → ranking`、`landing → index`、`MpShell` 切 tab）
+- 嫌疑人内部路由只带 `?suspect=<一个值>`（不再同时塞 `name=` 重复一遍）：
+  新链接里它是昵称、老链接里它是 accountId（页面自动换名）；从榜单/证据点进嫌疑人时
+  仍带 `&name=<昵称>`（那时 `suspect` 是 ID，两者不同，不是重复）
+- `?focus=<matchId>` 双向映射：`/n/<昵称>/sniping?focus=<matchId>` ↔ 内部路由
+- 直接打开内部路由但 `n` 与 session 都为空 → 回落地页 `/n/`（不再显示「无主页面」）
+
 ### 6.4 改名后自动更正 URL
 
 `resolve()` 返回 `matchedBy: 'history'` 时就地更正地址栏（不刷新、不进历史）：
@@ -335,6 +350,16 @@ flowchart TD
   `void ensureNames(ids)` 预热（管理端 `TaskListView` 展开子任务就是这么做的）
 - 返回的是**当前昵称**；历史事件要「事件当时叫什么」不能用它（要读事件里的 name 快照）
 - 单次请求上限 200，超过分块
+
+### 6.9 性能：`users_nickname_idx` 与 in-flight 去重
+
+- `users.nickname` 原来只有复合索引 `(shard_id, nickname)`，`resolve` 的
+  `WHERE nickname = ?`（不带 shard）用不上最左前缀 → **全表扫 30 万行**（46ms/次）。
+  每个客户端接口前都要 `resolvePubgId`，整页都被拖慢。
+  迁移 `20261218000000_users_nickname_idx` 补上单列 `users_nickname_idx`：46ms → 3.5ms。
+- 两端 `identity.ts` 的 `resolvePubgId` 加 in-flight 去重：同 nickname 的并发调用
+  共用同一个 Promise（一页并发 8 个接口只发 1 次 `/players/resolve`）。
+- `api/name-batch.ts`（见 §6.8）同理：同一 tick 收集到的 id 合并成一次 `/players/names`。
 
 ## 7. 分期
 

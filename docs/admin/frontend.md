@@ -57,9 +57,20 @@ Sentry 官网有「暗色营销画布 + 浅色交易画布」两套世界，管�
 | `AdActivityBar` | 左下角常驻的「进行中任务」条（跨页面、可取消） | 每页各自的进度提示 |
 | `AdToaster` | toast 容器（一次性事件） | 各页 `message` 计算属性 |
 | `AdConfirm` | 确认框（替代 `window.confirm`） | 原生 `confirm` / `alert` |
+| `AdPager` | 表格脚部翻页（上一页 / 页码 / 下一页，`@go` 带目标页码） | 各页手写 `<span class="pager">` |
 
 > `ad-page`、`ad-toolbar`、`ad-eyebrow`、`ad-mono`、`ad-num`、`ad-hint`、`ad-link`、`ad-sep`
 > 是 `styles/admin-base.css` 里的原子类，页面可以直接用。
+
+### 0.3.1 组合式函数与共享工具（2026-12-18 抽离）
+
+| 文件 | 用途 |
+|---|---|
+| `composables/useAsyncData.ts` | 列表加载的 `loading` / `error` / 竞态保护（`run` 丢弃过期响应，`onSuccess` / `onError` 回填）—— `load()/reload()` 的统一骨架 |
+| `api/name-batch.ts` | 只有 pubgId 的字段批量换名（渲染时收集 → 一次 `POST /players/names`），见 `docs/player-identity.md §6.8` |
+| `api/identity.ts` | 昵称 ↔ pubgId 解析（`resolvePubgId` / `fetchNames`），见 `docs/player-identity.md` |
+| `utils/format.ts` | `shortDateTime`（ISO→`MM-DD HH:mm`）、`fmtBytes`、`shortenId` |
+| `utils/player.ts` | `isBanned` / `banLabel` / `changeText`（名册与战队页共用） |
 
 ### 0.4 这次重写修掉的问题
 
@@ -141,7 +152,8 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 - 后端：`getRunningTask` 现在**包含 pending**，把「建任务 → 置 running」的空窗堵上
 - 前端：行内按钮按昵称锁（`busy`）、任务在跑时禁用入口
 - 列表类页面用请求序号（`reqSeq`）丢弃过期响应：快速连点筛选时，
-  旧请求后到会覆盖新一页的数据
+  旧请求后到会覆盖新一页的数据 —— 现在收敛在 `composables/useAsyncData.ts` 里
+  （5 个视图共用，不再各写一份 `loading` / `error` / `reqSeq`）
 
 > 404 / 409 / 400 的约定与错误码表见 `../conventions.md §8`。
 
