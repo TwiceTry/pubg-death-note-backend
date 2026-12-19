@@ -81,7 +81,7 @@ function summarizeSeconds(replay: any): number | null {
  *
  * ```
  * game-data/replay-data/{UTC 日期}/{uuid}.json.zst   ← zstd（和遥测同一种压缩容器）
- * match_replays                                       ← 元数据（canonical id / 状态 / 摘要）
+ * matches.replay_* 列                                 ← 状态 / canonical id / 摘要（2026-12-19 从 match_replays 并入）
  * ```
  *
  * ## 约束
@@ -109,10 +109,14 @@ export class ReplayService {
   async ensureReplay(input: EnsureReplayInput): Promise<ReplayFetchStatus> {
     const { matchId, dateStr } = input;
     try {
-      const existing = await this.prisma.client.matchReplay.findUnique({
-        where: { matchId },
+      const existing = await this.prisma.client.match.findUnique({
+        where: { id: matchId },
+        select: { replayStatus: true, replayCanonicalId: true },
       });
-      if (existing?.status === 'ok' && this.paths.resolveReplayFile(matchId, dateStr)) {
+      if (
+        existing?.replayStatus === 'ok' &&
+        this.paths.resolveReplayFile(matchId, dateStr)
+      ) {
         return 'skipped';
       }
 
@@ -121,7 +125,7 @@ export class ReplayService {
       if (!canonical) {
         // 没有 canonical id 就拼不出接口地址：记 error，等下次/脚本补
         await this.record(matchId, {
-          canonicalId: existing?.canonicalId ?? null,
+          canonicalId: existing?.replayCanonicalId ?? null,
           status: 'error',
           lastError: 'no_canonical_match_id',
         });
@@ -190,7 +194,7 @@ export class ReplayService {
     }
   }
 
-  /** upsert 元数据；只更新传入的字段（保留已有 canonicalId） */
+  /** 更新 matches 行上的 replay_* 列；只更新传入的字段（保留已有 canonicalId 等） */
   private async record(
     matchId: string,
     data: {
@@ -204,24 +208,20 @@ export class ReplayService {
       lastError?: string | null;
     },
   ): Promise<void> {
-    const now = new Date();
-    const create: any = {
-      matchId,
-      canonicalId: data.canonicalId ?? null,
-      status: data.status,
-      dataPath: data.dataPath ?? null,
-      sizeBytes: data.sizeBytes ?? null,
-      players: data.players ?? null,
-      kills: data.kills ?? null,
-      matchSeconds: data.matchSeconds ?? null,
-      fetchedAt: now,
-      lastError: data.lastError ?? null,
+    const patch: any = {
+      replayStatus: data.status,
+      replayFetchedAt: new Date(),
     };
-    const update: any = { ...data, fetchedAt: now };
-    await this.prisma.client.matchReplay.upsert({
-      where: { matchId },
-      create,
-      update,
+    if (data.canonicalId !== undefined) patch.replayCanonicalId = data.canonicalId;
+    if (data.dataPath !== undefined) patch.replayDataPath = data.dataPath;
+    if (data.sizeBytes !== undefined) patch.replaySizeBytes = data.sizeBytes;
+    if (data.players !== undefined) patch.replayPlayers = data.players;
+    if (data.kills !== undefined) patch.replayKills = data.kills;
+    if (data.matchSeconds !== undefined) patch.replaySeconds = data.matchSeconds;
+    if (data.lastError !== undefined) patch.replayLastError = data.lastError;
+    await this.prisma.client.match.update({
+      where: { id: matchId },
+      data: patch,
     });
   }
 }

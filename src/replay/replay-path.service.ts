@@ -16,7 +16,7 @@ import * as path from 'path';
  * ```
  *
  * 文件名用 `uuid`（与 `matches.id` / 遥测同口径）；接口要的 canonical
- * matchId（`match.bro.official...`）存在 `match_replays.canonical_id`。
+ * matchId（`match.bro.official...`）存在 `matches.replay_canonical_id`。
  * 日期桶是 **UTC 日期**（与 match / telemetry 目录一致，见 `TimeUtil.utcDayKey`）。
  */
 @Injectable()

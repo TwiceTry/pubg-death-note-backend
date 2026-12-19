@@ -14,6 +14,7 @@ import type { TelemetryEvent } from '../telemetry/types';
 import type { MatchDataResult } from './types';
 import { chunkIdsIn } from '../common/query-shape.util';
 import { ReplayService } from '../replay/replay.service';
+import * as path from 'path';
 
 /**
  * 比赛域的**写入侧**：读取原始数据 → 入库 → 触发分析。
@@ -136,24 +137,29 @@ export class MatchIngestService {
     this.paths.ensureDirectoriesExist(datedPaths);
     await this.paths.saveMatchData(matchData, telemetryEvents, datedPaths);
 
+    // 只负责下载 + 落盘，不跑分析。
+    // 分析统一由 finalizeMatchProcessing 做——那里 userMatch 已经建好，
+    // 而且能保证「击杀先落库、分析后跑」的顺序。
+    const result: MatchDataResult = {
+      attributes: matchData.data.attributes,
+      included: matchData.included,
+      telemetryEvents,
+      dataPath: datedPaths.matchFilePath,
+    };
+
+    // 回放状态写在 matches 行上 → 先把这一行落下来（调用方之后还会再调 saveMatch，
+    // 两次 upsert 幂等）。
+    await this.saveMatch(matchId, result);
+
     // 2D 回放（PUBG Bridge）与遥测同批抓取：增量 / 首次生成 / 重解析都走这一条路，
-    // 所以行为一致；抓不到只记状态（match_replays.status），绝不影响这场入库。
+    // 所以行为一致；抓不到只记状态（matches.replay_status），绝不影响这场入库。
     try {
       await this.replays.ensureReplay({ matchId, dateStr, telemetryEvents });
     } catch (e: any) {
       this.logger.warn(`[replay] ${matchId} 抓取异常：${e?.message ?? e}`);
     }
 
-    // 只负责下载 + 落盘，不跑分析。
-    // 分析统一由 finalizeMatchProcessing 做——那里 userMatch 已经建好，
-    // 而且能保证「击杀先落库、分析后跑」的顺序。
-
-    return {
-      attributes: matchData.data.attributes,
-      included: matchData.included,
-      telemetryEvents,
-      dataPath: datedPaths.matchFilePath,
-    };
+    return result;
   }
 
   // ============================================================
@@ -464,6 +470,22 @@ export class MatchIngestService {
     const shardId =
       ((matchData.attributes as any).shardId as string | undefined) || undefined;
 
+    // 三种原始数据的「落盘状态」（2026-12-19 并入 matches）：
+    // 以磁盘文件是否真实存在为准（match-data JSON / telemetry-data 遥测）。
+    const dataFileName = `${matchId}.json`;
+    const matchFile = this.paths.findMatchFile(this.paths.matchDir, dataFileName);
+    const telemetryFile = this.paths.findMatchFile(
+      this.paths.telemetryDir,
+      dataFileName,
+    );
+    const fileState = {
+      dataPath: matchFile
+        ? path.relative(this.paths.matchDir, matchFile).split(path.sep).join('/')
+        : null,
+      dataStatus: matchFile ? 'ok' : 'missing',
+      telemetryStatus: telemetryFile ? 'ok' : 'missing',
+    };
+
     return this.prisma.client.match.upsert({
       where: { id: matchId },
       update: {
@@ -472,6 +494,7 @@ export class MatchIngestService {
         matchType: (matchData.attributes as any).matchType ?? null,
         playedAt: new Date(matchData.attributes.createdAt),
         ...(shardId ? { shardId } : {}),
+        ...fileState,
         updatedAt: new Date(),
       },
       create: {
@@ -481,6 +504,7 @@ export class MatchIngestService {
         matchType: (matchData.attributes as any).matchType ?? null,
         shardId: shardId ?? 'steam',
         playedAt: new Date(matchData.attributes.createdAt),
+        ...fileState,
       },
     });
   }

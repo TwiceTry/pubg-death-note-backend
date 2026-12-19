@@ -6,12 +6,12 @@
  * 这个脚本只负责**已经入库的历史场次**：
  *
  * ```
- * matches 里没有 match_replays 记录（或 status=error）的 uuid
+ * matches.replay_status 为空 / error 的 uuid
  *   ↓ 从遥测里取 canonical matchId（LogMatchDefinition.MatchId；接口只认它）
  *   ↓ GET https://bridge.pubg.com/api/v1/web-replay/replays/{canonical}
  *   ↓ replayData(base64) → gzip 解压 → JSON
  *   ↓ 落盘 game-data/replay-data/{UTC 日期}/{uuid}.json.zst
- *   ↓ upsert match_replays（状态 / 大小 / 玩家数 / 击杀数 / 时长）
+ *   ↓ 更新 matches 的 replay_* 列（状态 / 大小 / 玩家数 / 击杀数 / 时长）
  * ```
  *
  * 用法：
@@ -97,13 +97,14 @@ if (!fs.existsSync(telemetryDir)) {
 }
 
 const db = new Database(dbFile);
-const hasReplayTable = db
-  .prepare(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name='match_replays'",
-  )
-  .get();
-if (!hasReplayTable) {
-  console.error('缺 match_replays 表：先执行迁移（bun tools/migrate-deploy.mjs）');
+const matchCols = new Set(
+  db
+    .prepare("PRAGMA table_info('matches')")
+    .all()
+    .map((c) => c.name),
+);
+if (!matchCols.has('replay_status')) {
+  console.error('matches 缺 replay_status 列：先执行迁移（bun tools/migrate-deploy.mjs）');
   process.exit(2);
 }
 
@@ -226,24 +227,21 @@ function summarize(data) {
   };
 }
 
-const upsert = db.prepare(`
-  INSERT INTO match_replays
-    (match_id, canonical_id, status, data_path, size_bytes, players, kills, match_seconds, fetched_at, last_error)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  ON CONFLICT(match_id) DO UPDATE SET
-    canonical_id = excluded.canonical_id,
-    status = excluded.status,
-    data_path = excluded.data_path,
-    size_bytes = excluded.size_bytes,
-    players = excluded.players,
-    kills = excluded.kills,
-    match_seconds = excluded.match_seconds,
-    fetched_at = excluded.fetched_at,
-    last_error = excluded.last_error
+const update = db.prepare(`
+  UPDATE matches SET
+    replay_canonical_id = ?,
+    replay_status = ?,
+    replay_data_path = ?,
+    replay_size_bytes = ?,
+    replay_players = ?,
+    replay_kills = ?,
+    replay_seconds = ?,
+    replay_fetched_at = ?,
+    replay_last_error = ?
+  WHERE id = ?
 `);
 function record(matchId, r) {
-  upsert.run(
-    matchId,
+  update.run(
     r.canonicalId ?? null,
     r.status,
     r.dataPath ?? null,
@@ -253,6 +251,7 @@ function record(matchId, r) {
     r.matchSeconds ?? null,
     Date.now(),
     r.lastError ?? null,
+    matchId,
   );
 }
 
@@ -267,9 +266,9 @@ function replayFileExists(uuid, dateStr) {
 // ── 待补清单 ────────────────────────────────────────────────
 const rows = db
   .prepare(
-    `SELECT m.id AS id, m.played_at AS playedAt, r.status AS status
-       FROM matches m LEFT JOIN match_replays r ON r.match_id = m.id
-      ORDER BY m.played_at ASC`,
+    `SELECT id, played_at AS playedAt, replay_status AS status
+       FROM matches
+      ORDER BY played_at ASC`,
   )
   .all()
   .filter((r) => {

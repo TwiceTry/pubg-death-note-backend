@@ -724,9 +724,9 @@ scopeType 两层（`all` / `category`），都是运行时现查的集合。
 ④ 2D 回放文件      game-data/replay-data/<UTC 日期>/<uuid>.json.zst（约 100~150KB/场）
                    PUBG Bridge web-replay 接口（响应 base64+gzip，解包后 zstd 落盘）；
                    接口要 canonical matchId，从遥测 LogMatchDefinition.MatchId 提取。
-                   入库下载一场时与遥测同批抓（fetchMatchDataFromApi），元数据在
-                   match_replays（status/canonical_id/摘要）；历史场次用
-                   tools/backfill-replays.mjs 回填。**分析侧暂未接入**（等狙击分析对接）。
+                   入库下载一场时与遥测同批抓（fetchMatchDataFromApi），状态/摘要
+                   写在 matches.replay_* 列上（原 match_replays 表已并入）；
+                   历史场次用 tools/backfill-replays.mjs 回填。**分析侧暂未接入**（等狙击分析对接）。
 
 「入库」和「解析」是**两件独立的事**：
    同步          磁盘文件 → Match / UserMatch            快（秒级）

@@ -23,7 +23,27 @@ model Match {
   /// 注意：matchId 是全局的，任意 shard 都能取；这个字段只用于展示/筛选。
   shardId   String   @default("steam") @map("shard_id")
   playedAt  DateTime @map("played_at")
+  /// match-data/ 下的相对路径（如 `2026-06-16/<uuid>.json`）
   dataPath  String? @map("data_path")
+
+  /// 三种原始数据的落盘状态（2026-12-19：原 match_replays 表并入 matches）：
+  ///   data_status      对局 JSON   ok | missing | error
+  ///   telemetry_status 遥测文件    ok | missing | error
+  ///   replay_status    2D 回放     ok | unavailable(404) | error | missing；NULL = 没抓过
+  dataStatus       String?  @map("data_status")
+  telemetryStatus  String?  @map("telemetry_status")
+  /// 2D 回放（PUBG Bridge web-replay）摘要：canonical id 接口只认它（从遥测取），
+  /// 其余为落盘大小 / 玩家数 / 击杀数 / 时长（秒）/ 抓取时间 / 失败原因
+  replayStatus     String?  @map("replay_status")
+  replayCanonicalId String?  @map("replay_canonical_id")
+  replayDataPath   String?  @map("replay_data_path")
+  replaySizeBytes  Int?     @map("replay_size_bytes")
+  replayPlayers    Int?     @map("replay_players")
+  replayKills      Int?     @map("replay_kills")
+  replaySeconds    Int?     @map("replay_seconds")
+  replayFetchedAt  DateTime? @map("replay_fetched_at")
+  replayLastError  String?  @map("replay_last_error")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -37,30 +57,6 @@ model Match {
 
   @@map("matches")
   }
-
-/// 2D 回放（PUBG Bridge web-replay）元数据（2026-12-19）。
-///
-/// 原始文件在 `game-data/replay-data/{UTC 日期}/{match_id}.json.zst`；
-/// 本表只存「抓过哪场 / 状态 / canonical id / 摘要」，不存回放 JSON 本身。
-/// canonical_id 是平台路由形式（match.bro.official...），接口只认它；
-/// 与 `matches.id`（UUID）不同 —— 从遥测 `LogMatchDefinition.MatchId` 提取。
-model MatchReplay {
-  matchId      String    @id @map("match_id")
-  canonicalId  String?   @map("canonical_id")
-  /// ok | unavailable(404) | error
-  status       String    @default("ok")
-  dataPath     String?   @map("data_path")
-  sizeBytes    Int?      @map("size_bytes")
-  players      Int?
-  kills        Int?
-  matchSeconds Int?      @map("match_seconds")
-  fetchedAt    DateTime  @default(now()) @map("fetched_at")
-  lastError    String?   @map("last_error")
-
-  @@index([status])
-  @@index([fetchedAt])
-  @@map("match_replays")
-}
 
 // 击杀事件表：核心数据
 model KillEvent {

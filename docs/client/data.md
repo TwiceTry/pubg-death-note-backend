@@ -1,7 +1,7 @@
 # 客户端数据设计
 
 > 客户端读到的表：对局域（`Match` / `KillEvent` / `User` / `UserMatch`，
-> 外加只存元数据、客户端暂不读的 `MatchReplay`）、死亡笔记域、狙击分析域。
+> 外加 `Match` 上只写元数据、客户端暂不读的回放状态列 `replay_*`）、死亡笔记域、狙击分析域。
 > 管理端专属的表见 `../admin/data.md`，数据库整体结构与运维见 `../database.md`。
 
 ---
@@ -16,7 +16,6 @@
 | `SniperSuspect` | ~16 万 | 嫌疑人对榜单 |
 | `NicknameHistory` | ~17 万 | 名册的昵称历史 |
 | `Match` | ~4.5 千 | 对局元数据、按天分组 |
-| `MatchReplay` | ~4.5 千 | 2D 回放抓取元数据（客户端暂不读） |
 | `UserMatch` | ~4 千 | 玩家 ↔ 对局的关联 |
 
 客户端所有重量级查询都加了 60 秒缓存，见 `backend.md §6`。
@@ -46,7 +45,7 @@ updatedAt       最近一次更新/重解析时间
 `telemetry-data/{日期}/{uuid}.json.zst`。）
 
 > ⚠️ `matches.id` 是 **UUID**；2D 回放接口要的是 canonical matchId
-> （`match.bro.official…`），存在 `match_replays.canonical_id`，从遥测
+> （`match.bro.official…`），存在 `matches.replay_canonical_id`，从遥测
 > `LogMatchDefinition.MatchId` 提取。对局域的完整关系图见 `../database.md §2`。
 
 ### 1.2 `KillEvent` — 击杀事件（核心表）
@@ -99,20 +98,22 @@ UserMatch   userId + matchId（联合唯一）+ ranking + won + analyzedAt
 **为什么区分**：增量同步靠它判断「哪些场还没解析」。
 如果把「解析过但没证据」也当成 NULL，会反复重解析同一批场次。
 
-### 1.4 `MatchReplay` — 2D 回放元数据（2026-12-19 新增）
+### 1.4 `matches` 上的三种数据状态列（2026-12-19 并入，原 `MatchReplay` 表已删）
 
 ```
-matchId       主键 = Match.id（同口径 uuid，文件名也是它）
-canonicalId   平台路由 ID（match.bro.official…）；回放接口只认它
-status        ok | unavailable（404）| error
-dataPath      相对 replay-data/ 的路径（{UTC 日期}/{uuid}.json.zst）
-sizeBytes / players / kills / matchSeconds   摘要（页面显示用）
-fetchedAt / lastError
+dataPath             match-data/ 下的相对路径
+dataStatus           对局 JSON 状态：ok | missing
+telemetryStatus      遥测文件状态：ok | missing
+replayStatus         2D 回放：ok | unavailable(404) | error；NULL = 没抓过
+replayCanonicalId    平台路由 ID（match.bro.official…）；回放接口只认它
+replayDataPath       相对 replay-data/ 的路径（{UTC 日期}/{uuid}.json.zst）
+replaySizeBytes / replayPlayers / replayKills / replaySeconds   回放摘要
+replayFetchedAt / replayLastError
 ```
 
-- 文件本体在 `game-data/replay-data/{UTC 日期}/{uuid}.json.zst`（base64+gzip 解包后再 zstd）；
+- 回放文件本体在 `game-data/replay-data/{UTC 日期}/{uuid}.json.zst`（base64+gzip 解包后再 zstd）；
 - 对局入库时与遥测同批抓取（`fetchMatchDataFromApi`），失败记状态、不抛错；
-- 元数据表，**客户端暂不读**（分析等狙击侧对接）；管理端「数据 → 比赛」用它统计回放覆盖。
+- `replay_*` 列**客户端暂不读**（分析等狙击侧对接）；管理端「数据 → 比赛」用它统计回放覆盖。
 
 ---
 

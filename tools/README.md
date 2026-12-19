@@ -88,7 +88,8 @@ LD_LIBRARY_PATH=~/.cache/chrome-libs/root/usr/lib/x86_64-linux-gnu \
 | `backfill-telemetry-zstd.mjs` | 一次性：gz → zst 回填（自带解压回读 + sha256 校验，`--keep-source` 只转不删） |
 | `rewrite-telemetry-checksum.mjs` | 一次性：历史文件补 XXH64（`--dry-run` / `--limit N`，sha 不一致就不覆盖） |
 | `migrate-archive-date-to-utc.mjs` | 一次性：把 `game-data` 下的文件按 UTC 日期重新归档 |
-| `backfill-replays.mjs` | 历史场次回填 2D 回放（`replay-data/{日期}/{uuid}.json.zst` + `match_replays`）。默认跳过已 ok、自动重试 error；`--dry-run` / `--limit=N` / `--concurrency=2` / `--force` / `--retry-unavailable` / `--only=uuid`。**新对局入库会自动抓，不用跑这个** |
+| `backfill-data-status.mjs` | 一次性：按磁盘三个目录（match-data / telemetry-data / replay-data）补齐 `matches` 的 `data_path` / `data_status` / `telemetry_status` / `replay_*`（2026-12-19 把 `match_replays` 并入 `matches` 后回填历史行；幂等，`--dry-run` 只看统计） |
+| `backfill-replays.mjs` | 历史场次回填 2D 回放（`replay-data/{日期}/{uuid}.json.zst` + `matches.replay_*` 列）。默认跳过已 ok、自动重试 error；`--dry-run` / `--limit=N` / `--concurrency=2` / `--force` / `--retry-unavailable` / `--only=uuid`。**新对局入库会自动抓，不用跑这个** |
 
 > 后三个都**已经执行完**（2026-12-04），脚本留着是为了留证据与可复现，
 > **不要在生产数据上重跑**。口径见 `docs/telemetry-io.md`。

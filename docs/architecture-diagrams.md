@@ -16,7 +16,7 @@
 | 4 | [任务状态机](#4-任务状态机) | 任务可能处于哪些状态？怎么流转？ |
 | 5 | [并发闸门](#5-并发闸门) | 为什么点了三个任务只有一个在跑？ |
 | 6 | [数据流](#6-数据流) | 数据从 PUBG 到页面经过了什么？ |
-| 7 | [数据模型 ER](#7-数据模型er) | 28 张表之间的关系 |
+| 7 | [数据模型 ER](#7-数据模型er) | 27 张表之间的关系 |
 
 ---
 
@@ -344,7 +344,7 @@ flowchart TD
     FIN --> A["analyzeMatch"]
     FIN -->|"遥测落盘后同批抓（canonical id 取自<br/>LogMatchDefinition.MatchId）"| R["ReplayService.ensureReplay"]
     R -->|"GET bridge.pubg.com/web-replay<br/>base64+gzip 解包 → zstd"| RFS[("game-data/{date}/replay-data/<br/>uuid.json.zst")]
-    R --> RR[("match_replays<br/>status/canonical_id/摘要")]
+    R --> RR[("matches.replay_*<br/>状态/canonical_id/摘要")]
     RFS -.->|"历史场次用 tools/backfill-replays.mjs 回填"| RR
 
     K --> KE[("KillEvent<br/>只存与目标相关")]
@@ -375,7 +375,6 @@ flowchart TD
 ```mermaid
 erDiagram
     Match ||--o{ KillEvent : has
-    Match ||--o| MatchReplay : "2D 回放元数据"
     Match ||--o{ UserMatch : has
     Match ||--o{ SniperMatchEvidence : evidence
     User ||--o{ UserMatch : plays
@@ -416,27 +415,17 @@ erDiagram
         boolean kill
     }
 
-    MatchReplay {
-        string matchId PK
-        string canonicalId
-        string status
-        string dataPath
-        int sizeBytes
-        int players
-        int kills
-        int matchSeconds
-        datetime fetchedAt
-    }
 ```
 
-> 比赛数据域（`Match` / `KillEvent` / `MatchReplay` / `UserMatch` / `User`）的
-> 完整 ER + 字段/索引速查见 `database.md §2`。
+> 比赛数据域（`Match` / `KillEvent` / `UserMatch` / `User`）的完整 ER + 字段/索引速查见
+> `database.md §2`；三种数据源的状态与 2D 回放摘要（`data_status` / `telemetry_status` /
+> `replay_*`）2026-12-19 起在 `matches` 行上，不再有 `match_replays` 表。
 
-### 28 张表按域分组
+### 27 张表按域分组
 
 | 域 | 表 |
 |---|---|
-| 基础赛事 | `Match` `KillEvent` `MatchReplay` `UserMatch` `User` `Clan` `UserInfoHistory` `ClanInfoHistory` `Season` |
+| 基础赛事 | `Match` `KillEvent` `UserMatch` `User` `Clan` `UserInfoHistory` `ClanInfoHistory` `Season` |
 | 狙击 | `SniperTarget` `SniperSuspect` `SniperMatchEvidence` `SniperSuspectState` `SniperTransition` `SniperIngestRun` `SniperIngested` `SniperDetectorStats` |
 | 死亡笔记 | `DeathNoteGeneration`（进度在 `TaskItem`） |
 | 任务系统 | `Task` `TaskItem` `ScheduledTaskConfig` `PipelineDefault` |
