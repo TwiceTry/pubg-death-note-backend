@@ -85,7 +85,7 @@
       />
       <AdEmpty v-else-if="!filteredRecords.length" :text="t('players.emptyFiltered')" />
 
-      <AdTable v-else :empty="false">
+      <AdTable v-else :empty="false" :loading="store.loading">
         <template #head>
           <tr>
             <th scope="col" class="cb-th">

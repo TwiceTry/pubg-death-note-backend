@@ -48,7 +48,7 @@
         :hint="emptyHint"
       />
 
-      <AdTable v-else :empty="false">
+      <AdTable v-else :empty="false" :loading="loading">
         <template #head>
           <tr>
             <th scope="col" style="width: 26%">{{ t('sdata.col.suspect') }}</th>

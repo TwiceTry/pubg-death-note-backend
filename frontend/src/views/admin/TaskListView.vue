@@ -877,6 +877,11 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+/* 展开态整行浅底，便于看出当前展开的是哪一条（P-09） */
+.row--open {
+  background: var(--surface-2);
+}
+
 .row--group:hover .expand {
   background: rgba(0, 0, 0, 0.07);
   color: var(--ink-1);
@@ -1014,7 +1019,8 @@ onUnmounted(() => {
 
 .prog {
   flex: none;
-  width: 120px;
+  /* 从 120px 收到 80px：非运行行是 visibility:hidden 的占位，太宽白丢一截（P-03） */
+  width: 80px;
 }
 
 /* 非运行中的行：进度条位置留白，保持列宽一致 */

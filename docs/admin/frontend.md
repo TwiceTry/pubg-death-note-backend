@@ -208,6 +208,19 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 
 未做（backlog）：F9 工具栏尺寸统一、F10 sticky 表头（需改 AdTable 滚动模型）、F11 名册信息列重排、F13 排序功能、F14 eyebrow/KPI 视觉漂移。
 
+### 0.8 展示打磨修复（`docs/admin/frontend-polish-audit.md`，2026-12-19）
+
+| 编号 | 修复 |
+|---|---|
+| P-01 / F10 | `AdTable` 默认 `max-height: calc(100vh - 260px)`（表内滚动）→ `th` 的 sticky 真正生效；传 `maxHeight` 可覆盖（API 请求表仍 460px） |
+| P-05 | `AdTable` 横向溢出时左右边缘显示滚动阴影（滚动/尺寸变化时更新，滚到边自动消失）；固定首列暂不做 |
+| P-06 | `AdTable` 新增 `loading`：旧行压暗不可点 + 顶部 2px 进度条（sticky，不撑布局）+ `aria-busy`；Roster / ClanTab / SnipingData / PlayerDetail / Scheduled / ApiMonitor / DeathNoteManage / Glossary 共 9 张表接入（首次加载仍走空态骨架/加载中） |
+| P-02 | `DataSyncView` 补 `.top--single { grid-template-columns: minmax(0,1fr) }`；API Key 卡 `minmax(360px, 520px)` → `minmax(360px, 1fr)`；概览 KPI 去掉唯一 `size="lg"`（字号统一） |
+| P-03 | 任务页 `.prog` 120px → 80px；玩家详情 `.op-th` 固定 92px；名册操作列固定 84px（其余百分比重排，原 46px 太窄） |
+| P-09 | `DataSyncView` 日行支持 Space 展开；任务页 `.row--open` 加浅底高亮 |
+
+未做（backlog）：P-04 操作密度收纳（词表删除 / 详情重解析 / 玩家页 5 按钮）、P-07 名册空占位/状态空行、P-10 视觉细节、P-05 固定首列/操作列。
+
 ---
 
 ## 1. 页面设计

@@ -195,7 +195,6 @@ async function loadGlossaryMissing(): Promise<void> {
           :value="stats?.runningTasks ?? '—'"
           :tone="busy ? 'live' : 'default'"
           :hint="busy ? '任务执行中，自动刷新' : '当前空闲'"
-          size="lg"
         />
       </div>
     </section>

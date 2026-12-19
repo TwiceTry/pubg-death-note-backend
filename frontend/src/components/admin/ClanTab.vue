@@ -23,7 +23,7 @@
       :hint="t('cdata.emptyHint')"
     />
 
-    <AdTable v-else :empty="false">
+    <AdTable v-else :empty="false" :loading="loading">
       <template #head>
         <tr>
           <th scope="col" style="width: 30%">战队</th>

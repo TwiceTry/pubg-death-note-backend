@@ -44,7 +44,7 @@
     <AdEmpty v-if="loading && !configs.length" state="loading" />
 
     <AdCard v-else :body-padding="false">
-      <AdTable>
+      <AdTable :loading="loading">
         <template #head>
           <tr>
             <th scope="col" style="width: 280px">{{ t('sched.col.task') }}</th>

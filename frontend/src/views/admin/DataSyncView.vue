@@ -137,6 +137,7 @@
             :aria-expanded="expanded === d.date"
             @click="toggleDay(d.date)"
             @keyup.enter="toggleDay(d.date)"
+            @keydown.space.prevent="toggleDay(d.date)"
           >
             <span class="chev" aria-hidden="true">{{
               expanded === d.date ? '▾' : '▸'
@@ -594,6 +595,10 @@ async function doSync() {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--s-5);
   align-items: stretch;
+}
+/* 只有一张卡（同步）：铺满整行，否则右半空白（打磨审计 P-02） */
+.top--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .desc {

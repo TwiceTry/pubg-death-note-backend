@@ -114,6 +114,7 @@
         :columns="statColumns"
         :empty="!stats.length"
         :empty-text="loading && !loaded ? t('common.loading') : t('api.requestsEmpty')"
+        :loading="loading && loaded"
       >
         <tr v-for="s in stats" :key="s.endpoint">
           <td class="mono">{{ s.endpoint }}</td>
@@ -140,6 +141,7 @@
         :empty="!requests.length"
         :empty-text="loading && !loaded ? t('common.loading') : t('api.requestsEmpty')"
         max-height="460px"
+        :loading="loading && loaded"
       >
         <tr v-for="r in requests" :key="r.id" :class="{ 'row-failed': !r.success }">
           <td class="mono nowrap">{{ timeOf(new Date(r.requestTime).getTime()) }}</td>
@@ -438,7 +440,7 @@ onUnmounted(() => {
   display: grid;
   /* auto-fit（不是 auto-fill）：只有一个 key 时卡片铺满整行，
      auto-fill 会保留空轨道，右边白留一大块 */
-  grid-template-columns: repeat(auto-fit, minmax(360px, 520px));
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: var(--s-3);
 }
 

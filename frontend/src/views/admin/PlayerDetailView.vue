@@ -162,7 +162,7 @@
         "
       />
 
-      <AdTable v-else :empty="false">
+      <AdTable v-else :empty="false" :loading="loading">
         <template #head>
           <tr>
             <th scope="col" style="width: 106px">{{ t('player.col.time') }}</th>
@@ -883,11 +883,14 @@ watch(
 }
 
 .op-th {
+  /* 给操作列一个固定宽度，避免 auto 布局把多余空间全塞给它（P-03） */
+  width: 92px;
   text-align: right;
 }
 
 .op-cell {
   text-align: right;
+  white-space: nowrap;
 }
 
 .map {

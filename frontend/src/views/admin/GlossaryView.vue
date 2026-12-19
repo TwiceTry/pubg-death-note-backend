@@ -52,7 +52,7 @@
         :text="q.trim() ? t('glossary.emptySearch') : t('glossary.empty')"
       />
 
-      <AdTable v-else :empty="false">
+      <AdTable v-else :empty="false" :loading="loading">
         <template #head>
           <tr>
             <th scope="col" style="width: 34%">{{ t('glossary.col.key') }}</th>
@@ -141,6 +141,7 @@ const category = ref<GlossaryCategory>('maps');
 const q = ref('');
 const error = ref('');
 const saving = ref(false);
+const loading = ref(false);
 const version = ref('');
 
 /** 服务端原值（用于算 dirty 与「恢复」） */
@@ -229,6 +230,7 @@ function addMissing(cat: string, key: string): void {
 
 async function load(): Promise<void> {
   error.value = '';
+  loading.value = true;
   try {
     const [d, m] = await Promise.all([
       fetchGameGlossary(),
@@ -243,6 +245,8 @@ async function load(): Promise<void> {
     missing.value = m.missing ?? {};
   } catch (e) {
     error.value = errorText(e);
+  } finally {
+    loading.value = false;
   }
 }
 

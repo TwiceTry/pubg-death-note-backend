@@ -54,17 +54,17 @@
         hint="换个昵称片段或 id 片段再试"
       />
 
-      <AdTable v-else :empty="false">
+      <AdTable v-else :empty="false" :loading="loading">
         <template #head>
           <tr>
-            <th scope="col" style="width: 26%">昵称</th>
-            <th scope="col" style="width: 22%">accountId</th>
-            <th scope="col" style="width: 9%">区服</th>
-            <th scope="col" style="width: 16%">战队</th>
-            <th scope="col" style="width: 8%; text-align: right">昵称数</th>
-            <th scope="col" style="width: 11%">上次巡检</th>
-            <th scope="col" style="width: 9%">状态</th>
-            <th scope="col" style="text-align: right">操作</th>
+            <th scope="col" style="width: 22%">昵称</th>
+            <th scope="col" style="width: 18%">accountId</th>
+            <th scope="col" style="width: 8%">区服</th>
+            <th scope="col" style="width: 14%">战队</th>
+            <th scope="col" style="width: 7%; text-align: right">昵称数</th>
+            <th scope="col" style="width: 10%">上次巡检</th>
+            <th scope="col" style="width: 8%">状态</th>
+            <th scope="col" style="width: 84px; text-align: right">操作</th>
           </tr>
         </template>
 
