@@ -772,7 +772,9 @@ async function runNow(c: ScheduledTaskConfig) {
   try {
     const r = await runScheduledTask(c.id);
     flash(r.message || '已开始');
-    setTimeout(load, 1500);
+    // 1.5s 后复查（任务在跑）—— 存句柄，卸载时清（审计 A3）
+    if (flashReloadTimer) clearTimeout(flashReloadTimer);
+    flashReloadTimer = setTimeout(load, 1500);
   } catch (e) {
     // 「已有任务在跑」是 409：告诉用户等一等，而不是"出错了"
     toast.bad(errorText(e), conflictHint(e) ?? undefined);
@@ -780,16 +782,19 @@ async function runNow(c: ScheduledTaskConfig) {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let flashReloadTimer: ReturnType<typeof setTimeout> | null = null;
 onMounted(() => {
   load();
   void loadPlugins();
   // 只在有任务在跑时刷新状态
   timer = setInterval(() => {
-    if (configs.value.some((c) => c.running)) load();
+    // 上一轮还没回来就不叠加（审计 A3）
+    if (!loading.value && configs.value.some((c) => c.running)) load();
   }, 5000);
 });
 onUnmounted(() => {
   if (timer) clearInterval(timer);
+  if (flashReloadTimer) clearTimeout(flashReloadTimer);
 });
 </script>
 

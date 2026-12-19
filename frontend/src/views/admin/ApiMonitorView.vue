@@ -357,11 +357,19 @@ function shortUrl(u: string): string {
 
 
 let timer: ReturnType<typeof setInterval> | null = null
+let keysBusy = false
 
 onMounted(() => {
   void loadAll()
-  timer = setInterval(() => {
-    void loadKeys()
+  timer = setInterval(async () => {
+    // 上一轮还没回来就跳过（审计 A3）
+    if (keysBusy) return
+    keysBusy = true
+    try {
+      await loadKeys()
+    } finally {
+      keysBusy = false
+    }
   }, 5000)
 })
 

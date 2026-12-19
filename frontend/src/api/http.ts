@@ -38,10 +38,23 @@ export function getBrowserTimezone(): string {
  * **所有走向后端的请求都应该走这里** —— 绕过它就会让那个请求按服务器默认时区算，
  * 和其他页面的日期分组对不上。
  */
+/** 默认超时：慢请求 / 断网时不能把页面 loading 永远挂着（审计 A6） */
+const API_TIMEOUT_MS = 30_000;
+
 export function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set('X-Timezone', BROWSER_TZ);
-  return fetch(input, { ...init, headers });
+  // 超时用 AbortController；调用方自己传了 signal 也接上
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
+  const caller = init?.signal;
+  if (caller) {
+    if (caller.aborted) ctrl.abort();
+    else caller.addEventListener('abort', () => ctrl.abort(), { once: true });
+  }
+  return fetch(input, { ...init, headers, signal: ctrl.signal }).finally(() => {
+    clearTimeout(timer);
+  });
 }
 
 /** 带时区头的请求并直接解包 JSON（不校验 success，调用方自己判断） */

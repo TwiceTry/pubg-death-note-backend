@@ -37,6 +37,9 @@ import type { Task } from '@/api/types'
 const POLL_ACTIVE_MS = 4000
 const POLL_IDLE_MS = 15000
 const FINISHED_TTL_MS = 60_000
+/** 终态缓存 finals 的保留时间 / 条数上限（只增不减会慢性吃内存，审计 A4） */
+const FINALS_TTL_MS = 10 * 60_000
+const FINALS_MAX = 200
 
 export const useTasksStore = defineStore('tasks', () => {
   /** 未结束的任务（pending + running），按创建时间正序 */
@@ -53,6 +56,29 @@ export const useTasksStore = defineStore('tasks', () => {
 
   /** 等某个任务结束的回调（页面注册，终态到达时触发一次） */
   const waiters = new Map<string, (task: Task) => void>()
+
+  /** finals 各条的写入时间（用于 TTL/上限清理） */
+  const finalsAt = new Map<string, number>()
+
+  /** 清掉过期终态缓存（TTL 10 分钟，最多 200 条）—— 原来只增不减（审计 A4） */
+  function pruneFinals() {
+    const now = Date.now()
+    for (const [id, at] of finalsAt) {
+      if (now - at > FINALS_TTL_MS) {
+        finals.delete(id)
+        finalsAt.delete(id)
+      }
+    }
+    if (finalsAt.size > FINALS_MAX) {
+      const oldest = [...finalsAt.entries()]
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, finalsAt.size - FINALS_MAX)
+      for (const [id] of oldest) {
+        finals.delete(id)
+        finalsAt.delete(id)
+      }
+    }
+  }
 
   function isActive(id: string): boolean {
     return !!id && active.value.some((t) => t.id === id)
@@ -86,6 +112,8 @@ export const useTasksStore = defineStore('tasks', () => {
     if (final.status === 'pending' || final.status === 'running') return
 
     finals.set(id, final)
+    finalsAt.set(id, Date.now())
+    pruneFinals()
     recentlyFinished.value = [{ task: final, at: Date.now() }, ...recentlyFinished.value].slice(0, 5)
 
     const cb = waiters.get(id)

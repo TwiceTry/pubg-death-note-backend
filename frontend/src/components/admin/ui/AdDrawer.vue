@@ -55,6 +55,8 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const panelEl = ref<HTMLElement | null>(null)
+/** 打开前的焦点元素：关闭后还回去（审计 A9） */
+let prevFocus: HTMLElement | null = null
 
 function close() {
   emit('close')
@@ -63,9 +65,15 @@ function close() {
 watch(
   () => props.open,
   async (v) => {
-    if (!v) return
-    await nextTick()
-    panelEl.value?.focus()
+    if (v) {
+      prevFocus = (document.activeElement as HTMLElement | null) ?? null
+      await nextTick()
+      panelEl.value?.focus()
+      return
+    }
+    // 关闭：焦点还给触发按钮
+    prevFocus?.focus?.()
+    prevFocus = null
   },
 )
 </script>

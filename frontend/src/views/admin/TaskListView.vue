@@ -719,6 +719,8 @@ watch(
     }
     if (v) {
       timer = setInterval(() => {
+        // 上一轮还没回来就跳过（审计 A2；store 里也有请求序号兜底）
+        if (store.loading) return;
         void reload(store.taskPage);
         // 调度器状态跟着一起刷（排队数会变）
         loadScheduler();

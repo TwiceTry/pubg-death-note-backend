@@ -63,6 +63,8 @@ import AdButton from './AdButton.vue';
 import { confirmState as s, settleConfirm } from '@/composables/useConfirm';
 
 const panelEl = ref<HTMLElement | null>(null);
+/** 打开前的焦点元素：关闭后还回去（审计 A9） */
+let prevFocus: HTMLElement | null = null;
 
 /** 有 requireInput 时必须输入一致；否则恒可确认 */
 const canConfirm = computed(
@@ -72,9 +74,14 @@ const canConfirm = computed(
 watch(
   () => s.open,
   async (v) => {
-    if (!v) return;
-    await nextTick();
-    panelEl.value?.focus();
+    if (v) {
+      prevFocus = (document.activeElement as HTMLElement | null) ?? null;
+      await nextTick();
+      panelEl.value?.focus();
+      return;
+    }
+    prevFocus?.focus?.();
+    prevFocus = null;
   },
 );
 </script>

@@ -15,6 +15,10 @@ export const useAdminStore = defineStore('admin', () => {
   /** 各状态的条数，供页签显示数字 */
   const taskCounts = ref<Record<string, number>>({})
 
+  /** 请求序号：切页/筛选 + 5s 轮询可能并发，只让最后一次响应落地（审计 A2） */
+  let taskSeq = 0
+  let deathNoteSeq = 0
+
   async function loadTasks(
     page = 1,
     limit = 30,
@@ -22,10 +26,13 @@ export const useAdminStore = defineStore('admin', () => {
     types?: string[],
     includeArchived = false,
   ) {
+    const my = ++taskSeq
     loading.value = true
     error.value = ''
     try {
       const data = await fetchTaskList(page, limit, status, types, includeArchived)
+      // 过期响应（更新的一次请求已发出）→ 丢弃，不改列表/loading
+      if (my !== taskSeq) return
       if (data.success) {
         tasks.value = data.items
         taskTotal.value = data.total
@@ -34,19 +41,24 @@ export const useAdminStore = defineStore('admin', () => {
         if (data.counts) taskCounts.value = data.counts
       }
     } catch (e: any) {
+      if (my !== taskSeq) return
       error.value = e.message
     } finally {
-      loading.value = false
+      if (my === taskSeq) loading.value = false
     }
   }
 
   async function loadDeathNoteRecords() {
+    const my = ++deathNoteSeq
+    error.value = ''
     try {
       const data = await fetchDeathNoteList()
+      if (my !== deathNoteSeq) return
       if (data.success) {
         deathNoteRecords.value = data.items
       }
     } catch (e: any) {
+      if (my !== deathNoteSeq) return
       error.value = e.message
     }
   }

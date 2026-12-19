@@ -91,25 +91,36 @@ const activeName = computed(() => {
   return route.name as string;
 });
 
-function saveToken() {
-  setAdminToken(token.value.trim());
-  saved.value = true;
-  setTimeout(() => (saved.value = false), 1600);
-}
-
 const i18nStore = useI18nStore();
 const tasks = useTasksStore();
+
+/** 「已保存」提示的定时器：卸载时清（审计 A3） */
+let savedTimer: ReturnType<typeof setTimeout> | null = null;
+
+function saveToken() {
+  const v = token.value.trim();
+  setAdminToken(v);
+  saved.value = true;
+  if (savedTimer) clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => (saved.value = false), 1600);
+  // 填了 Token 才开始任务轮询（没有 Token 时请求只会 401 被静默，审计 A5）
+  if (v) tasks.start();
+}
 
 onMounted(() => {
   void i18nStore.load();
   const t = getAdminToken();
   if (t) token.value = t;
   if (!t) showToken.value = true;
-  // 全站唯一的任务轮询器：跨页面常驻，左下角活动条 + 完成通知都靠它
-  tasks.start();
+  // 全站唯一的任务轮询器：跨页面常驻，左下角活动条 + 完成通知都靠它。
+  // 没有 Token 时不启动（等用户填好保存后再 start，审计 A5）
+  if (t) tasks.start();
 });
 
-onUnmounted(() => tasks.stop());
+onUnmounted(() => {
+  tasks.stop();
+  if (savedTimer) clearTimeout(savedTimer);
+});
 </script>
 
 <template>
@@ -173,6 +184,9 @@ onUnmounted(() => tasks.stop());
     <main class="main">
       <div v-if="!token" class="need-token">
         未配置 Token，请求会返回 401。在左下角填写。
+      </div>
+      <div v-else-if="tasks.lastError" class="need-token" role="status">
+        任务轮询失败：{{ tasks.lastError }}
       </div>
       <div class="view">
         <router-view />

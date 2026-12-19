@@ -61,6 +61,7 @@ Sentry 官网有「暗色营销画布 + 浅色交易画布」两套世界，管�
 
 > `ad-page`、`ad-toolbar`、`ad-eyebrow`、`ad-mono`、`ad-num`、`ad-hint`、`ad-link`、`ad-sep`
 > 是 `styles/admin-base.css` 里的原子类，页面可以直接用。
+> 弹层（`AdDrawer` / `AdConfirm`）关闭后把焦点还给打开前的元素（审计 A9）。
 
 ### 0.3.1 组合式函数与共享工具（2026-12-18 抽离）
 
@@ -71,6 +72,8 @@ Sentry 官网有「暗色营销画布 + 浅色交易画布」两套世界，管�
 | `api/identity.ts` | 昵称 ↔ pubgId 解析（`resolvePubgId` / `fetchNames`），见 `docs/player-identity.md` |
 | `utils/format.ts` | `shortDateTime`（ISO→`MM-DD HH:mm`）、`fmtBytes`、`shortenId` |
 | `utils/player.ts` | `isBanned` / `banLabel` / `changeText`（名册与战队页共用） |
+| `composables/useQueryFilters.ts` | 筛选条件 ↔ URL query（200ms 防抖）；卸载清定时器、离开页面后不写（审计 A1） |
+| `api/http.ts` | `apiFetch`：带 `X-Timezone` + 30s 超时（AbortController，审计 A6） |
 
 ### 0.4 这次重写修掉的问题
 
@@ -103,6 +106,9 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 
 之前是**页面私有**的 `setInterval(1000)`：切到日志页看一眼，组件卸载，
 轮询停止，回来进度归零，任务跑完了也收不到结果。
+
+- `finals` 终态缓存：10 分钟 TTL、最多 200 条（`pruneFinals`）—— 之前只增不减（审计 A4）
+- 无 Token 不启动轮询（`AdminLayout` 拿到 Token 后才 `tasks.start()`）；轮询错误 `tasks.lastError` 显示在顶部提示（审计 A5）
 
 ### ② 取消：给用户止损的能力
 
@@ -137,6 +143,8 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 
 带来的变化：刷新不丢、后退键语义正确、一屏的状态可以发给同事复现。
 
+防抖定时器在卸载时清掉；触发前若路由已经切走就不再写（避免把旧筛选串到新页面 URL 上，审计 A1）。
+
 ### ⑤ 完成后刷新数据
 
 `useTaskPolling().finalTask` 一到终态，页面自己 revalidate：
@@ -154,6 +162,10 @@ AdminLayout 挂载 → stores/tasks 启动唯一轮询器
 - 列表类页面用请求序号（`reqSeq`）丢弃过期响应：快速连点筛选时，
   旧请求后到会覆盖新一页的数据 —— 现在收敛在 `composables/useAsyncData.ts` 里
   （5 个视图共用，不再各写一份 `loading` / `error` / `reqSeq`）
+- 管理端 store（`stores/admin.ts`）的 `loadTasks` / `loadDeathNoteRecords` 也带请求序号；
+  任务列表 5s 轮询在 `store.loading` 时不叠加（审计 A2）
+- 轮询页定时器清理：`ScheduledTaskView` 的 1.5s 复查、`AdminLayout` 的「已保存」1.6s、
+  `ApiMonitorView` 的 5s 轮询（in-flight 守卫）都在卸载/并发时处理（审计 A3）
 
 > 404 / 409 / 400 的约定与错误码表见 `../conventions.md §8`。
 

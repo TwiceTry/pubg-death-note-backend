@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue'
+import { onBeforeUnmount, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 /**
@@ -47,14 +47,19 @@ export function useQueryFilters<T extends Record<string, string>>(defaults: T): 
 
   let writing = false
   let timer: ReturnType<typeof setTimeout> | null = null
+  let resetTimer: ReturnType<typeof setTimeout> | null = null
 
   watch(
     state,
     () => {
       if (writing) return
+      // 记下发起时所在页面：200ms 内用户可能已经切页（审计 A1）
+      const startedPath = router.currentRoute.value.path
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => {
-        const query = { ...route.query }
+        // 已离开页面 → 不写：否则旧筛选会被拼到新页面的 URL 上
+        if (router.currentRoute.value.path !== startedPath) return
+        const query = { ...router.currentRoute.value.query }
         let changed = false
         for (const k of keys) {
           const v = state[k] as string
@@ -70,8 +75,7 @@ export function useQueryFilters<T extends Record<string, string>>(defaults: T): 
           }
         }
         if (!changed) return
-        const samePath = route.path
-        void router.replace({ path: samePath, query })
+        void router.replace({ path: startedPath, query })
       }, WRITE_DEBOUNCE_MS)
     },
     { deep: true },
@@ -88,12 +92,26 @@ export function useQueryFilters<T extends Record<string, string>>(defaults: T): 
         if (state[k] !== v) state[k] = v as T[typeof k]
       }
       // 让上面的 watch 跳过这一轮同步
-      setTimeout(() => {
+      if (resetTimer) clearTimeout(resetTimer)
+      resetTimer = setTimeout(() => {
         writing = false
+        resetTimer = null
       }, 0)
     },
     { deep: true },
   )
+
+  // 卸载时清掉未触发的定时器（原来没清 → 离页后仍可能执行，审计 A1）
+  onBeforeUnmount(() => {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+    if (resetTimer) {
+      clearTimeout(resetTimer)
+      resetTimer = null
+    }
+  })
 
   return state
 }
