@@ -74,7 +74,7 @@ import {
 } from '@core';
 import MpShareButton from '@/components/MpShareButton.vue';
 import { syncPrettyUrl, withNickQuery } from '@/url-sync';
-import { usePageTitle } from '@/page-title';
+import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, shareCard } from '@/share';
 
 /**

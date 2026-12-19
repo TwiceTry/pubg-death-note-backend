@@ -236,7 +236,7 @@ import {
 import { syncPrettyUrl } from '@/url-sync';
 import { resolvePubgId } from '@core/api/identity';
 import { ensureNames, lookupName } from '@core/api/name-batch';
-import { usePageTitle } from '@/page-title';
+import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpShareButton from '@/components/MpShareButton.vue';

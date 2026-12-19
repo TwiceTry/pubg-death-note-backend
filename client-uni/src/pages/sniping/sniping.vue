@@ -72,7 +72,7 @@ import {
   type SnipingStatus,
 } from '@core';
 import { syncPrettyUrl, withNickQuery } from '@/url-sync';
-import { usePageTitle } from '@/page-title';
+import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useShareClipboard } from '@/composables/useShareClipboard';
 import { useSnipingDateRange } from '@/composables/useSnipingDateRange';

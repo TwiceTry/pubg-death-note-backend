@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 
 /**
- * 纯格式化函数（不依赖 i18n 字典，不依赖平台）。
+ * 纯格式化函数（不依赖平台；日期/周几等文案通过 i18n 的 `t()` 取）。
  *
  * 从 web 端 `frontend/src/utils/format.ts` + `composables/useFormat.ts` 抽出来，
  * 只保留客户端用得到的部分（任务类型名之类管理端的留在 web 端）。

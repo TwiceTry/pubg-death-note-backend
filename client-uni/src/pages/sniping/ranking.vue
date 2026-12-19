@@ -207,7 +207,7 @@ import {
   type SnipingSuspect,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
-import { usePageTitle } from '@/page-title';
+import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useSnipingDateRange } from '@/composables/useSnipingDateRange';
 import MpShell from '@/components/MpShell.vue';

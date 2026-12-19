@@ -144,7 +144,7 @@ import {
   type OpponentRow,
 } from '@core';
 import { syncPrettyUrl } from '@/url-sync';
-import { usePageTitle } from '@/page-title';
+import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
 import MpPageHead from '@/components/MpPageHead.vue';

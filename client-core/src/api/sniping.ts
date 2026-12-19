@@ -1,6 +1,5 @@
 import { getApi } from '../runtime';
 import { resolvePubgId } from './identity';
-import { levelLabel, levelTone } from '../utils/sniping';
 
 /**
  * 遭遇分析插件接口。
@@ -220,23 +219,4 @@ export async function fetchSnipingTransitions(
   days = 7,
 ): Promise<{ nickname: string; items: SnipingTransition[] }> {
   return getApi().get(`${await base(nickname)}/transitions`, { days });
-}
-
-/** LLR → 该强度区间的历史命中率（人工标签实测标定） */
-export function calibBand(llr: number): string {
-  if (llr >= 30) return '~73%';
-  if (llr >= 20) return '~50%';
-  if (llr >= 15) return '~40%';
-  if (llr >= 5) return '~17%';
-  return '<1%';
-}
-
-/**
- * 档位 → 展示文案与色带名。
- *
- * 文案统一由 `utils/sniping.ts` 的 levelLabel 提供（高度/中度/轻度可疑），
- * 页面只把 `tone` 映射成色带 —— 不要在这里另起一套说法。
- */
-export function levelMeta(level: string) {
-  return { label: levelLabel(level), tone: levelTone(level) };
 }
