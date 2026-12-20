@@ -795,12 +795,15 @@ export interface ScheduledTaskConfig {
   /**
    * 作用范围 —— **整体定义，不是名单**。
    *   all       当前全部目标
-   *   category  当前属于 scopeCategory 的人
+   *   category  当前属于 scopeCategories 的人（可多选，取并集）
    * 两者都是每次执行时现查的，玩家增删自动适配。
    */
   scopeType: 'all' | 'category'
-  /** 玩家类别：death_note | sniper_leveled | roster_all */
-  scopeCategory?: string | null
+  /**
+   * 玩家类别（可多选）：death_note | sniper_leveled | roster_all
+   * 后端返回数组；按类别的范围才有值（否则 null）。
+   */
+  scopeCategories?: string[] | null
   /** `type: 'stage_run'` 时跑哪个插件（name） */
   stage?: string | null
   /** 只分析最近 N 天（null = 全部）；仅 user 级插件有意义 */
@@ -866,7 +869,8 @@ export interface ScheduledTaskInput {
   name?: string
   enabled?: boolean
   scopeType?: 'all' | 'category'
-  scopeCategory?: string | null
+  /** 多选：类别数组（scopeType=category 时至少一个） */
+  scopeCategories?: string[] | null
   /** `type: 'stage_run'` 时必填；只接受声明了 schedulable 的插件 */
   stage?: string
   /** 只分析最近 N 天（不填 = 全部） */
@@ -892,7 +896,8 @@ export async function updateScheduledTask(
     cron?: string
     enabled?: boolean
     scopeType?: 'all' | 'category'
-    scopeCategory?: string | null
+    /** 多选：类别数组（scopeType=category 时至少一个） */
+    scopeCategories?: string[] | null
     /** 换阶段任务时指定跑哪个插件；换回其他类型时传 null */
     stage?: string | null
     /** 时间窗（天）；null = 全部 */

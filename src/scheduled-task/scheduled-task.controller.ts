@@ -44,8 +44,9 @@ export class ScheduledTaskController {
    * 新建一条定时任务。
    *
    * **同一 type 可以建多条** —— 差异在作用范围和 cron：
-   *   { type:'daily_incremental', scopeCategory:'death_note',    cron:'0 * * * *' }   每小时
-   *   { type:'daily_incremental', scopeCategory:'sniper_leveled', cron:'0 *&#47;6 * * *' }   每 6 小时
+   *   { type:'daily_incremental', scopeCategories:['death_note'],    cron:'0 * * * *' }   每小时
+   *   { type:'daily_incremental', scopeCategories:['sniper_leveled'], cron:'0 *&#47;6 * * *' }   每 6 小时
+   *   { type:'daily_incremental', scopeCategories:['death_note','sniper_leveled'], cron:'0 * * * *' } 并集
    */
   @Post('tasks')
   async create(
@@ -56,6 +57,9 @@ export class ScheduledTaskController {
       name?: string;
       enabled?: boolean;
       scopeType?: 'all' | 'category';
+      /** 多选：类别数组（scopeType=category 时至少一个） */
+      scopeCategories?: string[] | null;
+      /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
       scopeCategory?: string;
     },
   ) {
@@ -78,6 +82,9 @@ export class ScheduledTaskController {
       cron?: string;
       enabled?: boolean;
       scopeType?: 'all' | 'category';
+      /** 多选：类别数组（scopeType=category 时至少一个） */
+      scopeCategories?: string[] | null;
+      /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
       scopeCategory?: string | null;
     },
   ) {

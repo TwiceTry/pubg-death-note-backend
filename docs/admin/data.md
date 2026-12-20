@@ -66,8 +66,8 @@ result / error   JSON 字符串
 id            主键（**type 不再唯一**：同一类型可以配多条计划）
 type          daily_incremental | nickname_refresh | stage_run
 cron          标准 5 段
-scopeType     all | category                    ← 整体定义，不存具体名单
-scopeCategory death_note | sniper_leveled | roster_all
+scopeType       all | category                  ← 整体定义，不存具体名单
+scopeCategories 类别数组（JSON）                  ← 可多选；death_note | sniper_leveled | roster_all
 stage         type=stage_run 时跑哪个插件（name）
 recentDays    type=stage_run 的时间窗（天），空 = 全部对局
 （已删除 scopeUsers —— 名单会腐化，改成按类别现查）

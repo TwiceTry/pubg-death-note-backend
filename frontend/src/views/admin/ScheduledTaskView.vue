@@ -210,17 +210,22 @@
 
                 <div v-if="draft.scopeType === 'category'" class="cat-picker">
                   <label
-                    v-for="cat in CATEGORY_DEFS"
+                    v-for="cat in categoriesForType(draft.type)"
                     :key="cat.key"
                     class="cat-item"
-                    :class="{ on: draft.scopeCategory === cat.key }"
+                    :class="{ on: draft.scopeCategories.includes(cat.key) }"
                   >
                     <input
-                      v-model="draft.scopeCategory"
-                      type="radio"
+                      v-model="draft.scopeCategories"
+                      type="checkbox"
                       :value="cat.key"
                     />
-                    <span class="cat-name">{{ cat.label }}</span>
+                    <span class="cat-name">
+                      <span class="cat-check">{{
+                        draft.scopeCategories.includes(cat.key) ? '✓' : ''
+                      }}</span>
+                      {{ cat.label }}
+                    </span>
                     <span class="cat-size mono">
                       {{ t('sched.scope.people', { n: (categories[cat.key] ?? 0).toLocaleString() }) }}
                     </span>
@@ -228,7 +233,14 @@
                   </label>
                 </div>
 
-                <p class="ad-hint scope-hint">
+                <p v-if="draft.scopeType === 'category'" class="ad-hint scope-hint">
+                  可多选，目标玩家是所选类别成员的<strong>并集</strong>（每次执行时现查，玩家新增或移除都会自动适配）。
+                  <template v-if="draft.scopeCategories.length">
+                    当前并集约 <strong>{{ selectedCategoryCount }}</strong> 人。
+                  </template>
+                  <template v-else>至少选择一个类别。</template>
+                </p>
+                <p v-else class="ad-hint scope-hint">
                   范围是整体定义：每次执行时现查当前成员，玩家新增或移除都会自动适配。
                 </p>
               </div>
@@ -364,24 +376,36 @@
                     名单一旦存下来就开始腐化 —— 新增的玩家不在里面，删掉的还在。
                     「按类别」表达的是同一种意图，但成员每次执行时现查，自动跟数据走。
                   -->
-                  <p class="ad-hint scope-hint">
+                  <p v-if="draft.scopeType === 'category'" class="ad-hint scope-hint">
+                    可多选，目标玩家是所选类别成员的<strong>并集</strong>（每次执行时现查，玩家新增或移除都会自动适配）。
+                    <template v-if="draft.scopeCategories.length">
+                      当前并集约 <strong>{{ selectedCategoryCount }}</strong> 人。
+                    </template>
+                    <template v-else>至少选择一个类别。</template>
+                  </p>
+                  <p v-else class="ad-hint scope-hint">
                     范围是<strong>整体定义</strong>：每次执行时现查当前成员，玩家新增或移除都会自动适配。
                   </p>
 
-                  <!-- 按类别：只列该任务支持的类别，并显示实际人数 -->
+                  <!-- 按类别（可多选）：只列该任务支持的类别，并显示实际人数 -->
                   <div v-if="draft.scopeType === 'category'" class="cat-picker">
                     <label
                       v-for="cat in allowedCategories(c)"
                       :key="cat.key"
                       class="cat-item"
-                      :class="{ on: draft.scopeCategory === cat.key }"
+                      :class="{ on: draft.scopeCategories.includes(cat.key) }"
                     >
                       <input
-                        v-model="draft.scopeCategory"
-                        type="radio"
+                        v-model="draft.scopeCategories"
+                        type="checkbox"
                         :value="cat.key"
                       />
-                      <span class="cat-name">{{ cat.label }}</span>
+                      <span class="cat-name">
+                        <span class="cat-check">{{
+                          draft.scopeCategories.includes(cat.key) ? '✓' : ''
+                        }}</span>
+                        {{ cat.label }}
+                      </span>
                       <span class="cat-size mono"
                         >{{
                           (categories[cat.key] ?? 0).toLocaleString()
@@ -416,7 +440,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useAsyncData } from '@/composables/useAsyncData';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -471,7 +495,8 @@ const draft = reactive({
   name: '',
   cron: '',
   scopeType: 'all' as 'all' | 'category',
-  scopeCategory: 'death_note',
+  /** 按类别范围（可多选）：类别 key 数组 */
+  scopeCategories: ['death_note'] as string[],
   /** type=stage_run 时跑哪个插件 */
   stage: '',
   /** 时间窗（天），空字符串 = 全部；仅 user 级插件有意义 */
@@ -497,10 +522,40 @@ const CATEGORY_DEFS = [
   },
 ];
 
-function allowedCategories(c: ScheduledTaskConfig) {
-  const allowed = taskScopes.value[c.type]?.categories || ['death_note'];
+function categoriesForType(type: string) {
+  const allowed = taskScopes.value[type]?.categories || ['death_note'];
   return CATEGORY_DEFS.filter((x) => allowed.includes(x.key));
 }
+
+function allowedCategories(c: ScheduledTaskConfig) {
+  return categoriesForType(c.type);
+}
+
+// 切换任务类型时修剪已勾选类别（如 nickname_refresh → daily_incremental 时去掉 sniper_leveled）
+watch(
+  () => draft.type,
+  (type) => {
+    const allowed = categoriesForType(type).map((x) => x.key);
+    const kept = draft.scopeCategories.filter((k) => allowed.includes(k));
+    draft.scopeCategories = kept.length ? kept : [allowed[0] ?? 'death_note'];
+  },
+);
+
+/**
+ * 所选类别成员的并集人数（按当前各类别人数估算）。
+ *
+ * 与后端 `countNicknameScope` 的并集口径一致：选 roster_all 时就是全部账号
+ * （其它类别的人基本都在里面）；否则按各类别人数直接相加（类别之间实际重叠
+ * 很少，这里只用于表单里的提示）。
+ */
+const selectedCategoryCount = computed(() => {
+  const picked = draft.scopeCategories;
+  if (!picked.length) return 0;
+  if (picked.includes('roster_all')) {
+    return categories.value.roster_all ?? 0;
+  }
+  return picked.reduce((acc, k) => acc + (categories.value[k] ?? 0), 0);
+});
 
 const presets = [
   { label: '每 30 分钟', cron: '*/30 * * * *' },
@@ -605,8 +660,11 @@ function describeCron(expr: string): string {
 
 function scopeLabel(c: ScheduledTaskConfig) {
   if (c.scopeType === 'category') {
-    const def = CATEGORY_DEFS.find((x) => x.key === c.scopeCategory);
-    return def ? def.label : c.scopeCategory || '按类别';
+    const cats = c.scopeCategories ?? [];
+    const labels = cats
+      .map((k) => CATEGORY_DEFS.find((x) => x.key === k)?.label ?? k)
+      .filter(Boolean);
+    return labels.length ? labels.join(' + ') : '按类别';
   }
   return c.type === 'nickname_refresh' ? '可疑 + 已生成玩家' : '全部玩家';
 }
@@ -641,7 +699,10 @@ function toggleEdit(c: ScheduledTaskConfig) {
     name: c.name ?? '',
     cron: c.cron,
     scopeType: c.scopeType,
-    scopeCategory: c.scopeCategory ?? 'death_note',
+    scopeCategories:
+      Array.isArray(c.scopeCategories) && c.scopeCategories.length
+        ? [...c.scopeCategories]
+        : ['death_note'],
     stage: c.stage ?? '',
     recentDays: c.recentDays == null ? '' : String(c.recentDays),
   });
@@ -656,7 +717,7 @@ function startCreate() {
     name: '',
     cron: '0 * * * *',
     scopeType: 'category',
-    scopeCategory: 'death_note',
+    scopeCategories: ['death_note'],
     stage: '',
     recentDays: '',
   });
@@ -696,8 +757,9 @@ async function save() {
   }
   saving.value = true;
   try {
-    const scopeCategory =
-      draft.scopeType === 'category' ? draft.scopeCategory : null;
+    // 按类别（多选）：数组；空数组时由后端返回 400「至少选择一个类别」
+    const scopeCategories =
+      draft.scopeType === 'category' ? [...draft.scopeCategories] : null;
 
     const stage = draft.type === 'stage_run' ? draft.stage : null;
     // match 级的阶段任务只有「全部场次」；user 级才需要选范围
@@ -714,7 +776,7 @@ async function save() {
         cron: draft.cron.trim(),
         // 阶段任务只能跑全部场次，作用范围不传
         scopeType: stageForcesAll ? 'all' : draft.scopeType,
-        scopeCategory: stageForcesAll ? null : scopeCategory,
+        scopeCategories: stageForcesAll ? null : scopeCategories,
         stage,
         recentDays,
       });
@@ -725,7 +787,7 @@ async function save() {
         name: draft.name.trim() || undefined,
         cron: draft.cron.trim(),
         scopeType: stageForcesAll ? 'all' : draft.scopeType,
-        scopeCategory: stageForcesAll ? null : scopeCategory,
+        scopeCategories: stageForcesAll ? null : scopeCategories,
         stage: draft.type === 'stage_run' ? draft.stage : undefined,
         recentDays,
       });
@@ -734,7 +796,7 @@ async function save() {
     editing.value = '';
     await load();
   } catch (e) {
-    // 后端会校验 cron 语法与 scopeType/scopeCategory，报错是具体原因
+    // 后端会校验 cron 语法与 scopeType/scopeCategories，报错是具体原因
     flash(errorText(e), true);
   } finally {
     saving.value = false;
@@ -975,6 +1037,30 @@ onUnmounted(() => {
 .cat-name {
   color: var(--ink);
   font-weight: var(--w-medium);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 多选：选中标记（原生 checkbox 在卡片里隐藏，用 ✓ 表示已勾选） */
+.cat-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--violet);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.cat-item.on .cat-check {
+  border-color: var(--violet);
+  background: var(--violet-wash);
 }
 
 .cat-size {

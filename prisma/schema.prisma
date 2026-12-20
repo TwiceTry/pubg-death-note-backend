@@ -371,17 +371,19 @@ model ScheduledTaskConfig {
   /// 作用范围（**整体定义，不是具体用户名单**）
   ///
   ///   all       全部（运行时查当前所有目标）
-  ///   category  按 scopeCategory 的动态集合
+  ///   category  按 scopeCategories 的动态集合（可多选，取并集）
   ///
   /// 刻意**不支持「固定用户名单」**：那种配置在玩家新增/移除后就不对了，
   /// 而且和「按类别」表达的是同一种意图，只是前者会腐化。
   scopeType     String    @default("all") @map("scope_type")
 
-  /// 玩家类别：death_note（已生成笔记）| sniper_leveled（有档位嫌疑人）| roster_all（全部账号）
+  /// 玩家类别（**可多选**）：JSON 数组，元素为
+  /// death_note（已生成笔记）| sniper_leveled（有档位嫌疑人）| roster_all（全部账号）。
+  /// null = 不是按类别范围。
   ///
-  /// 这些类别的成员是**每次执行时现查**的 —— 新增的玩家自动纳入，
-  /// 被移除的自动排除。
-  scopeCategory String? @map("scope_category")
+  /// 多选时目标玩家是所选类别成员的**并集**；成员每次执行时现查 ——
+  /// 新增的玩家自动纳入，被移除的自动排除。
+  scopeCategories String? @map("scope_categories")
 
   /// `type = 'stage_run'` 时跑哪个插件（name）。
   ///

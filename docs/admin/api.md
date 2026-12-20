@@ -971,7 +971,7 @@ GET /admin/scheduled/tasks
       "cron": "0 * * * *",
       "enabled": true,
       "scopeType": "category",
-      "scopeCategory": "death_note",
+      "scopeCategories": ["death_note"],
       "lastRun": "2026-11-26T04:00:00.000Z",
       "nextRun": "2026-11-26T05:00:00.000Z",
       "running": false,
@@ -984,7 +984,7 @@ GET /admin/scheduled/tasks
       "cron": "0 0 1 1 *",
       "enabled": true,
       "scopeType": "category",
-      "scopeCategory": "sniper_leveled",
+      "scopeCategories": ["sniper_leveled"],
       "lastRun": null,
       "nextRun": "2027-01-01T00:00:00.000Z",
       "running": false,
@@ -999,7 +999,8 @@ GET /admin/scheduled/tasks
 | `id` | **主键**。同一 `type` 可以有多条配置，靠它区分 |
 | `type` | 任务类型（不再唯一） |
 | `name` | 自定义名称，为空时前端显示「类型 + 作用范围」 |
-| `scopeCount` | 这次实际会覆盖多少人（后端现算） |
+| `scopeCategories` | 按类别范围时选中的类别数组（可多选；非 `category` 时为 `null`） |
+| `scopeCount` | 这次实际会覆盖多少人（后端现算，多类别取并集） |
 | `nextRun` | 现算的，不落库 |
 | `running` | 该 `type` 是否有任务在跑（防重入是按类型的） |
 
@@ -1024,7 +1025,7 @@ POST /admin/scheduled/tasks
   "cron": "0 0 */6 * * *",
   "name": "可疑玩家增量",
   "scopeType": "category",
-  "scopeCategory": "sniper_leveled"
+  "scopeCategories": ["sniper_leveled"]
 }
 ```
 
@@ -1035,19 +1036,22 @@ POST /admin/scheduled/tasks
 | `name` | string? | 可选，留空则显示「类型 + 作用范围」 |
 | `enabled` | boolean | 默认 `true` |
 | `scopeType` | `all` \| `category` | 默认 `all` |
-| `scopeCategory` | `death_note` \| `sniper_leveled` \| `roster_all` | `scopeType=category` 时必填 |
+| `scopeCategories` | string[] | `scopeType=category` 时必填，至少一个；可选 `death_note` / `sniper_leveled` / `roster_all`（**可多选**，取并集） |
+
+> 兼容旧字段：只传 `scopeCategory: "death_note"` 等价于 `scopeCategories: ["death_note"]`。
 
 **同一 `type` 可以建多条**，差异在范围 × cron：
 
 ```
-daily_incremental + death_note     + 每小时        → 已生成笔记的玩家
-daily_incremental + sniper_leveled + 每 6 小时     → 可疑玩家
+daily_incremental + ["death_note"]                   + 每小时     → 已生成笔记的玩家
+daily_incremental + ["sniper_leveled"]               + 每 6 小时  → 可疑玩家
+daily_incremental + ["death_note","sniper_leveled"]  + 每小时     → 两者并集
 ```
 
 **作用范围是整体定义，不是名单**：
 
 - `all` → 当前所有已生成笔记的玩家
-- `category` → 当前属于该类别的人
+- `category` → 当前属于所选类别（可多个，取**并集**）的人
 
 两者都是**每次执行时现查**的。新增玩家自动纳入、移除的自动排除，
 不需要改配置。
@@ -1059,7 +1063,7 @@ daily_incremental + sniper_leveled + 每 6 小时     → 可疑玩家
 
 | 状态 | code | 触发 |
 |---|---|---|
-| 400 | `INVALID_CONFIG` | 类型不在枚举内 / cron 语法不对 / `category` 缺 `scopeCategory` |
+| 400 | `INVALID_CONFIG` | 类型不在枚举内 / cron 语法不对 / `category` 缺类别或类别不在枚举内 |
 
 ### 3.3 更新
 
@@ -1075,7 +1079,7 @@ PUT /admin/scheduled/tasks/:id
   "cron": "0 */2 * * *",
   "enabled": true,
   "scopeType": "category",
-  "scopeCategory": "watch_only"
+  "scopeCategories": ["death_note", "sniper_leveled"]
 }
 ```
 
@@ -1086,7 +1090,7 @@ PUT /admin/scheduled/tasks/:id
 | `cron` | string | 标准 5 段 |
 | `enabled` | boolean | 启停 |
 | `scopeType` | `all` \| `category` | 作用范围 |
-| `scopeCategory` | `death_note` \| `sniper_leveled` \| `roster_all` | 传 `null` 清空 |
+| `scopeCategories` | string[]\|null | 可多选；`scopeType=category` 时至少一个，切回 `all` 自动清空 |
 
 保存后**立即重建 cron**，不需要重启服务。
 
@@ -1094,7 +1098,7 @@ PUT /admin/scheduled/tasks/:id
 
 | 状态 | code | 触发 |
 |---|---|---|
-| 400 | `INVALID_CONFIG` | cron 语法不对 / scopeType 或 scopeCategory 不在枚举内 |
+| 400 | `INVALID_CONFIG` | cron 语法不对 / scopeType 不在枚举内 / 类别为空或不在枚举内 |
 
 > 原来是 **HTTP 200 + `success:false`**。前端必须同时判 `res.ok` 和 `body.success`，
 > 漏一处就会出现「提示已保存、但数据没变」。现在失败就是失败的状态码。

@@ -948,6 +948,19 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
 改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
 
+### 10.12 定时任务「按类别」从单选改多选（`scope_categories` JSON 数组）
+
+2026-12-20：用户要求按类别可多选。`scheduled_task_configs.scope_category`（单选字符串）
+→ `scope_categories`（JSON 数组）。迁移把旧值包成 `["x"]` 再删旧列。
+后端 `parseScopeCategories` / `normalizeScopeCategories` 负责读写与校验
+（至少一个 + 白名单 + 类型级限制：`daily_incremental` 只支持 `death_note`，
+`nickname_refresh` 支持三类）；`resolveTargetUsers` / `fetchRefreshCandidates` /
+`pickBelongingIds` / `countNicknameScope` 全部按并集解析。
+`countNicknameScope` 并集计数要注意：`sniper_suspects` 里有 1494 个 id 不在
+`users` 表（roster_all），选 `roster_all` + 其它类别时不能简单相加，要
+`rosterCount + 不在 users 里的其它类别 id 数`。前端类别卡改 checkbox（隐藏的原生
+input + `.cat-check` ✓），切任务类型时 `watch(draft.type)` 修剪已选类别。
+
 ### 10.11 `MpPageHead` 只渲染 `:sub` prop 不认 `#sub` 插槽
 
 `MpPageHead.vue` 模板是 `v-if="sub"` 直接显示 prop，而 `victim.vue` / `ranking.vue`

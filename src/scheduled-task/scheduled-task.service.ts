@@ -563,10 +563,10 @@ export class ScheduledTaskService implements OnModuleInit {
           where: { id: configId },
         })
       : await this.ensureConfig('nickname_refresh', '30 3 * * *');
-    const cat =
+    const cats =
       cfg?.scopeType === 'category'
-        ? cfg.scopeCategory || 'sniper_leveled'
-        : 'sniper_leveled';
+        ? this.parseScopeCategories(cfg.scopeCategories, 'sniper_leveled')
+        : ['sniper_leveled'];
 
     // 原来是「动态拼 sourceSql + LEFT JOIN nickname_check_state
     //        + ORDER BY COALESCE(s.lastCheckedAt, 0) ASC + LIMIT」。
@@ -578,7 +578,7 @@ export class ScheduledTaskService implements OnModuleInit {
     // `nickname_check_state` 只有一百多行，可以整表取回来；所以不需要为了
     // 排序去扫全量源表 —— 先取「未巡检的」凑满 batchSize，不够再从已巡检
     // 的里面按时间补。这比原来的相关子查询更简单，也不用拼 SQL。
-    const rows = await this.fetchRefreshCandidates(cat, batchSize);
+    const rows = await this.fetchRefreshCandidates(cats, batchSize);
 
     if (!rows.length) return { changed: 0, checked: 0 };
 
@@ -748,6 +748,71 @@ export class ScheduledTaskService implements OnModuleInit {
    * 之所以不提供「所有嫌疑人」类别：132056 里 131578 是只同场过一次的
    * normal 档，和全量几乎没差别，单独列出来只会误导。
    */
+  /**
+   * 从库里读 `scope_categories`（JSON 数组）→ 合法类别数组。
+   *
+   * 坏数据 / 空值 → 退回 fallback（单个默认类别）；没给 fallback 就返回 []。
+   * 这样「scopeType=category 但数组坏了」时不会静默跑 0 个人。
+   */
+  private parseScopeCategories(
+    raw: string | null | undefined,
+    fallback?: string,
+  ): string[] {
+    const cats = [
+      ...new Set(
+        safeJsonStringArray(raw).filter((c) => SCOPE_CATEGORIES.includes(c)),
+      ),
+    ];
+    if (cats.length) return cats;
+    return fallback ? [fallback] : [];
+  }
+
+  /**
+   * 校验并规范化「按类别」的入参：去重、白名单校验、类型级允许校验，
+   * 返回要落库的 JSON 字符串。
+   *
+   * - `scopeType !== 'category'` → null（不是按类别范围，不存类别）
+   * - `scopeType === 'category'` → 至少一个；未知类别直接抛错（400）
+   * - 任务类型有类别限制时（`SCHEDULED_TYPE_META[type].categories`），
+   *   类别必须在该类型允许的范围内（如 `daily_incremental` 只支持 `death_note`）
+   * - 兼容旧入参 `scopeCategory`（单字符串）
+   */
+  private normalizeScopeCategories(
+    input: string[] | string | null | undefined,
+    scopeType: string,
+    taskType?: string,
+  ): string | null {
+    if (scopeType !== 'category') return null;
+    const arr = Array.isArray(input)
+      ? input
+      : input
+        ? [input]
+        : [];
+    const cats = [
+      ...new Set(arr.map((x) => String(x ?? '').trim()).filter(Boolean)),
+    ];
+    if (!cats.length) {
+      throw new Error('scopeType=category 时至少选择一个玩家类别');
+    }
+    const bad = cats.filter((c) => !SCOPE_CATEGORIES.includes(c));
+    if (bad.length) {
+      throw new Error(
+        `未知的玩家类别：${bad.join(' / ')}（可选 ${SCOPE_CATEGORIES.join(' / ')}）`,
+      );
+    }
+    // 类型级限制：只允许该任务类型支持的类别（成员每次现查）
+    const allowed = taskType ? SCHEDULED_TYPE_META[taskType]?.categories : null;
+    if (allowed && allowed.length) {
+      const disallowed = cats.filter((c) => !allowed.includes(c));
+      if (disallowed.length) {
+        throw new Error(
+          `任务类型 ${taskType} 不支持类别：${disallowed.join(' / ')}（可选 ${allowed.join(' / ')}）`,
+        );
+      }
+    }
+    return JSON.stringify(cats);
+  }
+
   async resolveCategory(category: string): Promise<string[]> {
     if (category === 'death_note') {
       const rows = await this.prisma.client.deathNoteGeneration.findMany({
@@ -878,7 +943,7 @@ export class ScheduledTaskService implements OnModuleInit {
    * 按「(lastCheckedAt, 集合)」分段比对，每一段的集合完全一致。
    */
   private async fetchRefreshCandidates(
-    cat: string,
+    cats: string[],
     batchSize: number,
   ): Promise<Array<{ pubgId: string; nickname: string }>> {
     const checked = await this.prisma.client.playerCheckState.findMany({
@@ -887,7 +952,7 @@ export class ScheduledTaskService implements OnModuleInit {
     const checkedIds = checked.map((c) => c.pubgId);
 
     // ① 未巡检的优先
-    const fresh = await this.fetchCategoryIds(cat, batchSize, checkedIds);
+    const fresh = await this.fetchCategoryIds(cats, batchSize, checkedIds);
     if (fresh.length >= batchSize) {
       return this.attachLatestNicknames(fresh.slice(0, batchSize));
     }
@@ -898,7 +963,7 @@ export class ScheduledTaskService implements OnModuleInit {
       .slice()
       .sort((a, b) => a.lastCheckedAt.getTime() - b.lastCheckedAt.getTime())
       .map((c) => c.pubgId);
-    const tail = await this.pickBelongingIds(cat, ordered, need);
+    const tail = await this.pickBelongingIds(cats, ordered, need);
     return this.attachLatestNicknames([...fresh, ...tail]);
   }
 
@@ -918,11 +983,12 @@ export class ScheduledTaskService implements OnModuleInit {
   /**
    * 按类别取 pubgId 列表（排除已巡检的）。
    *
+   * **可多选**：`cats` 是多个类别时取各成员的**并集**（同一 id 只出现一次）。
    * 三个分支对应原来的三段 sourceSql。`sniper_leveled` 的 UNION 去重
    * 在这里用 Set 表达，排序也按 pubgId 字典序（与 SQLite 的 UNION 一致）。
    */
   private async fetchCategoryIds(
-    cat: string,
+    cats: string[],
     take: number,
     excludeIds: string[],
   ): Promise<string[]> {
@@ -942,60 +1008,69 @@ export class ScheduledTaskService implements OnModuleInit {
      */
     const exclude = new Set(excludeIds);
     const limit = take + exclude.size;
-
-    if (cat === 'roster_all') {
-      const rows = await this.prisma.client.user.findMany({
-        where: { pubgId: { not: { startsWith: 'Monster.' } } },
-        select: { pubgId: true },
-        // 显式按 pubgId 排：巡检轮转要稳定顺序，否则每次拿到的批次不一样
-        orderBy: { pubgId: 'asc' },
-        take: limit,
-      });
-      return rows
-        .map((r) => r.pubgId)
-        .filter((id) => !exclude.has(id))
-        .slice(0, take);
-    }
-
-    if (cat === 'death_note') {
-      const rows = await this.prisma.client.deathNoteGeneration.findMany({
-        where: { isGenerated: true },
-        select: { userId: true },
-        orderBy: { userId: 'asc' },
-        take: limit,
-      });
-      return rows
-        .map((r) => r.userId)
-        .filter((id) => !exclude.has(id))
-        .slice(0, take);
-    }
-
-    // sniper_leveled：alarm/watch/prelim ∪ 已生成死亡笔记的玩家
-    //
-    // 这里没有分页（distinct 全量），所以直接取全量再在 JS 里过滤 —— 与旧 SQL
-    // 的「UNION 后排除」等价，且不受参数上限影响。
-    const [lvRows, genRows] = await Promise.all([
-      this.prisma.client.sniperSuspect.findMany({
-        where: { level: { in: ['alarm', 'watch', 'prelim'] } },
-        select: { suspectUserId: true },
-        distinct: ['suspectUserId'],
-      }),
-      this.prisma.client.deathNoteGeneration.findMany({
-        where: { isGenerated: true },
-        select: { userId: true },
-        distinct: ['userId'],
-      }),
-    ]);
     const set = new Set<string>();
-    for (const r of lvRows) if (r.suspectUserId) set.add(r.suspectUserId);
-    for (const r of genRows) if (r.userId) set.add(r.userId);
-    for (const id of exclude) set.delete(id);
+
+    for (const cat of cats) {
+      if (cat === 'roster_all') {
+        const rows = await this.prisma.client.user.findMany({
+          where: { pubgId: { not: { startsWith: 'Monster.' } } },
+          select: { pubgId: true },
+          // 显式按 pubgId 排：巡检轮转要稳定顺序，否则每次拿到的批次不一样
+          orderBy: { pubgId: 'asc' },
+          take: limit,
+        });
+        for (const r of rows) {
+          if (!exclude.has(r.pubgId)) set.add(r.pubgId);
+        }
+        continue;
+      }
+
+      if (cat === 'death_note') {
+        const rows = await this.prisma.client.deathNoteGeneration.findMany({
+          where: { isGenerated: true },
+          select: { userId: true },
+          orderBy: { userId: 'asc' },
+          take: limit,
+        });
+        for (const r of rows) {
+          if (!exclude.has(r.userId)) set.add(r.userId);
+        }
+        continue;
+      }
+
+      if (cat !== 'sniper_leveled') continue;
+
+      // sniper_leveled：alarm/watch/prelim ∪ 已生成死亡笔记的玩家
+      //
+      // 这里没有分页（distinct 全量），所以直接取全量再在 JS 里过滤 —— 与旧 SQL
+      // 的「UNION 后排除」等价，且不受参数上限影响。
+      const [lvRows, genRows] = await Promise.all([
+        this.prisma.client.sniperSuspect.findMany({
+          where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+          select: { suspectUserId: true },
+          distinct: ['suspectUserId'],
+        }),
+        this.prisma.client.deathNoteGeneration.findMany({
+          where: { isGenerated: true },
+          select: { userId: true },
+          distinct: ['userId'],
+        }),
+      ]);
+      for (const r of lvRows) {
+        if (r.suspectUserId && !exclude.has(r.suspectUserId))
+          set.add(r.suspectUserId);
+      }
+      for (const r of genRows) {
+        if (r.userId && !exclude.has(r.userId)) set.add(r.userId);
+      }
+    }
+
     return [...set].sort().slice(0, take);
   }
 
-  /** 从给定的有序 pubgId 列表里挑出属于该类别的前 need 个 */
+  /** 从给定的有序 pubgId 列表里挑出属于所选类别（并集）的前 need 个 */
   private async pickBelongingIds(
-    cat: string,
+    cats: string[],
     orderedIds: string[],
     need: number,
   ): Promise<string[]> {
@@ -1013,42 +1088,46 @@ export class ScheduledTaskService implements OnModuleInit {
     for (const chunk of chunkIdsIn(orderedIds)) {
       if (ok.size >= need) break;
 
-      if (cat === 'roster_all') {
-        const rows = await this.prisma.client.user.findMany({
-          where: { pubgId: { in: chunk, not: { startsWith: 'Monster.' } } },
-          select: { pubgId: true },
-        });
-        for (const r of rows) ok.add(r.pubgId);
-        continue;
-      }
+      for (const cat of cats) {
+        if (cat === 'roster_all') {
+          const rows = await this.prisma.client.user.findMany({
+            where: { pubgId: { in: chunk, not: { startsWith: 'Monster.' } } },
+            select: { pubgId: true },
+          });
+          for (const r of rows) ok.add(r.pubgId);
+          continue;
+        }
 
-      if (cat === 'death_note') {
-        const rows = await this.prisma.client.deathNoteGeneration.findMany({
-          where: { isGenerated: true, userId: { in: chunk } },
-          select: { userId: true },
-          distinct: ['userId'],
-        });
-        for (const r of rows) ok.add(r.userId);
-        continue;
-      }
+        if (cat === 'death_note') {
+          const rows = await this.prisma.client.deathNoteGeneration.findMany({
+            where: { isGenerated: true, userId: { in: chunk } },
+            select: { userId: true },
+            distinct: ['userId'],
+          });
+          for (const r of rows) ok.add(r.userId);
+          continue;
+        }
 
-      const [lvRows, genRows] = await Promise.all([
-        this.prisma.client.sniperSuspect.findMany({
-          where: {
-            level: { in: ['alarm', 'watch', 'prelim'] },
-            suspectUserId: { in: chunk },
-          },
-          select: { suspectUserId: true },
-          distinct: ['suspectUserId'],
-        }),
-        this.prisma.client.deathNoteGeneration.findMany({
-          where: { isGenerated: true, userId: { in: chunk } },
-          select: { userId: true },
-          distinct: ['userId'],
-        }),
-      ]);
-      for (const r of lvRows) if (r.suspectUserId) ok.add(r.suspectUserId);
-      for (const r of genRows) if (r.userId) ok.add(r.userId);
+        if (cat !== 'sniper_leveled') continue;
+
+        const [lvRows, genRows] = await Promise.all([
+          this.prisma.client.sniperSuspect.findMany({
+            where: {
+              level: { in: ['alarm', 'watch', 'prelim'] },
+              suspectUserId: { in: chunk },
+            },
+            select: { suspectUserId: true },
+            distinct: ['suspectUserId'],
+          }),
+          this.prisma.client.deathNoteGeneration.findMany({
+            where: { isGenerated: true, userId: { in: chunk } },
+            select: { userId: true },
+            distinct: ['userId'],
+          }),
+        ]);
+        for (const r of lvRows) if (r.suspectUserId) ok.add(r.suspectUserId);
+        for (const r of genRows) if (r.userId) ok.add(r.userId);
+      }
     }
 
     return orderedIds.filter((id) => ok.has(id)).slice(0, need);
@@ -1098,7 +1177,13 @@ export class ScheduledTaskService implements OnModuleInit {
     if (!cfg) return [];
 
     if (cfg.scopeType === 'category') {
-      return this.resolveCategory(cfg.scopeCategory || 'death_note');
+      // 可多选：取所选类别成员的并集（每次执行时现查）
+      const cats = this.parseScopeCategories(cfg.scopeCategories, 'death_note');
+      const set = new Set<string>();
+      for (const cat of cats) {
+        for (const id of await this.resolveCategory(cat)) set.add(id);
+      }
+      return [...set];
     }
 
     // all：当前所有已生成笔记的玩家
@@ -1174,7 +1259,8 @@ export class ScheduledTaskService implements OnModuleInit {
           cron: c.cron,
           enabled: c.enabled,
           scopeType: c.scopeType,
-          scopeCategory: c.scopeCategory,
+          // 多选：数组（按类别的范围才有值；其余为 null）
+          scopeCategories: this.parseScopeCategories(c.scopeCategories),
           // 阶段任务跑哪个插件（前端显示「跑插件：狙击分析」用）
           stage: c.stage,
           recentDays: c.recentDays,
@@ -1250,11 +1336,18 @@ export class ScheduledTaskService implements OnModuleInit {
       cron?: string;
       enabled?: boolean;
       scopeType?: string;
+      /** 多选：类别数组（scopeType=category 时至少一个） */
+      scopeCategories?: string[] | null;
+      /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
       scopeCategory?: string | null;
       stage?: string | null;
       recentDays?: number | null;
     },
   ) {
+    const before = await this.prisma.client.scheduledTaskConfig.findUnique({
+      where: { id },
+    });
+    if (!before) throw new Error(`配置 ${id} 不存在`);
     if (patch.cron) {
       try {
         new CronJob(patch.cron, () => undefined, null, false, 'Asia/Shanghai');
@@ -1270,12 +1363,6 @@ export class ScheduledTaskService implements OnModuleInit {
     if (patch.scopeType && !['all', 'category'].includes(patch.scopeType)) {
       throw new Error('scopeType 只能是 all / category');
     }
-    if (
-      patch.scopeCategory &&
-      !SCOPE_CATEGORIES.includes(patch.scopeCategory)
-    ) {
-      throw new Error(`scopeCategory 只能是 ${SCOPE_CATEGORIES.join(' / ')}`);
-    }
 
     const data: Record<string, any> = {};
     if (patch.name !== undefined) data.name = patch.name || null;
@@ -1283,8 +1370,23 @@ export class ScheduledTaskService implements OnModuleInit {
     if (patch.cron !== undefined) data.cron = patch.cron;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
     if (patch.scopeType !== undefined) data.scopeType = patch.scopeType;
-    if (patch.scopeCategory !== undefined) {
-      data.scopeCategory = patch.scopeCategory || null;
+    if (
+      patch.scopeType !== undefined ||
+      patch.scopeCategories !== undefined ||
+      patch.scopeCategory !== undefined
+    ) {
+      const effType = patch.scopeType ?? before.scopeType;
+      const catsInput =
+        patch.scopeCategories !== undefined
+          ? patch.scopeCategories
+          : patch.scopeCategory !== undefined
+            ? patch.scopeCategory
+            : this.parseScopeCategories(before.scopeCategories, 'death_note');
+      data.scopeCategories = this.normalizeScopeCategories(
+        catsInput,
+        effType,
+        patch.type ?? before.type,
+      );
     }
     if (patch.recentDays !== undefined) {
       if (
@@ -1316,7 +1418,7 @@ export class ScheduledTaskService implements OnModuleInit {
 
     this.logger.log(
       `Scheduled task ${cfg.id} updated: type=${cfg.type} cron=${cfg.cron} ` +
-        `enabled=${cfg.enabled} scope=${cfg.scopeType}/${cfg.scopeCategory ?? '-'}`,
+        `enabled=${cfg.enabled} scope=${cfg.scopeType}/${cfg.scopeCategories ?? '-'}`,
     );
     return cfg;
   }
@@ -1334,6 +1436,9 @@ export class ScheduledTaskService implements OnModuleInit {
     name?: string;
     enabled?: boolean;
     scopeType?: string;
+    /** 多选：类别数组（scopeType=category 时至少一个） */
+    scopeCategories?: string[] | null;
+    /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
     scopeCategory?: string;
     /** type=stage_run 时跑哪个插件 */
     stage?: string;
@@ -1356,15 +1461,15 @@ export class ScheduledTaskService implements OnModuleInit {
     if (!['all', 'category'].includes(scopeType)) {
       throw new Error('scopeType 只能是 all / category');
     }
-    if (scopeType === 'category' && !input.scopeCategory) {
-      throw new Error('scopeType=category 时必须指定 scopeCategory');
-    }
-    if (
-      input.scopeCategory &&
-      !SCOPE_CATEGORIES.includes(input.scopeCategory)
-    ) {
-      throw new Error(`scopeCategory 只能是 ${SCOPE_CATEGORIES.join(' / ')}`);
-    }
+    const catsInput =
+      input.scopeCategories !== undefined
+        ? input.scopeCategories
+        : input.scopeCategory;
+    const scopeCategories = this.normalizeScopeCategories(
+      catsInput,
+      scopeType,
+      input.type,
+    );
 
     // 阶段任务：插件必须存在、必须声明 schedulable，且只能跑全部场次
     let stage: string | null = null;
@@ -1373,8 +1478,8 @@ export class ScheduledTaskService implements OnModuleInit {
       const stageMeta = this.stagePref.all().find((s) => s.name === stage);
       if (stageMeta?.scope === 'user') {
         // user 级：按玩家跑，天然支持 all / category
-        if (scopeType === 'category' && !input.scopeCategory) {
-          throw new Error('scopeType=category 时必须指定 scopeCategory');
+        if (scopeType === 'category' && !scopeCategories) {
+          throw new Error('scopeType=category 时至少选择一个玩家类别');
         }
       } else if (scopeType !== 'all') {
         throw new Error(
@@ -1398,8 +1503,7 @@ export class ScheduledTaskService implements OnModuleInit {
         cron: input.cron,
         enabled: input.enabled ?? true,
         scopeType,
-        scopeCategory:
-          scopeType === 'category' ? input.scopeCategory || null : null,
+        scopeCategories,
         stage,
         recentDays: input.recentDays ?? null,
       },
@@ -1408,7 +1512,7 @@ export class ScheduledTaskService implements OnModuleInit {
     if (cfg.enabled) this.scheduleConfig(cfg);
     this.logger.log(
       `Scheduled task ${cfg.id} created: type=${cfg.type} cron=${cfg.cron} ` +
-        `scope=${cfg.scopeType}/${cfg.scopeCategory ?? '-'}`,
+        `scope=${cfg.scopeType}/${cfg.scopeCategories ?? '-'}`,
     );
     return cfg;
   }
@@ -1435,39 +1539,58 @@ export class ScheduledTaskService implements OnModuleInit {
    *
    * 三个口径各有用途，这里要的是「配置覆盖了多少人」，必须和执行端一致。
    */
-  private async countNicknameScope(cat: string): Promise<number> {
-    if (cat === 'death_note') {
-      return this.prisma.client.deathNoteGeneration.count({
-        where: { isGenerated: true },
-      });
-    }
-
-    if (cat === 'roster_all') {
-      return this.prisma.client.user.count({
-        where: { pubgId: { not: { startsWith: 'Monster.' } } },
-      });
-    }
-
-    if (cat === 'sniper_leveled') {
-      const [lv, gen] = await Promise.all([
-        this.prisma.client.sniperSuspect.findMany({
-          where: { level: { in: ['alarm', 'watch', 'prelim'] } },
-          select: { suspectUserId: true },
-          distinct: ['suspectUserId'],
-        }),
-        this.prisma.client.deathNoteGeneration.findMany({
+  private async countNicknameScope(cats: string[]): Promise<number> {
+    // 各非 roster_all 类别的成员集合（sniper_leveled 在巡检语境是
+    // 档位(alarm/watch/prelim) ∪ 已生成笔记玩家，与执行端一致）
+    const set = new Set<string>();
+    for (const cat of cats) {
+      if (cat === 'death_note') {
+        const rows = await this.prisma.client.deathNoteGeneration.findMany({
           where: { isGenerated: true },
           select: { userId: true },
           distinct: ['userId'],
-        }),
-      ]);
-      const set = new Set<string>();
-      for (const r of lv) set.add(r.suspectUserId);
-      for (const r of gen) set.add(r.userId);
-      return set.size;
+        });
+        for (const r of rows) set.add(r.userId);
+        continue;
+      }
+      if (cat === 'sniper_leveled') {
+        const [lv, gen] = await Promise.all([
+          this.prisma.client.sniperSuspect.findMany({
+            where: { level: { in: ['alarm', 'watch', 'prelim'] } },
+            select: { suspectUserId: true },
+            distinct: ['suspectUserId'],
+          }),
+          this.prisma.client.deathNoteGeneration.findMany({
+            where: { isGenerated: true },
+            select: { userId: true },
+            distinct: ['userId'],
+          }),
+        ]);
+        for (const r of lv) set.add(r.suspectUserId);
+        for (const r of gen) set.add(r.userId);
+      }
     }
 
-    return 0;
+    if (!cats.includes('roster_all')) return set.size;
+
+    // roster_all = 全部 users（排除 Monster.）。并集 = roster 总数 +
+    // 其它类别里「不在 users」的 id（sniper_suspects 里确实有这种，
+    // 实测 1494 个）。
+    const rosterCount = await this.prisma.client.user.count({
+      where: { pubgId: { not: { startsWith: 'Monster.' } } },
+    });
+    if (!set.size) return rosterCount;
+
+    for (const chunk of chunkIdsIn([...set])) {
+      const rows = await this.prisma.client.user.findMany({
+        // qs-allow: 按 chunkIdsIn 固定分块（≤100），且 set 只含非 roster 类别（几千）
+        where: { pubgId: { in: chunk } },
+        select: { pubgId: true },
+      });
+      for (const r of rows) if (r.pubgId && set.has(r.pubgId)) set.delete(r.pubgId);
+    }
+    // set 里剩的就是「不在 users 表」的 id（实测 sniper_suspects 有 1494 个）
+    return rosterCount + set.size;
   }
 
   /**
@@ -1517,7 +1640,7 @@ export class ScheduledTaskService implements OnModuleInit {
       id?: string;
       type: string;
       scopeType: string;
-      scopeCategory: string | null;
+      scopeCategories: string | null;
     },
     disabledUsers: Set<string> = new Set(),
   ): Promise<number> {
@@ -1530,10 +1653,10 @@ export class ScheduledTaskService implements OnModuleInit {
           : ids.length;
       }
       if (cfg.type === 'nickname_refresh') {
-        const cat =
+        const cats =
           cfg.scopeType === 'category'
-            ? cfg.scopeCategory || 'sniper_leveled'
-            : 'sniper_leveled';
+            ? this.parseScopeCategories(cfg.scopeCategories, 'sniper_leveled')
+            : ['sniper_leveled'];
         // ⚠️ 这里有个容易踩的坑：
         //
         //   resolveCategory('sniper_leveled')  = 纯档位嫌疑人（alarm/watch/prelim）= 550
@@ -1542,8 +1665,8 @@ export class ScheduledTaskService implements OnModuleInit {
         // 同一句 `sniper_leveled` 在两个任务里含义不同。而 `fetchCategoryIds`
         // 返回的又是「**还没巡检过的**」（100 人），也不是总数。
         //
-        // 所以单独算一遍「这个类别当前有多少人」，口径和执行端一致。
-        return this.countNicknameScope(cat);
+        // 所以单独算一遍「所选类别并集当前有多少人」，口径和执行端一致。
+        return this.countNicknameScope(cats);
       }
       return 0;
     } catch {

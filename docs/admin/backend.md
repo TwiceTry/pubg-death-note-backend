@@ -351,10 +351,13 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 
 ```
 all        当前全部目标
-category   当前属于 scopeCategory 的人
+category   当前属于 scopeCategories（可多选）的人 —— 取并集
 ```
 
 **两种都是「整体定义」，成员每次执行时现查。**
+`scopeCategories` 是 JSON 数组（`death_note` / `sniper_leveled` / `roster_all`），
+勾多个时目标玩家是所选类别成员的**并集**；`resolveTargetUsers` / `fetchRefreshCandidates`
+都按并集解析（`parseScopeCategories` 读数组，坏数据回退到默认单类别）。
 
 刻意**没有** `selected`（固定用户名单）：名单存下来那一刻就开始腐化 ——
 新增的玩家不在里面、删掉的还在。它和「按类别」表达的是同一种意图，
@@ -363,8 +366,9 @@ category   当前属于 scopeCategory 的人
 **同一 type 可以配多条**（`type` 不唯一），差异在范围 × cron：
 
 ```
-daily_incremental + death_note     + 每小时       → 已生成笔记的玩家
-daily_incremental + sniper_leveled + 每 6 小时    → 可疑玩家
+daily_incremental + ["death_note"]                  + 每小时       → 已生成笔记的玩家
+daily_incremental + ["sniper_leveled"]              + 每 6 小时    → 可疑玩家
+daily_incremental + ["death_note","sniper_leveled"] + 每小时       → 两者并集
 ```
 
 | category | 含义 | 规模 |
@@ -379,7 +383,8 @@ daily_incremental + sniper_leveled + 每 6 小时    → 可疑玩家
 
 ### 4.4 配置坏了怎么办
 
-配置里已经没有 JSON 字段了（`scopeUsers` 已删），所以不存在「解析失败」。
+配置里的 `scopeCategories` 是 JSON 数组，用 `safeJsonStringArray` 解析并过滤
+白名单类别（坏数据回退到默认类别，不会静默跑 0 人）；`scopeUsers` 已删。
 剩下的防御在两处：
 
 ```ts
@@ -395,6 +400,7 @@ try {
 if (patch.scopeType && !['all', 'category'].includes(patch.scopeType)) {
   throw new Error('scopeType 只能是 all / category')
 }
+// scopeCategories：至少一个 + 全部在白名单内（normalizeScopeCategories）
 ```
 
 **这是刻意的**：静默跑 0 个人比报错更难发现。跑多了只是慢，跑 0 个是数据不同步。
