@@ -939,3 +939,18 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 
 **不改**（共识）：C9 全量词条化（单独任务）、C12 依赖声明/死文件/大组件拆分。
 
+### 10.10 uni-app H5 的 `uni-input` 默认 `height:1.4em` 把内层 input 压成 0 高
+
+`victim.vue`（交手记录）的输入框在 H5 上**点不进去、打不了字**：`uni-input` 默认样式
+`height: 1.4em; overflow: hidden`（≈22px），页面只写了 `padding: 10px 12px` 没写 height
+→ content 区被 `box-sizing: border-box` 压成 0，内层 `.uni-input-input` 高度 0，
+鼠标点击命中外层但聚焦不了。必须给 `uni-input` 显式 `height`（这里 40px）并把 padding
+改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
+改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
+
+### 10.11 `MpPageHead` 只渲染 `:sub` prop 不认 `#sub` 插槽
+
+`MpPageHead.vue` 模板是 `v-if="sub"` 直接显示 prop，而 `victim.vue` / `ranking.vue`
+用的是 `<template #sub>` 插槽 → 副标题整段被吞掉（截图里页面头只有标题）。
+补 `<slot name="sub">{{ sub }}</slot>` 并让 `v-if="sub || $slots.sub"`。
+

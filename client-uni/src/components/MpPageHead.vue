@@ -2,7 +2,9 @@
   <view class="app-page-head">
     <view class="app-page-head__main">
       <view class="app-page-head__title"><slot name="title">{{ title }}</slot></view>
-      <view v-if="sub" class="app-page-head__sub">{{ sub }}</view>
+      <view v-if="sub || $slots.sub" class="app-page-head__sub">
+        <slot name="sub">{{ sub }}</slot>
+      </view>
     </view>
     <view class="app-page-head__aside"><slot name="aside"></slot></view>
   </view>

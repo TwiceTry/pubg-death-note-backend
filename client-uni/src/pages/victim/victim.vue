@@ -22,7 +22,8 @@
           placeholder-class="ph"
           confirm-type="search"
           @input="onInput"
-          @focus="onInput"
+          @focus="onFocus"
+          @blur="onBlur"
           @confirm="query"
         />
         <!-- 候选：只提供昵称，点一下填进输入框 -->
@@ -143,7 +144,7 @@ import {
   type KillDetail,
   type OpponentRow,
 } from '@core';
-import { syncPrettyUrl } from '@/url-sync';
+import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -192,8 +193,12 @@ function clearDebounce() {
 function onInput() {
   const me = session.nickname;
   const q = target.value.trim();
-  showSuggest.value = true;
-  if (!me) return;
+  // 空输入不展开下拉：否则会显示「没有找到和你交过手的人」误导
+  showSuggest.value = !!q;
+  if (!me) {
+    showSuggest.value = false;
+    return;
+  }
   if (!q) {
     // 清空输入：在途的防抖请求要取消，否则 300ms 后又把建议写回来（审计 C8）
     clearDebounce();
@@ -232,6 +237,24 @@ function pickSuggestion(name: string) {
   lastQueryKey = '';
 }
 
+/** 聚焦：只有已有候选才重新展开（空输入不弹「没找到」提示） */
+function onFocus() {
+  if (target.value.trim() && suggestions.value.length) showSuggest.value = true;
+}
+
+/**
+ * 失焦延迟收起：点击候选项时先 blur 再 click，
+ * 给 click 留 150ms 窗口，否则点候选项会被提前隐藏的下拉吞掉。
+ */
+let blurTimer: ReturnType<typeof setTimeout> | null = null;
+function onBlur() {
+  if (blurTimer) clearTimeout(blurTimer);
+  blurTimer = setTimeout(() => {
+    blurTimer = null;
+    showSuggest.value = false;
+  }, 150);
+}
+
 async function query() {
   const me = session.nickname;
   const other = target.value.trim();
@@ -265,10 +288,19 @@ async function query() {
   }
 }
 
-/** 返回链接固定回死亡笔记（老实现是 router-link 到 `/n/:昵称`） */
-/** 「换人」= 回落地页（昵称搜索暂时隐藏） */
+/**
+ * 「← 返回 xxx 的死亡笔记」：回笔记页，不是落地页。
+ *
+ * 从笔记页横幅进来的走 navigateBack（保留已选日期）；深链直开（页面栈只有本页）
+ * 则 redirectTo 到笔记页并带上 `n=`，否则用户会被丢回没有搜索入口的落地页。
+ */
 function goHome() {
-  uni.redirectTo({ url: '/pages/landing/landing' });
+  const pages = getCurrentPages();
+  if (pages.length > 1) {
+    uni.navigateBack();
+    return;
+  }
+  uni.redirectTo({ url: withNickQuery('/pages/index/index') });
 }
 
 
@@ -278,6 +310,7 @@ onLoad((query) => {
 
 onUnload(() => {
   clearDebounce();
+  if (blurTimer) clearTimeout(blurTimer);
   suggestSeq += 1;
 });
 
@@ -331,7 +364,12 @@ onShow(() => {
 
 .form-input {
   width: 100%;
-  padding: 10px 12px;
+  /* uni-app H5 的 uni-input 自带 height:1.4em(≈22px) + overflow:hidden；
+     只写 padding 不写 height 时内容区被压成 0px，内层 <input> 高度 0，
+     鼠标点输入框无法聚焦（打字进不去）。必须显式给高度。 */
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
   box-sizing: border-box;
   background: rgba(0, 0, 0, 0.5);
   border: 1px solid $c-brand-border;
