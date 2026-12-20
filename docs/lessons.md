@@ -948,6 +948,18 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
 改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
 
+### 10.13 2D 回放：Bridge 对 arcade/event/tutorialatoz 不提供回放
+
+2026-12-20 全量回填 4,985 场：4,882 ok（常规 BR：official/competitive/airoyale
+全部成功），剩余 103 场全是非 BR 模式 —— `arcade`(TDM) 32 场、`event`(SDM) 69 场
+都返回 HTTP 502 `"External API error"`，`tutorialatoz` 2 场 404。重试一遍仍然
+一样 → 不是瞬时错误。
+
+处理：`ReplayService.UNSUPPORTED_REPLAY_MATCH_TYPES`（与回填脚本同名常量）
+命中这三种 `match_type` 直接写 `replay_status='unavailable'` 并**不再请求接口**；
+`ensureReplay` 看到 `unavailable` 也直接跳过；`backfill-replays.mjs` 的候选过滤
+直接排除不支持模式（并把旧 error 行一次标成 unavailable）。
+
 ### 10.12 定时任务「按类别」从单选改多选（`scope_categories` JSON 数组）
 
 2026-12-20：用户要求按类别可多选。`scheduled_task_configs.scope_category`（单选字符串）

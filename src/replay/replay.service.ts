@@ -16,6 +16,21 @@ const FETCH_TIMEOUT_MS = 20_000;
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+/**
+ * Bridge 的 web-replay **不提供回放**的对局类型（2026-12-20 实测）：
+ *   arcade       → HTTP 502 "External API error"（TDM）
+ *   event        → HTTP 502 "External API error"（SDM）
+ *   tutorialatoz → HTTP 404
+ *
+ * 命中这些类型直接标 `unavailable`，**不再请求接口** —— 否则每次增量/重解析/回填
+ * 都会白打一次 502/404 日志。
+ */
+export const UNSUPPORTED_REPLAY_MATCH_TYPES = new Set([
+  'arcade',
+  'event',
+  'tutorialatoz',
+]);
+
 /** `ensureReplay()` 的结果：ok 新写入 / skipped 本地已有 / unavailable 404 / error 其他失败 */
 export type ReplayFetchStatus = 'ok' | 'skipped' | 'unavailable' | 'error';
 
@@ -111,13 +126,33 @@ export class ReplayService {
     try {
       const existing = await this.prisma.client.match.findUnique({
         where: { id: matchId },
-        select: { replayStatus: true, replayCanonicalId: true },
+        select: {
+          replayStatus: true,
+          replayCanonicalId: true,
+          matchType: true,
+        },
       });
       if (
         existing?.replayStatus === 'ok' &&
         this.paths.resolveReplayFile(matchId, dateStr)
       ) {
         return 'skipped';
+      }
+      // 已明确标注「拿不到」的场次（404 / 不支持的模式）：之后不再请求接口
+      if (existing?.replayStatus === 'unavailable') {
+        return 'unavailable';
+      }
+      // 不支持的模式：直接标注 unavailable，一次请求都不发
+      if (
+        existing?.matchType &&
+        UNSUPPORTED_REPLAY_MATCH_TYPES.has(existing.matchType)
+      ) {
+        await this.record(matchId, {
+          canonicalId: existing.replayCanonicalId ?? null,
+          status: 'unavailable',
+          lastError: `mode ${existing.matchType} 无 2D 回放（Bridge 不提供）`,
+        });
+        return 'unavailable';
       }
 
       const canonical =

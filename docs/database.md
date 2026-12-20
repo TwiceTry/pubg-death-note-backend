@@ -295,7 +295,7 @@ matches（Match）
   shard_id（默认 steam）· played_at · data_path · created_at / updated_at
   ── 三种原始数据状态（都挂这一行）──
   data_status（ok | missing | error）· telemetry_status（ok | missing | error）
-  replay_status（ok | unavailable | error；NULL=没抓过）
+  replay_status（ok | unavailable（404 / 不支持模式）| error；NULL=没抓过）
   replay_canonical_id（match.bro.official…，回放接口只认它）
   replay_data_path（相对 replay-data/）· replay_size_bytes
   replay_players · replay_kills · replay_seconds · replay_fetched_at · replay_last_error
@@ -342,7 +342,7 @@ matches（Match）
 | `data_path` | TEXT | NULL | `match-data/` 下的相对路径（如 `2026-06-16/304d8d28-….json`） |
 | `data_status` | TEXT | NULL | 对局 JSON 文件状态：`ok` / `missing`（`saveMatch` 按磁盘文件写） |
 | `telemetry_status` | TEXT | NULL | 遥测文件状态：`ok` / `missing` |
-| `replay_status` | TEXT | NULL | 2D 回放：`ok` / `unavailable`(404) / `error`；**NULL = 没抓过** |
+| `replay_status` | TEXT | NULL | 2D 回放：`ok` / `unavailable`（404，或 Bridge 不支持的模式：`arcade`/`event`/`tutorialatoz`）/ `error`；**NULL = 没抓过** |
 | `replay_canonical_id` | TEXT | NULL | 平台路由 ID（`match.bro.official…`），回放接口只认它 |
 | `replay_data_path` | TEXT | NULL | 相对 `replay-data/` 的路径（如 `2026-06-16/<uuid>.json.zst`） |
 | `replay_size_bytes` | INTEGER | NULL | 落盘 zstd 字节数 |
@@ -393,7 +393,7 @@ matches（Match）
 |---|---|---|---|
 | 对局 JSON `match-data/` | `data_status`（+ `data_path`） | `ok` / `missing` | `MatchIngestService.saveMatch()` 按磁盘文件写 |
 | 遥测 `telemetry-data/` | `telemetry_status` | `ok` / `missing` | 同上 |
-| 2D 回放 `replay-data/` | `replay_status`（+ `replay_*` 摘要） | `ok` / `unavailable`(404) / `error`；NULL = 没抓过 | `ReplayService.ensureReplay()` / `tools/backfill-replays.mjs` |
+| 2D 回放 `replay-data/` | `replay_status`（+ `replay_*` 摘要） | `ok` / `unavailable`（404 或不支持模式，直接标注、之后不再请求）/ `error`；NULL = 没抓过 | `ReplayService.ensureReplay()` / `tools/backfill-replays.mjs` |
 
 历史场次（迁移前）用 `tools/backfill-data-status.mjs` 按磁盘实际文件补齐（一次性，幂等）。
 
@@ -428,8 +428,8 @@ matches（Match）
 | 动作 | 代码 | 写/读 |
 |---|---|---|
 | 下载一场（首次 / 增量 / 重解析） | `MatchIngestService.fetchMatchDataFromApi` | 写 `matches`（先 `saveMatch` 落 `data_status`/`telemetry_status`）/ `user_matches` / `kill_events`，遥测解析出 `kill_events`，再调 `ReplayService.ensureReplay` 写 `matches.replay_*` + 回放文件 |
-| 回放抓取（幂等） | `src/replay/replay.service.ts` | 已有 `replay_status=ok` 且文件在 → 跳过；404 记 `unavailable`；失败记 `error`，**不抛错**（不影响对局入库） |
-| 历史回放回填 | `tools/backfill-replays.mjs` | 扫 `matches` 缺回放的行 → 从遥测取 canonical → 抓 + 写盘 + 更新 `matches.replay_*` |
+| 回放抓取（幂等） | `src/replay/replay.service.ts` | 已有 `replay_status=ok` 且文件在 → 跳过；`unavailable` → 跳过不再请求；`arcade`/`event`/`tutorialatoz`（Bridge 不提供回放）→ 直接标 `unavailable` 不请求；404 记 `unavailable`；失败记 `error`，**不抛错**（不影响对局入库） |
+| 历史回放回填 | `tools/backfill-replays.mjs` | 扫 `matches` 缺回放的行 → 从遥测取 canonical → 抓 + 写盘 + 更新 `matches.replay_*`；不支持模式自动标 `unavailable` 且永不请求 |
 | 历史数据状态回填 | `tools/backfill-data-status.mjs` | 扫三个目录 → 补 `data_path/data_status/telemetry_status` 与纯文件层面的 `replay_*` |
 | 本地文件对账（管理端） | `MatchQueryService.getLocalMatchStats / getLocalMatchDetail` | 只读目录与 `matches`（`inDb`）；`hasReplay` 查 `replay-data` 文件是否存在 |
 | 对局/击杀查询 | `MatchService` / `KillEventService` | 读 `matches` / `user_matches` / `kill_events` |

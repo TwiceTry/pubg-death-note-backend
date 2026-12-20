@@ -42,6 +42,13 @@ const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const FETCH_TIMEOUT_MS = 20_000;
 
+/**
+ * Bridge web-replay 不提供回放的对局类型（2026-12-20 实测）：
+ *   arcade / event → HTTP 502 "External API error"；tutorialatoz → HTTP 404。
+ * 命中这些类型直接标 unavailable，**不再请求接口**（与 ReplayService 同口径）。
+ */
+const UNSUPPORTED_REPLAY_MATCH_TYPES = new Set(['arcade', 'event', 'tutorialatoz']);
+
 // ── 参数 ────────────────────────────────────────────────────
 const argVal = (k, d) => {
   const a = process.argv.find((x) => x.startsWith(`--${k}=`));
@@ -264,23 +271,48 @@ function replayFileExists(uuid, dateStr) {
 }
 
 // ── 待补清单 ────────────────────────────────────────────────
-const rows = db
+const allRows = db
   .prepare(
-    `SELECT id, played_at AS playedAt, replay_status AS status
+    `SELECT id, played_at AS playedAt, replay_status AS status,
+            match_type AS matchType, replay_canonical_id AS canonicalId
        FROM matches
       ORDER BY played_at ASC`,
   )
-  .all()
-  .filter((r) => {
-    if (ONLY.length && !ONLY.includes(r.id)) return false;
-    if (FORCE) return true;
-    const date = r.playedAt ? new Date(Number(r.playedAt)).toISOString().slice(0, 10) : '';
-    if (!r.status) return true; // 还没抓过
-    if (r.status === 'ok') return !replayFileExists(r.id, date); // ok 但文件没了 → 重抓
-    if (r.status === 'error') return true; // 错误自动重试
-    if (r.status === 'unavailable') return RETRY_UNAVAILABLE;
-    return false;
-  });
+  .all();
+
+// 不支持的模式（TDM/SDM/教程）：旧数据里是 error 的自动标成 unavailable，
+// 之后每次运行都不再请求（除非手动改常量）。
+const unsupportedToMark = allRows.filter(
+  (r) =>
+    UNSUPPORTED_REPLAY_MATCH_TYPES.has(r.matchType || '') &&
+    r.status !== 'ok' &&
+    r.status !== 'unavailable',
+);
+if (!DRY && unsupportedToMark.length) {
+  for (const r of unsupportedToMark) {
+    record(r.id, {
+      canonicalId: r.canonicalId ?? null,
+      status: 'unavailable',
+      lastError: `mode ${r.matchType} 无 2D 回放（Bridge 不提供）`,
+    });
+  }
+  console.log(
+    `已标注 ${unsupportedToMark.length} 场不支持模式为 unavailable（之后不再请求）`,
+  );
+}
+
+const rows = allRows.filter((r) => {
+  // 已知 Bridge 不提供回放的模式：永不请求
+  if (UNSUPPORTED_REPLAY_MATCH_TYPES.has(r.matchType || '')) return false;
+  if (ONLY.length && !ONLY.includes(r.id)) return false;
+  if (FORCE) return true;
+  const date = r.playedAt ? new Date(Number(r.playedAt)).toISOString().slice(0, 10) : '';
+  if (!r.status) return true; // 还没抓过
+  if (r.status === 'ok') return !replayFileExists(r.id, date); // ok 但文件没了 → 重抓
+  if (r.status === 'error') return true; // 错误自动重试
+  if (r.status === 'unavailable') return RETRY_UNAVAILABLE;
+  return false;
+});
 const todo = LIMIT > 0 ? rows.slice(0, LIMIT) : rows;
 
 console.log(

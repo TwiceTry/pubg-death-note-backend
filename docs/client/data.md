@@ -104,7 +104,7 @@ UserMatch   userId + matchId（联合唯一）+ ranking + won + analyzedAt
 dataPath             match-data/ 下的相对路径
 dataStatus           对局 JSON 状态：ok | missing
 telemetryStatus      遥测文件状态：ok | missing
-replayStatus         2D 回放：ok | unavailable(404) | error；NULL = 没抓过
+replayStatus         2D 回放：ok | unavailable(404 或不支持的模式) | error；NULL = 没抓过
 replayCanonicalId    平台路由 ID（match.bro.official…）；回放接口只认它
 replayDataPath       相对 replay-data/ 的路径（{UTC 日期}/{uuid}.json.zst）
 replaySizeBytes / replayPlayers / replayKills / replaySeconds   回放摘要
