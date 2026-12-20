@@ -44,6 +44,12 @@ model Match {
   replayFetchedAt  DateTime? @map("replay_fetched_at")
   replayLastError  String?  @map("replay_last_error")
 
+  /// 默认剔除标记（2026-12-20）：数据天生不完整/拿不到回放的场次自动标 true ——
+  /// 非 BR 模式（arcade / event / tutorialatoz，Bridge 不提供 2D 回放）、
+  /// 缺对局数据、缺遥测。记录仍保留并带剔除原因，只是不计入「缺失」对账。
+  excluded      Boolean @default(false) @map("excluded")
+  excludeReason String? @map("exclude_reason")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

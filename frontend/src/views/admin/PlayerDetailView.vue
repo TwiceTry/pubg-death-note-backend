@@ -201,6 +201,14 @@
             >
               {{ typeTagOf(r)?.text }}
             </AdTag>
+            <AdTag
+              v-if="r.excluded"
+              tone="warn"
+              class="type-tag"
+              :title="r.excludeReason || ''"
+            >
+              {{ t('player.excluded') }}
+            </AdTag>
           </td>
           <td class="num">
             <span v-if="r.won" class="win">{{ t('player.win') }}</span>

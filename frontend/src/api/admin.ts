@@ -933,11 +933,16 @@ export async function runScheduledTask(
 
 export interface LocalMatchDay {
   date: string
+  /** 对局数据（match-data/*.json）文件数 */
   matchFiles: number
+  /** 遥测数据（telemetry-data/*.json.zst）文件数 */
   telemetryFiles: number
   /** 2D 回放文件数（game-data/replay-data/{日期}/） */
   replayFiles: number
+  /** 已入库的 match 行数 */
   inDb: number
+  /** 默认剔除的场次数（非 BR 模式无回放 / 缺数据等） */
+  excluded?: number
   matchBytes?: number
   telemetryBytes?: number
   replayBytes?: number
@@ -951,6 +956,8 @@ export async function fetchLocalMatches(): Promise<{
   totalInDb: number
   totalTelemetry?: number
   totalReplay?: number
+  /** 默认剔除的场次总数 */
+  totalExcluded?: number
   totalBytes?: number
   missingDb?: number
   missingTelemetry?: number
@@ -967,11 +974,18 @@ export interface LocalMatchFile {
   playedAt: string | null
   mapName: string | null
   gameMode: string | null
+  matchType?: string | null
   /** 参与人数 */
   playerCount: number
   inDb: boolean
+  /** 三种原始数据是否落盘（数据页「三项展示」） */
+  hasData?: boolean
+  hasTelemetry?: boolean
   /** 这场有没有落盘的 2D 回放（replay-data/{日期}/） */
   hasReplay: boolean
+  /** 默认剔除标记 + 原因（记录保留但标注「已剔除」） */
+  excluded?: boolean
+  excludeReason?: string | null
 }
 
 export async function fetchLocalMatchDetail(date: string): Promise<{
@@ -988,6 +1002,10 @@ export interface PlayerMatchRow {
   playedAt: string | null
   mapName: string | null
   gameMode: string | null
+  matchType?: string | null
+  /** 默认剔除（非 BR 模式无回放 / 缺数据）—— 记录保留，管理端标注「已剔除」 */
+  excluded?: boolean
+  excludeReason?: string | null
   ranking: number | null
   won: boolean
   /** 最后一次跑完分析管线的时间；null = 从未解析 */

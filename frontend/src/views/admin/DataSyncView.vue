@@ -62,37 +62,81 @@
         </span>
       </template>
 
-      <!-- 概览：先让人知道「有多少、多大、覆盖多久、有没有异常」 -->
-      <div v-if="local" class="stats">
-        <AdStat :label="t('data.stat.days')" :value="local.totalDates" />
-        <AdStat
-          :label="t('data.stat.matches')"
-          :value="local.totalFiles.toLocaleString()"
-          :hint="t('data.stat.matchesHint')"
-        />
-        <AdStat :label="t('data.stat.disk')" :value="fmtSize(local.totalBytes || 0)" />
-        <AdStat
-          :label="t('data.stat.range')"
-          :value="local.range ? local.range.from : '—'"
-          :hint="local.range ? t('data.stat.rangeTo', { to: local.range.to }) : ''"
-        />
-        <AdStat
-          :label="t('data.stat.missingDb')"
-          :value="local.missingDb ?? 0"
-          :tone="local.missingDb ? 'danger' : 'ok'"
-          :hint="t('data.stat.daysUnit')"
-        />
-        <AdStat
-          :label="t('data.stat.missingTelemetry')"
-          :value="local.missingTelemetry ?? 0"
-          :tone="local.missingTelemetry ? 'danger' : 'ok'"
-          :hint="t('data.stat.daysUnit')"
-        />
-        <AdStat
-          :label="t('data.stat.replay')"
-          :value="(local.totalReplay ?? 0).toLocaleString()"
-          :hint="t('data.stat.replayHint')"
-        />
+      <!-- 数据总览：三种原始数据（对局 / 遥测 / 2D 回放） -->
+      <div v-if="local" class="dataov">
+        <div class="dataov__kinds">
+          <div class="kind">
+            <div class="kind__head">
+              <span class="kind__name">{{ t('data.kind.data') }}</span>
+              <span class="kind__code mono">match-data</span>
+            </div>
+            <div class="kind__value">
+              {{ local.totalFiles.toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
+            </div>
+            <div class="kind__line">
+              <AdTag :tone="(local.missingDb ?? 0) > 0 ? 'bad' : 'ok'">{{
+                (local.missingDb ?? 0) > 0
+                  ? t('data.kind.missingDays', { n: local.missingDb ?? 0 })
+                  : t('data.kind.ok')
+              }}</AdTag>
+              <span class="kind__hint">{{
+                t('data.kind.inDb', { n: local.totalInDb.toLocaleString() })
+              }}</span>
+            </div>
+          </div>
+
+          <div class="kind">
+            <div class="kind__head">
+              <span class="kind__name">{{ t('data.kind.telemetry') }}</span>
+              <span class="kind__code mono">telemetry-data</span>
+            </div>
+            <div class="kind__value">
+              {{ (local.totalTelemetry ?? 0).toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
+            </div>
+            <div class="kind__line">
+              <AdTag :tone="(local.missingTelemetry ?? 0) > 0 ? 'bad' : 'ok'">{{
+                (local.missingTelemetry ?? 0) > 0
+                  ? t('data.kind.missingDays', { n: local.missingTelemetry ?? 0 })
+                  : t('data.kind.ok')
+              }}</AdTag>
+            </div>
+          </div>
+
+          <div class="kind">
+            <div class="kind__head">
+              <span class="kind__name">{{ t('data.kind.replay') }}</span>
+              <span class="kind__code mono">replay-data</span>
+            </div>
+            <div class="kind__value">
+              {{ (local.totalReplay ?? 0).toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
+            </div>
+            <div class="kind__line">
+              <AdTag :tone="(local.missingReplay ?? 0) > 0 ? 'bad' : 'ok'">{{
+                (local.missingReplay ?? 0) > 0
+                  ? t('data.kind.missingDays', { n: local.missingReplay ?? 0 })
+                  : t('data.kind.ok')
+              }}</AdTag>
+              <AdTag v-if="(local.totalExcluded ?? 0) > 0" tone="warn">
+                {{ t('data.kind.excluded', { n: local.totalExcluded ?? 0 }) }}
+              </AdTag>
+            </div>
+          </div>
+        </div>
+
+        <div class="dataov__meta">
+          <span class="meta">
+            <em>{{ t('data.stat.days') }}</em>
+            <b>{{ local.totalDates }}</b>
+          </span>
+          <span v-if="local.range" class="meta">
+            <em>{{ t('data.stat.range') }}</em>
+            <b>{{ local.range.from }} → {{ local.range.to }}</b>
+          </span>
+          <span class="meta">
+            <em>{{ t('data.stat.disk') }}</em>
+            <b>{{ fmtSize(local.totalBytes || 0) }}</b>
+          </span>
+        </div>
       </div>
 
       <!-- 筛选 -->
@@ -126,7 +170,7 @@
 
         <span class="ad-toolbar__spacer" />
         <span class="ad-hint"
-          >{{ t('data.filter.count', { shown: filteredDays.length, total: local.items.length }) }}</span>
+          >{{ t('data.filter.count', { shown: filteredDays.length, total: local.items.length }) }}</span
         >
       </div>
 
@@ -148,9 +192,20 @@
               expanded === d.date ? '▾' : '▸'
             }}</span>
             <span class="day mono">{{ d.date }}</span>
-            <span class="cnt">{{ t('data.day.matches', { n: d.matchFiles }) }}</span>
-            <span class="tel">{{ t('data.day.telemetry', { n: d.telemetryFiles }) }}</span>
-            <span class="rep">{{ t('data.day.replay', { n: d.replayFiles ?? 0 }) }}</span>
+            <span class="triple">
+              <span class="tri" :class="`tri--${dayTone(d, 'data')}`">{{
+                t('data.day.data', { n: d.matchFiles })
+              }}</span>
+              <span class="tri" :class="`tri--${dayTone(d, 'telemetry')}`">{{
+                t('data.day.telemetry', { n: d.telemetryFiles })
+              }}</span>
+              <span class="tri" :class="`tri--${dayTone(d, 'replay')}`">{{
+                t('data.day.replay', { n: d.replayFiles ?? 0 })
+              }}</span>
+              <span v-if="(d.excluded || 0) > 0" class="tri tri--warn">{{
+                t('data.day.excluded', { n: d.excluded ?? 0 })
+              }}</span>
+            </span>
             <span class="size mono">{{
               fmtSize(
                 (d.matchBytes || 0) +
@@ -175,23 +230,42 @@
               {{ t('data.day.empty') }}
             </div>
             <template v-else>
-              <div v-for="f in dayFiles" :key="f.matchId" class="file-row">
+              <div
+                v-for="f in dayFiles"
+                :key="f.matchId"
+                class="file-row"
+                :class="{ 'file-row--excluded': f.excluded }"
+              >
                 <span class="mid mono" :title="f.matchId">{{
                   f.matchId.slice(0, 8)
                 }}</span>
                 <span class="when mono">{{ localTime(f.playedAt) }}</span>
                 <span class="map">{{ mapZh(f.mapName) }}</span>
                 <span class="mode">{{ modeZh(f.gameMode) }}</span>
+                <span class="mtype">{{ typeZh(f.matchType) }}</span>
                 <span class="players mono">{{ t('data.file.players', { n: f.playerCount }) }}</span>
                 <span class="ad-toolbar__spacer" />
-                <AdTag :tone="f.hasReplay ? 'ok' : 'muted'">{{
-                  f.hasReplay
-                    ? t('data.file.hasReplay')
-                    : t('data.file.noReplay')
-                }}</AdTag>
-                <AdTag :tone="f.inDb ? 'ok' : 'bad'">{{
-                  f.inDb ? t('data.file.inDb') : t('data.file.notInDb')
-                }}</AdTag>
+                <span class="triple">
+                  <AdTag :tone="f.hasData ? 'ok' : 'bad'">
+                    {{ t('data.file.tagData') }} {{ f.hasData ? '✓' : '✗' }}
+                  </AdTag>
+                  <AdTag :tone="f.hasTelemetry ? 'ok' : 'bad'">
+                    {{ t('data.file.tagTelemetry') }} {{ f.hasTelemetry ? '✓' : '✗' }}
+                  </AdTag>
+                  <AdTag :tone="f.hasReplay ? 'ok' : 'bad'">
+                    {{ t('data.file.tagReplay') }} {{ f.hasReplay ? '✓' : '✗' }}
+                  </AdTag>
+                </span>
+                <AdTag
+                  v-if="f.excluded"
+                  tone="warn"
+                  :title="f.excludeReason || ''"
+                >
+                  {{ t('data.file.excluded') }}
+                </AdTag>
+                <AdTag :tone="f.inDb ? 'ok' : 'bad'">
+                  {{ f.inDb ? t('data.file.inDb') : t('data.file.notInDb') }}
+                </AdTag>
               </div>
             </template>
           </div>
@@ -208,7 +282,6 @@ import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
-import AdStat from '@/components/admin/ui/AdStat.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdProgress from '@/components/admin/ui/AdProgress.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
@@ -278,16 +351,30 @@ const filteredDays = computed(() => {
   return rows.filter((d) => {
     if (dayFrom.value && d.date < dayFrom.value) return false;
     if (dayTo.value && d.date > dayTo.value) return false;
-    if (
-      onlyIssue.value &&
-      d.inDb >= d.matchFiles &&
-      d.telemetryFiles >= d.matchFiles
-    )
-      return false;
+    if (onlyIssue.value && !dayHasIssue(d)) return false;
     if (kw && !d.date.includes(kw)) return false;
     return true;
   });
 });
+
+/** 这一天有没有真正缺数据（默认剔除的场次不算问题） */
+function dayHasIssue(d: LocalMatchDay) {
+  const expectedReplay = d.matchFiles - (d.excluded || 0);
+  return (
+    d.inDb < d.matchFiles ||
+    d.telemetryFiles < d.matchFiles ||
+    (d.replayFiles ?? 0) < expectedReplay
+  );
+}
+
+/** 当天三类原始数据各自的展示色：ok（齐） / bad（缺） */
+function dayTone(d: LocalMatchDay, kind: 'data' | 'telemetry' | 'replay') {
+  if (kind === 'data') return d.inDb >= d.matchFiles ? 'ok' : 'bad';
+  if (kind === 'telemetry')
+    return d.telemetryFiles >= d.matchFiles ? 'ok' : 'bad';
+  const expected = d.matchFiles - (d.excluded || 0);
+  return (d.replayFiles ?? 0) >= expected ? 'ok' : 'bad';
+}
 
 function resetDayFilter() {
   dayFrom.value = '';
@@ -388,6 +475,7 @@ const local = ref<{
   totalInDb: number;
   totalTelemetry?: number;
   totalReplay?: number;
+  totalExcluded?: number;
   totalBytes?: number;
   missingDb?: number;
   missingTelemetry?: number;
@@ -427,6 +515,10 @@ function mapZh(v: string | null) {
 function modeZh(v: string | null) {
   if (!v) return '';
   return i18n.gameModes[v] || v;
+}
+function typeZh(v: string | null | undefined) {
+  if (!v) return '';
+  return i18n.translateMatchType(v) || v;
 }
 
 async function toggleDay(date: string) {
@@ -691,13 +783,109 @@ async function doSync() {
   color: var(--violet-deep);
 }
 
-/* ---------- 概览 ---------- */
-.stats {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--s-4);
-  padding: var(--s-4);
+/* ---------- 数据总览：三种原始数据（对局 / 遥测 / 2D 回放） ---------- */
+.dataov {
   border-bottom: 1px solid var(--hairline);
+}
+
+.dataov__kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.kind {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--s-4);
+  border-right: 1px solid var(--hairline);
+}
+
+.kind:last-child {
+  border-right: none;
+}
+
+.kind__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+.kind__name {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.kind__code {
+  font-size: 10px;
+  color: var(--ink-3);
+  opacity: 0.65;
+}
+
+.kind__value {
+  font-size: 22px;
+  font-weight: var(--w-semi);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.kind__value small {
+  margin-left: 5px;
+  font-size: var(--t-xs);
+  font-weight: var(--w-normal);
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+
+.kind__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: 2px;
+}
+
+.kind__hint {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.dataov__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  padding: var(--s-2) var(--s-4);
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-2);
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.dataov__meta .meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dataov__meta .meta em {
+  font-style: normal;
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.dataov__meta .meta b {
+  font-weight: var(--w-medium);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 筛选条 ---------- */
@@ -789,15 +977,38 @@ async function doSync() {
   font-weight: var(--w-medium);
 }
 
-.day-row .cnt {
-  width: 56px;
-  color: var(--ink);
+/* 三项数据（对局 / 遥测 / 回放）在日行、明细行共用 */
+.triple {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 
-.day-row .tel,
-.day-row .rep {
-  color: var(--ink-3);
-  font-size: var(--t-xs);
+.tri {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tri--bad {
+  color: var(--bad);
+  border-color: var(--bad-line);
+  background: var(--bad-wash);
+  font-weight: var(--w-medium);
+}
+
+.tri--warn {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-wash);
 }
 
 .day-row .size {
@@ -846,6 +1057,17 @@ async function doSync() {
   color: var(--ink-3);
 }
 
+.file-row .mtype {
+  width: 68px;
+  color: var(--ink-3);
+}
+
+.file-row--excluded .mid,
+.file-row--excluded .when,
+.file-row--excluded .map {
+  color: var(--ink-3);
+}
+
 .file-row .players {
   width: 52px;
   text-align: right;
@@ -855,8 +1077,15 @@ async function doSync() {
   .top {
     grid-template-columns: minmax(0, 1fr);
   }
-  .stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .dataov__kinds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kind {
+    border-right: none;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .kind:last-child {
+    border-bottom: none;
   }
 }
 </style>

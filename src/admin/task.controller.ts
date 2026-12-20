@@ -152,13 +152,18 @@ export class TaskController {
       totalInDb: sum('inDb'),
       totalTelemetry: sum('telemetryFiles'),
       totalReplay: sum('replayFiles'),
+      totalExcluded: sum('excluded'),
       totalBytes:
         sum('matchBytes') + sum('telemetryBytes') + sum('replayBytes'),
-      // 异常日：入库数少于文件数（缺入库），或遥测/回放数少于比赛数（缺文件）
+      // 异常日：入库数少于文件数（缺入库），或遥测/回放数少于比赛数（缺文件）。
+      // 默认「剔除」的场次（非 BR 模式无回放等）不计入缺口。
       missingDb: rows.filter((r: any) => r.inDb < r.matchFiles).length,
-      missingTelemetry: rows.filter((r: any) => r.telemetryFiles < r.matchFiles)
-        .length,
-      missingReplay: rows.filter((r: any) => r.replayFiles < r.matchFiles).length,
+      missingTelemetry: rows.filter(
+        (r: any) => (r.telemetryFiles || 0) + (r.excluded || 0) < r.matchFiles,
+      ).length,
+      missingReplay: rows.filter(
+        (r: any) => (r.replayFiles || 0) + (r.excluded || 0) < r.matchFiles,
+      ).length,
       range: rows.length
         ? { from: rows[rows.length - 1].date, to: rows[0].date }
         : null,

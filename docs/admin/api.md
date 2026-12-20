@@ -414,28 +414,32 @@ GET /pubg/tasks/local-matches
 {
   "success": true,
   "items": [ {
-    "date": "2026-11-17",
-    "matchFiles": 14, "telemetryFiles": 14, "replayFiles": 12,
-    "inDb": 14,
-    "matchBytes": 26123456, "telemetryBytes": 15000000, "replayBytes": 1200000
+    "date": "2026-12-02",
+    "matchFiles": 19, "telemetryFiles": 19, "replayFiles": 16,
+    "inDb": 19, "excluded": 3,
+    "matchBytes": 2159976, "telemetryBytes": 24706626, "replayBytes": 1800637
   } ],
-  "totalDates": 153,
-  "totalFiles": 3881,
-  "totalInDb": 3881,
-  "totalTelemetry": 3881,
-  "totalReplay": 3400,
-  "totalBytes": 7483920192,
+  "totalDates": 185,
+  "totalFiles": 4985,
+  "totalInDb": 4985,
+  "totalTelemetry": 4985,
+  "totalReplay": 4882,
+  "totalExcluded": 103,
+  "totalBytes": 7864579228,
   "missingDb": 0,
   "missingTelemetry": 0,
-  "missingReplay": 20,
-  "range": { "from": "2026-06-16", "to": "2026-11-17" }
+  "missingReplay": 0,
+  "range": { "from": "2026-06-16", "to": "2026-12-20" }
 }
 ```
 
 - `items[]` 三种原始数据的文件数/字节数：`matchFiles`（`match-data`）、
   `telemetryFiles`（`telemetry-data`，`.json.zst` / `.json.gz` / `.json`）、
-  `replayFiles`（`replay-data`，2D 回放）；
-- `totalReplay` / `missingReplay`：有回放的场次数与「缺回放的天数」（2026-12-19 加）。
+  `replayFiles`（`replay-data`，2D 回放）；`excluded` 是该日默认剔除的场次数（非 BR 模式
+  无 2D 回放 / 缺对局数据 / 缺遥测，2026-12-20 加）；
+- `totalReplay` / `totalExcluded` / `missingReplay`：有回放场次数、默认剔除总数、
+  「缺回放的天数」（缺失判断已扣掉 `excluded` 场次）；
+- 三种数据是否齐全看 `totalTelemetry` / `totalReplay` / `totalInDb` vs `totalFiles`。
 
 ### 1.14 某天本地数据明细
 
@@ -447,8 +451,10 @@ GET /pubg/tasks/local-matches/:date
 |---|---|---|---|
 | `date` | path | string | 是（`YYYY-MM-DD`） |
 
-- 每项含 `matchId` / `playedAt` / `mapName` / `gameMode` / `playerCount` /
-  `inDb`（已入库）/ `hasReplay`（本场是否已落盘 2D 回放）；`hasReplay` 是 2026-12-19 加的。
+- 每项含 `matchId` / `playedAt` / `mapName` / `gameMode` / `matchType` / `playerCount` /
+  `inDb`（已入库）/ `hasData` / `hasTelemetry` / `hasReplay`（三种原始数据是否落盘）/
+  `excluded` / `excludeReason`（默认剔除标记与原因）；`hasReplay` 是 2026-12-19 加的，
+  其余三项 + 剔除字段 2026-12-20 加。
 
 ### 1.14.9 玩家标识：昵称 ↔ pubgId
 

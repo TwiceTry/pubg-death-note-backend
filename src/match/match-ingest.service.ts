@@ -14,6 +14,7 @@ import type { TelemetryEvent } from '../telemetry/types';
 import type { MatchDataResult } from './types';
 import { chunkIdsIn } from '../common/query-shape.util';
 import { ReplayService } from '../replay/replay.service';
+import { computeMatchExclusion } from './match-exclusion.util';
 import * as path from 'path';
 
 /**
@@ -485,23 +486,34 @@ export class MatchIngestService {
       dataStatus: matchFile ? 'ok' : 'missing',
       telemetryStatus: telemetryFile ? 'ok' : 'missing',
     };
+    const matchType = (matchData.attributes as any).matchType ?? null;
+    // 数据不全/模式无回放的场次默认标「剔除」（记录保留，只是不计入缺失统计）
+    const exclusion = computeMatchExclusion({
+      matchType,
+      dataStatus: fileState.dataStatus,
+      telemetryStatus: fileState.telemetryStatus,
+    });
 
     return this.prisma.client.match.upsert({
       where: { id: matchId },
       update: {
         gameMode: matchData.attributes.gameMode,
         mapName: matchData.attributes.mapName,
-        matchType: (matchData.attributes as any).matchType ?? null,
+        matchType,
         playedAt: new Date(matchData.attributes.createdAt),
         ...(shardId ? { shardId } : {}),
         ...fileState,
+        excluded: exclusion.excluded,
+        excludeReason: exclusion.excludeReason,
         updatedAt: new Date(),
       },
       create: {
         id: matchId,
         gameMode: matchData.attributes.gameMode,
         mapName: matchData.attributes.mapName,
-        matchType: (matchData.attributes as any).matchType ?? null,
+        matchType,
+        excluded: exclusion.excluded,
+        excludeReason: exclusion.excludeReason,
         shardId: shardId ?? 'steam',
         playedAt: new Date(matchData.attributes.createdAt),
         ...fileState,

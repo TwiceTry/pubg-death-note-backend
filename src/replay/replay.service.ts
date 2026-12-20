@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { ReplayPathService } from './replay-path.service';
 import { writeCompressedJsonFile } from '../telemetry/io';
+import { UNSUPPORTED_REPLAY_MATCH_TYPES } from '../match/match-exclusion.util';
 
 const gunzipAsync = promisify(gunzip);
 
@@ -16,20 +17,8 @@ const FETCH_TIMEOUT_MS = 20_000;
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-/**
- * Bridge 的 web-replay **不提供回放**的对局类型（2026-12-20 实测）：
- *   arcade       → HTTP 502 "External API error"（TDM）
- *   event        → HTTP 502 "External API error"（SDM）
- *   tutorialatoz → HTTP 404
- *
- * 命中这些类型直接标 `unavailable`，**不再请求接口** —— 否则每次增量/重解析/回填
- * 都会白打一次 502/404 日志。
- */
-export const UNSUPPORTED_REPLAY_MATCH_TYPES = new Set([
-  'arcade',
-  'event',
-  'tutorialatoz',
-]);
+// Bridge 不提供回放的对局类型定义在 `match-exclusion.util.ts`（与「默认剔除」同源）：
+// arcade=TDM / event=SDM / tutorialatoz → 502/404，命中直接标 unavailable 不再请求。
 
 /** `ensureReplay()` 的结果：ok 新写入 / skipped 本地已有 / unavailable 404 / error 其他失败 */
 export type ReplayFetchStatus = 'ok' | 'skipped' | 'unavailable' | 'error';

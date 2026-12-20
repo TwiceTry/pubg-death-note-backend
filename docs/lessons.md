@@ -948,6 +948,17 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
 改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
 
+### 10.14 「数据天生不完整」的场次默认标剔除，别再当缺失告警
+
+2026-12-20：103 场非 BR 模式（arcade/event/tutorialatoz）拿不到 2D 回放，
+数据页「缺回放 30 天」会一直是红的。处理：`matches` 加 `excluded` +
+`exclude_reason`，`computeMatchExclusion`（`src/match/match-exclusion.util.ts`）
+统一判定 —— 模式不支持 / 缺对局数据 / 缺遥测 → 默认剔除；`saveMatch` 写入，
+迁移回填历史行；缺失天数计算扣掉 `excluded`；数据页与玩家详情比赛列表都显示
+「已剔除」标签（hover 原因），记录一条不删。
+同时把管理端数据页「比赛」重设计成「总览 3 张数据卡 + 日行三枚胶囊 + 每条目三
+标签（对局/遥测/回放）」——总览与每个列表条目都要能看到三种原始数据。
+
 ### 10.13 2D 回放：Bridge 对 arcade/event/tutorialatoz 不提供回放
 
 2026-12-20 全量回填 4,985 场：4,882 ok（常规 BR：official/competitive/airoyale

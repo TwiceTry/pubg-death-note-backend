@@ -37,6 +37,7 @@ export class MatchQueryService {
       telemetryFiles: number;
       replayFiles: number;
       inDb: number;
+      excluded: number;
       matchBytes: number;
       telemetryBytes: number;
       replayBytes: number;
@@ -68,12 +69,14 @@ export class MatchQueryService {
     //
     // Match 表只有几千行，拉回内存比保留方言 SQL 更值得。
     const allMatches = await this.prisma.client.match.findMany({
-      select: { playedAt: true },
+      select: { playedAt: true, excluded: true },
     });
     const dbByDate = new Map<string, number>();
+    const excludedByDate = new Map<string, number>();
     for (const m of allMatches) {
       const d = this.time.utcDayKey(m.playedAt);
       dbByDate.set(d, (dbByDate.get(d) ?? 0) + 1);
+      if (m.excluded) excludedByDate.set(d, (excludedByDate.get(d) ?? 0) + 1);
     }
 
     const rows2 = dates.map((date) => {
@@ -108,6 +111,7 @@ export class MatchQueryService {
         telemetryFiles: t.count,
         replayFiles: r.count,
         inDb: dbByDate.get(date) || 0,
+        excluded: excludedByDate.get(date) || 0,
         matchBytes: m.bytes,
         telemetryBytes: t.bytes,
         replayBytes: r.bytes,
@@ -129,9 +133,14 @@ export class MatchQueryService {
       playedAt: string | null;
       mapName: string | null;
       gameMode: string | null;
+      matchType: string | null;
       playerCount: number;
       inDb: boolean;
+      hasData: boolean;
+      hasTelemetry: boolean;
       hasReplay: boolean;
+      excluded: boolean;
+      excludeReason: string | null;
     }>
   > {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
@@ -147,15 +156,18 @@ export class MatchQueryService {
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
     const ids = files.map((f) => f.replace(/\.json$/, ''));
 
-    // 哪些已入库
-    const dbSet = new Set<string>();
+    // 库里的状态（已入库 / 剔除标记 / matchType）
+    const dbById = new Map<
+      string,
+      { excluded: boolean; excludeReason: string | null; matchType: string | null }
+    >();
     if (ids.length) {
       const rows = await this.prisma.client.match.findMany({
         // qs-allow: 单个日期目录内的文件数
         where: { id: { in: ids } },
-        select: { id: true },
+        select: { id: true, excluded: true, excludeReason: true, matchType: true },
       });
-      for (const r of rows) dbSet.add(r.id);
+      for (const r of rows) dbById.set(r.id, r);
     }
 
     const out = files.map((f, i) => {
@@ -163,12 +175,14 @@ export class MatchQueryService {
       let playedAt: string | null = null;
       let mapName: string | null = null;
       let gameMode: string | null = null;
+      let matchType: string | null = null;
       let playerCount = 0;
       try {
         const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
         playedAt = raw?.data?.attributes?.createdAt ?? null;
         mapName = raw?.data?.attributes?.mapName ?? null;
         gameMode = raw?.data?.attributes?.gameMode ?? null;
+        matchType = raw?.data?.attributes?.matchType ?? null;
         // 参与人数 = participant 数量（included 里 type === 'participant'）
         playerCount = Array.isArray(raw?.included)
           ? raw.included.filter((x: any) => x?.type === 'participant').length
@@ -176,14 +190,24 @@ export class MatchQueryService {
       } catch {
         /* 文件损坏：仍列出来，字段留空 */
       }
+      const dbRow = dbById.get(ids[i]);
       return {
         matchId: ids[i],
         playedAt,
         mapName,
         gameMode,
+        matchType: matchType ?? dbRow?.matchType ?? null,
         playerCount,
-        inDb: dbSet.has(ids[i]),
+        inDb: !!dbRow,
+        // 三种原始数据的落盘情况（数据页「三项展示」用）
+        hasData: true,
+        hasTelemetry: !!this.paths.findMatchFile(
+          this.paths.telemetryDir,
+          `${ids[i]}.json`,
+        ),
         hasReplay: !!this.replayPaths.resolveReplayFile(ids[i], date),
+        excluded: !!dbRow?.excluded,
+        excludeReason: dbRow?.excludeReason ?? null,
       };
     });
 

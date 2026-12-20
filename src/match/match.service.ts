@@ -81,9 +81,14 @@ export class MatchService {
       playedAt: string | null;
       mapName: string | null;
       gameMode: string | null;
+      matchType: string | null;
       playerCount: number;
       inDb: boolean;
+      hasData: boolean;
+      hasTelemetry: boolean;
       hasReplay: boolean;
+      excluded: boolean;
+      excludeReason: string | null;
     }>
   > {
     return this.query.getLocalMatchDetail(date);

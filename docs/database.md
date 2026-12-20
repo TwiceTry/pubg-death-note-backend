@@ -351,6 +351,8 @@ matches（Match）
 | `replay_seconds` | INTEGER | NULL | 回放时长（`f[].t` / `p[].t` 最大时间戳，秒） |
 | `replay_fetched_at` | DATETIME | NULL | 回放抓取时间（UTC 毫秒整数） |
 | `replay_last_error` | TEXT | NULL | 回放失败原因（截断 300 字） |
+| `excluded` | BOOLEAN | NOT NULL, 默认 false | 默认剔除：数据天生不完整（`arcade`/`event`/`tutorialatoz` 无 2D 回放、缺对局数据、缺遥测）自动置 true。记录保留、管理端标注「已剔除」，不计入「缺失」统计（2026-12-20） |
+| `exclude_reason` | TEXT | NULL | 剔除原因（如「模式 arcade 无 2D 回放（Bridge 不提供）」） |
 | `created_at` | DATETIME | NOT NULL, 默认 now | 入库时间 |
 | `updated_at` | DATETIME | NOT NULL | 最近一次更新/重解析 |
 
