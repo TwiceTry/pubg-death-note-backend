@@ -38,8 +38,13 @@
 - 唯一业务代码改动：`src/task/task.decorator.ts` 的 `ExecutableTask` 包装函数补
   `this: { taskService?, logger? }` 类型（TS 7.1 下 2 处 `Property 'x' does not exist
   on type 'PropertyDescriptor'`）。
-- 不采用 AOT / `bun compile`（长驻服务稳态吞吐比 JIT 低 11–20%）；不迁移 Jest→bun test（无测试文件）。
-- 本地默认 `bun` 保持 1.4.5 未升级；1.5 验证用 `/tmp/bun15/bun-linux-x64/bun`。
+- 不采用 AOT / `bun compile`（长驻服务稳态吞吐比 JIT 低 11–20%）。
+- 测试脚本（`test` / `test:watch` / `test:cov` / `test:debug` / `test:e2e`）改为
+  `bun test`（范围 `src`，无用例时 `--pass-with-no-tests` 退出 0）；仓库暂无
+  `*.spec.ts`，jest 配置与 devDependencies 暂留作回滚对照。
+- 本机默认 `bun` 已切到 1.5.0（`~/.bun/bin/bun`，旧 1.4.5 备份为
+  `~/.bun/bin/bun-1.4.5`）；本机 3000 开发服务已用 Bun 1.5.0 重启
+  （`/pubg/api/memory` → `runtime.version=1.5.0, gcAvailable=true`）。
 
 **基准摘要（2026-12-21，隔离实例 12 分钟全量解析，详见方案 §5）**
 
