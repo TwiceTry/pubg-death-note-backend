@@ -6,7 +6,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { createBatchMemoryCleanup } from '../analysis/batch-memory-cleanup';
+import {
+  createBatchMemoryCleanup,
+  readHeavyTelemetryEvents,
+  readTelemetryCleanupEvery,
+} from '../analysis/batch-memory-cleanup';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
@@ -115,8 +119,11 @@ const DEFAULT_STAGE_COST = 0.2;
  */
 const COSTLY_STAGE_SECONDS = 0.2;
 
-/** 管线批量内存清理间隔（条 / 场）。内存吃紧时改小，性能优先改大 */
-const PIPELINE_CLEANUP_EVERY = 20;
+/**
+ * 管线批量内存清理间隔（条 / 场）：默认 5，可用 `PIPELINE_CLEANUP_EVERY` 调（1-20）。
+ * 单场事件数 ≥ `HEAVY_TELEMETRY_EVENTS`（默认 60000）时处理完立即清一次，不等批量边界。
+ */
+// 见 src/analysis/batch-memory-cleanup.ts 的 readTelemetryCleanupEvery
 
 @Injectable()
 export class PipelineService {
@@ -614,9 +621,10 @@ export class PipelineService {
      * —— 日志写「GC 后」但打印的是 GC 前的数。现在统一在 helper 里做。
      */
     const cleanup = createBatchMemoryCleanup(this.analysisRunner, this.logger, {
-      every: PIPELINE_CLEANUP_EVERY,
+      every: readTelemetryCleanupEvery(),
       label: '管线',
     });
+    const heavyTelemetryEvents = readHeavyTelemetryEvents();
 
     // 只有「跑分析 + 不重建」时才值得做跳过快筛。
     // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
@@ -646,6 +654,8 @@ export class PipelineService {
             }
 
             const data = await this.ingest.getMatchOriginalData(item.key);
+            // finalize 的 finally 会把 telemetryEvents.length 置 0，必须在之前取
+            const eventCount = data?.telemetryEvents?.length ?? 0;
             if (data.telemetryEvents?.length) {
               await this.ingest.finalizeMatchProcessing(item.key, data, {
                 only: ctx.effectiveStages.length
@@ -657,7 +667,10 @@ export class PipelineService {
             }
             processed++;
 
-            return { status: 'done' as const };
+            return {
+              status: 'done' as const,
+              memoryHeavy: eventCount >= heavyTelemetryEvents,
+            };
           } catch (e) {
             failed++;
             this.logger.warn(
@@ -671,10 +684,16 @@ export class PipelineService {
           // 全是被快筛跳过的场次时不做清理（没分配过遥测，催 GC 只是白花时间）。
           batchBoundary: {
             every: cleanup.every,
-            onBoundary: () => {
+            triggerOnHeavy: true,
+            onBoundary: (info) => {
               if (processed === lastClean) return;
               lastClean = processed;
-              return cleanup.hook({ processed, skipped, failed });
+              return cleanup.hook({
+                processed,
+                skipped,
+                failed,
+                reason: info.reason,
+              });
             },
           },
         },

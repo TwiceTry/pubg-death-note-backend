@@ -37,6 +37,8 @@
 | 踩过哪些坑、有什么经验 | `lessons.md` |
 | **Node 迁 Bun 后的全量性能实测与对比** | `bun-benchmark.md` |
 | **内存占用代码审计（重复实例/缓存/批处理清理）** | `memory-audit.md` |
+| **内存占用全面审计（2026-12-21，Bun 1.5 对比、峰值剖析与优化方案）** | `memory-audit-2026-12-21.md` |
+| **内存审计问题与开发修复方案（不含流式解析，交开发执行）** | `memory-remediation-plan.md` |
 | **旧/新实现与约定并存代码审计（多轮迭代遗留）** | `coexistence-audit.md` |
 | **Bun 迁移阶段总结（现状/验证/对比/待办一页看完）** | `bun-migration-summary.md` |
 | **Bun 1.4.5 → 1.5.0 完整升级方案（供另一对话执行）** | `bun-1.5-migration-plan.md` |
@@ -64,6 +66,8 @@ docs/
 ├── lessons.md           可迁移的工程经验（换一个项目也成立）
 ├── bun-benchmark.md     Bun 运行时全量同步/解析实测与 Node 历史对比（2026-12-15）
 ├── memory-audit.md      内存占用代码审计报告（只读审计，2026-12-15）
+├── memory-audit-2026-12-21.md 内存占用全面审计（Bun 1.5 对比实测/单场剖析/优化方案，2026-12-21）
+├── memory-remediation-plan.md 内存审计问题与开发修复方案（MEM-01~06，不含流式解析，2026-12-21）
 ├── coexistence-audit.md 旧/新实现与约定并存代码审计报告（只读审计，2026-12-15）
 ├── bun-migration-summary.md  Bun 迁移阶段总结（改动/验证/对比/待办，2026-12-15）
 ├── bun-1.5-migration-plan.md Bun 1.4.5 → 1.5.0 完整升级方案（含 check/lint/fmt，2026-12-21）

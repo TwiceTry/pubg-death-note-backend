@@ -1301,13 +1301,15 @@ GET /pubg/api/memory
 {
   "success": true,
   "data": {
-    "runtime": { "name": "bun", "version": "1.4.5", "gcAvailable": true },
+    "runtime": { "name": "bun", "version": "1.5.0", "gcAvailable": true },
     "process": {
       "rss": 197.2,
       "heapTotal": 108.4,
       "heapUsed": 69.2,
       "external": 7.2,
-      "arrayBuffers": 3.7
+      "arrayBuffers": 3.7,
+      "vmRssMB": 204.3,
+      "vmHwmMB": 636.5
     },
     "node": {
       "heapSizeLimitMB": null,
@@ -1350,7 +1352,9 @@ GET /pubg/api/memory
 |---|---|
 | `runtime.name` / `runtime.version` | 实际运行时（`bun` / `node`）与版本 |
 | `runtime.gcAvailable` | 当前运行时能否主动 GC（Bun 看 `Bun.gc`，Node 看 `global.gc`） |
-| `rss` | 进程常驻内存（含未归还给系统的部分），**Bun 下排查内存主要看这个与 `cgroup.anonMB`** |
+| `rss` | `process.memoryUsage()` 口径的常驻内存（保留兼容）；**Bun 下会低估峰值**（实测 API 558MB 时内核 VmHWM 已 636MB），排查内存以 `vmHwmMB` / `vmRssMB` 与 `cgroup.anonMB` 为准 |
+| `process.vmRssMB` | Linux `/proc/self/status` 的 `VmRSS`（当前 RSS，内核口径）；非 Linux / 读失败为 `null` |
+| `process.vmHwmMB` | Linux `/proc/self/status` 的 `VmHWM`（进程历史峰值 RSS，**单调递增**）；非 Linux / 读失败为 `null`。`/proc/self/clear_refs` 重置实测不可用，所以只看绝对值与增量 |
 | `heapUsed` | Node 下是 V8 堆实际使用；Bun/JSC 下只是 `process.memoryUsage()` 的兼容口径（无分代含义，甚至可能 used > total），**不要当成 V8 堆看** |
 | `node.heapSizeLimitMB` / `totalAvailableMB` | 仅 Node（V8）有值；Bun 下固定返回 `null`（`v8.getHeapStatistics()` 在 JSC 下无意义） |
 | `node.gcExposed` | GC 是否可用；Bun 恒为 `true`（内建 `Bun.gc`，无需启动参数），Node 需 `--expose-gc` |
@@ -1746,9 +1750,10 @@ GET /pubg/i18n/game-dict/missing?limit=20
 排查「容器内存 2GB」的第一站。**区分进程真占用与 page cache**，并自证当前运行时与 GC 是否可用：
 
 ```json
-{ "runtime": { "name": "bun", "version": "1.4.5", "gcAvailable": true },
+{ "runtime": { "name": "bun", "version": "1.5.0", "gcAvailable": true },
   "process": { "rss": 177.9, "heapTotal": 104.7, "heapUsed": 43.3,
-               "external": 5.7, "arrayBuffers": 0.1 },
+               "external": 5.7, "arrayBuffers": 0.1,
+               "vmRssMB": 182.4, "vmHwmMB": 636.5 },
   "node":    { "heapSizeLimitMB": null, "totalAvailableMB": null,
                "gcExposed": true, "mallocArenaMax": "2" },
   "cgroup":  { "version": "v2", "limitMB": 2048, "currentMB": 812,
@@ -1762,7 +1767,8 @@ GET /pubg/i18n/game-dict/missing?limit=20
 | `runtime.name` / `runtime.version` | 实际运行时。生产为 `bun`，本地 Node 排障为 `node` |
 | `runtime.gcAvailable` / `node.gcExposed` | `false` = 当前运行时无法主动 GC（Bun 内建 `Bun.gc` 恒为 true；Node 没带 `--expose-gc` 时 `global.gc()` 是**空操作**） |
 | `node.heapSizeLimitMB` | **仅 Node**：老生代上限（没设 `--max-old-space-size` 时按宿主机内存推断成 GB 级）；Bun 下为 `null` |
-| `process.heapUsed` | **仅 Node** 可当 V8 堆使用看；Bun/JSC 下口径不同，排查泄漏改看 `rss` 与 `cgroup.anonMB` |
+| `process.heapUsed` | **仅 Node** 可当 V8 堆使用看；Bun/JSC 下口径不同，排查泄漏改看 `vmHwmMB` / `vmRssMB` 与 `cgroup.anonMB` |
+| `process.vmHwmMB` / `process.vmRssMB` | Linux `/proc` 口径的峰值（VmHWM，单调递增）与当前 RSS（VmRSS）；**Bun 下排查峰值以 `vmHwmMB` 为准**，`process.rss` 低估峰值 |
 | `cgroup.anonMB` | 进程真占的（内存紧张时不会自动释放） |
 | `cgroup.fileMB` | page cache（读遥测/DB 产生，**可回收**）。`docker stats` 把它算进去了 |
 | `plugins.*` | 各插件的内存缓存（狙击的范围缓存等） |

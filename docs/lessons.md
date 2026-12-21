@@ -948,6 +948,29 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
 改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
 
+### 10.16 内存峰值看 /proc VmHWM，不要只看 process.memoryUsage().rss
+
+2026-12-21 内存整改（方案 `memory-remediation-plan.md` / 审计 `memory-audit-2026-12-21.md`）：
+
+- **Bun 下 `process.memoryUsage().rss` 会低估峰值**（实测 API 558MB 时内核 VmHWM 已
+  636MB）。排查峰值看 Linux `/proc/self/status` 的 `VmHWM`（单调递增；`clear_refs`
+  重置实测不生效）：`/pubg/api/memory` 的 `process.vmHwmMB` / `vmRssMB`、批量清理日志的
+  `VmHWM xxxMB（本批新高 +NMB）`、`tools/mem-monitor.js` 的 `HWM`；容器内再对照 `cgroup.anonMB`。
+- **批量全量 JSON 解析的峰值 = GC 间隔 × 单批最大遥测簇**，基线/稳态不等于峰值：
+  22 万事件级遥测单场瞬时 +87~195MB，20 场才 GC 一次时大文件成簇就叠出 800MB。
+  遥测重解析默认每 5 场 `Bun.gc(true)`（`PIPELINE_CLEANUP_EVERY`），单场事件数
+  `>= HEAVY_TELEMETRY_EVENTS`（默认 60000）处理完**立即**触发一次边界清理
+  （`TaskRunner` `memoryHeavy` → `reason: 'heavy'`）；GC 仍唯一由
+  `createBatchMemoryCleanup` 负责，不要塞进单场/插件，sync(100)/generation 不动。
+- **`readTelemetryFileAsync` / parser.worker**：解压后尽早断开 buf / raw / text 中间引用，
+  结果与异常类型不变（`tools/check-telemetry-io.mjs` 守门）；worker 保持关闭
+  （`TELEMETRY_WORKERS=0`：完整 events 回传每个 worker +100~150MB、克隆 300~450ms/场）。
+- **Prisma 查询计划缓存**：不要默认设 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE=0` —— 它只省
+  ~1MB 内存，实测 30 场普通样本耗时 +20%（8.52s→10.27s；12 分钟吞吐 3.29→2.68 场/秒）；
+  保留默认 200（内存优先场景再手动设 0）。compose 启用 `mem_limit: 2g`。
+- Bun 1.5.0 基线：12 分钟解析峰值 636.5MB（1.4.5 804/865MB）、GC 后稳态 246MB、
+  吞吐 3.29 场/秒。
+
 ### 10.15 基础采集不是 analyzer：内部虚拟条目 `match_ingest`；core 让「全关玩家」永远判不出来
 
 2026-12-21：插件页的「基础能力」要能表达「比赛拉取」这块非分析能力，

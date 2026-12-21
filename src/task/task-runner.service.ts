@@ -15,6 +15,8 @@ export interface TaskItemSeed {
 export interface TaskItemOutcome {
   status: 'done' | 'failed' | 'skipped';
   error?: string;
+  /** 该工作项本身是内存重负载（如大遥测），需要在返回后立即触发一次批次清理 */
+  memoryHeavy?: boolean;
 }
 
 /** 队列处理的汇总 */
@@ -162,9 +164,13 @@ export class TaskRunner {
        */
       batchBoundary?: {
         every: number;
+        /** 为 true 时，handler 返回 `memoryHeavy: true` 的工作项也会立即触发一次边界 */
+        triggerOnHeavy?: boolean;
         onBoundary: (info: {
           processed: number;
           total: number;
+          /** `count` = 每 N 条；`heavy` = 重负载工作项即时触发 */
+          reason?: 'count' | 'heavy';
         }) => Promise<void> | void;
       };
     } = {},
@@ -224,9 +230,18 @@ export class TaskRunner {
 
       processed++;
 
-      if (every > 0 && boundary && processed % every === 0) {
+      const countDue = every > 0 && boundary && processed % every === 0;
+      const heavyDue =
+        !!boundary &&
+        boundary.triggerOnHeavy === true &&
+        outcome.memoryHeavy === true;
+      if (countDue || heavyDue) {
         try {
-          await boundary.onBoundary({ processed, total });
+          await boundary.onBoundary({
+            processed,
+            total,
+            reason: countDue ? 'count' : 'heavy',
+          });
         } catch (e) {
           this.logger.warn(
             `[任务] batchBoundary 回调失败（不影响任务）：${(e as Error)?.message ?? e}`,

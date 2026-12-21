@@ -1104,10 +1104,11 @@ ENV MALLOC_ARENA_MAX=2 \
 | 90 秒后 | 815MB，不回落 | **428MB（归还 72%）** |
 
 **峰值注意**：Node 下单场重解析/增量时，遥测解压 + 算法状态反序列化会让 RSS
-冲到 1.3~1.4GB，容器内存限制低于 1.5GB 会 OOM。Bun 1.4.5 实测明显更低：
-应用启动 RSS 约 150~167MB、40 场解析峰值 407MB、批次 GC 后稳态 164MB；
-但 JSC 偏延迟回收、长时间全量重建尚未压测，**仍建议先保持 `mem_limit: 2g`**
-或限制任务并发。
+冲到 1.3~1.4GB，容器内存限制低于 1.5GB 会 OOM。Bun 1.5.0（2026-12-21 内存整改后）：
+空闲约 150~210MB；12 分钟全量解析峰值 RSS/VmHWM 636.5MB（1.4.5 为 804/865MB）、
+GC 后稳态 ~246MB（详见 `memory-remediation-plan.md` 与 `memory-audit-2026-12-21.md`）。
+默认每 5 场 `Bun.gc(true)` + 大遥测场次（events ≥ 60000）处理完即时清理；
+**仍建议保持 `mem_limit: 2g`**（流式解析前不要低于 1g），并限制任务并发。
 
 ### 4.6 启动钩子
 
@@ -1546,8 +1547,42 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 | `tools/bench-telemetry-io.mjs` | 遥测读取/解析基准。6 个变体（主线程/worker × gzip/zstd × 同步/异步解压），量墙钟、主线程阻塞总量、最长单次停顿、结构化克隆开销、峰值 RSS。**代码里那些「实测 xxx ms」注释应该能用它复现** |
 | `tools/backfill-telemetry-zstd.mjs` | 历史 `.json.gz` → `.json.zst`（默认 dry-run，`--apply` 才落盘；解压-重压-回读 sha256 校验通过才删原文件） |
 
-### 8.5 解析任务的内存构成（2026-12 实测，结论：暂不改）
+### 8.5 解析任务的内存构成（2026-12 实测）
 
+> **2026-12-21 更新（Bun 1.5.0 + 内存整改 MEM-01~06）**：完整方案见
+> `docs/memory-remediation-plan.md`，审计证据见 `docs/memory-audit-2026-12-21.md`。
+>
+> - 800MB 不是泄漏，而是**单场遥测全量解析瞬时 +87~195MB + 每 20 场才 full GC 一次 +
+>   最大遥测成簇**叠加；Bun 1.5.0 已把 12 分钟峰值从 804MB 降到 636.5MB、
+>   GC 后稳态 364MB → 246MB。
+> - **MEM-01**：遥测重解析路径批量清理默认 **20 → 5 场**（`PIPELINE_CLEANUP_EVERY`，
+>   1–20）；单场事件数 ≥ `HEAVY_TELEMETRY_EVENTS`（默认 60000）的场次处理完立即触发
+>   一次边界清理（`TaskRunner` 的 `memoryHeavy` / `reason: 'heavy'`）。sync(100) 与
+>   generation(BATCH_SIZE) 不变；GC 仍只由 `createBatchMemoryCleanup` 执行。
+> - **MEM-02**：`readTelemetryFileAsync` / `parser.worker` 解压后尽早断开
+>   buf / raw / text 中间引用（结果与异常类型不变，唯一 JSON.parse 入口不动）。
+> - **MEM-03**：`PRISMA_QUERY_PLAN_CACHE_MAX_SIZE` **不默认关闭**（保留默认 200）：
+>   2026-12-21 实测 cache=0 只省 ~1MB 内存，30 场普通样本管线耗时 8.52s → 10.27s
+>   （+20%，12 分钟吞吐 2.68 场/秒，低于 3.1 验收线），而 plan cache 历史存活仅
+>   ≤3.3MB。`.env.example` 保留注释选项，内存优先场景可手动设 0。
+> - **MEM-04**：内存峰值看 Linux `/proc` **VmHWM**（单调递增，`/proc/self/clear_refs`
+>   重置实测不可用）：`/pubg/api/memory` 的 `process.vmHwmMB` / `vmRssMB`、批量清理日志
+>   的 `VmHWM xxxMB（本批新高 +NMB）`、`tools/mem-monitor.js` 的 `HWM`。
+>   **Bun 下 `process.memoryUsage().rss` 会低估峰值**，排查以 VmHWM / `cgroup.anonMB` 为准。
+> - **MEM-05**：`docker-compose.yml` 启用 `mem_limit: 2g`；`TELEMETRY_WORKERS=0` 保持
+>   关闭（当前 worker 会把完整 events 对象图回传，每个 worker 额外 100~150MB +
+>   结构化克隆 300~450ms/场）。
+> - 基准（Bun 1.5.0，2026-12-21，12 分钟本地同步 + 解析）：峰值 RSS/VmHWM 636.5MB、
+>   GC 后稳态 245.7MB、完成 4,183 场后 250MB、吞吐 3.29 场/秒；1.4.5 对照
+>   804MB / VmHWM 865MB。
+> - **整改后实测（2026-12-21，隔离实例 3104 + 新鲜 DB）**：最终配置（默认
+>   `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE=200`）5 分钟：峰值 VmHWM **506.3MB**
+>   （-20.5%，硬指标 ≤550MB 达标；单场全量解析瞬时 ~195MB 是剩余主因，未做流式解析）、
+>   GC 后稳态均值 **239.6MB**（≤250MB）、吞吐 **3.32 场/秒**（≥3.1）；30 场普通
+>   样本与旧代码同库对比耗时 +4.5%（8.15s→8.52s）。对照：12 分钟 cache=0 峰值
+>   480.5MB 但吞吐掉到 2.68 场/秒（故不默认关 cache）。20 场重负载样本（含 5 份最大
+>   遥测）新旧全表内容哈希一致（`game_term_seen` 仅自增 id 不同）。
+>
 > 遥测**落盘格式、读写路径、以及已实测否掉的方案**单独一页：`telemetry-io.md`。
 > 本节只讲内存与阻塞/延迟的实测数据。
 
@@ -1763,7 +1798,7 @@ match_type` 与 `kill_events.weapon_id` 各 `group by` 一遍，减去字典已�
 | 看到的 | 是什么 | 怎么确认 | 处置 |
 |---|---|---|---|
 | **page cache** | 读 6GB 遥测 + SQLite WAL 留下的文件缓存，**可回收** | `GET /api/v1/pubg/api/memory` 的 `cgroup.fileMB`；`grep "^file " /sys/fs/cgroup/memory.stat` | 不用管（`free -m` 里的 buff/cache 同性质） |
-| **Bun/JSC 内存** | JSC 延迟回收 + 业务缓存；**不再是 V8 堆**，`node.heapSizeLimitMB` 为 `null`，`process.heapUsed` 无分代含义（可能 used > total） | 同接口的 `runtime.name/version`、`process.rss`、`cgroup.anonMB`、`plugins.*` | 每 20 场 `Bun.gc(true)` 强制回收（`runtime.util.ts`）；调小任务并发；调 cgroup `mem_limit` |
+| **Bun/JSC 内存** | JSC 延迟回收 + 业务缓存；**不再是 V8 堆**，`node.heapSizeLimitMB` 为 `null`，`process.heapUsed` 无分代含义（可能 used > total） | 同接口的 `runtime.name/version`、`process.vmHwmMB`/`vmRssMB`（Linux /proc 口径；Bun 下 `process.rss` 低估峰值）、`cgroup.anonMB`、`plugins.*` | 默认每 5 场 `Bun.gc(true)` 强制回收 + 大遥测场次（events ≥ 60000）即时清理（`runtime.util.ts` / `batch-memory-cleanup.ts`）；调小任务并发；调 cgroup `mem_limit` |
 | **worker 线程** | 遥测解析池（默认关闭）；Node 下每个 worker 有独立 V8 堆（256MB 上限），**Bun 忽略 `resourceLimits`** | 同接口 `plugins` 之外的池状态；或概览页「运行时设置」 | 不需要就保持关闭；开启时靠容器 cgroup + RSS 监控兜底 |
 
 **运行时参数（Bun 1.4.5）**：
@@ -1973,7 +2008,7 @@ seq 一次取一条。这套设计本身没问题，但**终态处理**原来只
 | worker 堆封顶 | `resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }`，可用 `TELEMETRY_WORKER_MAX_OLD_MB` 覆盖 | 150 场真实解析：worker 异常退出 **0** 次、降级主线程 **0** 次 → 256MB 够用；`stats.crashes` 计数 + 超限 warn，便于随时发现给小了。**2026-12 Bun 迁移后**：Bun 忽略 `resourceLimits`，该上限只对 Node 生效；Bun 启用 worker 时日志会 WARN、`stats.limitsEnforced=false`，靠容器 cgroup / RSS 监控兜底（worker 仍默认关闭） |
 | 线程 arena | 启动命令带 `MALLOC_ARENA_MAX=2`（`npm run start:prod` / `start:mem` 现由 Bun 执行） | Node 时代同类负载下 ≥50MB 的匿名段 **7 个（~380MB）→ 0 个**；Bun 下只影响 glibc 原生分配（SQLite 等），JSC 堆由 JSC/mimalloc 管理 |
 
-监控手段：`tools/mem-monitor.js` 每 5s 采样 `RSS / heapUsed·heapTotal / external / 库内进度`，
+监控手段：`tools/mem-monitor.js` 每 5s 采样 `RSS / HWM(VmHWM) / heapUsed·heapTotal / external / 库内进度`，
 写 `mem.log`（`*.log` 已忽略）；配合 `GET /pubg/api/memory`（返回 runtime、rss、cgroup、缓存、
 插件缓存）一起看。**Bun 下只看 RSS / cgroup.anonMB / 插件缓存**，`heapUsed` 字段是兼容口径，不代表 V8 分代。
 

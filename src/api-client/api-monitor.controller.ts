@@ -23,6 +23,7 @@ import {
   getRuntimeVersion,
   isBunRuntime,
   isGcAvailable,
+  readProcStatusMemory,
 } from '../common/runtime.util';
 import { getHeapStatistics } from 'v8';
 import { readFileSync } from 'fs';
@@ -122,11 +123,13 @@ export class ApiMonitorController {
    *
    * Bun 使用 JSC，`v8.getHeapStatistics()` 没有对应概念（常返回 0 或虚假上限），
    * 因此 `runtime.name = 'bun'` 时 `node.heapSizeLimitMB` / `totalAvailableMB` 返回 null，
-   * 排查以 `rss`、`cgroup.anonMB` 与插件缓存为准。
+   * 排查以 `vmHwmMB`（Linux /proc 峰值）/ `vmRssMB`、`cgroup.anonMB` 与插件缓存为准；
+   * `process.rss` 是 `process.memoryUsage()` 口径（Bun 下明显低估峰值，仅保留兼容）。
    */
   @Get('memory')
   memory(): Record<string, any> {
     const m = process.memoryUsage();
+    const proc = readProcStatusMemory();
     const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10;
     const isBun = isBunRuntime();
     // Bun 下不调用 v8.getHeapStatistics()，避免返回误导性数值
@@ -156,6 +159,9 @@ export class ApiMonitorController {
         heapUsed: mb(m.heapUsed),
         external: mb(m.external),
         arrayBuffers: mb(m.arrayBuffers),
+        // Linux 内核口径：排查峰值以 vmHwmMB / 容器 cgroup.anonMB 为准
+        vmRssMB: proc.rssMB,
+        vmHwmMB: proc.hwmMB,
       },
       /**
        * V8 的「老生代上限」与 GC 是否可用（仅 Node 有意义）。

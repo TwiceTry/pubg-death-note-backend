@@ -3,7 +3,7 @@
  *
  * 每 5 秒采一次，写 `mem.log`（`*.log` 在 .gitignore 里，不会进仓库）：
  *
- *   时间 | RSS | heapUsed/heapTotal | external | arrayBuffers | 缓存 | 插件缓存 | 库内进度 | 当前任务
+ *   时间 | RSS | HWM | heapUsed/heapTotal | external | arrayBuffers | 缓存 | 插件缓存 | 库内进度 | 当前任务
  *
  * 用法：
  *   node tools/mem-monitor.js                 # 默认 3 小时
@@ -14,8 +14,11 @@
  * 单看一个数字分不清「GC 没回收」和「真的有东西在累积」。这里的采样带上了
  * heap/进度，配合 `GET /pubg/api/memory` 能区分：
  *
- *   每 20 场一次 `global.gc()` 之后的 heapUsed 单调上升 → 真累积
- *   只在两者之间锯齿、回落后回到同一水平         → 只是 GC 节奏
+ *   批量边界 GC 之后的 heapUsed 单调上升 → 真累积
+ *   只在两者之间锯齿、回落后回到同一水平   → 只是 GC 节奏
+ *
+ * HWM = /proc/<pid>/status 的 VmHWM（进程历史峰值 RSS，单调递增）：
+ * Bun 下 process.memoryUsage().rss 会低估峰值，看峰值以 HWM 为准。
  *
  * 实测结论见 `docs/architecture.md §8.5`。
  */
@@ -42,12 +45,17 @@ function pidAndRss() {
     const pid = execSync("ss -ltnp 2>/dev/null | grep ':3000' | grep -oP 'pid=\\K[0-9]+' | head -1")
       .toString()
       .trim();
-    if (!pid) return { pid: '-', rssMb: 0 };
+    if (!pid) return { pid: '-', rssMb: 0, hwmMb: 0 };
     const status = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
-    const m = status.match(/VmRSS:\s+(\d+) kB/);
-    return { pid, rssMb: m ? Math.round(Number(m[1]) / 1024) : 0 };
+    const rss = status.match(/VmRSS:\s+(\d+) kB/);
+    const hwm = status.match(/VmHWM:\s+(\d+) kB/);
+    return {
+      pid,
+      rssMb: rss ? Math.round(Number(rss[1]) / 1024) : 0,
+      hwmMb: hwm ? Math.round(Number(hwm[1]) / 1024) : 0,
+    };
   } catch {
-    return { pid: '-', rssMb: 0 };
+    return { pid: '-', rssMb: 0, hwmMb: 0 };
   }
 }
 
@@ -110,7 +118,7 @@ const timer = setInterval(() => {
 
   const line =
     `${new Date().toISOString().slice(11, 19)} | ` +
-    `RSS ${pad(p.rssMb, 5)}MB | heap ${pad(proc.heapUsed ?? '?', 6)}/${pad(proc.heapTotal ?? '?', 6)} | ` +
+    `RSS ${pad(p.rssMb, 5)}MB | HWM ${pad(p.hwmMb, 5)}MB | heap ${pad(proc.heapUsed ?? '?', 6)}/${pad(proc.heapTotal ?? '?', 6)} | ` +
     `ext ${pad(proc.external ?? '?', 5)} | ab ${pad(proc.arrayBuffers ?? '?', 5)} | ` +
     `cache ${pad(cache.bytesMB ?? '?', 5)}MB | ` +
     `插件 ${plugins.map((x) => `${x.name ?? '?'}:${x.mb ?? 0}`).join(' ') || '-'} | ` +

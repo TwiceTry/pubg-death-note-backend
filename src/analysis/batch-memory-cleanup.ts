@@ -1,8 +1,29 @@
-import { forceGc } from '../common/runtime.util';
+import { forceGc, readProcStatusMemory } from '../common/runtime.util';
 
 /** 只要一个 `log(message)` 就够（Nest Logger / DualOutputLoggerService 都满足） */
 export interface BatchLogSink {
   log(message: string): void;
+}
+
+/** 遥测重解析路径的默认批量清理间隔（场） */
+export const DEFAULT_TELEMETRY_CLEANUP_EVERY = 5;
+/** 单场事件数达到该阈值视为重负载场次，处理完立即清理（不等批量边界） */
+export const DEFAULT_HEAVY_TELEMETRY_EVENTS = 60_000;
+
+/** env `PIPELINE_CLEANUP_EVERY`（1-20，默认 5） */
+export function readTelemetryCleanupEvery(): number {
+  const n = Number(process.env.PIPELINE_CLEANUP_EVERY);
+  return Number.isFinite(n) && n >= 1
+    ? Math.min(Math.floor(n), 20)
+    : DEFAULT_TELEMETRY_CLEANUP_EVERY;
+}
+
+/** env `HEAVY_TELEMETRY_EVENTS`（>=1，默认 60000） */
+export function readHeavyTelemetryEvents(): number {
+  const n = Number(process.env.HEAVY_TELEMETRY_EVENTS);
+  return Number.isFinite(n) && n >= 1
+    ? Math.floor(n)
+    : DEFAULT_HEAVY_TELEMETRY_EVENTS;
 }
 
 /**
@@ -11,9 +32,14 @@ export interface BatchLogSink {
  * ## 为什么要有这个类
  *
  * 内存清理的节奏原来散落在 4 个批量入口里（pipeline 每 20 场、
- * generation 每 10 场、reparse 没有、sync 只 flush），而且 GC 还散落在
+ * generation 每 10 场、reparse 每 20 场、sync 每 100 场只 flush），而且 GC 还散落在
  * 插件内部（`SnipingIngestService.releaseDetector()` / `sweepDetectors()` 里
  * 各自 `Bun.gc(true)`），于是一个 20 场周期会 full GC 两次。
+ *
+ * 2026-12-21 内存整改（MEM-01）：遥测重解析路径默认间隔改为 5 场
+ * （`DEFAULT_TELEMETRY_CLEANUP_EVERY`，可用 `PIPELINE_CLEANUP_EVERY` 调），
+ * 单场事件数 `>= HEAVY_TELEMETRY_EVENTS`（默认 60000）的重负载场次由 TaskRunner
+ * 立即触发一次边界清理（`reason: 'heavy'`），不等下一个 5 场。
  *
  * 现在的责任划分：
  *
@@ -33,6 +59,8 @@ export interface BatchMemoryInfo {
   processed: number;
   skipped?: number;
   failed?: number;
+  /** 触发原因：按数量（默认）或重负载工作项（memoryHeavy） */
+  reason?: 'count' | 'heavy';
 }
 
 export interface BatchMemoryCleanupOptions {
@@ -63,6 +91,7 @@ export function createBatchMemoryCleanup(
 ): { every: number; hook: (info: BatchMemoryInfo) => Promise<void> } {
   const label = opts.label ?? '批处理';
   const mb = (x: number) => Math.round(x / 1024 / 1024);
+  let lastSeenHwm: number | null = null;
 
   const hook = async (info: BatchMemoryInfo): Promise<void> => {
     // 先采样（GC 前），再 flush/release，再 GC，最后采「GC 后」的样本。
@@ -73,14 +102,24 @@ export function createBatchMemoryCleanup(
     runner.releaseAllResources();
     const gcOk = opts.gc === false ? false : forceGc();
     const after = process.memoryUsage();
+    // 内核口径的进程峰值：批次中间冲高、边界 RSS 回落时也能看出来
+    const proc = readProcStatusMemory();
+    const hwmNewHigh =
+      lastSeenHwm !== null && proc.hwmMB !== null && proc.hwmMB > lastSeenHwm;
+    const hwmNote = hwmNewHigh
+      ? `（本批新高 +${(proc.hwmMB! - lastSeenHwm!).toFixed(0)}MB）`
+      : '';
+    if (proc.hwmMB !== null) lastSeenHwm = proc.hwmMB;
 
     logger.log(
       `[${label}] ${info.processed} 场` +
+        (info.reason === 'heavy' ? '（重负载）' : '') +
         (info.skipped ? `（跳过 ${info.skipped}）` : '') +
         (info.failed ? `（失败 ${info.failed}）` : '') +
         `${gcOk ? 'GC 后' : '未 GC（当前运行时无可用 GC）'} ` +
         `RSS ${mb(after.rss)}MB / heap ${mb(after.heapUsed)}MB/${mb(after.heapTotal)}MB / ` +
-        `external ${mb(after.external)}MB / arrayBuffers ${mb(after.arrayBuffers)}MB` +
+        `external ${mb(after.external)}MB / arrayBuffers ${mb(after.arrayBuffers)}MB / ` +
+        `VmHWM ${proc.hwmMB ?? '-'}MB${hwmNote}` +
         `（GC 前 RSS ${mb(before.rss)}MB / heap ${mb(before.heapUsed)}MB）`,
     );
 
