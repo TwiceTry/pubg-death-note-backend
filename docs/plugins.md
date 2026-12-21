@@ -112,7 +112,7 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 | `costPerMatch` | 单场耗时估算（秒）。**拿不准就别填** —— 估错不如不估 |
 | `tables` | 这个插件写哪些表（**SQL 表名**，不是 Prisma model 名）。插件页展示，也是「清空」的边界 |
 | `purge()` | 清空自己的数据（可选）。不实现就只能手工删表 |
-| `core` | 核心能力，**不可关闭**（全局 / 玩家级都过滤掉）。目前只有 `kills` 用 |
+| `core` | 核心能力，**不可关闭**（全局 / 玩家级都过滤掉）。真实插件里 `player_profile` / `kills` / `glossary` 声明；另有内部虚拟条目 `match_ingest`（见 §1.6） |
 | `summarize()` | 玩家详情「分析」列的数字。**一次给整页 matchIds**，不是每场调一次 |
 
 ### 1.5 生命周期钩子（全部可选）
@@ -136,6 +136,33 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 **加第三个插件不用改框架的调用点**。
 
 细节和「为什么要有这层」见 `plugin-contract.md` 2.3。
+
+### 1.6 内部虚拟条目：`match_ingest`（比赛拉取）
+
+`src/analysis/stage-pref.service.ts` 的 `INTERNAL_PLUGINS` 里有一个**不属于 `MATCH_ANALYZERS`**
+的虚拟条目，用来在插件清单里表示「基础采集能力」：
+
+| 字段 | 值 |
+|---|---|
+| `name` | `match_ingest` |
+| `label` | 比赛拉取 |
+| `core` | `true`（不可关闭） |
+| `autoRun` | `false`（不进每场分析管线） |
+| `tables` | `['matches', 'user_matches']` |
+| `schedulable` | `false` |
+| `internal` | `true`（非 analyzer） |
+
+- **代表什么**：`MatchTaskService.syncLocalMatches()` / `MatchIngestService` 从 PUBG API
+  拉取对局并写进 `matches` / `user_matches`，是所有分析插件的前提。
+- **出现在哪**：`StagePrefService.all()` → 插件页「基础能力」分组、`GET /pubg/tasks/pipeline/config`
+  的 `stages`、玩家级插件列表；`globalEnabled()` 始终包含它，`setGlobalEnabled` /
+  `setDisabledFor` 会把它过滤掉（请求里带了也不认）。
+- **不参与执行**：`defaultPipelineStages()` 里不会出现（`autoRun: false` 且只从
+  `runner.list()` 取），`runner.selectAnalyzers()` 按名字找不到它自然忽略；
+  `POST /pubg/plugins/match_ingest/reanalyze` 返回 400（`stage.internal` 为 true）。
+- **总览**：`PluginOverviewService.globalStats('match_ingest')` 返回
+  入库对局 / 已剔除 / 已分析场次 / 分析覆盖，`canReanalyze: false`；
+  「数据 → 比赛」页（`DataSyncView`）挂的就是 `<AdPluginOverview name="match_ingest" />`。
 
 ---
 
@@ -529,7 +556,7 @@ async purge(): Promise<number> {
 
 | 不该是插件 | 为什么 | 该怎么做 |
 |---|---|---|
-| 数据同步 / 拉取 | 不是分析，是摄取 | 定时任务 |
+| 数据同步 / 拉取 | 不是分析，是摄取 | 定时任务；**不注册成 analyzer**，但会以内部虚拟条目 `match_ingest` 出现在插件清单（`core` 不可关，见 §1.6） |
 | 昵称巡检 | 更新 `nickname_history`，和分析无关 | 定时任务 |
 | 一次性的数据修复 | 跑一次就完，没有「每场」的概念 | 单独脚本或管理端按钮 |
 | 跨插件的编排逻辑 | 插件之间不该互相调用 | 放在 runner 里 |
@@ -651,6 +678,7 @@ export class PlaystyleAnalyzer implements MatchAnalyzer {
 | 插件目录 | ✅ 统一到 `analysis/plugins/<name>/` |
 | 昵称采集 | ✅ 从 sniping 抽成独立插件 `roster`（`core`，从 `LogMatchStart` 采全场） |
 | core 插件自动启用 | ✅ `globalEnabled()` 不再让新 core 插件被旧白名单过滤掉 |
+| 内部虚拟条目 | ✅ `match_ingest`（比赛拉取，`internal` / `core` / 不进管线）出现在插件清单与总览（见 §1.6） |
 | `recentDays` | ✅ 已接通（schema / 后端 / 前端表单）；端到端验证需要真实的 user 级插件 |
 
 ### 9.2 没做的（附理由，不是「忘了」）

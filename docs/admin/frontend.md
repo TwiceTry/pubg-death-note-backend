@@ -372,6 +372,7 @@ runPipeline             提交（scope:'user' + nickname，以及单场重解析
 fetchLocalMatches / fetchLocalMatchDetail   磁盘上有多少文件、入库多少
 （三种原始数据对账：比赛 matchFiles / 遥测 telemetryFiles / 2D 回放 replayFiles）
 POST sync-local-matches / pipeline
+plugins/match_ingest/overview               顶部总览（入库对局 / 已剔除 / 已分析 / 覆盖）
 ```
 
 **布局**
@@ -395,6 +396,9 @@ POST sync-local-matches / pipeline
 
 **交互要点**
 
+- **顶部总览挂 `match_ingest`（2026-12-21）**：`<AdPluginOverview name="match_ingest" />`
+  （global，指标：入库对局 / 已剔除 / 已分析场次 / 分析覆盖）——
+  `canReanalyze: false`，不显示「重新解析」按钮；`kills` 总览不挂在这一页。
 - **三种原始数据同页对账（2026-12-20 重设计）**：总览是 3 张卡
   （对局数据 match-data / 遥测数据 telemetry-data / 2D 回放 replay-data，
   各自显示场次数 + 齐全/缺 N 天 + 已入库/已剔除），不是一排孤立数字；
@@ -750,7 +754,7 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 | 页面 | ① 总览的指标 | 切换器 | 数据源 |
 |---|---|---|---|
 | 数据 → 昵称（`RosterView`） | 账号数 / 昵称记录 / 已分析场次 / 最近出现 | — （`roster` 是 global） | `plugins/roster/overview` + `tasks/nicknames` |
-| 数据 → 比赛（`DataSyncView`） | 击杀事件 / 涉及场次 / 已分析场次 | ✅ 他击杀 / 他被杀 / 涉及场次 | `plugins/kills/overview` |
+| 数据 → 比赛（`DataSyncView`） | 入库对局 / 已剔除 / 已分析场次 / 分析覆盖 | — （`match_ingest` 是 global） | `plugins/match_ingest/overview` |
 | 数据 → 狙击（`SnipingDataView`） | 已分析场次 / 覆盖 / 判定数 / 三档 / 证据 / 最近入库 | ✅ 同上 8 项（同 key） | `plugins/sniping/overview` + `tasks/suspects?target=` |
 
 **总览是管理端视角**（产出了多少、覆盖多少、最近跑过没），不照抄客户端的「谁在盯我」。
@@ -772,8 +776,8 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 
 | 页面 | 插件 | 总览 | 按用户 |
 |---|---|---|---|
-| 数据 → 昵称（`RosterView`） | `roster`（global） | 已分析场次 / 覆盖 / 最近任务 / `nickname_history` 行数 | — |
-| 数据 → 比赛（`DataSyncView`） | `kills`（target） | 同上 + `kill_events` 行数 | ✅ 他击杀 / 他被杀 / 涉及场次 |
+| 数据 → 昵称（`RosterView`） | `player_profile`（global） | 已分析场次 / 覆盖 / 最近任务 / `nickname_history` 行数 | — |
+| 数据 → 比赛（`DataSyncView`） | `match_ingest`（global，内部虚拟条目） | 入库对局 / 已剔除 / 已分析场次 / 分析覆盖（无「重新解析」按钮） | — |
 | 数据 → 狙击（`SnipingDataView`） | `sniping`（target） | 同上 + 8 张表行数 | ✅ 对局 / 已分析 / 三档 / 证据；选中后明细只剩他的名单、隐藏「在盯谁」列 |
 
 `AdPluginOverview` 是**受控组件**（`:user` + `@update:user`）：页面接住选中的人，
@@ -792,7 +796,9 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 | 重跑分析（范围 × 环节 × 重建方式） | **删卡** —— 每个插件数据页都有「重新解析」（还能只跑某个用户）。整轮重跑降级为页头一个次要按钮「全部环节重跑」（固定 `rebuild: analysis`，确认框说明会清分析结果） |
 | 解析性能（worker 开关） | **搬到概览页**的「运行时设置」卡 —— 它是全局运行期开关，跟这一页的数据无关 |
 
-页面现在：`击杀事件总览（含重解析）→ 同步卡 → 本地比赛数据`。
+页面现在：`比赛拉取总览（match_ingest，无重解析按钮）→ 同步卡 → 本地比赛数据`。
+总览从 `kills`（击杀事件）换成了 `match_ingest`（比赛拉取，内部虚拟条目）——
+这一页是「比赛数据」的入口，先看已入库多少 / 剔除多少；击杀事件的总览不再挂在这里。
 
 ### 总览区的排版规则
 

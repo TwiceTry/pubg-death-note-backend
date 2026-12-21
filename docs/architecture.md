@@ -52,7 +52,7 @@ src/
 │   ├── analyzer.interface.ts       插件契约（19 字段 + 4 方法 + 5 生命周期钩子）
 │   ├── analyzer.registry.ts        @Analyzer() 自登记
 │   ├── analysis-runner.service.ts  调度（order / requires / deps / 生命周期批量调用）
-│   ├── stage-pref.service.ts       开关（全局 + 玩家级，core 不可关）
+│   ├── stage-pref.service.ts       开关（全局 + 玩家级，core 不可关）+ INTERNAL_PLUGINS（match_ingest）
 │   ├── plugins.controller.ts       用户端 tab 列表
 │   └── plugins/                    ← **每个插件的代码都在这里**
 │       ├── kills/                  analyzer + 写入 + 查询口 + module

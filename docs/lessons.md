@@ -948,6 +948,28 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
 改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
 
+### 10.15 基础采集不是 analyzer：内部虚拟条目 `match_ingest`；core 让「全关玩家」永远判不出来
+
+2026-12-21：插件页的「基础能力」要能表达「比赛拉取」这块非分析能力，
+在 `StagePrefService` 增加 `INTERNAL_PLUGINS`（虚拟条目，不属于 `MATCH_ANALYZERS`）：
+`name: 'match_ingest'`、`label: '比赛拉取'`、`core: true`、`autoRun: false`、
+`internal: true`、`schedulable: false`、`tables: ['matches', 'user_matches']`。
+它出现在 `all()` / `globalEnabled()`（插件页、`/tasks/pipeline/config`、玩家 stages），
+但不进 `defaultPipelineStages()`（`autoRun: false` 且只从 `runner.list()` 取），
+`/tasks/pipeline/stages` 也只列真实 analyzer；`reanalyze` 对它返回 400，
+`purgePlugin` 拒绝（`canPurge: false`）。`PluginOverviewService.globalStats('match_ingest')`
+提供「入库对局 / 已剔除 / 已分析场次 / 分析覆盖」，`canReanalyze: false` 时
+`AdPluginOverview` 不显示「重新解析」按钮；「数据 → 比赛」页顶部的总览由 `kills`
+换成 `match_ingest`。
+
+踩到的坑：`ScheduledTaskService.fullyDisabledUserIds()` 拿 `globalEnabled()`（包含
+`core` 插件）去和 `disabledStages`（`setDisabledFor` 会过滤掉 core）比较，
+`enabled.every(n => off.has(n))` 因为 core 永远不在 `off` 里而恒为 false ——
+「所有可关插件都关了」的玩家从未被排除在日增量之外。修法：先从 `globalEnabled()`
+里去掉 `all().filter(s => s.core)` 的名字再比较。
+另：`kills` 仍保持 `core`（`sniping` 的 `requires: ['kills']` 会自动补齐依赖，
+若允许关掉会出现「关了却还在跑」的名不副实）。
+
 ### 10.14 「数据天生不完整」的场次默认标剔除，别再当缺失告警
 
 2026-12-20：103 场非 BR 模式（arcade/event/tutorialatoz）拿不到 2D 回放，

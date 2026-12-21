@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -99,6 +100,11 @@ export class PluginAdminController {
         code: 'PLUGIN_NOT_FOUND',
         message: `没有名为 ${name} 的插件`,
       });
+    }
+    if (stage.internal) {
+      throw new BadRequestException(
+        `「${stage.label}」是内部基础能力，不是分析插件，无需重新解析`,
+      );
     }
 
     /**

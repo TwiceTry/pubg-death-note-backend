@@ -363,8 +363,13 @@ GET /pubg/plugins/:name/overview
 stats[]           汇总口径的指标（管理端视角，见下）
 targets[].stats   每人一份，**key / 顺序 / 含义与 stats[] 完全一致**
 coverage          分析覆盖（analyzed / total / ratio）
-lastTask          最近一条「跑过这个 stage」的 pipeline 任务
+lastTask          最近一条「跑过这个 stage」的 pipeline 任务（match_ingest 取最近 sync_local_matches）
+canReanalyze      能不能显示「重新解析」按钮（内部虚拟条目 match_ingest 为 false）
 ```
+
+> 内部虚拟条目（`match_ingest` 比赛拉取，不属于 `MATCH_ANALYZERS`）也走这个接口：
+> `stagePref.all()` 包含它，`PluginOverviewService.globalStats()` 为它提供
+> 入库对局 / 已剔除 / 已分析场次 / 分析覆盖，不会 404。
 
 **两条硬约束**：
 
@@ -451,7 +456,7 @@ POST /pubg/plugins/:name/reanalyze
 
 | 坑 | 后端怎么处理 |
 |---|---|
-| `stages` 拼错 → 静默跑 0 场 | 只接受已注册的插件名，不是插件直接 404 |
+| `stages` 拼错 → 静默跑 0 场 | 只接受已注册的插件名，不是插件直接 404；内部虚拟条目返回 400（`overview.canReanalyze=false` 时前端不显示按钮） |
 | `rebuild` 默认值依插件而异 | `sniping` → `'analysis'`（累积算法，不清空等于什么都不做，但保留档位变更历史）；其余 → `'none'`（自己按场覆盖写，清全库纯浪费） |
 | `scope: 'user'` 要带 `nickname` | 页面上只有昵称，后端直接翻 |
 
@@ -498,7 +503,7 @@ readonly outputScope = 'target' as const;
 
 | `outputScope` | 含义 | 页面表现 | 现状 |
 |---|---|---|---|
-| `'global'`（默认） | 全场次一份聚合结果 | 只有总览 + 明细 | `kills`、`roster` |
+| `'global'`（默认） | 全场次一份聚合结果 | 只有总览 + 明细 | `player_profile`、`glossary`、`match_ingest`（内部虚拟条目） |
 | `'target'` | 产出可以**按死亡笔记用户**分开看 | 总览 + `按用户查看` 切换器（插件页就地切、数据页过滤明细） | `kills`、`sniping` |
 
 判据：**能不能回答「这个数属于哪个死亡笔记用户」？**
@@ -560,7 +565,7 @@ readonly outputScope = 'target' as const;
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
 | `kill_events` 的归属定性 | ✅ 公共表（读不限，写只经 kills 一个入口） |
 | 插件目录统一 | ✅ `analysis/plugins/<name>/`（2026-11 搬完） |
-| 公用的「基础采集」插件 | ✅ `roster`（昵称）/ `kills`（击杀），都标 `core` 不可关 |
+| 公用的「基础采集」能力 | ✅ `player_profile`（昵称）/ `kills`（击杀），都标 `core` 不可关；另有内部虚拟条目 `match_ingest`（比赛拉取，`internal: true`，非 analyzer，只出现在插件清单 / 总览） |
 | 新 core 插件默认生效 | ✅ `globalEnabled()` 补 `core` 名单，不被旧白名单过滤 |
 | 运行时数据隔离 | ❌ 有意不做（2 插件 1 作者，改造量 > 收益） |
 

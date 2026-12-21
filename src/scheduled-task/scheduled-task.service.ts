@@ -1616,9 +1616,19 @@ export class ScheduledTaskService implements OnModuleInit {
    * 人工设置过的那几条 —— 比「遍历所有已生成玩家算一遍」便宜得多。
    */
   private async fullyDisabledUserIds(): Promise<Set<string>> {
+    // 只看「可关闭的」启用插件：core（含内部虚拟条目 match_ingest）永远在
+    // globalEnabled() 里，也不可能出现在 disabledStages 里 —— 拿全量列表比较
+    // 永远匹配不上（等于每个人都算「没全关」）。
     const enabled = await this.stagePref.globalEnabled();
-    // 全局一个都没开：不存在「跑哪些」的概念，不排除任何人
-    if (!enabled.length) return new Set();
+    const core = new Set(
+      this.stagePref
+        .all()
+        .filter((s) => s.core)
+        .map((s) => s.name),
+    );
+    const closable = enabled.filter((n) => !core.has(n));
+    // 全局一个可关的都没开：不存在「跑哪些」的概念，不排除任何人
+    if (!closable.length) return new Set();
 
     const rows = await this.prisma.client.deathNoteGeneration
       .findMany({
@@ -1630,7 +1640,7 @@ export class ScheduledTaskService implements OnModuleInit {
     const out = new Set<string>();
     for (const r of rows) {
       const off = new Set(safeJsonStringArray(r.disabledStages));
-      if (enabled.every((n) => off.has(n))) out.add(r.userId);
+      if (closable.every((n) => off.has(n))) out.add(r.userId);
     }
     return out;
   }

@@ -14,17 +14,11 @@
     </AdPageHead>
 
     <!--
-      击杀事件插件总览：这一页是「比赛数据」的入口，而击杀就是从这里解析出来的
-      （`kill_events`）。放在动作卡之前 —— 先看「已经产出什么」，再决定要不要再跑。
-
-      kills 声明了 `outputScope: 'target'`，所以能按用户看：
-      「这个玩家杀过谁 / 被谁杀 / 涉及多少场」，就是一条 SQL 的事。
+      比赛拉取（内部基础能力 `match_ingest`）总览：这一页是「比赛数据」的入口，
+      拉取把 PUBG API 的对局写进 `matches` / `user_matches`，才有下面的同步与对账。
+      放在动作卡之前 —— 先看「已经入库多少」，再决定要不要再跑。
     -->
-    <AdPluginOverview
-      name="kills"
-      :user="killsUser"
-      @update:user="(v: string) => (killsUser = v)"
-    />
+    <AdPluginOverview name="match_ingest" />
 
     <div class="top top--single">
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
@@ -301,14 +295,6 @@ import {
   type LocalMatchFile,
   type PipelineStage,
 } from '@/api/admin';
-
-/**
- * 击杀事件总览里选中的用户（`''` = 汇总）。
- *
- * 组件是受控的（`v-model:user`）：页面必须接住这个状态，否则点页签没反应 ——
- * 组件只负责渲染，选谁由页面决定。
- */
-const killsUser = ref('');
 
 const {
   progress: syncProgress,

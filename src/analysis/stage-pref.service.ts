@@ -5,7 +5,10 @@ import { AnalysisRunnerService } from './analysis-runner.service';
 import type { MatchAnalyzer } from './analyzer.interface';
 
 /** `runner.list()` 的返回项，顺带用在前端的响应里 */
-export type StageMeta = ReturnType<AnalysisRunnerService['list']>[number];
+export type StageMeta = ReturnType<AnalysisRunnerService['list']>[number] & {
+  /** 内部虚拟条目（不属于 `MATCH_ANALYZERS`，不参与管线执行 / 不能重新解析） */
+  internal?: boolean;
+};
 
 /**
  * 插件开关：全局默认 + 按玩家关闭。
@@ -29,22 +32,46 @@ export type StageMeta = ReturnType<AnalysisRunnerService['list']>[number];
  * 是同一个思路（按玩家的布尔开关），不另开一张表。
  */
 /**
- * 不属于 `MATCH_ANALYZERS` 的**核心能力**。
+ * 不属于 `MATCH_ANALYZERS` 的**基础采集能力**（虚拟插件条目）。
  *
- * 「死亡笔记」不是「对一场比赛的分析」，而是「每个玩家一份的汇总产出」——
- * 它没有 `analyze()`，由 `GenerationService` 手动 / 定时任务触发。
+ * 「比赛拉取」不是「对一场比赛的分析」，没有 `analyze()` —— 它由
+ * `MatchTaskService.syncLocalMatches()` / `MatchIngestService` 把 PUBG API 的对局
+ * 写进 `matches` / `user_matches`，是所有分析插件的前提。
  *
- * 但配置界面必须显示它：
+ * 但它必须出现在插件清单里：
  *
- * - 否则用户看到「插件全关」会以为系统什么都不做了
- * - 而客户端首页就是它，关掉等于整个产品没了
+ * - 插件页的「基础能力」要说清「系统一直会拉比赛」，不能混在可选插件里
+ * - 否则看到 `kills` / `player_profile` 关了会以为系统连比赛都不拉了
  *
- * 所以它出现在 `all()` 里、`core: true`、前端开关 disabled、
+ * 与旧 `CORE_CAPABILITIES`（`death_note`）同一思路：
+ * 出现在 `all()` 里、`core: true`、前端开关 disabled，
  * `setGlobalEnabled` / `setDisabledFor` 也会把它过滤掉（请求里带了也不认）。
  *
- * **它不参与管线执行**：`selectAnalyzers` 按名字找不到它，自然忽略。
- * 这就是为什么加到 `resolveFor()` 的返回值里也无害。
+ * **它不参与管线执行**：`autoRun: false` 让它不进 `defaultPipelineStages()`，
+ * 且 `selectAnalyzers` 按名字找不到它，自然忽略。
  */
+const INTERNAL_PLUGINS: StageMeta[] = [
+  {
+    name: 'match_ingest',
+    label: '比赛拉取',
+    description:
+      '从 PUBG API 拉取对局并同步入库（matches / user_matches），是所有分析插件的前提',
+    order: -10,
+    enabled: true,
+    requires: [],
+    summary: 'none',
+    skipIn: [],
+    schedulable: false,
+    autoRun: false,
+    scope: 'match',
+    outputScope: 'global',
+    tables: ['matches', 'user_matches'],
+    canPurge: false,
+    hasSummarize: false,
+    core: true,
+    internal: true,
+  },
+];
 
 @Injectable()
 export class StagePrefService {
@@ -53,40 +80,33 @@ export class StagePrefService {
     private readonly runner: AnalysisRunnerService,
   ) {}
 
-  /** 全部注册的 stage（自描述，含 label / summary / skipIn） */
   /**
    * 所有「不可关闭」的插件名。
    *
-   * 来源只有一个：真实插件里声明了 `core: true` 的（`kills`）。
-   *
-   * 以前还有一个 `CORE_CAPABILITIES` 虚拟条目（`death_note`）——
-   * 它不执行任何 analyze，不可关，唯一作用是「在配置界面露个脸」。
-   * 但那让插件列表里混了个不是插件的东西，删了。
-   *
-   * 「死亡笔记」是页面本身（`/n/:nickname`），不需要在配置里出现。
+   * 来源：真实插件里声明了 `core: true` 的（`player_profile` / `kills` / `glossary`）
+   * + 内部虚拟条目（`match_ingest`）。
    */
   private coreNames(): Set<string> {
     return new Set(
-      this.runner
-        .list()
+      this.all()
         .filter((s) => s.core)
         .map((s) => s.name),
     );
   }
 
+  /** 全部注册的 stage（自描述，含 label / summary / skipIn）+ 内部虚拟条目 */
   all(): StageMeta[] {
-    // 核心能力排在最前面 —— 界面上「死亡笔记」是第一个，且不可关
-    return this.runner.list();
+    // 按 order 排序：match_ingest(-10) 排在最前，随后 player_profile(0) / kills(1)
+    return [...this.runner.list(), ...INTERNAL_PLUGINS].sort(
+      (a, b) => a.order - b.order,
+    );
   }
 
   /** 当前系统真正可用的 stage（插件可能声明 `enabled: false`） */
   private available(): string[] {
-    return [
-      ...this.runner
-        .list()
-        .filter((s) => s.enabled)
-        .map((s) => s.name),
-    ];
+    return this.all()
+      .filter((s) => s.enabled)
+      .map((s) => s.name);
   }
 
   /**
@@ -147,7 +167,7 @@ export class StagePrefService {
     const global = new Set(await this.globalEnabled());
     // 只能关「全局开着」的 —— 关一个本来就没开的没有意义，还会在
     // 全局重新打开时意外地把他排除在外。
-    // 核心能力不接受关闭（`death_note` 关掉等于这个人没有笔记了）。
+    // 核心能力不接受关闭（`kills` / `match_ingest` 关掉等于采集停摆）。
     const core = this.coreNames();
     const clean = stages.filter((s) => global.has(s) && !core.has(s));
 
@@ -167,6 +187,11 @@ export class StagePrefService {
   async purgePlugin(name: string): Promise<number> {
     const meta = this.all().find((s) => s.name === name);
     if (!meta) throw new Error(`未知插件：「${name}」`);
+    // 内部虚拟条目（match_ingest）没有自己的 analyze()/purge()，
+    // 它写的是框架基础表（matches / user_matches），不能从这里清空。
+    if (!this.runner.list().some((s) => s.name === name)) {
+      throw new Error(`「${meta.label}」是内部基础能力，不支持清空数据`);
+    }
     return this.runner.purgePlugin(name);
   }
 

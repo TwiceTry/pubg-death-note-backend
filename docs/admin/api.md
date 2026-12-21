@@ -312,6 +312,9 @@ GET /pubg/tasks/pipeline/stages
 | `enabled` | 是否启用（false 的不会跑） |
 | `requires` | 依赖的前置阶段（只传子集时会被自动补齐） |
 
+> 这里只列真实 analyzer（`runner.list()`），**不含内部虚拟条目 `match_ingest`**（比赛拉取）。
+> 要拿「含基础能力」的完整插件清单，用 `GET /tasks/pipeline/config` 的 `stages`。
+
 ### 1.9.2 插件管线：全局开关 / 预览 / 清空
 
 插件是可开关的（插件体系见 [`../plugins.md`](../plugins.md)）。这组接口让管理端
@@ -325,8 +328,14 @@ GET /pubg/tasks/pipeline/config
 
 ```json
 {
-  "enabledStages": ["roster", "kills", "sniping"],
+  "enabledStages": ["match_ingest", "player_profile", "kills", "sniping"],
   "stages": [
+    {
+      "name": "match_ingest", "label": "比赛拉取", "order": -10,
+      "core": true, "internal": true, "autoRun": false,
+      "outputScope": "global", "summary": "none",
+      "tables": ["matches", "user_matches"]
+    },
     {
       "name": "player_profile", "label": "玩家档案", "order": 0,
       "core": true, "summary": "none", "tables": ["nickname_history"]
@@ -335,9 +344,15 @@ GET /pubg/tasks/pipeline/config
 }
 ```
 
-`core: true` 的插件**不可关闭**（`roster` / `kills`）—— 关掉等于「采集停摆」。
-所以它们不进 `enabledStages`（存的时候就被过滤掉），读取时再由
+`core: true` 的插件**不可关闭**（`player_profile` / `kills` / `glossary`，以及
+`StagePrefService.INTERNAL_PLUGINS` 的内部虚拟条目 `match_ingest`）—— 关掉等于
+「采集停摆」。所以它们不进 `enabledStages`（存的时候就被过滤掉），读取时再由
 `globalEnabled()` 补回来。
+
+`match_ingest`（比赛拉取）不是 `MATCH_ANALYZERS` 里的分析插件：
+`autoRun: false` 不进每场管线、`schedulable: false` 不能建定时任务、
+`internal: true` 不支持 `POST /pubg/plugins/match_ingest/reanalyze`（400）；
+但它出现在插件清单（插件页「基础能力」）和 `overview` 里（见附录 E）。
 
 > 这个「存的过滤掉、读的补回来」不对称，曾经让新加的 core 插件静默不执行：
 > 库里存的是旧白名单，`roster` 不在里面 → 被过滤 → 日志里连一行都没有。
@@ -369,7 +384,9 @@ GET /pubg/tasks/player/:nickname/stages
 PUT /pubg/tasks/player/:nickname/stages   { "disabledStages": ["sniping"] }
 ```
 
-`stages` 只列**全局启用**的插件（全局关掉的不该出现在玩家选项里）。
+`stages` 只列**全局启用**的插件（全局关掉的不该出现在玩家选项里），
+其中 `core: true` 的（`player_profile` / `kills` / `glossary` / 内部虚拟条目 `match_ingest`）
+不可关闭，`PUT` 里传了也会被过滤掉。
 **只能减不能加** —— 传一个全局没开的插件会被忽略。
 
 **清空某个插件的数据（破坏性）**
@@ -385,6 +402,9 @@ POST /pubg/tasks/pipeline/plugins/:name/purge
 误点一下就是不可逆的。
 
 > 2026-12-05 更正：这里曾写成「没有输入框」，是错的 —— 代码里明确用了 `requireInput`。
+>
+> 内部虚拟条目 `match_ingest` 没有 `purge()`（它写的是基础表 `matches` / `user_matches`），
+> 调用返回 400 `PURGE_FAILED`；前端本来也不会显示清空按钮（`canPurge: false`）。
 
 ### 1.12 首页推荐位（打星）
 
@@ -1792,7 +1812,8 @@ DELETE /pubg/cache/client
 ```json
 {
   "name": "sniping", "label": "狙击分析",
-  "enabled": true, "core": false, "schedulable": true, "costPerMatch": 0.45,
+  "enabled": true, "core": false, "schedulable": true, "canReanalyze": true,
+  "costPerMatch": 0.45,
   "outputScope": "target",
   "coverage": { "totalMatches": 3925, "analyzedMatches": 3925, "ratio": 1 },
   "lastTask": { "id": "cmx…", "status": "completed", "progress": 100,
@@ -1818,11 +1839,15 @@ DELETE /pubg/cache/client
 | 字段 | 口径 |
 |---|---|
 | `coverage` | `user_matches.analyzed_at`（全场次口径，与插件无关） |
-| `lastTask` | 最近一条「跑过这个 stage」的 `pipeline_analyze`（参数缺省 stages = 全跑，也算命中） |
+| `lastTask` | 最近一条「跑过这个 stage」的 `pipeline_analyze`（参数缺省 stages = 全跑，也算命中）；内部虚拟条目 `match_ingest` 取最近的 `sync_local_matches` |
 | `stats[]` / `targets[].stats[]` | 插件自己算，**两者 key 与顺序必须一致**（切用户时卡片不增不减）；`key` 决定文案：通用 key 查前端词表、档位 key 查术语表、插件专属自带 `label` |
 
 插件不存在时返回 **404** `PLUGIN_NOT_FOUND`（不是 200 + `success:false` ——
 那样前端 `pick()` 会拿到空对象，错误信息全丢）。
+
+> 内部虚拟条目 `match_ingest`（比赛拉取，非 analyzer）也走这个接口：
+> `outputScope: 'global'`，`stats` = 入库对局 / 已剔除 / 已分析场次 / 分析覆盖，
+> `canReanalyze: false`（前端据此不显示「重新解析」按钮）；不会 404。
 
 配合：`GET /pubg/tasks/suspects` 新增 `target=<昵称>` 参数，只返回那个用户的名单
 （解析不到昵称时返回空列表 + `target: null`）。
@@ -1849,12 +1874,13 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 | 汇总 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
 | 某用户 | `{ "scope": "user", "nickname": "andySOSOS", "stages": ["sniping"], "rebuild": "analysis" }` |
 
-`rebuild` 默认：`sniping` → `analysis`（累积算法，不清空不生效）；`kills` / `roster` → `none`
+`rebuild` 默认：`sniping` → `analysis`（累积算法，不清空不生效）；`kills` / `player_profile` → `none`
 （自己按场覆盖写）。**要完全从零重建**才显式传 `{ "rebuild": "all" }`。
 
 | 错误 | HTTP | 说明 |
 |---|---|---|
 | 插件不存在 | 404 | `PLUGIN_NOT_FOUND` |
+| 内部虚拟条目 | 400 | `「比赛拉取」是内部基础能力，不是分析插件，无需重新解析`（如 `match_ingest`） |
 | 用户没有对局/不是分析目标 | 404 | `找不到昵称为「x」的分析目标`（`pipeline.validate` 抛） |
 
 ---
