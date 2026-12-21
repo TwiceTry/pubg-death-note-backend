@@ -96,13 +96,14 @@ for (const [method, url, name] of ENDPOINTS) {
  */
 {
   // 客户端页签只含「客户端可见」的插件（当前只有 sniping）；
-  // 服务端插件（player_profile / kills）不在里面，这里按名字补齐。
-  // 新增分析插件时同步这个列表 —— 这是唯一硬编码点。
+  // 服务端插件（player_profile / kills）与内部虚拟条目（match_ingest）
+  // 不在里面，这里按名字补齐。新增分析插件时同步这个列表 —— 这是唯一硬编码点。
   const tabsRes = await fetch(`${PREFIX}/plugins/client-tabs`, {
     headers: { 'x-admin-token': token },
   });
   const tabsBody = await tabsRes.json().catch(() => ({}));
   const names = [
+    'match_ingest',
     'player_profile',
     'kills',
     'sniping',

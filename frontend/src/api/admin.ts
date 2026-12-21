@@ -270,6 +270,8 @@ export interface PluginOverview {
   enabled: boolean
   core: boolean
   schedulable: boolean
+  /** 能不能点「重新解析」（内部虚拟条目如 match_ingest 为 false） */
+  canReanalyze?: boolean
   costPerMatch?: number
   /** global 全场一份 / target 按死亡笔记用户分片 */
   outputScope: 'global' | 'target'
@@ -1189,8 +1191,9 @@ export interface PipelineStage {
   /**
    * 核心能力，**不可关闭**。
    *
-   * 目前只有「死亡笔记」—— 它是系统基础产出，关掉等于产品没了。
-   * 前端的开关会 disabled，服务端也会过滤掉「试图关它」的请求。
+   * 包括 `player_profile` / `kills` / `glossary` 以及内部虚拟条目
+   * `match_ingest`（比赛拉取）。前端的开关会 disabled，服务端也会过滤掉
+   * 「试图关它」的请求。
    */
   core?: boolean
 }

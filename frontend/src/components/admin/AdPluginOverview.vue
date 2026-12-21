@@ -19,6 +19,7 @@
     <!-- 右上角：重跑这个插件（作用域由左边的选择器决定，确认框里再说明一次） -->
     <template #actions>
       <AdButton
+        v-if="overview?.canReanalyze !== false"
         size="sm"
         :loading="submitting"
         :disabled="!overview"

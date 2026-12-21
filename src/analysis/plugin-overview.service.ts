@@ -56,6 +56,8 @@ export interface PluginOverview {
   enabled: boolean;
   core: boolean;
   schedulable: boolean;
+  /** 能不能点「重新解析」（内部虚拟条目如 `match_ingest` 不行） */
+  canReanalyze: boolean;
   costPerMatch?: number;
   outputScope: 'global' | 'target';
   /** 汇总口径的指标（管理端视角） */
@@ -103,6 +105,7 @@ export class PluginOverviewService {
       enabled: enabledSet.has(stage.name),
       core: stage.core,
       schedulable: stage.schedulable,
+      canReanalyze: stage.internal !== true,
       costPerMatch: stage.costPerMatch,
       outputScope,
       coverage,
@@ -121,7 +124,7 @@ export class PluginOverviewService {
   // 指标：三个插件各一份，汇总与按用户共用同一组 key
   // ─────────────────────────────────────────────
 
-  /** 全局插件（名册）：只有一套口径 */
+  /** 全局插件（名册 / 词表 / 比赛拉取）：只有一套口径 */
   private async globalStats(
     name: string,
     coverage: PluginOverview['coverage'],
@@ -155,6 +158,19 @@ export class PluginOverviewService {
           key: 'lastSeen',
           value: last?.observedAt ? isoDay(last.observedAt) : '—',
         },
+      ];
+    }
+    if (name === 'match_ingest') {
+      // 内部虚拟条目（比赛拉取）：入库对局数 / 已剔除场次 + 通用覆盖
+      const [matches, excluded] = await Promise.all([
+        this.prisma.client.match.count(),
+        this.prisma.client.match.count({ where: { excluded: true } }),
+      ]);
+      return [
+        { key: 'matches', value: matches, label: '入库对局' },
+        { key: 'excluded', value: excluded, label: '已剔除' },
+        { key: 'analyzed', value: coverage.analyzedMatches },
+        { key: 'coverage', value: pct(coverage.ratio) },
       ];
     }
     return [
@@ -393,10 +409,12 @@ export class PluginOverviewService {
   private async lastTaskOfStage(
     name: string,
   ): Promise<PluginOverview['lastTask']> {
+    // 内部虚拟条目 match_ingest 不进 pipeline_analyze —— 它的「最近跑过」是同步本地比赛任务
+    const internal = name === 'match_ingest';
     const rows = await this.prisma.client.task.findMany({
-      where: { type: 'pipeline_analyze' },
+      where: { type: internal ? 'sync_local_matches' : 'pipeline_analyze' },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: internal ? 1 : 50,
       select: {
         id: true,
         status: true,
@@ -408,16 +426,18 @@ export class PluginOverviewService {
     });
 
     for (const r of rows) {
-      let params: any = null;
-      try {
-        params = r.params ? JSON.parse(r.params) : null;
-      } catch {
-        params = null;
+      if (!internal) {
+        let params: any = null;
+        try {
+          params = r.params ? JSON.parse(r.params) : null;
+        } catch {
+          params = null;
+        }
+        const stages: string[] | undefined = params?.stages;
+        const skip: string[] | undefined = params?.skip;
+        const ranIt = stages?.length ? stages.includes(name) : !skip?.includes(name);
+        if (!ranIt) continue;
       }
-      const stages: string[] | undefined = params?.stages;
-      const skip: string[] | undefined = params?.skip;
-      const ranIt = stages?.length ? stages.includes(name) : !skip?.includes(name);
-      if (!ranIt) continue;
 
       let message = '';
       try {
