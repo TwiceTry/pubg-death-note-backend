@@ -965,8 +965,9 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 - **`readTelemetryFileAsync` / parser.worker**：解压后尽早断开 buf / raw / text 中间引用，
   结果与异常类型不变（`tools/check-telemetry-io.mjs` 守门）；worker 保持关闭
   （`TELEMETRY_WORKERS=0`：完整 events 回传每个 worker +100~150MB、克隆 300~450ms/场）。
-- **Prisma 查询计划缓存**默认上限 200，`.env.example` 配 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE=0`
-  （内存优先时用 CPU 换内存）；compose 启用 `mem_limit: 2g`。
+- **Prisma 查询计划缓存**：不要默认设 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE=0` —— 它只省
+  ~1MB 内存，实测 30 场普通样本耗时 +20%（8.52s→10.27s；12 分钟吞吐 3.29→2.68 场/秒）；
+  保留默认 200（内存优先场景再手动设 0）。compose 启用 `mem_limit: 2g`。
 - Bun 1.5.0 基线：12 分钟解析峰值 636.5MB（1.4.5 804/865MB）、GC 后稳态 246MB、
   吞吐 3.29 场/秒。
 

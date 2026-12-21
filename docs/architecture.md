@@ -1561,7 +1561,10 @@ tsc --noEmit --runExternalCode      # 显式允许执行 mapper
 >   generation(BATCH_SIZE) 不变；GC 仍只由 `createBatchMemoryCleanup` 执行。
 > - **MEM-02**：`readTelemetryFileAsync` / `parser.worker` 解压后尽早断开
 >   buf / raw / text 中间引用（结果与异常类型不变，唯一 JSON.parse 入口不动）。
-> - **MEM-03**：`.env.example` 默认 `PRISMA_QUERY_PLAN_CACHE_MAX_SIZE=0`。
+> - **MEM-03**：`PRISMA_QUERY_PLAN_CACHE_MAX_SIZE` **不默认关闭**（保留默认 200）：
+>   2026-12-21 实测 cache=0 只省 ~1MB 内存，30 场普通样本管线耗时 8.52s → 10.27s
+>   （+20%，12 分钟吞吐 2.68 场/秒，低于 3.1 验收线），而 plan cache 历史存活仅
+>   ≤3.3MB。`.env.example` 保留注释选项，内存优先场景可手动设 0。
 > - **MEM-04**：内存峰值看 Linux `/proc` **VmHWM**（单调递增，`/proc/self/clear_refs`
 >   重置实测不可用）：`/pubg/api/memory` 的 `process.vmHwmMB` / `vmRssMB`、批量清理日志
 >   的 `VmHWM xxxMB（本批新高 +NMB）`、`tools/mem-monitor.js` 的 `HWM`。
