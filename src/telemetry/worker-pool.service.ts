@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Worker } from 'worker_threads';
 import { cpus } from 'os';
 import { existsSync } from 'fs';
@@ -174,7 +179,8 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
   applyEnabled(on: boolean, by = 'runtime'): void {
     if (on) {
       if (this.size === 0) {
-        this.size = this.envWorkers || Math.min(2, Math.max(1, this.cpusCount - 1));
+        this.size =
+          this.envWorkers || Math.min(2, Math.max(1, this.cpusCount - 1));
       }
     } else {
       this.size = 0;

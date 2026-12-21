@@ -68,7 +68,8 @@ export const P0_GLOBAL: [number, number] = [0.035063, 0.003562];
 
 function pick(mode: P0Mode, nb: number): [number, number] {
   const table = P0_TABLE[mode] ?? P0_TABLE.official;
-  for (const [lo, hi, pt, pj] of table) if (nb >= lo && nb < hi) return [pt, pj];
+  for (const [lo, hi, pt, pj] of table)
+    if (nb >= lo && nb < hi) return [pt, pj];
   return P0_GROUP[mode] ?? P0_GLOBAL;
 }
 

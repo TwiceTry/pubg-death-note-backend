@@ -239,7 +239,15 @@ export class TaskDataController {
       .catch(() => null);
     if (!user) throw new HttpException('找不到该玩家', HttpStatus.NOT_FOUND);
     return this.doPlayerMatches(user.id, {
-      page, limit, filter, from, to, team, view, type, wins,
+      page,
+      limit,
+      filter,
+      from,
+      to,
+      team,
+      view,
+      type,
+      wins,
     });
   }
 
@@ -262,7 +270,15 @@ export class TaskDataController {
     @Query('wins') wins?: string,
   ) {
     return this.doPlayerMatches(pubgId, {
-      page, limit, filter, from, to, team, view, type, wins,
+      page,
+      limit,
+      filter,
+      from,
+      to,
+      team,
+      view,
+      type,
+      wins,
     });
   }
 
@@ -371,10 +387,7 @@ export class TaskDataController {
       featured,
       typeof body?.order === 'number' ? body.order : undefined,
     );
-    return successResponse(
-      r,
-      featured ? '已加入首页推荐' : '已从首页推荐移除',
-    );
+    return successResponse(r, featured ? '已加入首页推荐' : '已从首页推荐移除');
   }
 
   // ============================================================

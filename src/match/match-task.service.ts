@@ -231,7 +231,9 @@ export class MatchTaskService {
     // 补齐了数据的待生成玩家 → 标记为已生成
     let promoted = 0;
     for (const uid of pendingUsers) {
-      const n = await this.prisma.client.userMatch.count({ where: { userId: uid } });
+      const n = await this.prisma.client.userMatch.count({
+        where: { userId: uid },
+      });
       if (!n) continue;
       await this.prisma.client.deathNoteGeneration.updateMany({
         where: { userId: uid },
@@ -279,7 +281,10 @@ export class MatchTaskService {
       } catch (error) {
         // 解析失败不该让「入库成功」这件事看起来也失败 —— 数据已经在库里，
         // 用户还能手动点「重跑分析」。
-        this.logger.error('[同步] 自动接力解析失败（数据已入库，可手动重跑分析）', error as Error);
+        this.logger.error(
+          '[同步] 自动接力解析失败（数据已入库，可手动重跑分析）',
+          error as Error,
+        );
       }
     }
 

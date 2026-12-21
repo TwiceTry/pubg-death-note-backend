@@ -453,7 +453,7 @@ export class UserMatchService {
     } else if (filter === 'no-kills') {
       // 原 `NOT EXISTS (KillEvent)`。Match.killEvents 有反向关系，直接表达。
       baseParts.push({ match: { killEvents: { none: {} } } });
-    // qs-allow: 过滤条件：差集语义不能拆块，列表来自上游查询
+      // qs-allow: 过滤条件：差集语义不能拆块，列表来自上游查询
     } else if (filter === 'no-sniping' && targetId) {
       // 解析过、但这一场没有任何该 target 的证据。
       //
@@ -527,8 +527,10 @@ export class UserMatchService {
     const killBy = new Map<string, { k: number; d: number }>();
     if (ids.length) {
       // 分块：ids 是当前页，但页大小可调；固定形状避免 plan cache 抖动
-      const killGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
-      const deathGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
+      const killGroups: Array<{ matchId: string; _count: { _all: number } }> =
+        [];
+      const deathGroups: Array<{ matchId: string; _count: { _all: number } }> =
+        [];
       for (const chunk of chunkIdsIn(ids)) {
         const [k, d] = await Promise.all([
           this.prisma.client.killEvent.groupBy({

@@ -432,9 +432,7 @@ export class DeathNoteGeneratorService {
       remaining.push(key);
     }
 
-    const processedBefore = allMatches.filter((id) =>
-      doneKeys.has(id),
-    ).length;
+    const processedBefore = allMatches.filter((id) => doneKeys.has(id)).length;
 
     this.logger.log(
       `Resuming user ${userId}: ${remaining.length} matches remaining ` +
@@ -601,7 +599,9 @@ export class DeathNoteGeneratorService {
     const userId = info.id;
     if (info.name !== name) {
       // 大小写/全角差异、或对方刚改过名：记一笔，便于排查
-      this.logger.log(`[新建] 输入昵称「${name}」经官方接口规范为「${info.name}」`);
+      this.logger.log(
+        `[新建] 输入昵称「${name}」经官方接口规范为「${info.name}」`,
+      );
     }
 
     // ② 建/复用 generation 记录（不碰任何比赛数据）

@@ -1004,5 +1004,4 @@ export class DeathNoteService {
       totalAIKills: Number(aiRow ?? 0),
     };
   }
-
 }

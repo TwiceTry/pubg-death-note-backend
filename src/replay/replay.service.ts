@@ -236,12 +236,14 @@ export class ReplayService {
       replayStatus: data.status,
       replayFetchedAt: new Date(),
     };
-    if (data.canonicalId !== undefined) patch.replayCanonicalId = data.canonicalId;
+    if (data.canonicalId !== undefined)
+      patch.replayCanonicalId = data.canonicalId;
     if (data.dataPath !== undefined) patch.replayDataPath = data.dataPath;
     if (data.sizeBytes !== undefined) patch.replaySizeBytes = data.sizeBytes;
     if (data.players !== undefined) patch.replayPlayers = data.players;
     if (data.kills !== undefined) patch.replayKills = data.kills;
-    if (data.matchSeconds !== undefined) patch.replaySeconds = data.matchSeconds;
+    if (data.matchSeconds !== undefined)
+      patch.replaySeconds = data.matchSeconds;
     if (data.lastError !== undefined) patch.replayLastError = data.lastError;
     await this.prisma.client.match.update({
       where: { id: matchId },

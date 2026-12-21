@@ -103,8 +103,16 @@ export class MatchQueryService {
 
       const m = scan(this.paths.matchDir, ['.json']);
       // 遥测 2026-12 起是 .json.zst —— 之前只扫 .json.gz/.json，zst 文件全漏统计
-      const t = scan(this.paths.telemetryDir, ['.json.zst', '.json.gz', '.json']);
-      const r = scan(this.replayPaths.replayDir, ['.json.zst', '.json.gz', '.json']);
+      const t = scan(this.paths.telemetryDir, [
+        '.json.zst',
+        '.json.gz',
+        '.json',
+      ]);
+      const r = scan(this.replayPaths.replayDir, [
+        '.json.zst',
+        '.json.gz',
+        '.json',
+      ]);
       return {
         date,
         matchFiles: m.count,
@@ -159,13 +167,22 @@ export class MatchQueryService {
     // 库里的状态（已入库 / 剔除标记 / matchType）
     const dbById = new Map<
       string,
-      { excluded: boolean; excludeReason: string | null; matchType: string | null }
+      {
+        excluded: boolean;
+        excludeReason: string | null;
+        matchType: string | null;
+      }
     >();
     if (ids.length) {
       const rows = await this.prisma.client.match.findMany({
         // qs-allow: 单个日期目录内的文件数
         where: { id: { in: ids } },
-        select: { id: true, excluded: true, excludeReason: true, matchType: true },
+        select: {
+          id: true,
+          excluded: true,
+          excludeReason: true,
+          matchType: true,
+        },
       });
       for (const r of rows) dbById.set(r.id, r);
     }

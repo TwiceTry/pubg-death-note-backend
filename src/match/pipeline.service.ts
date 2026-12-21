@@ -783,7 +783,9 @@ export class PipelineService {
       },
     });
     if (revived.count > 0) {
-      this.logger.log(`[管线] 续跑前把 ${revived.count} 个中断的工作项放回队列`);
+      this.logger.log(
+        `[管线] 续跑前把 ${revived.count} 个中断的工作项放回队列`,
+      );
     }
 
     const stats = await this.taskRunner.stats(taskId);

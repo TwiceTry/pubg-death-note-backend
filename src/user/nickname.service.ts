@@ -128,7 +128,8 @@ export class NicknameService {
       });
       for (const r of rows) {
         const t = r.observedAt.getTime();
-        if ((latestAt.get(r.pubgId) ?? -Infinity) < t) latestAt.set(r.pubgId, t);
+        if ((latestAt.get(r.pubgId) ?? -Infinity) < t)
+          latestAt.set(r.pubgId, t);
         const set = knownNames.get(r.pubgId) ?? new Set<string>();
         set.add(r.nickname);
         knownNames.set(r.pubgId, set);

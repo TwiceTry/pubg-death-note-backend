@@ -28,6 +28,10 @@ export class CacheAdminController {
   clear() {
     const before = cache.stats();
     cache.clear();
-    return { cleared: before.entries, clearedBytes: before.bytes, after: cache.stats() };
+    return {
+      cleared: before.entries,
+      clearedBytes: before.bytes,
+      after: cache.stats(),
+    };
   }
 }

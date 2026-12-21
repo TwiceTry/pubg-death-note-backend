@@ -469,19 +469,26 @@ export class MatchIngestService {
     // 比赛的真实归属（来自 match 响应）。matchId 全局唯一、任意 shard 都能取，
     // 所以这个字段只用于展示/筛选，不影响拉取。
     const shardId =
-      ((matchData.attributes as any).shardId as string | undefined) || undefined;
+      ((matchData.attributes as any).shardId as string | undefined) ||
+      undefined;
 
     // 三种原始数据的「落盘状态」（2026-12-19 并入 matches）：
     // 以磁盘文件是否真实存在为准（match-data JSON / telemetry-data 遥测）。
     const dataFileName = `${matchId}.json`;
-    const matchFile = this.paths.findMatchFile(this.paths.matchDir, dataFileName);
+    const matchFile = this.paths.findMatchFile(
+      this.paths.matchDir,
+      dataFileName,
+    );
     const telemetryFile = this.paths.findMatchFile(
       this.paths.telemetryDir,
       dataFileName,
     );
     const fileState = {
       dataPath: matchFile
-        ? path.relative(this.paths.matchDir, matchFile).split(path.sep).join('/')
+        ? path
+            .relative(this.paths.matchDir, matchFile)
+            .split(path.sep)
+            .join('/')
         : null,
       dataStatus: matchFile ? 'ok' : 'missing',
       telemetryStatus: telemetryFile ? 'ok' : 'missing',

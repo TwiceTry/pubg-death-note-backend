@@ -66,10 +66,7 @@ export class UserService {
             }
 
             // 5. 记一次「这个 id 现在叫这个名字」（统一走 NicknameService：users 是当前名权威，history 追加）
-            await this.nicknameService.record(
-              user.pubgId,
-              latestUserInfo.name,
-            );
+            await this.nicknameService.record(user.pubgId, latestUserInfo.name);
             user = { ...user, nickname: latestUserInfo.name };
           } catch (error) {
             // API 调用失败，返回数据库中的记录
@@ -201,7 +198,9 @@ export class UserService {
       );
     }
 
-    const base = isShard(preferred) ? preferred : (user.shardId ?? defaultShard());
+    const base = isShard(preferred)
+      ? preferred
+      : (user.shardId ?? defaultShard());
     const candidates = [base, siblingShard(base)].filter(
       (v): v is string => !!v,
     );

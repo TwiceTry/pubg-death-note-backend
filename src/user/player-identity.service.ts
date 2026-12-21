@@ -120,7 +120,10 @@ export class PlayerIdentityService {
     if (extraIds.length) {
       for (const chunk of chunkIdsIn(extraIds)) {
         const rows = await this.prisma.client.user.findMany({
-          where: { pubgId: { in: chunk }, ...(shard ? { shardId: shard } : {}) },
+          where: {
+            pubgId: { in: chunk },
+            ...(shard ? { shardId: shard } : {}),
+          },
           select: { pubgId: true, nickname: true, shardId: true },
         });
         for (const r of rows) {

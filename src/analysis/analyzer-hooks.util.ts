@@ -35,11 +35,7 @@ export interface AnalyzerHookReport {
 
 type HookAuditInput = Pick<
   MatchAnalyzer,
-  | 'name'
-  | 'costPerMatch'
-  | 'flushState'
-  | 'releaseResources'
-  | 'memoryStats'
+  'name' | 'costPerMatch' | 'flushState' | 'releaseResources' | 'memoryStats'
 >;
 
 /** 审计一组插件的生命周期钩子（纯函数，便于单测/启动日志） */

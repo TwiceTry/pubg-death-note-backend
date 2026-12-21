@@ -641,13 +641,20 @@ export class SnipingQueryService {
      * 列表顺序还是可疑度，等于排序项失效。
      */
     const cmp: Record<string, (a: any, b: any) => number> = {
-      llr: (a, b) => (b.llr || 0) - (a.llr || 0) || (b.specMatches || 0) - (a.specMatches || 0),
-      matches: (a, b) => (b.matches || 0) - (a.matches || 0) || (b.llr || 0) - (a.llr || 0),
-      top1: (a, b) => (b.top1Count || 0) - (a.top1Count || 0) || (b.llr || 0) - (a.llr || 0),
-      drop: (a, b) => (b.dropHits || 0) - (a.dropHits || 0) || (b.llr || 0) - (a.llr || 0),
-      kills: (a, b) => (b.kills || 0) - (a.kills || 0) || (b.llr || 0) - (a.llr || 0),
+      llr: (a, b) =>
+        (b.llr || 0) - (a.llr || 0) ||
+        (b.specMatches || 0) - (a.specMatches || 0),
+      matches: (a, b) =>
+        (b.matches || 0) - (a.matches || 0) || (b.llr || 0) - (a.llr || 0),
+      top1: (a, b) =>
+        (b.top1Count || 0) - (a.top1Count || 0) || (b.llr || 0) - (a.llr || 0),
+      drop: (a, b) =>
+        (b.dropHits || 0) - (a.dropHits || 0) || (b.llr || 0) - (a.llr || 0),
+      kills: (a, b) =>
+        (b.kills || 0) - (a.kills || 0) || (b.llr || 0) - (a.llr || 0),
       recent: (a, b) =>
-        +new Date(b.lastSeenAt || 0) - +new Date(a.lastSeenAt || 0) || (b.llr || 0) - (a.llr || 0),
+        +new Date(b.lastSeenAt || 0) - +new Date(a.lastSeenAt || 0) ||
+        (b.llr || 0) - (a.llr || 0),
     };
     const sortKey = opts.sort || 'llr';
     const comparator = cmp[sortKey] || cmp.llr;
@@ -780,7 +787,10 @@ export class SnipingQueryService {
   ): Promise<Array<Record<string, any>>> {
     if (!rows.length) return rows;
     const uids = [...new Set(rows.map((r) => r.suspectUserId).filter(Boolean))];
-    const map = await loadCurrentNicknames(this.prisma.client, uids as string[]);
+    const map = await loadCurrentNicknames(
+      this.prisma.client,
+      uids as string[],
+    );
     for (const r of rows) r.nickname = map.get(r.suspectUserId as string) ?? '';
     return rows;
   }
@@ -791,7 +801,8 @@ export class SnipingQueryService {
     const uids = [...new Set(rows.map((r) => r.suspectUserId).filter(Boolean))];
     if (!uids.length) return rows;
     // 分块（每块内仍按 lastSeenAt asc，per-uid 顺序不变）
-    const hs: Array<{ pubgId: string; nickname: string; observedAt: Date }> = [];
+    const hs: Array<{ pubgId: string; nickname: string; observedAt: Date }> =
+      [];
     for (const chunk of chunkIdsIn(uids)) {
       hs.push(
         ...(await this.prisma.client.userInfoHistory.findMany({

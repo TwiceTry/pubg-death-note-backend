@@ -162,7 +162,10 @@ export class TaskRunner {
        */
       batchBoundary?: {
         every: number;
-        onBoundary: (info: { processed: number; total: number }) => Promise<void> | void;
+        onBoundary: (info: {
+          processed: number;
+          total: number;
+        }) => Promise<void> | void;
       };
     } = {},
   ): Promise<TaskQueueStats> {

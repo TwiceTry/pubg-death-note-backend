@@ -82,7 +82,8 @@ export function scanZstdFrames(buf: Buffer): {
     ) {
       const size = buf.readUInt32LE(off + 4);
       off += 8 + size;
-      if (off > buf.length) return { frames, consumed: buf.length, reason: 'skippable frame 越界' };
+      if (off > buf.length)
+        return { frames, consumed: buf.length, reason: 'skippable frame 越界' };
       continue;
     }
 
@@ -93,7 +94,11 @@ export function scanZstdFrames(buf: Buffer): {
       buf[off + 2] !== ZSTD_MAGIC[2] ||
       buf[off + 3] !== ZSTD_MAGIC[3]
     ) {
-      return { frames, consumed: off, reason: `偏移 ${off} 处不是 zstd 帧魔数` };
+      return {
+        frames,
+        consumed: off,
+        reason: `偏移 ${off} 处不是 zstd 帧魔数`,
+      };
     }
 
     const fhd = buf[off + 4];
@@ -105,28 +110,41 @@ export function scanZstdFrames(buf: Buffer): {
     let p = off + 5;
     if (!singleSegment) p += 1; // Window_Descriptor
     p += dictFlag === 0 ? 0 : dictFlag === 1 ? 1 : dictFlag === 2 ? 2 : 4;
-    p += fcsFlag === 0 ? (singleSegment ? 1 : 0) : fcsFlag === 1 ? 2 : fcsFlag === 2 ? 4 : 8;
+    p +=
+      fcsFlag === 0
+        ? singleSegment
+          ? 1
+          : 0
+        : fcsFlag === 1
+          ? 2
+          : fcsFlag === 2
+            ? 4
+            : 8;
 
     if (p > buf.length) return { frames, consumed: off, reason: '帧头越界' };
 
     // 逐块扫描：3 字节块头（last_block 1bit / block_type 2bit / block_size 21bit）
     for (;;) {
-      if (p + 3 > buf.length) return { frames, consumed: off, reason: '块头越界（文件被截断）' };
+      if (p + 3 > buf.length)
+        return { frames, consumed: off, reason: '块头越界（文件被截断）' };
       const h = buf[p] | (buf[p + 1] << 8) | (buf[p + 2] << 16);
       p += 3;
       const last = (h & 1) === 1;
       const type = (h >> 1) & 3;
       const size = h >> 3;
-      if (type === 3) return { frames, consumed: off, reason: 'block_type=3（保留值）' };
+      if (type === 3)
+        return { frames, consumed: off, reason: 'block_type=3（保留值）' };
       const payload = type === 1 ? 1 : size; // RLE 只占 1 字节
       p += payload;
-      if (p > buf.length) return { frames, consumed: off, reason: '块内容越界（文件被截断）' };
+      if (p > buf.length)
+        return { frames, consumed: off, reason: '块内容越界（文件被截断）' };
       if (last) break;
     }
 
     if (hasChecksum) {
       p += 4;
-      if (p > buf.length) return { frames, consumed: off, reason: '校验和越界（文件被截断）' };
+      if (p > buf.length)
+        return { frames, consumed: off, reason: '校验和越界（文件被截断）' };
     }
 
     frames++;

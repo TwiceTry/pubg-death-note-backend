@@ -37,7 +37,9 @@ export class RuntimeSettingService implements OnModuleInit {
       for (const r of rows) this.cache.set(r.key, r.value);
       this.logger.log(
         `[运行期开关] 已加载 ${rows.length} 条${
-          rows.length ? `：${rows.map((r) => `${r.key}=${r.value}`).join(', ')}` : ''
+          rows.length
+            ? `：${rows.map((r) => `${r.key}=${r.value}`).join(', ')}`
+            : ''
         }`,
       );
     } catch (e) {

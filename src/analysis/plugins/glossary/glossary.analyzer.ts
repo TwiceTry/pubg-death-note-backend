@@ -109,7 +109,12 @@ export class GlossaryAnalyzer implements MatchAnalyzer, OnModuleInit {
    * 注意 `kill_events` 只存**与目标相关**的击杀（框架约定），所以武器维度的
    * 计数是「至少出现过」，不是精确全量 —— 够用来发现新武器 id。
    */
-  async backfill(): Promise<{ maps: number; modes: number; types: number; weapons: number }> {
+  async backfill(): Promise<{
+    maps: number;
+    modes: number;
+    types: number;
+    weapons: number;
+  }> {
     const q = (category: string, col: string, table: string) =>
       this.prisma.rawExecute(
         `INSERT INTO game_term_seen (category, key, count, first_seen_at, last_seen_at)

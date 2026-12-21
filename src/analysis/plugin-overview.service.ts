@@ -133,18 +133,21 @@ export class PluginOverviewService {
       // 全部走 ORM：项目约定业务代码不写 raw SQL（docs/architecture.md §1.2）。
       // 「昵称数」= Σ(昵称种类) = Σ(nickname_changes + 1)
       //            = user_info_history 里不同 (账号, 昵称) 组合数
-      const [accounts, changedSum, clans, clansSynced, last] = await Promise.all([
-        this.prisma.client.user.count(),
-        this.prisma.client.user.aggregate({ _sum: { nicknameChanges: true } }),
-        this.prisma.client.clan.count(),
-        this.prisma.client.clan.count({
-          where: { lastCheckedAt: { not: null } },
-        }),
-        this.prisma.client.userInfoHistory.findFirst({
-          orderBy: { observedAt: 'desc' },
-          select: { observedAt: true },
-        }),
-      ]);
+      const [accounts, changedSum, clans, clansSynced, last] =
+        await Promise.all([
+          this.prisma.client.user.count(),
+          this.prisma.client.user.aggregate({
+            _sum: { nicknameChanges: true },
+          }),
+          this.prisma.client.clan.count(),
+          this.prisma.client.clan.count({
+            where: { lastCheckedAt: { not: null } },
+          }),
+          this.prisma.client.userInfoHistory.findFirst({
+            orderBy: { observedAt: 'desc' },
+            select: { observedAt: true },
+          }),
+        ]);
       return [
         { key: 'accounts', value: accounts },
         {
@@ -197,35 +200,42 @@ export class PluginOverviewService {
   private async snipingStats(
     coverage: PluginOverview['coverage'],
   ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
-    const [targets, byLevel, evidenceBy, ingestedBy, analyzedBy, totalBy, notes] =
-      await Promise.all([
-        this.prisma.client.sniperTarget.findMany({
-          select: { id: true, userId: true, nickname: true, lastIngestAt: true },
-          orderBy: { id: 'asc' },
-        }),
-        this.prisma.client.sniperSuspect.groupBy({
-          by: ['targetId', 'level'],
-          _count: { _all: true },
-        }),
-        this.prisma.client.sniperMatchEvidence.groupBy({
-          by: ['targetId'],
-          _count: { _all: true },
-        }),
-        this.prisma.client.sniperIngested.groupBy({
-          by: ['targetId'],
-          _count: { _all: true },
-        }),
-        this.prisma.client.userMatch.groupBy({
-          by: ['userId'],
-          where: { analyzedAt: { not: null } },
-          _count: { _all: true },
-        }),
-        this.prisma.client.userMatch.groupBy({
-          by: ['userId'],
-          _count: { _all: true },
-        }),
-        this.noteUsers(),
-      ]);
+    const [
+      targets,
+      byLevel,
+      evidenceBy,
+      ingestedBy,
+      analyzedBy,
+      totalBy,
+      notes,
+    ] = await Promise.all([
+      this.prisma.client.sniperTarget.findMany({
+        select: { id: true, userId: true, nickname: true, lastIngestAt: true },
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.client.sniperSuspect.groupBy({
+        by: ['targetId', 'level'],
+        _count: { _all: true },
+      }),
+      this.prisma.client.sniperMatchEvidence.groupBy({
+        by: ['targetId'],
+        _count: { _all: true },
+      }),
+      this.prisma.client.sniperIngested.groupBy({
+        by: ['targetId'],
+        _count: { _all: true },
+      }),
+      this.prisma.client.userMatch.groupBy({
+        by: ['userId'],
+        where: { analyzedAt: { not: null } },
+        _count: { _all: true },
+      }),
+      this.prisma.client.userMatch.groupBy({
+        by: ['userId'],
+        _count: { _all: true },
+      }),
+      this.noteUsers(),
+    ]);
 
     const levelMap = new Map<number, Record<string, number>>();
     for (const r of byLevel as any[]) {
@@ -382,7 +392,11 @@ export class PluginOverviewService {
           userId: u.pubgId,
           nickname: u.nickname,
           hasNote: true,
-          stats: shape(events, Number(r?.m ?? 0), analyzedMap.get(u.pubgId) ?? 0),
+          stats: shape(
+            events,
+            Number(r?.m ?? 0),
+            analyzedMap.get(u.pubgId) ?? 0,
+          ),
         };
       }),
     };
@@ -396,7 +410,9 @@ export class PluginOverviewService {
   private async coverage(): Promise<PluginOverview['coverage']> {
     const [total, analyzed] = await Promise.all([
       this.prisma.client.userMatch.count(),
-      this.prisma.client.userMatch.count({ where: { analyzedAt: { not: null } } }),
+      this.prisma.client.userMatch.count({
+        where: { analyzedAt: { not: null } },
+      }),
     ]);
     return {
       totalMatches: total,
@@ -435,7 +451,9 @@ export class PluginOverviewService {
         }
         const stages: string[] | undefined = params?.stages;
         const skip: string[] | undefined = params?.skip;
-        const ranIt = stages?.length ? stages.includes(name) : !skip?.includes(name);
+        const ranIt = stages?.length
+          ? stages.includes(name)
+          : !skip?.includes(name);
         if (!ranIt) continue;
       }
 

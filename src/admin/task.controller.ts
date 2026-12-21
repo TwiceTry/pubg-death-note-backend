@@ -261,7 +261,9 @@ export class TaskController {
     );
 
     // 战队资料（P4 拆表）：只对当前页的 clanId 查一次
-    const clanIds = [...new Set(rows.map((r: any) => r.clanId).filter(Boolean))];
+    const clanIds = [
+      ...new Set(rows.map((r: any) => r.clanId).filter(Boolean)),
+    ];
     const clanRows = clanIds.length
       ? await prisma.clan.findMany({
           // qs-allow: 当前页 clanId（≤50 条）
@@ -667,10 +669,7 @@ export class TaskController {
         },
       );
     }
-    return successResponse(
-      { task: r.task },
-      '已暂停，当前这一项跑完后停止',
-    );
+    return successResponse({ task: r.task }, '已暂停，当前这一项跑完后停止');
   }
 
   /**
@@ -764,7 +763,10 @@ export class TaskController {
     // 战队表是按「玩家见过的战队」建的，量级 = 玩家数/战队平均人数（当前几十）。
     // 为了按「库内玩家数」排序，这里整表取回再内存分页；如果将来上万再加 SQL 排序。
     const [rows, all, synced, failed] = await Promise.all([
-      prisma.clan.findMany({ where, orderBy: [{ memberCount: 'desc' }, { clanId: 'asc' }] }),
+      prisma.clan.findMany({
+        where,
+        orderBy: [{ memberCount: 'desc' }, { clanId: 'asc' }],
+      }),
       prisma.clan.count(),
       prisma.clan.count({
         where: { lastCheckedAt: { not: null }, failCount: 0 },
@@ -794,12 +796,19 @@ export class TaskController {
         memberCount: r.memberCount,
         shardId: r.shardId,
         players: countMap.get(r.clanId) ?? 0,
-        lastCheckedAt: r.lastCheckedAt ? new Date(r.lastCheckedAt).toISOString() : null,
-        nextCheckAt: r.nextCheckAt ? new Date(r.nextCheckAt).toISOString() : null,
+        lastCheckedAt: r.lastCheckedAt
+          ? new Date(r.lastCheckedAt).toISOString()
+          : null,
+        nextCheckAt: r.nextCheckAt
+          ? new Date(r.nextCheckAt).toISOString()
+          : null,
         failCount: r.failCount,
         lastError: r.lastError,
       }))
-      .sort((a: any, b: any) => b.players - a.players || a.clanId.localeCompare(b.clanId));
+      .sort(
+        (a: any, b: any) =>
+          b.players - a.players || a.clanId.localeCompare(b.clanId),
+      );
 
     const total = items.length;
     const pageItems = items.slice((p - 1) * l, p * l);

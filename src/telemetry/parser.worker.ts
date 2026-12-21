@@ -94,7 +94,6 @@ interface ParseFailure {
   error: string;
 }
 
-
 if (!parentPort) {
   throw new Error('telemetry-parser.worker 必须作为 worker_thread 运行');
 }

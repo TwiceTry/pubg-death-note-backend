@@ -1,4 +1,8 @@
-import { PUBG_DEFAULT_SHARD_FALLBACK, PUBG_SHARDS, type PubgShard } from '../api-client/constants';
+import {
+  PUBG_DEFAULT_SHARD_FALLBACK,
+  PUBG_SHARDS,
+  type PubgShard,
+} from '../api-client/constants';
 
 /**
  * 同族区服：PC（steam ↔ kakao）、主机（psn ↔ xbox）。
@@ -16,7 +20,9 @@ export const SHARD_SIBLING: Record<PubgShard, PubgShard> = {
 
 /** 是否合法区服 */
 export function isShard(v: unknown): v is PubgShard {
-  return typeof v === 'string' && (PUBG_SHARDS as readonly string[]).includes(v);
+  return (
+    typeof v === 'string' && (PUBG_SHARDS as readonly string[]).includes(v)
+  );
 }
 
 /** 同族另一个 shard；非法/缺省返回 undefined */

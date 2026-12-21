@@ -88,7 +88,10 @@ export class I18nTermsController {
     @Body() body: { category?: string; entries?: Record<string, string> },
   ) {
     const category = body?.category;
-    if (!category || !(GLOSSARY_CATEGORIES as readonly string[]).includes(category)) {
+    if (
+      !category ||
+      !(GLOSSARY_CATEGORIES as readonly string[]).includes(category)
+    ) {
       throw new BadRequestException(
         `category 必须是 ${GLOSSARY_CATEGORIES.join(' / ')} 之一`,
       );
