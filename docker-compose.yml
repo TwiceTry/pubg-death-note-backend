@@ -11,20 +11,26 @@ services:
     init: true
     ports:
       - "3000:3000"
-    # ⚠️ 内存限制参考（按需开启）：
-    #     运行时是 Bun 1.4.5（JSC）：空闲约 150~160MB，40 场解析峰值约 407MB、
-    #     显式 GC 后稳态约 164MB（Node 实测分别为 ~210MB / 545MB / 544MB）。
-    #     长时间全量重建尚未压测，仍建议先给 2g，稳了再压；低于 1GB 有 OOM 风险。
+    # 内存上限（cgroup）：见下方 2026-12-21 实测数据与 docs/memory-remediation-plan.md
+    mem_limit: 2g
+    # ⚠️ 内存限制参考（2026-12-21 Bun 1.5.0 实测）：
+    #     空闲约 150~210MB（生产 /pubg/api/memory 实测 ~207MB）；
+    #     12 分钟本地同步解析（4,183 场未完成至 2,370 场）：
+    #       峰值 RSS / VmHWM 636.5MB（1.4.5 为 804MB / 865MB）；
+    #       GC 后稳态 ~246MB（完成 4,183 场后 250MB）。
+    #     建议 mem_limit: 2g：本轮内存整改验收后可按需评估降到 1.5g；
+    #     流式解析前不要低于 1g（低于 1GB 有 OOM 风险）。
     #     Bun/JSC 没有 --max-old-space-size / --expose-gc，内存限制靠 cgroup，
-    #     GC 由代码调用内建 Bun.gc(true)（镜像不再设置 V8 参数）。
-    #     mem_limit: 2g
+    #     GC 由代码调用内建 Bun.gc(true)：默认每 5 场一次，单场事件数 ≥ 60000
+    #     的场次处理完立即清理（PIPELINE_CLEANUP_EVERY / HEAVY_TELEMETRY_EVENTS）。
     #
     # ⚠️ 看「内存占用」要看对指标：`docker stats` 的 MEM USAGE **包含 page cache**
     #     （读 game-data 里的 6GB 遥测、SQLite 的 WAL 都会算进去，但那是可回收的）。
     #     想知道进程真占多少，看 cgroup 的 anon（Bun 下不要看 process.memoryUsage().heapUsed）：
     #       docker exec pubg-death-note sh -c 'grep -E "^(anon|file) " /sys/fs/cgroup/memory.stat'
     #     或直接问服务：GET /api/v1/pubg/api/memory
-    #     （返回 runtime / rss / cgroup 分解；Bun 下 node.heapSizeLimitMB 为 null）
+    #     （返回 runtime / process.vmRssMB / process.vmHwmMB / cgroup 分解；
+    #       Bun 下 process.rss 低估峰值、node.heapSizeLimitMB 为 null）
     # 环境变量分两处，别重复写（compose 的 environment 优先级高于 env_file，
     # 同一个变量写两遍 ⇒ 改 .env 不生效，踩过一次）：
     #

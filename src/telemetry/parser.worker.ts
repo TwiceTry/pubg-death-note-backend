@@ -114,21 +114,25 @@ port.on('message', async (req: ParseRequest) => {
 
   try {
     tick('t0');
-    const buf = await readFile(req.filePath);
+    let buf: Buffer | null = await readFile(req.filePath);
     tick('t1');
 
     // 按魔数判断是否需要解压（和解压前的实现保持一致：
     // 历史遗留的明文 .json 仍然可读）
     /** 容器判定统一走 codec（zstd / gzip / 明文三态，按魔数不看后缀） */
     assertReadableContainer(buf);
-    const raw = decompressSync(buf);
+    let raw: Buffer | null = decompressSync(buf);
+    buf = null;
     tick('t2');
 
-    const text = raw.toString('utf-8');
+    const bytes = raw.length;
+    let text: string | null = raw.toString('utf-8');
+    raw = null;
     tick('t3');
 
     // 唯一 JSON.parse 入口（与主线程 readTelemetryFileAsync 共用）
     const events = parseTelemetryJson(text);
+    text = null;
     tick('t4');
 
     // READ_PROFILE=1 时附带分段耗时（默认 undefined，响应结构与原来一致）。
@@ -142,7 +146,7 @@ port.on('message', async (req: ParseRequest) => {
         : `read=${prof.t1 - prof.t0} gunzip=${prof.t2 - prof.t1} ` +
           `toString=${prof.t3 - prof.t2} parse=${prof.t4 - prof.t3}`;
 
-    reply({ id: req.id, ok: true, events, bytes: raw.length, detail });
+    reply({ id: req.id, ok: true, events, bytes, detail });
   } catch (error) {
     reply({
       id: req.id,

@@ -195,18 +195,29 @@ export async function readTelemetryFileAsync(
   filePath: string,
 ): Promise<unknown[]> {
   const target = resolveTelemetryFile(filePath) ?? filePath;
-  const buf = await readFile(target);
+  let buf: Buffer | null = await readFile(target);
   assertReadableContainer(buf);
   const codec = sniff(buf);
   // zstd 走异步解压（libuv 线程池）：主线程上直接 zstdDecompressSync 会多 40~60ms，
   // 而这条是「worker 关闭」时的默认读路径，正是它扛着整条解析链。
-  const raw =
+  let raw: Buffer | null =
     codec === 'zstd'
       ? await new Promise<Buffer>((resolve, reject) =>
-          zstdDecompress(buf, (err, out) => (err ? reject(err) : resolve(out))),
+          zstdDecompress(buf!, (err, out) =>
+            err ? reject(err) : resolve(out),
+          ),
         )
       : codec === 'gzip'
         ? await gunzipAsync(buf)
         : buf;
-  return parseTelemetryJson(raw.toString('utf-8'));
+  buf = null; // 压缩包 Buffer 在解压后即可释放（最多 ~2.4MB）
+  if (!raw) throw new Error(`遥测解压结果为空: ${target}`);
+  // 尽早断开中间引用：解析期间不再同时持有 raw Buffer（26~61MB）与 text
+  let text: string | null = raw.toString('utf-8');
+  raw = null;
+  try {
+    return parseTelemetryJson(text);
+  } finally {
+    text = null;
+  }
 }

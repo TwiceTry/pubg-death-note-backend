@@ -3,7 +3,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { UserMatchService } from './user-match.service';
 import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
-import { createBatchMemoryCleanup } from '../analysis/batch-memory-cleanup';
+import {
+  createBatchMemoryCleanup,
+  readHeavyTelemetryEvents,
+  readTelemetryCleanupEvery,
+} from '../analysis/batch-memory-cleanup';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { TaskRunner, TaskQueueStats } from '../task/task-runner.service';
@@ -335,7 +339,13 @@ export class MatchTaskService {
   async reparseMatchTelemetryDirect(
     matchId: string,
     forceRefresh = false,
-  ): Promise<{ success: boolean; matchId: string; message: string }> {
+  ): Promise<{
+    success: boolean;
+    matchId: string;
+    message: string;
+    /** 本场遥测事件数（finalize 会清空数组，需在之前取），用于判断重负载场次 */
+    eventCount?: number;
+  }> {
     try {
       const dataFileName = `${matchId}.json`;
 
@@ -367,6 +377,8 @@ export class MatchTaskService {
       const tRead0 = Date.now();
       const matchData = await this.ingest.getMatchOriginalData(matchId);
       const tRead1 = Date.now();
+      // finalize 的 finally 会把 telemetryEvents.length 置 0，必须在之前取
+      const eventCount = matchData?.telemetryEvents?.length ?? 0;
 
       // 分析与击杀的顺序由 finalizeMatchProcessing 保证，调用方不再自己拼
       await this.ingest.finalizeMatchProcessing(matchId, matchData);
@@ -379,7 +391,12 @@ export class MatchTaskService {
         `[reparse][计时] ${matchId.slice(0, 8)} 读取 ${tRead1 - tRead0}ms | 入库+分析 ${tDone - tRead1}ms | 合计 ${tDone - tRead0}ms`,
       );
 
-      return { success: true, matchId, message: '单场重解析完成' };
+      return {
+        success: true,
+        matchId,
+        message: '单场重解析完成',
+        eventCount,
+      };
     } catch (error) {
       this.logger.error(
         `Error reparsing match telemetry for ${matchId}:`,
@@ -686,9 +703,10 @@ export class MatchTaskService {
     // 重解析是几千场的长任务，原来**完全没有**周期 flush / release / GC
     // （只有 pipeline 和 generation 有）。现在统一走批量清理助手。
     const cleanup = createBatchMemoryCleanup(this.analysisRunner, this.logger, {
-      every: 20,
+      every: readTelemetryCleanupEvery(),
       label: '重解析',
     });
+    const heavyTelemetryEvents = readHeavyTelemetryEvents();
     let reparsedCount = 0;
 
     let stats: TaskQueueStats;
@@ -699,14 +717,19 @@ export class MatchTaskService {
           const result = await this.reparseMatchTelemetryDirect(item.key);
           if (result.success) reparsedCount++;
           return result.success
-            ? { status: 'done' as const }
+            ? {
+                status: 'done' as const,
+                memoryHeavy: (result.eventCount ?? 0) >= heavyTelemetryEvents,
+              }
             : { status: 'failed' as const, error: result.message };
         },
         {
           phase: '重解析遥测',
           batchBoundary: {
             every: cleanup.every,
-            onBoundary: () => cleanup.hook({ processed: reparsedCount }),
+            triggerOnHeavy: true,
+            onBoundary: (info) =>
+              cleanup.hook({ processed: reparsedCount, reason: info.reason }),
           },
         },
       );
