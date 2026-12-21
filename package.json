@@ -7,7 +7,7 @@
   "license": "MIT",
   "engines": {
     "node": ">=24.0.0",
-    "bun": ">=1.4.5"
+    "bun": ">=1.5.0"
   },
   "overrides": {
     "@prisma/adapter-better-sqlite3": {
@@ -30,12 +30,17 @@
     "build:client:weixin": "npm --prefix client-uni run build:mp-weixin",
     "stats": "bun tools/stats.mjs",
     "migrate:deploy": "bun tools/migrate-deploy.mjs",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "bun fmt src",
+    "format:check": "bun fmt --check src",
+    "check": "bun check -p tsconfig.check.json",
+    "check:incremental": "bun check -p tsconfig.check.json -i",
     "start": "bun --env-file=.env src/main.ts",
     "start:dev": "NODE_ENV=development bun --env-file=.env --watch src/main.ts",
     "start:debug": "NODE_ENV=development bun --env-file=.env --inspect=127.0.0.1:9229 --watch src/main.ts",
     "start:prod": "NODE_ENV=production MALLOC_ARENA_MAX=2 bun --env-file=.env src/main.ts",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint": "bun lint --no-script src",
+    "lint:fix": "bun lint --no-script --fix src",
+    "lint:eslint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "health": "bun tools/healthcheck.mjs",
     "health:strict": "bun tools/healthcheck.mjs --strict",
     "test": "jest",

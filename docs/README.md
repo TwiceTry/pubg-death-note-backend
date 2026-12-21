@@ -39,6 +39,7 @@
 | **内存占用代码审计（重复实例/缓存/批处理清理）** | `memory-audit.md` |
 | **旧/新实现与约定并存代码审计（多轮迭代遗留）** | `coexistence-audit.md` |
 | **Bun 迁移阶段总结（现状/验证/对比/待办一页看完）** | `bun-migration-summary.md` |
+| **Bun 1.4.5 → 1.5.0 完整升级方案（供另一对话执行）** | `bun-1.5-migration-plan.md` |
 | **客户端前端代码审计（Vue 3 / uni-app 多端）** | `client-frontend-audit.md` |
 | **前端代码审计规则集（可复用规范/级别/流程）** | `frontend-audit-rules.md` |
 | **管理端前端代码审计（Vue 3 / Vite）** | `admin/frontend-audit.md` |
@@ -65,6 +66,7 @@ docs/
 ├── memory-audit.md      内存占用代码审计报告（只读审计，2026-12-15）
 ├── coexistence-audit.md 旧/新实现与约定并存代码审计报告（只读审计，2026-12-15）
 ├── bun-migration-summary.md  Bun 迁移阶段总结（改动/验证/对比/待办，2026-12-15）
+├── bun-1.5-migration-plan.md Bun 1.4.5 → 1.5.0 完整升级方案（含 check/lint/fmt，2026-12-21）
 ├── client-frontend-audit.md 客户端前端（Vue 3 / uni-app）只读代码审计报告（2026-12-18）
 ├── frontend-audit-rules.md  前端代码审计规则集（v1.0.0，2026-12-19）
 ├── plugins.md           插件教程：从 20 行骨架到检查清单（写新插件看这篇）

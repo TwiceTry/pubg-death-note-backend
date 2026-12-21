@@ -2,7 +2,7 @@
 # ============================================================
 # 容器启动脚本：先迁移、再启动 Bun 服务
 #
-# 运行时为 Bun 1.4.5：
+# 运行时为 Bun 1.5：
 #   - GC 由代码调用内建 Bun.gc(true)（见 src/common/runtime.util.ts），
 #     不需要 --expose-gc，也没有 NODE_OPTIONS 可拼；
 #   - 直接运行 src/main.ts（Bun 原生转译 TS + emitDecoratorMetadata），无需构建 dist；
