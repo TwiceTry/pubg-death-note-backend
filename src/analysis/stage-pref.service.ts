@@ -64,7 +64,8 @@ const INTERNAL_PLUGINS: StageMeta[] = [
     schedulable: false,
     autoRun: false,
     scope: 'match',
-    outputScope: 'global',
+    // 能按死亡笔记用户看：他的入库场次 / 已剔除 / 已分析 / 覆盖
+    outputScope: 'target',
     tables: ['matches', 'user_matches'],
     canPurge: false,
     hasSummarize: false,

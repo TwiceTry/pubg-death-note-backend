@@ -60,7 +60,7 @@ export class MatchService {
    */
   /** 本地记录：这次 getMatchOriginalData 是否走了 API（走过则分析已完成） */
 
-  async getLocalMatchStats(): Promise<
+  async getLocalMatchStats(userId?: string): Promise<
     Array<{
       date: string;
       matchFiles: number;
@@ -72,10 +72,13 @@ export class MatchService {
       replayBytes: number;
     }>
   > {
-    return this.query.getLocalMatchStats();
+    return this.query.getLocalMatchStats(userId);
   }
 
-  async getLocalMatchDetail(date: string): Promise<
+  async getLocalMatchDetail(
+    date: string,
+    userId?: string,
+  ): Promise<
     Array<{
       matchId: string;
       playedAt: string | null;
@@ -91,7 +94,7 @@ export class MatchService {
       excludeReason: string | null;
     }>
   > {
-    return this.query.getLocalMatchDetail(date);
+    return this.query.getLocalMatchDetail(date, userId);
   }
 
   getLocalMatchFiles(): string[] {

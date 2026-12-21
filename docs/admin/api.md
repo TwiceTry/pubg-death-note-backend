@@ -333,7 +333,7 @@ GET /pubg/tasks/pipeline/config
     {
       "name": "match_ingest", "label": "比赛拉取", "order": -10,
       "core": true, "internal": true, "autoRun": false,
-      "outputScope": "global", "summary": "none",
+      "outputScope": "target", "summary": "none",
       "tables": ["matches", "user_matches"]
     },
     {
@@ -352,7 +352,8 @@ GET /pubg/tasks/pipeline/config
 `match_ingest`（比赛拉取）不是 `MATCH_ANALYZERS` 里的分析插件：
 `autoRun: false` 不进每场管线、`schedulable: false` 不能建定时任务、
 `internal: true` 不支持 `POST /pubg/plugins/match_ingest/reanalyze`（400）；
-但它出现在插件清单（插件页「基础能力」）和 `overview` 里（见附录 E）。
+但它出现在插件清单（插件页「基础能力」）和 `overview` 里（见附录 E），
+且 `outputScope: 'target'` —— 总览返回汇总 + 每位死亡笔记用户的指标。
 
 > 这个「存的过滤掉、读的补回来」不对称，曾经让新加的 core 插件静默不执行：
 > 库里存的是旧白名单，`roster` 不在里面 → 被过滤 → 日志里连一行都没有。
@@ -428,6 +429,10 @@ GET /pubg/tasks/local-matches
 
 数据页的主题数据。
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `userId` | query | string | | 死亡笔记用户的 pubgId（`account.xxx`）：只看 `user_matches` 里他参与的对局，`items` / 所有 totals / missing 天数都按该用户口径（前端「数据 → 比赛」页顶部 tab） |
+
 **响应**
 
 ```json
@@ -470,6 +475,7 @@ GET /pubg/tasks/local-matches/:date
 | 参数 | 位置 | 类型 | 必填 |
 |---|---|---|---|
 | `date` | path | string | 是（`YYYY-MM-DD`） |
+| `userId` | query | string | 只保留该死亡笔记用户（pubgId）参与的对局（可选） |
 
 - 每项含 `matchId` / `playedAt` / `mapName` / `gameMode` / `matchType` / `playerCount` /
   `inDb`（已入库）/ `hasData` / `hasTelemetry` / `hasReplay`（三种原始数据是否落盘）/
@@ -1846,8 +1852,9 @@ DELETE /pubg/cache/client
 那样前端 `pick()` 会拿到空对象，错误信息全丢）。
 
 > 内部虚拟条目 `match_ingest`（比赛拉取，非 analyzer）也走这个接口：
-> `outputScope: 'global'`，`stats` = 入库对局 / 已剔除 / 已分析场次 / 分析覆盖，
-> `canReanalyze: false`（前端据此不显示「重新解析」按钮）；不会 404。
+> `outputScope: 'target'`，`stats` = 汇总口径，`targets[]` = 每个死亡笔记用户
+> （`user_matches` 里他参与的对局）的同 key 指标：入库对局 / 已剔除 / 已分析场次 /
+> 分析覆盖；`canReanalyze: false`（前端据此不显示「重新解析」按钮）；不会 404。
 
 配合：`GET /pubg/tasks/suspects` 新增 `target=<昵称>` 参数，只返回那个用户的名单
 （解析不到昵称时返回空列表 + `target: null`）。

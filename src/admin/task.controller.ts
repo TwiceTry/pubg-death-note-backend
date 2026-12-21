@@ -141,8 +141,9 @@ export class TaskController {
    */
 
   @Get('local-matches')
-  async localMatches() {
-    const rows = await this.pubgMatchService.getLocalMatchStats();
+  async localMatches(@Query('userId') userId?: string) {
+    const uid = userId?.trim() || undefined;
+    const rows = await this.pubgMatchService.getLocalMatchStats(uid);
     const sum = (k: string) =>
       rows.reduce((a: number, r: any) => a + Number(r[k] || 0), 0);
     return successResponse({

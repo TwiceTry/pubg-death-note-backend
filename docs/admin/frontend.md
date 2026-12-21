@@ -372,16 +372,21 @@ runPipeline             提交（scope:'user' + nickname，以及单场重解析
 fetchLocalMatches / fetchLocalMatchDetail   磁盘上有多少文件、入库多少
 （三种原始数据对账：比赛 matchFiles / 遥测 telemetryFiles / 2D 回放 replayFiles）
 POST sync-local-matches / pipeline
-plugins/match_ingest/overview               顶部总览（入库对局 / 已剔除 / 已分析 / 覆盖）
+plugins/match_ingest/overview               顶部总览（入库对局 / 已剔除 / 已分析 / 覆盖；target 级 → 汇总 + 各用户）
+fetchDeathNoteList                          昵称 → pubgId 映射（本地数据按选中用户过滤用）
 ```
 
 **布局**
 
 ```
+┌ 比赛拉取总览  [汇总] [andySOSOS] ──────────────────────────────┐
+│ 入库对局 4,995 · 已剔除 103 · 已分析场次 4,193 · 覆盖 100%      │
+│ （选 andySOSOS → 入库对局 4,193 · 已剔除 5 · 已分析 4,193）      │
+└────────────────────────────────────────────────────────────────┘
 ┌ SYNC 同步本地比赛数据 ─────────────────────────────────────────┐
 │ 入库 + 自动接力解析 · [开始同步] 已入库的跳过                   │
 └────────────────────────────────────────────────────────────────┘
-┌ LOCAL 本地原始数据 ─────────────────────── 185 天 · 4,985 场 · 已入库 4,985 ┐
+┌ LOCAL 本地原始数据 ─ 185 天 · 4,995 场 · 已入库 4,995（跟随上面选中用户过滤）┐
 │ ┌ 对局数据 match-data ─┐ ┌ 遥测数据 telemetry-data ─┐ ┌ 2D 回放 replay-data ─┐ │
 │ │ 4,985 场             │ │ 4,985 场                 │ │ 4,882 场             │ │
 │ │ [齐全] 已入库 4,985  │ │ [齐全]                   │ │ [齐全] [已剔除 103]  │ │
@@ -397,8 +402,13 @@ plugins/match_ingest/overview               顶部总览（入库对局 / 已剔
 **交互要点**
 
 - **顶部总览挂 `match_ingest`（2026-12-21）**：`<AdPluginOverview name="match_ingest" />`
-  （global，指标：入库对局 / 已剔除 / 已分析场次 / 分析覆盖）——
+  （target，指标：入库对局 / 已剔除 / 已分析场次 / 分析覆盖，头部 `[汇总][昵称…]`）——
   `canReanalyze: false`，不显示「重新解析」按钮；`kills` 总览不挂在这一页。
+- **按用户 tab 联动本地数据（2026-12-21）**：总览的 `:user` / `@update:user` 接到页面
+  `pickedUser`；选中的死亡笔记用户经 `fetchDeathNoteList()` 映射成 pubgId，
+  `fetchLocalMatches(userId)` / `fetchLocalMatchDetail(date, userId)` 带
+  `?userId=` —— 三张数据卡、meta、日行、展开的每场对局都只统计/列出他参与的对局；
+  切回「汇总」恢复全局口径。切用户时折叠已展开日期并带请求序号防竞态。
 - **三种原始数据同页对账（2026-12-20 重设计）**：总览是 3 张卡
   （对局数据 match-data / 遥测数据 telemetry-data / 2D 回放 replay-data，
   各自显示场次数 + 齐全/缺 N 天 + 已入库/已剔除），不是一排孤立数字；
@@ -754,7 +764,7 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 | 页面 | ① 总览的指标 | 切换器 | 数据源 |
 |---|---|---|---|
 | 数据 → 昵称（`RosterView`） | 账号数 / 昵称记录 / 已分析场次 / 最近出现 | — （`roster` 是 global） | `plugins/roster/overview` + `tasks/nicknames` |
-| 数据 → 比赛（`DataSyncView`） | 入库对局 / 已剔除 / 已分析场次 / 分析覆盖 | — （`match_ingest` 是 global） | `plugins/match_ingest/overview` |
+| 数据 → 比赛（`DataSyncView`） | 入库对局 / 已剔除 / 已分析场次 / 分析覆盖 | ✅ 汇总 / 各死亡笔记用户（同 key 4 项；驱动下方本地数据按用户过滤） | `plugins/match_ingest/overview` + `tasks/local-matches?userId=` |
 | 数据 → 狙击（`SnipingDataView`） | 已分析场次 / 覆盖 / 判定数 / 三档 / 证据 / 最近入库 | ✅ 同上 8 项（同 key） | `plugins/sniping/overview` + `tasks/suspects?target=` |
 
 **总览是管理端视角**（产出了多少、覆盖多少、最近跑过没），不照抄客户端的「谁在盯我」。
@@ -777,7 +787,7 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 | 页面 | 插件 | 总览 | 按用户 |
 |---|---|---|---|
 | 数据 → 昵称（`RosterView`） | `player_profile`（global） | 已分析场次 / 覆盖 / 最近任务 / `nickname_history` 行数 | — |
-| 数据 → 比赛（`DataSyncView`） | `match_ingest`（global，内部虚拟条目） | 入库对局 / 已剔除 / 已分析场次 / 分析覆盖（无「重新解析」按钮） | — |
+| 数据 → 比赛（`DataSyncView`） | `match_ingest`（target，内部虚拟条目） | 入库对局 / 已剔除 / 已分析场次 / 分析覆盖（无「重新解析」按钮） | ✅ 选中用户后本地数据列表/日明细只显示他参与的对局 |
 | 数据 → 狙击（`SnipingDataView`） | `sniping`（target） | 同上 + 8 张表行数 | ✅ 对局 / 已分析 / 三档 / 证据；选中后明细只剩他的名单、隐藏「在盯谁」列 |
 
 `AdPluginOverview` 是**受控组件**（`:user` + `@update:user`）：页面接住选中的人，
@@ -796,9 +806,10 @@ purgePlugin            ⚠️ 清空该插件声明的表（确认框里列出�
 | 重跑分析（范围 × 环节 × 重建方式） | **删卡** —— 每个插件数据页都有「重新解析」（还能只跑某个用户）。整轮重跑降级为页头一个次要按钮「全部环节重跑」（固定 `rebuild: analysis`，确认框说明会清分析结果） |
 | 解析性能（worker 开关） | **搬到概览页**的「运行时设置」卡 —— 它是全局运行期开关，跟这一页的数据无关 |
 
-页面现在：`比赛拉取总览（match_ingest，无重解析按钮）→ 同步卡 → 本地比赛数据`。
-总览从 `kills`（击杀事件）换成了 `match_ingest`（比赛拉取，内部虚拟条目）——
+页面现在：`比赛拉取总览（match_ingest，[汇总][用户…]，无重解析按钮）→ 同步卡 → 本地比赛数据`。
+总览从 `kills`（击杀事件）换成了 `match_ingest`（比赛拉取，内部虚拟条目，target 级）——
 这一页是「比赛数据」的入口，先看已入库多少 / 剔除多少；击杀事件的总览不再挂在这里。
+总览里选中的用户会联动下面的本地数据列表（同口径），选「汇总」则回到全库。
 
 ### 总览区的排版规则
 

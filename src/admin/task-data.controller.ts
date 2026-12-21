@@ -144,8 +144,12 @@ export class TaskDataController {
    */
 
   @Get('local-matches/:date')
-  async localMatchDetail(@Param('date') date: string) {
-    const rows = await this.pubgMatchService.getLocalMatchDetail(date);
+  async localMatchDetail(
+    @Param('date') date: string,
+    @Query('userId') userId?: string,
+  ) {
+    const uid = userId?.trim() || undefined;
+    const rows = await this.pubgMatchService.getLocalMatchDetail(date, uid);
     return successResponse({ date, items: rows });
   }
 

@@ -368,8 +368,9 @@ canReanalyze      能不能显示「重新解析」按钮（内部虚拟条目 m
 ```
 
 > 内部虚拟条目（`match_ingest` 比赛拉取，不属于 `MATCH_ANALYZERS`）也走这个接口：
-> `stagePref.all()` 包含它，`PluginOverviewService.globalStats()` 为它提供
-> 入库对局 / 已剔除 / 已分析场次 / 分析覆盖，不会 404。
+> `stagePref.all()` 包含它，`outputScope: 'target'`——`PluginOverviewService.matchIngestStats()`
+> 返回汇总 + 每位死亡笔记用户的 targets（入库对局 / 已剔除 / 已分析场次 / 分析覆盖），
+> 不会 404；`canReanalyze: false`。
 
 **两条硬约束**：
 
@@ -503,8 +504,8 @@ readonly outputScope = 'target' as const;
 
 | `outputScope` | 含义 | 页面表现 | 现状 |
 |---|---|---|---|
-| `'global'`（默认） | 全场次一份聚合结果 | 只有总览 + 明细 | `player_profile`、`glossary`、`match_ingest`（内部虚拟条目） |
-| `'target'` | 产出可以**按死亡笔记用户**分开看 | 总览 + `按用户查看` 切换器（插件页就地切、数据页过滤明细） | `kills`、`sniping` |
+| `'global'`（默认） | 全场次一份聚合结果 | 只有总览 + 明细 | `player_profile`、`glossary` |
+| `'target'` | 产出可以**按死亡笔记用户**分开看 | 总览 + `按用户查看` 切换器（插件页就地切、数据页过滤明细） | `kills`、`sniping`、`match_ingest`（内部虚拟条目） |
 
 判据：**能不能回答「这个数属于哪个死亡笔记用户」？**
 `sniper_suspects` 的主键是 `(targetId, suspectUserId)` —— 带 `targetId`；
@@ -512,8 +513,8 @@ readonly outputScope = 'target' as const;
 `nickname_history` 是全库名册，跟「谁的」无关 → `global`。
 
 ⚠️ 声明了 `'target'` 但总览里凑不出 `targets[]`，前端那个切换器就是空的 ——
-所以按用户统计目前是**框架里唯一的插件专属分支**（`PluginOverviewService.targetStats()`，
-读 `sniper_*`）。第二个 target 级插件出现时，把它改成插件自己的可选钩子。
+按用户统计目前在 `PluginOverviewService.targetStats()` 里按插件名分发
+（`sniping` / `kills` / `match_ingest`）；后续插件多了再演进成插件自己的可选钩子。
 
 ### 3.6 新增插件时的自检
 
@@ -565,7 +566,7 @@ readonly outputScope = 'target' as const;
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
 | `kill_events` 的归属定性 | ✅ 公共表（读不限，写只经 kills 一个入口） |
 | 插件目录统一 | ✅ `analysis/plugins/<name>/`（2026-11 搬完） |
-| 公用的「基础采集」能力 | ✅ `player_profile`（昵称）/ `kills`（击杀），都标 `core` 不可关；另有内部虚拟条目 `match_ingest`（比赛拉取，`internal: true`，非 analyzer，只出现在插件清单 / 总览） |
+| 公用的「基础采集」能力 | ✅ `player_profile`（昵称）/ `kills`（击杀），都标 `core` 不可关；另有内部虚拟条目 `match_ingest`（比赛拉取，`internal: true`，非 analyzer，`outputScope: 'target'`，出现在插件清单 / 按用户总览） |
 | 新 core 插件默认生效 | ✅ `globalEnabled()` 补 `core` 名单，不被旧白名单过滤 |
 | 运行时数据隔离 | ❌ 有意不做（2 插件 1 作者，改造量 > 收益） |
 

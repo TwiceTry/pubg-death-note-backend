@@ -950,7 +950,7 @@ export interface LocalMatchDay {
   replayBytes?: number
 }
 
-export async function fetchLocalMatches(): Promise<{
+export async function fetchLocalMatches(userId?: string): Promise<{
   success: boolean
   items: LocalMatchDay[]
   totalDates: number
@@ -966,7 +966,8 @@ export async function fetchLocalMatches(): Promise<{
   missingReplay?: number
   range?: { from: string; to: string } | null
 }> {
-  const res = await apiFetch('/tasks/local-matches')
+  const q = userId ? `?userId=${encodeURIComponent(userId)}` : ''
+  const res = await apiFetch(`/tasks/local-matches${q}`)
   return pick(await res.json())
 }
 
@@ -990,12 +991,15 @@ export interface LocalMatchFile {
   excludeReason?: string | null
 }
 
-export async function fetchLocalMatchDetail(date: string): Promise<{
+export async function fetchLocalMatchDetail(date: string, userId?: string): Promise<{
   success: boolean
   date: string
   items: LocalMatchFile[]
 }> {
-  const res = await apiFetch(`/tasks/local-matches/${encodeURIComponent(date)}`)
+  const q = userId ? `?userId=${encodeURIComponent(userId)}` : ''
+  const res = await apiFetch(
+    `/tasks/local-matches/${encodeURIComponent(date)}${q}`,
+  )
   return pick(await res.json())
 }
 
