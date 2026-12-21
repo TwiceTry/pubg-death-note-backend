@@ -17,8 +17,15 @@
       比赛拉取（内部基础能力 `match_ingest`）总览：这一页是「比赛数据」的入口，
       拉取把 PUBG API 的对局写进 `matches` / `user_matches`，才有下面的同步与对账。
       放在动作卡之前 —— 先看「已经入库多少」，再决定要不要再跑。
+
+      头部 [汇总][昵称…] 是受控的（`v-model:user`）：选中某个死亡笔记用户后，
+      下面的「本地原始数据」也只看他参与的对局（同口径联动，和狙击数据页一致）。
     -->
-    <AdPluginOverview name="match_ingest" />
+    <AdPluginOverview
+      name="match_ingest"
+      :user="pickedUser"
+      @update:user="(v: string) => (pickedUser = v)"
+    />
 
     <div class="top top--single">
       <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
@@ -291,6 +298,7 @@ import {
   fetchPipelineStages,
   fetchLocalMatches,
   fetchLocalMatchDetail,
+  fetchDeathNoteList,
   type LocalMatchDay,
   type LocalMatchFile,
   type PipelineStage,
@@ -474,6 +482,42 @@ const dayFiles = ref<LocalMatchFile[]>([]);
 const dayLoading = ref(false);
 
 /**
+ * 顶部总览里选中的死亡笔记用户（`''` = 汇总）。
+ *
+ * `AdPluginOverview` 是受控组件：页面接住选中的昵称，下面「本地原始数据」
+ * 的日期列表 / 展开对局 / 三张数据卡也按他过滤（后端 `local-matches?userId=`）。
+ */
+const pickedUser = ref('');
+const userIdByNick = ref<Record<string, string>>({});
+let localReqSeq = 0;
+
+/** 昵称 → pubgId 映射（死亡笔记用户列表，用于过滤本地数据） */
+async function ensureUserMap() {
+  if (Object.keys(userIdByNick.value).length) return;
+  try {
+    const d = await fetchDeathNoteList();
+    const map: Record<string, string> = {};
+    for (const it of d.items ?? []) map[it.nickname] = it.userId;
+    userIdByNick.value = map;
+  } catch {
+    /* 拿不到映射时退回全局列表 */
+  }
+}
+
+async function pickedUserId(): Promise<string | undefined> {
+  const nick = pickedUser.value;
+  if (!nick) return undefined;
+  await ensureUserMap();
+  return userIdByNick.value[nick] || undefined;
+}
+
+watch(pickedUser, () => {
+  expanded.value = '';
+  dayFiles.value = [];
+  void loadLocal();
+});
+
+/**
  * 比赛时间显示为 MM-DD HH:mm。
  *
  * **这里故意用配置时区而不是浏览器时区**：本页是把「磁盘上的目录」
@@ -516,25 +560,29 @@ async function toggleDay(date: string) {
   dayLoading.value = true;
   dayFiles.value = [];
   try {
-    const d = await fetchLocalMatchDetail(date);
-    if (d.success) dayFiles.value = d.items;
+    const uid = await pickedUserId();
+    const d = await fetchLocalMatchDetail(date, uid);
+    if (expanded.value === date && d.success) dayFiles.value = d.items;
   } catch {
-    dayFiles.value = [];
+    if (expanded.value === date) dayFiles.value = [];
   } finally {
-    dayLoading.value = false;
+    if (expanded.value === date) dayLoading.value = false;
   }
 }
 
 async function loadLocal() {
+  const seq = ++localReqSeq;
   try {
-    const d = await fetchLocalMatches();
-    if (d.success) local.value = d;
+    const uid = await pickedUserId();
+    const d = await fetchLocalMatches(uid);
+    if (seq === localReqSeq && d.success) local.value = d;
   } catch {
-    local.value = null;
+    if (seq === localReqSeq) local.value = null;
   }
 }
 onMounted(() => {
-  loadLocal();
+  void ensureUserMap();
+  void loadLocal();
   loadStages();
 });
 

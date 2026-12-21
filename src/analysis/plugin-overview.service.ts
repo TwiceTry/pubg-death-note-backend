@@ -124,7 +124,7 @@ export class PluginOverviewService {
   // 指标：三个插件各一份，汇总与按用户共用同一组 key
   // ─────────────────────────────────────────────
 
-  /** 全局插件（名册 / 词表 / 比赛拉取）：只有一套口径 */
+  /** 全局插件（名册 / 词表）：只有一套口径 */
   private async globalStats(
     name: string,
     coverage: PluginOverview['coverage'],
@@ -163,19 +163,6 @@ export class PluginOverviewService {
         },
       ];
     }
-    if (name === 'match_ingest') {
-      // 内部虚拟条目（比赛拉取）：入库对局数 / 已剔除场次 + 通用覆盖
-      const [matches, excluded] = await Promise.all([
-        this.prisma.client.match.count(),
-        this.prisma.client.match.count({ where: { excluded: true } }),
-      ]);
-      return [
-        { key: 'matches', value: matches, label: '入库对局' },
-        { key: 'excluded', value: excluded, label: '已剔除' },
-        { key: 'analyzed', value: coverage.analyzedMatches },
-        { key: 'coverage', value: pct(coverage.ratio) },
-      ];
-    }
     return [
       { key: 'analyzed', value: coverage.analyzedMatches },
       { key: 'coverage', value: pct(coverage.ratio) },
@@ -193,7 +180,89 @@ export class PluginOverviewService {
   ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
     if (name === 'sniping') return this.snipingStats(coverage);
     if (name === 'kills') return this.killStats(coverage);
+    if (name === 'match_ingest') return this.matchIngestStats(coverage);
     return { aggregate: [], targets: [] };
+  }
+
+  /**
+   * 比赛拉取（内部虚拟条目）：入库对局 / 已剔除 / 已分析场次 / 分析覆盖。
+   *
+   * 汇总 = 全库口径（`matches` 全部行 + 全局分析覆盖）；
+   * 每个死亡笔记用户 = 他参与的对局（`user_matches`）口径。
+   */
+  private async matchIngestStats(
+    coverage: PluginOverview['coverage'],
+  ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
+    const [totalMatches, totalExcluded, users] = await Promise.all([
+      this.prisma.client.match.count(),
+      this.prisma.client.match.count({ where: { excluded: true } }),
+      this.prisma.client.user.findMany({
+        where: { generations: { some: { isGenerated: true } } },
+        select: { pubgId: true, nickname: true },
+        orderBy: { nickname: 'asc' },
+      }),
+    ]);
+
+    const ids = users.map((u) => u.pubgId);
+    const rows = ids.length
+      ? await this.prisma.client.userMatch.findMany({
+          where: { userId: { in: ids } },
+          select: {
+            userId: true,
+            analyzedAt: true,
+            match: { select: { excluded: true } },
+          },
+        })
+      : [];
+
+    const totalBy = new Map<string, number>();
+    const excludedBy = new Map<string, number>();
+    const analyzedBy = new Map<string, number>();
+    for (const r of rows) {
+      totalBy.set(r.userId, (totalBy.get(r.userId) ?? 0) + 1);
+      if (r.match?.excluded) {
+        excludedBy.set(r.userId, (excludedBy.get(r.userId) ?? 0) + 1);
+      }
+      if (r.analyzedAt) {
+        analyzedBy.set(r.userId, (analyzedBy.get(r.userId) ?? 0) + 1);
+      }
+    }
+
+    const shape = (
+      matches: number,
+      excluded: number,
+      analyzed: number,
+    ): PluginMetric[] => [
+      { key: 'matches', value: matches, label: '入库对局' },
+      { key: 'excluded', value: excluded, label: '已剔除' },
+      { key: 'analyzed', value: analyzed },
+      {
+        key: 'coverage',
+        value: pct(matches > 0 ? analyzed / matches : 0),
+      },
+    ];
+
+    return {
+      aggregate: [
+        { key: 'matches', value: totalMatches, label: '入库对局' },
+        { key: 'excluded', value: totalExcluded, label: '已剔除' },
+        { key: 'analyzed', value: coverage.analyzedMatches },
+        { key: 'coverage', value: pct(coverage.ratio) },
+      ],
+      targets: users.map((u) => {
+        const matches = totalBy.get(u.pubgId) ?? 0;
+        return {
+          userId: u.pubgId,
+          nickname: u.nickname,
+          hasNote: true,
+          stats: shape(
+            matches,
+            excludedBy.get(u.pubgId) ?? 0,
+            analyzedBy.get(u.pubgId) ?? 0,
+          ),
+        };
+      }),
+    };
   }
 
   /** 狙击：判定数 / 证据 / 覆盖 + 三档 */

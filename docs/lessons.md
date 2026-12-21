@@ -957,10 +957,11 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 它出现在 `all()` / `globalEnabled()`（插件页、`/tasks/pipeline/config`、玩家 stages），
 但不进 `defaultPipelineStages()`（`autoRun: false` 且只从 `runner.list()` 取），
 `/tasks/pipeline/stages` 也只列真实 analyzer；`reanalyze` 对它返回 400，
-`purgePlugin` 拒绝（`canPurge: false`）。`PluginOverviewService.globalStats('match_ingest')`
-提供「入库对局 / 已剔除 / 已分析场次 / 分析覆盖」，`canReanalyze: false` 时
+`purgePlugin` 拒绝（`canPurge: false`）。`PluginOverviewService.matchIngestStats()`（`outputScope: 'target'`）提供「入库对局 /
+已剔除 / 已分析场次 / 分析覆盖」的汇总 + 每位死亡笔记用户 targets，`canReanalyze: false` 时
 `AdPluginOverview` 不显示「重新解析」按钮；「数据 → 比赛」页顶部的总览由 `kills`
-换成 `match_ingest`。
+换成 `match_ingest`，选中用户会联动下方本地数据（`local-matches?userId=` /
+`local-matches/:date?userId=` 只算 `user_matches` 里他参与的对局）。
 
 踩到的坑：`ScheduledTaskService.fullyDisabledUserIds()` 拿 `globalEnabled()`（包含
 `core` 插件）去和 `disabledStages`（`setDisabledFor` 会过滤掉 core）比较，

@@ -22,6 +22,9 @@ export class MatchQueryService {
 
   private localStatsCache: { at: number; rows: any[] } | null = null;
 
+  /** 按死亡笔记用户过滤的本地统计缓存（key = pubgId，60 秒） */
+  private localUserStatsCache = new Map<string, { at: number; rows: any[] }>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly pubgApi: PubgApiService,
@@ -30,7 +33,7 @@ export class MatchQueryService {
     private readonly replayPaths: ReplayPathService,
   ) {}
 
-  async getLocalMatchStats(): Promise<
+  async getLocalMatchStats(userId?: string): Promise<
     Array<{
       date: string;
       matchFiles: number;
@@ -43,6 +46,9 @@ export class MatchQueryService {
       replayBytes: number;
     }>
   > {
+    // 指定死亡笔记用户：只看 user_matches 里他参与的对局
+    if (userId) return this.getLocalMatchStatsForUser(userId);
+
     // 加了体积统计后要 stat 每个文件（3800+ 次），给个 60 秒缓存
     if (this.localStatsCache && Date.now() - this.localStatsCache.at < 60_000) {
       return this.localStatsCache.rows;
@@ -131,11 +137,131 @@ export class MatchQueryService {
   }
 
   /**
+   * 某个死亡笔记用户的本地统计（按天）：只看 `user_matches` 里他的对局。
+   *
+   * 口径与全局一致（磁盘文件 vs 数据库）：`matchFiles` / `telemetryFiles` /
+   * `replayFiles` 是该用户的对局文件是否落盘，`inDb` 是他库里的对局数，
+   * `excluded` / 字节数同样只算他的对局。
+   */
+  private async getLocalMatchStatsForUser(userId: string): Promise<
+    Array<{
+      date: string;
+      matchFiles: number;
+      telemetryFiles: number;
+      replayFiles: number;
+      inDb: number;
+      excluded: number;
+      matchBytes: number;
+      telemetryBytes: number;
+      replayBytes: number;
+    }>
+  > {
+    const hit = this.localUserStatsCache.get(userId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.rows;
+    if (hit) this.localUserStatsCache.delete(userId);
+
+    const ums = await this.prisma.client.userMatch.findMany({
+      where: { userId },
+      select: {
+        matchId: true,
+        match: { select: { playedAt: true, excluded: true, dataPath: true } },
+      },
+    });
+
+    const sizeOf = (p: string | null | undefined): number | null => {
+      if (!p) return null;
+      try {
+        return fs.statSync(p).size;
+      } catch {
+        return null;
+      }
+    };
+
+    type DayAcc = {
+      date: string;
+      matchFiles: number;
+      telemetryFiles: number;
+      replayFiles: number;
+      inDb: number;
+      excluded: number;
+      matchBytes: number;
+      telemetryBytes: number;
+      replayBytes: number;
+    };
+    const days = new Map<string, DayAcc>();
+    for (const um of ums) {
+      const rel = um.match?.dataPath;
+      // 与磁盘目录口径一致：优先用 data_path 的日期目录，退回 playedAt 的 UTC 日
+      const date =
+        rel && rel.includes('/')
+          ? rel.split('/')[0]
+          : um.match?.playedAt
+            ? this.time.utcDayKey(um.match.playedAt)
+            : null;
+      if (!date) continue;
+
+      let acc = days.get(date);
+      if (!acc) {
+        acc = {
+          date,
+          matchFiles: 0,
+          telemetryFiles: 0,
+          replayFiles: 0,
+          inDb: 0,
+          excluded: 0,
+          matchBytes: 0,
+          telemetryBytes: 0,
+          replayBytes: 0,
+        };
+        days.set(date, acc);
+      }
+      acc.inDb++;
+      if (um.match?.excluded) acc.excluded++;
+
+      const id = um.matchId;
+      const mSize = sizeOf(
+        this.paths.findMatchFile(this.paths.matchDir, `${id}.json`),
+      );
+      if (mSize !== null) {
+        acc.matchFiles++;
+        acc.matchBytes += mSize;
+      }
+      const tSize = sizeOf(
+        this.paths.findMatchFile(this.paths.telemetryDir, `${id}.json`),
+      );
+      if (tSize !== null) {
+        acc.telemetryFiles++;
+        acc.telemetryBytes += tSize;
+      }
+      const rSize = sizeOf(this.replayPaths.resolveReplayFile(id, date));
+      if (rSize !== null) {
+        acc.replayFiles++;
+        acc.replayBytes += rSize;
+      }
+    }
+
+    const rows = [...days.values()]
+      // 与全局日列表对齐：只列有对局文件的日子（展开后能列出对局）
+      .filter((d) => d.matchFiles > 0)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+
+    if (this.localUserStatsCache.size >= 50) {
+      const oldest = this.localUserStatsCache.keys().next().value;
+      if (oldest !== undefined) this.localUserStatsCache.delete(oldest);
+    }
+    this.localUserStatsCache.set(userId, { at: Date.now(), rows });
+    return rows;
+  }
+
+  /**
    * 某一天的本地比赛明细（管理端展开用）。
    *
    * 每天 10~20 个文件，逐个解析约几十毫秒，加 5 分钟缓存避免反复展开时重读。
    */
-  async getLocalMatchDetail(date: string): Promise<
+  async getLocalMatchDetail(
+    date: string,
+    userId?: string,
+  ): Promise<
     Array<{
       matchId: string;
       playedAt: string | null;
@@ -155,7 +281,9 @@ export class MatchQueryService {
 
     const cacheKey = `localdetail|${date}`;
     const hit = this.localDetailCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 300000) return hit.rows;
+    if (hit && Date.now() - hit.at < 300000) {
+      return userId ? this.filterLocalDetailByUser(hit.rows, userId) : hit.rows;
+    }
     if (hit) this.localDetailCache.delete(cacheKey); // 过期即删
 
     const dir = path.join(this.paths.matchDir, date);
@@ -241,7 +369,22 @@ export class MatchQueryService {
       if (oldest !== undefined) this.localDetailCache.delete(oldest);
     }
     this.localDetailCache.set(cacheKey, { at: Date.now(), rows: out });
-    return out;
+    return userId ? this.filterLocalDetailByUser(out, userId) : out;
+  }
+
+  /** 从某天的磁盘文件列表里只留下该死亡笔记用户参与的对局 */
+  private async filterLocalDetailByUser<T extends { matchId: string }>(
+    rows: T[],
+    userId: string,
+  ): Promise<T[]> {
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.matchId);
+    const ums = await this.prisma.client.userMatch.findMany({
+      where: { userId, matchId: { in: ids } },
+      select: { matchId: true },
+    });
+    const keep = new Set(ums.map((u) => u.matchId));
+    return rows.filter((r) => keep.has(r.matchId));
   }
 
   getLocalMatchFiles(): string[] {

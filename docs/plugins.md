@@ -151,6 +151,7 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 | `tables` | `['matches', 'user_matches']` |
 | `schedulable` | `false` |
 | `internal` | `true`（非 analyzer） |
+| `outputScope` | `'target'`（总览支持按死亡笔记用户看） |
 
 - **代表什么**：`MatchTaskService.syncLocalMatches()` / `MatchIngestService` 从 PUBG API
   拉取对局并写进 `matches` / `user_matches`，是所有分析插件的前提。
@@ -160,9 +161,12 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 - **不参与执行**：`defaultPipelineStages()` 里不会出现（`autoRun: false` 且只从
   `runner.list()` 取），`runner.selectAnalyzers()` 按名字找不到它自然忽略；
   `POST /pubg/plugins/match_ingest/reanalyze` 返回 400（`stage.internal` 为 true）。
-- **总览**：`PluginOverviewService.globalStats('match_ingest')` 返回
-  入库对局 / 已剔除 / 已分析场次 / 分析覆盖，`canReanalyze: false`；
-  「数据 → 比赛」页（`DataSyncView`）挂的就是 `<AdPluginOverview name="match_ingest" />`。
+- **总览**：`PluginOverviewService.matchIngestStats()`（`targetStats` 分支）返回
+  汇总 + 每位死亡笔记用户的 `targets`：入库对局 / 已剔除 / 已分析场次 / 分析覆盖
+  （汇总=全库 `matches` 口径；用户=`user_matches` 里他参与的对局口径），
+  `canReanalyze: false`；
+  「数据 → 比赛」页（`DataSyncView`）挂的就是 `<AdPluginOverview name="match_ingest" />`，
+  选中用户后下方本地数据列表按同一人过滤（`local-matches?userId=`）。
 
 ---
 
