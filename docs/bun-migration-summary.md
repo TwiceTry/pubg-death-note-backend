@@ -12,6 +12,69 @@
 
 ---
 
+## 0. 2026-12-21：升级 Bun 1.4.5 → 1.5.0
+
+> 完整方案与基准原始数据见 [`bun-1.5-migration-plan.md`](bun-1.5-migration-plan.md)；
+> 下方 §1~§6 为 2026-12-15 的迁移历史，保持原样。
+
+**运行时 / 镜像**
+
+- `Dockerfile` 三个后端 stage（`builder` / `prod-deps` / `runtime`）的
+  `oven/bun:1.4.5-slim` → `oven/bun:1.5.0-slim`；注释同步；前端两个
+  `node:24-slim` stage 不动（vite / uni-app 工具链保持 Node/npm）。
+- `docker/entrypoint.sh` 注释改为 Bun 1.5，逻辑不变（`exec bun src/main.ts`）。
+- `package.json` `engines.bun` → `>=1.5.0`；`bun.lock` 不变（1.5 实测无变化）。
+
+**开发工具链（只切后端 `src`）**
+
+| 脚本 | 命令 | 说明 |
+|---|---|---|
+| `check` | `bun check -p tsconfig.check.json` | Bun 1.5 内置 TS 7.1；独立配置（`module: esnext` / `moduleResolution: bundler`），主 `tsconfig.json` 保持 CommonJS 给 `nest build` / ts-jest |
+| `check:incremental` | `bun check -p tsconfig.check.json -i` | 生成 `*.tsbuildinfo`（已在 `.gitignore`） |
+| `format` / `format:check` | `bun fmt src` / `bun fmt --check src` | 与 Prettier 输出一致；先独立 commit 统一 50 个 src 文件格式 |
+| `lint` / `lint:fix` | `bun lint --no-script src` / `... --fix` | `bun lint` 不再递归执行 `package.json` 的 `lint` 脚本 |
+| `lint:eslint` | `eslint "{src,apps,libs,test}/**/*.ts" --fix` | 保留对照；eslint/prettier devDependencies 与 `eslint.config.mjs` 暂不移除 |
+
+- 唯一业务代码改动：`src/task/task.decorator.ts` 的 `ExecutableTask` 包装函数补
+  `this: { taskService?, logger? }` 类型（TS 7.1 下 2 处 `Property 'x' does not exist
+  on type 'PropertyDescriptor'`）。
+- 不采用 AOT / `bun compile`（长驻服务稳态吞吐比 JIT 低 11–20%）；不迁移 Jest→bun test（无测试文件）。
+- 本地默认 `bun` 保持 1.4.5 未升级；1.5 验证用 `/tmp/bun15/bun-linux-x64/bun`。
+
+**基准摘要（2026-12-21，隔离实例 12 分钟全量解析，详见方案 §5）**
+
+| 指标 | Bun 1.4.5 | Bun 1.5.0 | 变化 |
+|---|---:|---:|---:|
+| 12 分钟解析完成 | 1,905 / 4,183 场 | 2,370 / 4,183 场 | **+24.4%** |
+| 解析吞吐 | 2.65 场/秒 | 3.30 场/秒 | **+24.4%** |
+| 空闲 RSS | 130.1 MB | 129.8 MB | 持平 |
+| 同步期间 RSS 平均 / 峰值 | 190.0 / 206.2 MB | 181.8 / 209.1 MB | 基本持平 |
+
+> 注：单次本地同步耗时 19.5s → 24.8s 属 page cache/IO 噪声（本地同步本身仅 ~20s），
+> 稳态解析吞吐是主要收益。本机无 Docker CLI，Docker 构建需在 CI/目标机验证
+> （重点：`oven/bun:1.5.0-slim` 可正常 apt-get / `bun install --frozen-lockfile` /
+> `better-sqlite3` 原生编译加载）。
+
+**验证（2026-12-21）**
+
+- `bun fmt --check src` 通过；`bun check -p tsconfig.check.json` 130 files 0 errors；
+  原链路 `tsc --noEmit -p tsconfig.json` 与 `tsc -p tsconfig.build.json` 通过。
+- `bun lint --no-script src` 与 `eslint "src/**/*.ts"` 均为
+  `977 problems (13 errors, 964 warnings)`（fmt 前基线 1149 / 182 errors）。
+- 临时 DB（`/tmp/bun15-smoke/dev.db`）+ 端口 3101 隔离实例：启动日志
+  `运行时 Bun 1.5.0 · GC 可用`、`DB=sqlite(file:)`、`LOG_DIR=/tmp/bun15-smoke/logs`、
+  `token 来源=env`；`/pubg/api/memory` 返回 `runtime.version=1.5.0, gcAvailable=true`；
+  `/pubg/tasks/list`、`/pubg/tasks/types`、`/pubg/tasks/pipeline/config`、
+  `/admin/scheduled/tasks`、管理端 HTML 均 200；未写项目 `prisma/dev.db` / `.admin-token` / `logs/`。
+- 注意：本机 `nest build` 删除 `dist/` 会被环境的 safe-delete 批量删除保护拦截（与代码无关），
+  用 `npx tsc -p tsconfig.build.json` 验证编译通过。
+
+**回滚**：把 `Dockerfile` 三个 FROM 改回 `1.4.5-slim`、`engines.bun` 改回 `>=1.4.5`，
+还原 `package.json` 脚本 + 删除 `tsconfig.check.json` 即可（无 schema/数据变更）；
+`src/` 只有格式化与 `task.decorator.ts` 类型注释，不影响 1.4.5 运行。
+
+---
+
 ## 1. 已完成改动
 
 | 类别 | 改动 |

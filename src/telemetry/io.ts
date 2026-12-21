@@ -1,7 +1,12 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { gunzip, zstdCompress, zstdDecompress } from 'zlib';
-import { assertReadableContainer, decompressSync, sniff, zstdWriteParams } from './codec';
+import {
+  assertReadableContainer,
+  decompressSync,
+  sniff,
+  zstdWriteParams,
+} from './codec';
 import { promisify } from 'util';
 
 /** `zlib.gunzip` 的 Promise 版：解压跑在 libuv 线程池，不占主线程 */

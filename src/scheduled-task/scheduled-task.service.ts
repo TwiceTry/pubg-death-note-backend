@@ -783,11 +783,7 @@ export class ScheduledTaskService implements OnModuleInit {
     taskType?: string,
   ): string | null {
     if (scopeType !== 'category') return null;
-    const arr = Array.isArray(input)
-      ? input
-      : input
-        ? [input]
-        : [];
+    const arr = Array.isArray(input) ? input : input ? [input] : [];
     const cats = [
       ...new Set(arr.map((x) => String(x ?? '').trim()).filter(Boolean)),
     ];
@@ -1587,7 +1583,8 @@ export class ScheduledTaskService implements OnModuleInit {
         where: { pubgId: { in: chunk } },
         select: { pubgId: true },
       });
-      for (const r of rows) if (r.pubgId && set.has(r.pubgId)) set.delete(r.pubgId);
+      for (const r of rows)
+        if (r.pubgId && set.has(r.pubgId)) set.delete(r.pubgId);
     }
     // set 里剩的就是「不在 users 表」的 id（实测 sniper_suspects 有 1494 个）
     return rosterCount + set.size;

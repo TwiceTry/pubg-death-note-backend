@@ -254,7 +254,13 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
   ): void {
     const originalMethod = descriptor.value;
 
-    descriptor.value = async function (...args: unknown[]): Promise<unknown> {
+    descriptor.value = async function (
+      this: {
+        taskService?: TaskService;
+        logger?: { log?: (message: string) => void };
+      },
+      ...args: unknown[]
+    ): Promise<unknown> {
       const taskService = this.taskService as TaskService | undefined;
 
       if (!taskService) {

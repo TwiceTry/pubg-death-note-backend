@@ -7,7 +7,6 @@ import { SnipingQueryService } from './sniping-query.service';
 import { SnipingIngestService } from './sniping-ingest.service';
 import type { IngestResult } from './sniping-ingest.service';
 
-
 /**
  * 狙击行为检测服务。
  *
@@ -23,8 +22,6 @@ import type { IngestResult } from './sniping-ingest.service';
 @Injectable()
 export class SnipingService {
   private readonly logger = new Logger(SnipingService.name);
-
-
 
   /**
    * 批量模式下把所有脏状态一次性落盘。
@@ -52,7 +49,6 @@ export class SnipingService {
     if (typeof (timer as any).unref === 'function') (timer as any).unref();
   }
 
-
   /**
    * 清理空闲缓存并尝试把堆归还给操作系统。
    *
@@ -67,23 +63,13 @@ export class SnipingService {
     this.matchView.sweepExpired();
   }
 
-
-
   // ---------------- 目标 ----------------
-
-
 
   // ---------------- 核心：吃一场对局 ----------------
 
-
   // ---------------- 落库 ----------------
 
-
-
   // ---------------- 读 ----------------
-
-
-
 
   /**
    * 按场列表（`matchSummaries` + `matchSummaryCount`）的缓存。
@@ -110,7 +96,6 @@ export class SnipingService {
   private readonly MATCH_CACHE_HARD_MAX = 48;
   private readonly MATCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
   private readonly MATCH_CACHE_TTL_MS = 60_000;
-
 
   /**
    * 某 target 下 alarm 档的 suspectId 列表（1 分钟内缓存）。
@@ -394,8 +379,6 @@ export class SnipingService {
     };
   }
 
-
-
   /**
    * target 不存在时的诊断信息（给前端空态用）。
    *
@@ -483,7 +466,4 @@ export class SnipingService {
       },
     });
   }
-
-
-
 }

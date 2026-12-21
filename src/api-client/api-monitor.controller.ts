@@ -227,7 +227,6 @@ export class ApiMonitorController {
   }
 }
 
-
 /**
  * 读 cgroup 的内存构成（v2 优先，退回 v1）。
  *
@@ -235,7 +234,9 @@ export class ApiMonitorController {
  * 本项目要读 6GB 遥测 + SQLite WAL，cache 占几百 MB 很正常，但那部分是可回收的。
  * 想知道「进程真占多少」，看 `anon`。
  */
-function readCgroupMemory(mb: (n: number) => number): Record<string, any> | null {
+function readCgroupMemory(
+  mb: (n: number) => number,
+): Record<string, any> | null {
   const num = (path: string): number | null => {
     try {
       const raw = readFileSync(path, 'utf8').trim();
@@ -254,7 +255,10 @@ function readCgroupMemory(mb: (n: number) => number): Record<string, any> | null
     let anon: number | null = null;
     let file: number | null = null;
     try {
-      for (const line of readFileSync('/sys/fs/cgroup/memory.stat', 'utf8').split('\n')) {
+      for (const line of readFileSync(
+        '/sys/fs/cgroup/memory.stat',
+        'utf8',
+      ).split('\n')) {
         const [k, v] = line.trim().split(/\s+/);
         if (k === 'anon') anon = Number(v);
         if (k === 'file') file = Number(v);
@@ -278,7 +282,10 @@ function readCgroupMemory(mb: (n: number) => number): Record<string, any> | null
     let rss: number | null = null;
     let cacheB: number | null = null;
     try {
-      for (const line of readFileSync('/sys/fs/cgroup/memory/memory.stat', 'utf8').split('\n')) {
+      for (const line of readFileSync(
+        '/sys/fs/cgroup/memory/memory.stat',
+        'utf8',
+      ).split('\n')) {
         const [k, v] = line.trim().split(/\s+/);
         if (k === 'total_rss') rss = Number(v);
         if (k === 'total_cache') cacheB = Number(v);

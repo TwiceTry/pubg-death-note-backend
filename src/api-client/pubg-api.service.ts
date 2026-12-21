@@ -861,7 +861,9 @@ export class PubgApiService implements OnModuleInit {
       );
 
       if (response.data.data && response.data.data.length > 0) {
-        const players = response.data.data.map((user: any) => this.mapPlayer(user));
+        const players = response.data.data.map((user: any) =>
+          this.mapPlayer(user),
+        );
         allResults.push(...players);
       }
     }
@@ -1028,7 +1030,9 @@ export class PubgApiService implements OnModuleInit {
       );
 
       if (response.data.data && response.data.data.length > 0) {
-        const players = response.data.data.map((user: any) => this.mapPlayer(user));
+        const players = response.data.data.map((user: any) =>
+          this.mapPlayer(user),
+        );
         allResults.push(...players);
       }
     }

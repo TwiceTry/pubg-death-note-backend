@@ -234,12 +234,15 @@ export function computeChanges<T extends HistoryRowLike>(
   const out: ChangeMap[] = [];
 
   for (const row of rowsOldestFirst) {
-    const observed = fieldMap[(row.source as HistorySource) ?? 'scan'] ?? tracked;
+    const observed =
+      fieldMap[(row.source as HistorySource) ?? 'scan'] ?? tracked;
     const changes: ChangeMap = {};
 
     for (const f of tracked) {
       if (!observed.includes(f)) continue; // 这一行没观测这个字段
-      const cur = norm((row as Record<string, unknown>)[f] as string | number | null);
+      const cur = norm(
+        (row as Record<string, unknown>)[f] as string | number | null,
+      );
       if (hasKnown[f] && known[f] !== cur) {
         changes[f] = { from: known[f], to: cur };
       }

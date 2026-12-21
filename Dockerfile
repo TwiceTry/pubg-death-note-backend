@@ -6,7 +6,7 @@
 #   builder   后端依赖安装 + prisma generate（装 devDependencies；Bun）
 #   prod-deps 运行期依赖（只有 dependencies，删掉运行期到不了的包；Bun）
 #   runtime   最终镜像 = prod-deps + src/tsconfig + public + 迁移引擎  ← 默认/唯一目标
-#             运行时为 Bun 1.4.5，直接执行 src/main.ts（不构建 dist）；
+#             运行时为 Bun 1.5.0，直接执行 src/main.ts（不构建 dist）；
 #             Node 24 只保留给前端两个 stage（vite / uni-app 工具链）
 #
 # 构建：docker build -t app .
@@ -56,7 +56,7 @@ RUN npm run build:h5:server
 # 这里**不再 prune**：运行镜像的 node_modules 由 2b) 单独安装。
 # （prune 删不掉 prisma CLI，见 2b) 的说明）
 # ============================================================
-FROM docker.io/oven/bun:1.4.5-slim AS builder
+FROM docker.io/oven/bun:1.5.0-slim AS builder
 
 WORKDIR /app
 
@@ -97,7 +97,7 @@ RUN bunx prisma generate
 # 代价：镜像里没有 prisma CLI。迁移因此不走 CLI，而是由 tools/migrate-deploy.mjs
 # 直接驱动 schema-engine 二进制 —— 仍然在容器启动时跑，单镜像不变。
 # ============================================================
-FROM docker.io/oven/bun:1.4.5-slim AS prod-deps
+FROM docker.io/oven/bun:1.5.0-slim AS prod-deps
 
 WORKDIR /app
 
@@ -135,12 +135,12 @@ RUN rm -f node_modules/@prisma/client/runtime/query_compiler_* \
 # tools/migrate-deploy.mjs 直接驱动 schema-engine 二进制（运行镜像里那 23MB 的
 # schema-engine-*）。仍然是启动时自动迁移，单镜像单容器不变。
 #
-# 运行时用官方 Bun 1.4.5 slim 镜像（Debian 13 / glibc 2.41）：
+# 运行时用官方 Bun 1.5.0 slim 镜像（Debian 13 / glibc 2.41）：
 #   prod-deps 现在也用同一个镜像，better-sqlite3 原生模块与运行环境 ABI/glibc
 #   完全一致（不再依赖「Debian 12 编译、Debian 13 加载」的向后兼容）。
 #   安装 ca-certificates 供 PUBG API HTTPS 使用，openssl 供 schema-engine 使用。
 # ============================================================
-FROM docker.io/oven/bun:1.4.5-slim AS runtime
+FROM docker.io/oven/bun:1.5.0-slim AS runtime
 
 WORKDIR /app
 
@@ -208,7 +208,7 @@ RUN du -sh node_modules src prisma public engines
 # 迁移走 tools/migrate-deploy.mjs（驱动 schema-engine），失败就短路、容器起不来 ——
 # 不会带着半旧表结构跑。细节见 ./docker-entrypoint.sh。
 #
-# 运行时内存 / GC 说明（Bun 1.4.5）：
+# 运行时内存 / GC 说明（Bun 1.5.0）：
 #   - GC 由内建 Bun.gc(true) 完成（见 src/common/runtime.util.ts），不需要 --expose-gc；
 #   - Bun/JSC 没有 --max-old-space-size，原 NODE_HEAP_MB / NODE_EXPOSE_GC 已移除，
 #     启动脚本检测到旧变量会打印警告并忽略；

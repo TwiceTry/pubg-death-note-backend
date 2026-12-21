@@ -67,7 +67,10 @@ export class DeathNoteIdController {
           : `${me} has killed ${other} ${result.killDetails.length} time(s)`,
       );
     } catch (error) {
-      this.logger.error(`Error getting victim kill history for ${pubgId}:`, error);
+      this.logger.error(
+        `Error getting victim kill history for ${pubgId}:`,
+        error,
+      );
       throw new HttpException(
         (error as Error)?.message || 'Failed to get victim kill history',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -97,7 +100,10 @@ export class DeathNoteIdController {
         } ${result.killDetails.length} 次`,
       );
     } catch (error) {
-      this.logger.error(`Error getting killed-by history for ${pubgId}:`, error);
+      this.logger.error(
+        `Error getting killed-by history for ${pubgId}:`,
+        error,
+      );
       throw new HttpException(
         (error as Error)?.message || 'Failed to get killed-by history',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -111,10 +117,7 @@ export class DeathNoteIdController {
    * `GET /api/v1/death-note/id/:pubgId/opponents?q=xxx`
    */
   @Get(':pubgId/opponents')
-  async findOpponents(
-    @Param('pubgId') pubgId: string,
-    @Query('q') q?: string,
-  ) {
+  async findOpponents(@Param('pubgId') pubgId: string, @Query('q') q?: string) {
     try {
       const items = await this.deathNoteService.findOpponents(pubgId, q ?? '');
       return successResponse({ items });
@@ -246,5 +249,4 @@ export class DeathNoteIdController {
       );
     }
   }
-
 }

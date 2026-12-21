@@ -108,7 +108,11 @@ export class SnipingIdController {
         to || undefined,
         offsetNum,
       ),
-      this.sniping.matchSummaryCount(target.id, from || undefined, to || undefined),
+      this.sniping.matchSummaryCount(
+        target.id,
+        from || undefined,
+        to || undefined,
+      ),
     ]);
     return { nickname: target.nickname, pubgId, items: rows, total };
   }

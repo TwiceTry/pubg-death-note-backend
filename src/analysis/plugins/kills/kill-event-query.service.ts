@@ -55,7 +55,8 @@ export class KillEventQueryService {
     // / (victimId, timestamp) 索引。实测拆分慢约 3 倍，但绝对值只差几毫秒。
     // `in` 固定分块（不足补哨兵）：场次数随页面变化，避免 plan cache 抖动
     const killGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
-    const deathGroups: Array<{ matchId: string; _count: { _all: number } }> = [];
+    const deathGroups: Array<{ matchId: string; _count: { _all: number } }> =
+      [];
     for (const chunk of chunkIdsIn(matchIds)) {
       const [k, d] = await Promise.all([
         this.prisma.client.killEvent.groupBy({
@@ -182,7 +183,8 @@ export class KillEventQueryService {
           }
         : undefined;
 
-    const rows: Array<{ victimId: string | null; _count: { _all: number } }> = [];
+    const rows: Array<{ victimId: string | null; _count: { _all: number } }> =
+      [];
     for (const chunk of chunkIdsIn(victimIds)) {
       rows.push(
         ...(await this.prisma.client.killEvent.groupBy({

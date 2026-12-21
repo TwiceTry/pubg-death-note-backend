@@ -85,7 +85,8 @@ export class PlayerIdentityController {
   @HttpCode(HttpStatus.OK)
   async names(@Body('ids') ids?: string[]): Promise<Record<string, any>> {
     const list = Array.isArray(ids) ? ids : [];
-    if (!list.length) return successResponse({ items: {} }, '没有需要解析的 id');
+    if (!list.length)
+      return successResponse({ items: {} }, '没有需要解析的 id');
     if (list.length > PlayerIdentityService.MAX_NAMES) {
       return successResponse(
         { items: {} },

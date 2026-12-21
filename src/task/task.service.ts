@@ -416,7 +416,9 @@ export class TaskService {
     taskId: string,
     paused: boolean,
   ): Promise<{ ok: boolean; reason?: string; task?: TaskInfo }> {
-    const task = await this.prisma.client.task.findUnique({ where: { id: taskId } });
+    const task = await this.prisma.client.task.findUnique({
+      where: { id: taskId },
+    });
     if (!task) return { ok: false, reason: 'not_found' };
 
     // 只有还在跑的才谈得上暂停；已完成/失败/取消的没有可暂停的东西
@@ -593,7 +595,9 @@ export class TaskService {
     | { ok: true; task: TaskInfo }
     | { ok: false; reason: 'not_found' | 'already_finished'; task?: TaskInfo }
   > {
-    const task = await this.prisma.client.task.findUnique({ where: { id: taskId } });
+    const task = await this.prisma.client.task.findUnique({
+      where: { id: taskId },
+    });
     if (!task) return { ok: false, reason: 'not_found' };
 
     const info = this.mapTaskToInfo(task);
@@ -680,7 +684,9 @@ export class TaskService {
       data: { status: 'skipped', error: reason, finishedAt: new Date() },
     });
     if (r.count > 0) {
-      this.logger.log(`任务 ${taskId}：${r.count} 个工作项标为跳过（${reason}）`);
+      this.logger.log(
+        `任务 ${taskId}：${r.count} 个工作项标为跳过（${reason}）`,
+      );
     }
     return r.count;
   }
@@ -1083,9 +1089,6 @@ export class TaskService {
       totalPages: Math.ceil(total / limit),
     };
   }
-
-
-
 
   /**
    * 获取已完成的死亡笔记任务（用于计算预估耗时）

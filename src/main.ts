@@ -75,7 +75,10 @@ function logRuntimeDiagnostics(logger: DualOutputLoggerService): void {
   // 区服：默认值只用于「调用方没指定 shard」的兜底；玩家自己的 shard 存在 users 里
   const defaultShard =
     process.env.PUBG_DEFAULT_SHARD ?? process.env.PUBG_API_REGION ?? 'steam';
-  logger.log(`默认区服=${defaultShard}（玩家以 users.shard_id 为准）`, 'Bootstrap');
+  logger.log(
+    `默认区服=${defaultShard}（玩家以 users.shard_id 为准）`,
+    'Bootstrap',
+  );
   if (process.env.PUBG_API_REGION && !process.env.PUBG_DEFAULT_SHARD) {
     logger.warn(
       'PUBG_API_REGION 已更名为 PUBG_DEFAULT_SHARD，请更新 .env（旧名仅兼容一版）',
@@ -273,7 +276,9 @@ async function bootstrap() {
   httpAdapter.get('/n', sendClient);
   httpAdapter.get('/n/*splat', sendClient);
   httpAdapter.get('/m', (_req: any, res: any) => res.redirect(301, '/n/'));
-  httpAdapter.get('/m/*splat', (_req: any, res: any) => res.redirect(301, '/n/'));
+  httpAdapter.get('/m/*splat', (_req: any, res: any) =>
+    res.redirect(301, '/n/'),
+  );
 
   logger.log(
     `Starting server on port ${process.env.PORT ?? 3000}`,

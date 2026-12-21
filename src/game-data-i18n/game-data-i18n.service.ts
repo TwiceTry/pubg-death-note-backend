@@ -108,7 +108,8 @@ export class GameDataI18nService implements OnModuleInit {
   /** 各类目条数（管理端展示用） */
   stats(): Record<string, number> {
     const out: Record<string, number> = {};
-    for (const c of GLOSSARY_CATEGORIES) out[c] = Object.keys(this.data[c]).length;
+    for (const c of GLOSSARY_CATEGORIES)
+      out[c] = Object.keys(this.data[c]).length;
     return out;
   }
 
@@ -194,13 +195,17 @@ export class GameDataI18nService implements OnModuleInit {
    * 「这个词是不是新赛季才冒出来的」）；表还空时退回扫 `matches`/`kill_events`，
    * 保证新部署、还没跑过任何任务时这个清单也不是空的。
    */
-  async missingKeys(limit = 20): Promise<
+  async missingKeys(
+    limit = 20,
+  ): Promise<
     Record<string, Array<{ key: string; count: number; lastSeenAt?: string }>>
   > {
     const seen = await this.readSeen();
     if (seen.length) {
-      const out: Record<string, Array<{ key: string; count: number; lastSeenAt?: string }>> =
-        {};
+      const out: Record<
+        string,
+        Array<{ key: string; count: number; lastSeenAt?: string }>
+      > = {};
       for (const c of GLOSSARY_CATEGORIES) out[c] = [];
       for (const r of seen) {
         if (!isCategory(r.category)) continue;
@@ -222,7 +227,12 @@ export class GameDataI18nService implements OnModuleInit {
 
   /** `game_term_seen` 全量（几百行，够小） */
   private async readSeen(): Promise<
-    Array<{ category: string; key: string; count: number; lastSeenAt: Date | null }>
+    Array<{
+      category: string;
+      key: string;
+      count: number;
+      lastSeenAt: Date | null;
+    }>
   > {
     try {
       const rows = await this.prisma.client.gameTermSeen.findMany({
@@ -241,7 +251,10 @@ export class GameDataI18nService implements OnModuleInit {
     const db = this.prisma.client;
     const out: Record<string, Array<{ key: string; count: number }>> = {};
 
-    const take = (group: Array<{ k: string | null; c: number }>, cat: GlossaryCategory) =>
+    const take = (
+      group: Array<{ k: string | null; c: number }>,
+      cat: GlossaryCategory,
+    ) =>
       group
         .filter((g) => g.k && !(g.k in this.data[cat]))
         .sort((a, b) => b.c - a.c)
@@ -254,7 +267,10 @@ export class GameDataI18nService implements OnModuleInit {
         db.match.groupBy({ by: ['gameMode'], _count: { _all: true } }),
         db.match.groupBy({ by: ['matchType'], _count: { _all: true } }),
       ]);
-      out.maps = take(maps.map((r: any) => ({ k: r.mapName, c: r._count._all })), 'maps');
+      out.maps = take(
+        maps.map((r: any) => ({ k: r.mapName, c: r._count._all })),
+        'maps',
+      );
       out.gameModes = take(
         modes.map((r: any) => ({ k: r.gameMode, c: r._count._all })),
         'gameModes',
@@ -369,6 +385,8 @@ export function prettyTerm(id: string | null | undefined): string {
   // 首字母大写（`savage` → `Savage`），全大写缩写保持原样
   return s
     .split(' ')
-    .map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .map((w) =>
+      /^[A-Z0-9]{2,}$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1),
+    )
     .join(' ');
 }

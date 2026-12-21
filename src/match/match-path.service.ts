@@ -183,10 +183,7 @@ export class MatchPathService {
         for (const e of entries) {
           if (e.isFile()) {
             byName.set(e.name, path.join(baseDir, e.name));
-          } else if (
-            e.isDirectory() &&
-            /^\d{4}-\d{2}-\d{2}$/.test(e.name)
-          ) {
+          } else if (e.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(e.name)) {
             dateDirs.push(e.name);
           }
         }

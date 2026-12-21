@@ -152,12 +152,16 @@ export class ClanService {
   /** 按 clanId 批量取资料（页面展示用；不做任何请求） */
   async findByIds(clanIds: readonly string[]) {
     const ids = [...new Set(clanIds.filter(Boolean))];
-    if (!ids.length) return new Map<string, {
-      name: string | null;
-      tag: string | null;
-      level: number | null;
-      memberCount: number | null;
-    }>();
+    if (!ids.length)
+      return new Map<
+        string,
+        {
+          name: string | null;
+          tag: string | null;
+          level: number | null;
+          memberCount: number | null;
+        }
+      >();
 
     // 分块：调用方可能是整页的 clanId（数量随分页变化）
     const rows: Array<{

@@ -64,7 +64,9 @@ export function chunkIntsIn(
  */
 export function padIdsIn(ids: readonly string[], size: number): string[] {
   if (ids.length > size) {
-    throw new Error(`padIdsIn: ${ids.length} 个 > 上界 ${size}，应改用 chunkIdsIn`);
+    throw new Error(
+      `padIdsIn: ${ids.length} 个 > 上界 ${size}，应改用 chunkIdsIn`,
+    );
   }
   const out = [...ids];
   while (out.length < size) out.push(PAD_STRING);
@@ -74,7 +76,9 @@ export function padIdsIn(ids: readonly string[], size: number): string[] {
 /** 数字版 `padIdsIn`（不足补 -1） */
 export function padIntsIn(ids: readonly number[], size: number): number[] {
   if (ids.length > size) {
-    throw new Error(`padIntsIn: ${ids.length} 个 > 上界 ${size}，应改用 chunkIntsIn`);
+    throw new Error(
+      `padIntsIn: ${ids.length} 个 > 上界 ${size}，应改用 chunkIntsIn`,
+    );
   }
   const out = [...ids];
   while (out.length < size) out.push(PAD_NUMBER);

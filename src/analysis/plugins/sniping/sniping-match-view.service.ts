@@ -171,7 +171,9 @@ export class SnipingMatchViewService {
                   // alarm 集合受 ALARM_CACHE_MAX 限制，补齐到固定长度
                   where: {
                     ...w,
-                    suspectId: { in: padIntsIn(alarmIds, this.ALARM_CACHE_MAX) },
+                    suspectId: {
+                      in: padIntsIn(alarmIds, this.ALARM_CACHE_MAX),
+                    },
                   },
                   _count: { _all: true },
                 })

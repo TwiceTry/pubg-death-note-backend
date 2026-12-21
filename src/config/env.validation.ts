@@ -85,8 +85,14 @@ export const envSchema = Joi.object({
     .description('每个 worker 的新生代上限 (MB)'),
 
   // 诊断开关（平时别开）
-  READ_PROFILE: Joi.string().allow('', '0', '1').optional().description('=1 时遥测解析返回分段耗时'),
-  INGEST_PROFILE: Joi.string().allow('', '0', '1').optional().description('=1 时狙击入库打分段耗时'),
+  READ_PROFILE: Joi.string()
+    .allow('', '0', '1')
+    .optional()
+    .description('=1 时遥测解析返回分段耗时'),
+  INGEST_PROFILE: Joi.string()
+    .allow('', '0', '1')
+    .optional()
+    .description('=1 时狙击入库打分段耗时'),
 
   /**
    * Prisma 查询计划缓存上限（单条 / 批量各一个 LRU）。

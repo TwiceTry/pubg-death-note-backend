@@ -83,13 +83,7 @@ export interface MatchContact {
 /** 每个嫌疑人的累积状态（可直接持久化） */
 // 零假设表已迁到 ./p0.ts：按「邻居数 × 对局模式」分箱，并向组均值 → 全局收缩。
 // 这里只做 re-export，保持 `from './core/online'` 的旧导入路径可用。
-export {
-  P0_GLOBAL,
-  P0_MODEL_VERSION,
-  p0Joint,
-  p0ModeOf,
-  p0Top1,
-} from './p0';
+export { P0_GLOBAL, P0_MODEL_VERSION, p0Joint, p0ModeOf, p0Top1 } from './p0';
 export type { P0Mode } from './p0';
 
 /**
