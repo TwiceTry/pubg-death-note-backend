@@ -18,7 +18,7 @@ import {
 import type { SprtConfig } from './core/sprt';
 import { extractMatchSignalsFromEvents } from './core/telemetry-stream';
 import { computeCoAliveSpec } from './core/coalive';
-import { computeMatchContacts, p0ModeOf, p0Top1 } from './core/online';
+import { computeMatchContacts, p0GroupOf, p0Top1 } from './core/online';
 import type { MatchContact } from './core/online';
 import type { SpecSig } from './core/coalive';
 
@@ -318,12 +318,15 @@ export class SnipingIngestService {
     playedAt: number | null;
     /** 对局类型（official / competitive …），决定用哪组零假设 */
     matchType?: string;
+    /** 对局模式（solo / solo-fpp / duo / squad …），v3 分组键的一部分 */
+    gameMode?: string;
   }): Promise<IngestResult> {
     const out = await this.ingestMatchMulti({
       matchId: params.matchId,
       telemetryEvents: params.telemetryEvents,
       playedAt: params.playedAt,
       matchType: params.matchType,
+      gameMode: params.gameMode,
       targets: [{ userId: params.userId, nickname: params.nickname }],
     });
     return (
@@ -362,6 +365,8 @@ export class SnipingIngestService {
     targets: Array<{ userId: string; nickname: string }>;
     /** 对局类型（official / competitive …），决定用哪组零假设（NOTES §50） */
     matchType?: string;
+    /** 对局模式（solo / solo-fpp / duo / squad …），v3 分组键的一部分（ALGO-p0-v3） */
+    gameMode?: string;
   }): Promise<Map<string, IngestResult>> {
     const out = new Map<string, IngestResult>();
     if (!params.targets.length) return out;
@@ -399,7 +404,12 @@ export class SnipingIngestService {
   private async applySignals(
     target: { userId: string; nickname: string },
     signals: MatchSignals,
-    params: { matchId: string; playedAt: number | null; matchType?: string },
+    params: {
+      matchId: string;
+      playedAt: number | null;
+      matchType?: string;
+      gameMode?: string;
+    },
   ): Promise<IngestResult> {
     // 阶段标记：出错时能直接看出是哪个 await 炸的。
     // Prisma 的 raw query 参数错误只给 "Code: N/A / Message: N/A"。
@@ -457,7 +467,7 @@ export class SnipingIngestService {
         params.playedAt,
         params.matchId,
         { spec: ctx.spec, contacts: ctx.contacts },
-        p0ModeOf(params.matchType),
+        p0GroupOf(params.matchType, params.gameMode),
       );
 
       // 注意：即使没有产生 candidate/alarm 事件，这一场也已经计入状态，
@@ -480,6 +490,7 @@ export class SnipingIngestService {
         params.matchId,
         params.playedAt,
         params.matchType,
+        params.gameMode,
       );
 
       // 状态行已由 persist 写回，这里标记本场已处理并释放本场对象
@@ -801,6 +812,8 @@ export class SnipingIngestService {
     playedAt: number | null,
     /** 对局类型：决定该行记录的零假设属于哪一组（NOTES §50） */
     matchType?: string,
+    /** 对局模式：v3 分组键的一部分（matchType × solo/team，ALGO-p0-v3） */
+    gameMode?: string,
   ): Promise<void> {
     // 本场落点热门度（落点维度的零假设）
     let near = 0;
@@ -836,7 +849,7 @@ export class SnipingIngestService {
         dropOverlap: !!c?.dropOverlap,
         top1: v.top1,
         joint: v.top1 && (c?.damageToTarget ?? 0) >= 50,
-        p0Top1: p0Top1(v.neighbours, p0ModeOf(matchType)),
+        p0Top1: p0Top1(v.neighbours, p0GroupOf(matchType, gameMode)),
         dropBaseRate,
       });
     }

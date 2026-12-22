@@ -374,8 +374,9 @@ export class SnipingAnalyzer implements MatchAnalyzer {
         matchId: ctx.matchId,
         telemetryEvents: ctx.telemetryEvents,
         playedAt: ctx.playedAt,
-        // 竞技与常规匹配用不同的零假设组（NOTES §50）
+        // 零假设按 对局类型 × solo/team 分组（ALGO-p0-v3）
         matchType: type,
+        gameMode: mode,
         targets,
       });
     } catch (e) {

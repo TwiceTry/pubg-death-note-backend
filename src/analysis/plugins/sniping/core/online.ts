@@ -24,7 +24,7 @@ import { SprtConfig, boundaries, llrPerContact, llrPerMiss } from './sprt';
 import { computeCoAliveSpec } from './coalive';
 import type { SpecSig } from './coalive';
 import { p0Joint, p0Top1 } from './p0';
-import type { P0Mode } from './p0';
+import type { P0Group } from './p0';
 
 /**
  * Poisson-二项分布尾概率 P(X >= k)，其中第 i 次试验成功概率为 ps[i]。
@@ -81,10 +81,10 @@ export interface MatchContact {
 }
 
 /** 每个嫌疑人的累积状态（可直接持久化） */
-// 零假设表已迁到 ./p0.ts：按「邻居数 × 对局模式」分箱，并向组均值 → 全局收缩。
+// 零假设表已迁到 ./p0.ts：按「邻居数 × 对局类型 × (solo|team)」分箱，并向组均值 → 全局收缩。
 // 这里只做 re-export，保持 `from './core/online'` 的旧导入路径可用。
-export { P0_GLOBAL, P0_MODEL_VERSION, p0Joint, p0ModeOf, p0Top1 } from './p0';
-export type { P0Mode } from './p0';
+export { P0_GLOBAL, P0_MODEL_VERSION, p0GroupOf, p0Joint, p0Top1 } from './p0';
+export type { P0Group } from './p0';
 
 /**
  * 单一嫌疑分数：P(θ > 基线)，θ = 他"每场把目标当成全场最关注对象"的真实概率。
@@ -804,10 +804,10 @@ export class OnlineDetector {
       contacts?: Map<string, MatchContact>;
     },
     /**
-     * 对局模式：决定用哪一组零假设（NOTES §50）。
-     * 缺省 official —— 与"老数据 / 未透传"时的行为一致。
+     * 零假设分组（matchType × solo/team，v3，ALGO-p0-v3.md）。
+     * 缺省 / 未建档的组 → 走 P0_GLOBAL 全局兜底。
      */
-    mode: P0Mode = 'official',
+    group?: P0Group | null,
   ): OnlineEvent[] {
     const s = this.state;
 
@@ -1032,7 +1032,7 @@ export class OnlineDetector {
         st.nearOthersSec += sig.othersSec;
         st.specMatches += 1;
         // 经验零假设（按邻居数分箱），而非 1/N —— 见 EMPIRICAL_P0 的注释
-        st.pList.push(p0Top1(sig.neighbours, mode));
+        st.pList.push(p0Top1(sig.neighbours, group));
         if (!st.dropPList) st.dropPList = [];
         st.dropPList.push(dropRate);
         if (!st.dropHitList) st.dropHitList = [];
@@ -1057,7 +1057,7 @@ export class OnlineDetector {
         {
           const dmgToTarget = c?.damageToTarget ?? 0;
           const jointHit = sig.top1 && dmgToTarget >= s.joint.dmgMin;
-          const pJoint = p0Joint(sig.neighbours, mode);
+          const pJoint = p0Joint(sig.neighbours, group);
           st.jointMatches += 1;
           st.jointPList.push(pJoint);
           if (jointHit) st.jointCount += 1;

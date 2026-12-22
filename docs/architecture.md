@@ -619,7 +619,7 @@ core/                 算法本体（8 文件 / 3,052 行）
   constants.ts     123 行   阈值、先验
   interfaces.ts     86 行   对外接口
   p0.ts             83 行   先验/后验换算
-  p0.ts             82 行   零假设表 v2（`P0_MODEL_VERSION`，冻结、发版才重生成）
+  p0.ts            113 行   零假设表 v3（`P0_MODEL_VERSION=p0v3-2026-12`，冻结、发版才重生成）
 ```
 
 **档位规则**（`online.ts`）：
@@ -815,15 +815,19 @@ SQLite 是单写者，多一个写事务就多一次抢锁（实测拆开后
 
 | 维度 | 含义 | 归零假设 |
 |---|---|---|
-| `top1` | 全场最关注目标 | 随机选一个在场的人，关注到他的概率 `p0Top1(邻居数, 模式)` |
+| `top1` | 全场最关注目标 | 随机选一个在场的人，关注到他的概率 `p0Top1(邻居数, 对局类型 × solo/team)` |
 | `joint` | top1 且伤害 ≥ 50 | 两个条件同时成立的概率 |
 | `drop` | 落点重合 | 随机落点撞上的基础概率 `dropBaseRate` |
 
-**零假设表 v2（`core/p0.ts`）**：按「当场邻居数 × 对局模式」分箱，并做「桶 → 组均值 → 全局」
-两级收缩（α=200）。竞技对局玩家池小（每局 61 人 vs 常规 98 人）、落点集中（重合率 41% vs 8.6%），
-沿用常规表会把 1,388 行预测成 17.2%、实际只有 2.9%（高估 6 倍）。v2 用 17.7 万条未标注证据行
-重估，小样本桶自动向组均值靠（n=70 的桶 0% → 1.62%），未出现过的模式回落到全局
-`P0_GLOBAL`，因此新增对局类型不需要再加表。表是**冻结**的，版本号 `P0_MODEL_VERSION` 写在代码里。
+**零假设表 v3（`core/p0.ts`，`P0_MODEL_VERSION=p0v3-2026-12`）**：按「当场邻居数 ×
+对局类型 × (solo | team)」分箱，并做「桶 → 组均值 → 全局」两级收缩（α=200，表已收缩、冻结）。
+v2 只按 `match_type` 分组，但 official 混了 solo / duo+squad：solo 的实测 top1 率 4.78%、
+team 只有 1.52%（3 倍多），混合拟合对 solo 低估零假设、对 team 高估。v3 用目标 #1 的
+192,040 条未标注证据行重估，分组键为 `official/solo` / `official/team` / `competitive/team`：
+`matchType` 非 competitive 归 official；`gameMode` 以 `solo` 开头（含 solo-fpp）归 solo，
+其余归 team；缺 `gameMode` 或未建档的组回落 `P0_GLOBAL`（3.42%）。
+阈值保持 `LLR_WATCH=15 / LLR_ALARM=30` 不变（端到端评估 alarm 42→41 / watch 65→57，
+标注命中仍为 21）。表是**冻结**的，版本号 `P0_MODEL_VERSION` 写在代码里。
 
 三者各贡献一段 LLR，加起来是 `llr`；同时各自计数（`top1Count` 等）
 用于界面解释「凭什么是他」。
