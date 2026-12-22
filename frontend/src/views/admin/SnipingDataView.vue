@@ -36,7 +36,12 @@
           -->
           <span v-else class="ad-hint">
             {{ t('sdata.pageOf', { page, pages: totalPages }) }}
-            <template v-if="!targetKey">· {{ t('sdata.accounts', { n: accounts.toLocaleString() }) }}</template>
+            <template v-if="!targetKey">
+              · {{ t('sdata.accounts', { n: accounts.toLocaleString() }) }}
+              <template v-if="totalPairs > accounts">
+                · {{ t('sdata.relations', { n: totalPairs.toLocaleString() }) }}
+              </template>
+            </template>
           </span>
         </div>
       </template>
@@ -61,7 +66,7 @@
           </tr>
         </template>
 
-        <tr v-for="r in rows" :key="r.id">
+        <tr v-for="r in rows" :key="r.suspectUserId">
           <td>
             <!--
               昵称现在不在 sniper_suspects 里（只有 nickname_history 是权威源），
@@ -82,15 +87,38 @@
           </td>
           <td class="num">{{ Math.round(r.llr || 0) }}</td>
           <td v-if="!targetKey">
-            <router-link
-              :to="`/admin/players/${encodeURIComponent(r.targetNickname)}`"
-              class="target"
-              :title="t('sdata.openTarget', { name: r.targetNickname })"
+            <template v-if="r.targets.length === 1">
+              <router-link
+                :to="`/admin/players/${encodeURIComponent(r.targets[0].targetNickname)}`"
+                class="target"
+                :title="t('sdata.openTarget', { name: r.targets[0].targetNickname })"
+              >
+                {{ r.targets[0].targetNickname || '—' }}
+              </router-link>
+            </template>
+            <span
+              v-else
+              class="target-multi"
+              :title="targetsTitle(r)"
             >
-              {{ r.targetNickname || '—' }}
-            </router-link>
+              <router-link
+                v-for="tg in r.targets.slice(0, 2)"
+                :key="tg.suspectId"
+                :to="`/admin/players/${encodeURIComponent(tg.targetNickname)}`"
+                class="target"
+                :title="t('sdata.openTarget', { name: tg.targetNickname })"
+              >
+                {{ tg.targetNickname || '—' }}
+              </router-link>
+              <span v-if="r.targets.length > 2" class="dim">
+                +{{ r.targets.length - 2 }}
+              </span>
+              <span class="badge">{{ t('sdata.targetBadge', { n: r.targetCount }) }}</span>
+            </span>
           </td>
-          <td class="num">{{ r.matches ?? 0 }}</td>
+          <td class="num" :title="r.targetCount > 1 ? t('sdata.detail.sumNote') : undefined">
+            {{ r.matches ?? 0 }}
+          </td>
           <td class="num">{{ r.kills ?? 0 }}</td>
           <td class="mono dim">{{ shortDateTime(r.lastSeenAt) }}</td>
         </tr>
@@ -120,8 +148,46 @@
       <template v-if="detail">
         <AdBanner v-if="detailError" tone="error" class="dt-err">{{ detailError }}</AdBanner>
 
+        <!-- 一个账号盯多个死亡笔记玩家时：先给对象切换器（单个对象时不显示） -->
+        <section v-if="detail.summary.targetCount > 1" class="dt-section">
+          <h3 class="dt-h">
+            {{ t('sdata.detail.targets') }}
+            <span class="dt-count">{{ detail.summary.targetCount }}</span>
+            <span v-if="targetSwitching" class="dt-count">
+              · {{ t('sdata.detail.switching') }}
+            </span>
+          </h3>
+          <p class="dt-note">{{ t('sdata.detail.targetsNote') }}</p>
+          <div class="dt-targets">
+            <button
+              v-for="tg in detail.targets"
+              :key="tg.id"
+              type="button"
+              class="dt-target"
+              :class="{ 'is-active': tg.targetId === detail.selectedTargetId }"
+              :disabled="targetSwitching"
+              @click="selectTarget(tg.targetId)"
+            >
+              <span class="dt-target__name">{{ tg.targetNickname || '—' }}</span>
+              <AdTag :tone="toneOf(tg.level)">{{ levelLabel(tg.level) }}</AdTag>
+              <span class="dt-target__meta">
+                LLR {{ Math.round(tg.llr) }} · {{ tg.matches }} 场
+              </span>
+            </button>
+          </div>
+        </section>
+
         <section class="dt-section">
-          <h3 class="dt-h">{{ t('sdata.detail.summary') }}</h3>
+          <h3 class="dt-h">
+            {{ t('sdata.detail.summary') }}
+            <span class="dt-count">
+              {{
+                t('sdata.detail.targetSection', {
+                  name: detail.suspect.targetNickname || '—',
+                })
+              }}
+            </span>
+          </h3>
           <div class="dt-grid">
             <div class="dt-item">
               <span class="dt-k">{{ t('sdata.detail.level') }}</span>
@@ -188,6 +254,39 @@
                 {{ detail.suspect.formerNames.join(' / ') }}
               </span>
             </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.targetCount') }}</span>
+              <span class="dt-v num">{{ detail.summary.targetCount }}</span>
+            </div>
+            <template v-if="detail.summary.targetCount > 1">
+              <div class="dt-item">
+                <span class="dt-k">{{ t('sdata.detail.maxLlr') }}</span>
+                <span class="dt-v num">
+                  {{ detail.summary.maxLlr.toFixed(1) }}
+                </span>
+              </div>
+              <div class="dt-item">
+                <span class="dt-k">{{ t('sdata.detail.totalMatches') }}</span>
+                <span class="dt-v num">
+                  {{ formatNumber(detail.summary.totalMatches) }}
+                </span>
+              </div>
+              <div class="dt-item">
+                <span class="dt-k">{{ t('sdata.detail.totalKills') }}</span>
+                <span class="dt-v num">
+                  {{ formatNumber(detail.summary.totalKills) }}
+                </span>
+              </div>
+              <div class="dt-item">
+                <span class="dt-k">{{ t('sdata.detail.totalFarKills') }}</span>
+                <span class="dt-v num">
+                  {{ formatNumber(detail.summary.totalFarKills) }}
+                </span>
+              </div>
+              <div class="dt-item dt-item--wide">
+                <span class="dt-note">{{ t('sdata.detail.sumNote') }}</span>
+              </div>
+            </template>
           </div>
         </section>
 
@@ -399,6 +498,8 @@ const terms = useTermsStore();
 const rows = ref<SuspectRow[]>([]);
 const total = ref(0);
 const accounts = ref(0);
+/** 当前筛选下所有账号的 target 关系总数（>accounts 时说明有人盯多个对象） */
+const totalPairs = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
 const level = ref('all');
@@ -446,12 +547,24 @@ function toneOf(lv: string): 'bad' | 'warn' | 'info' | 'muted' {
   return 'muted';
 }
 
-// ==================== 嫌疑人详情抽屉 ====================
+/** 列表「在盯谁」多对象单元格的 tooltip：列出每个 target 的档位与 LLR */
+function targetsTitle(r: SuspectRow): string {
+  return r.targets
+    .map(
+      (tg) =>
+        `${tg.targetNickname || '—'} · ${levelLabel(tg.level)} · LLR ${Math.round(tg.llr ?? 0)}`,
+    )
+    .join('\n');
+}
+
+// ==================== 嫌疑人详情抽屉（按账号，支持多 target） ====================
 const detailOpen = ref(false);
 const detail = ref<SuspectDetail | null>(null);
 const detailLoading = ref(false);
 const detailMore = ref(false);
+const targetSwitching = ref(false);
 const detailError = ref('');
+const detailLimit = ref(200);
 /** 竞态序号：快速点不同嫌疑人时只接受最后一次请求的结果 */
 let detailSeq = 0;
 
@@ -460,8 +573,16 @@ const detailTitle = computed(() => {
   return s?.nickname || s?.suspectUserId || t('sdata.detail.title');
 });
 const detailSub = computed(() => {
-  const s = detail.value?.suspect;
-  if (!s) return '';
+  const d = detail.value;
+  const s = d?.suspect;
+  if (!d || !s) return '';
+  if (d.summary.targetCount > 1) {
+    return t('sdata.detail.subMulti', {
+      n: d.summary.targetCount,
+      level: levelLabel(d.summary.worstLevel),
+      llr: (d.summary.maxLlr ?? 0).toFixed(1),
+    });
+  }
   return t('sdata.detail.sub', {
     level: levelLabel(s.level),
     llr: (s.llr ?? 0).toFixed(1),
@@ -539,10 +660,13 @@ async function openDetail(r: SuspectRow): Promise<void> {
   detailOpen.value = true;
   detail.value = null;
   detailError.value = '';
+  detailLimit.value = 200;
+  targetSwitching.value = false;
+  detailMore.value = false;
   detailLoading.value = true;
   const seq = ++detailSeq;
   try {
-    const d = await fetchSuspectDetail(r.id);
+    const d = await fetchSuspectDetail(r.suspectUserId);
     if (seq !== detailSeq) return;
     detail.value = d;
   } catch (e) {
@@ -554,15 +678,19 @@ async function openDetail(r: SuspectRow): Promise<void> {
 }
 
 async function loadMoreEvidence(): Promise<void> {
-  if (!detail.value || detailMore.value) return;
+  if (!detail.value || detailMore.value || targetSwitching.value) return;
   const next = Math.min(500, detail.value.evidence.length + 200);
   const seq = detailSeq;
   detailMore.value = true;
   detailError.value = '';
   try {
-    const d = await fetchSuspectDetail(detail.value.suspect.id, next);
+    const d = await fetchSuspectDetail(detail.value.suspect.suspectUserId, {
+      targetId: detail.value.selectedTargetId,
+      limit: next,
+    });
     if (seq !== detailSeq) return;
     detail.value = d;
+    detailLimit.value = next;
   } catch (e) {
     if (seq !== detailSeq) return;
     detailError.value = (e as Error)?.message || t('sdata.detail.error');
@@ -571,9 +699,39 @@ async function loadMoreEvidence(): Promise<void> {
   }
 }
 
+/** 同一账号盯多个死亡笔记玩家时，切换当前查看的对象（会换该对象的证据） */
+async function selectTarget(targetId: number): Promise<void> {
+  if (
+    !detail.value ||
+    detail.value.selectedTargetId === targetId ||
+    targetSwitching.value
+  ) {
+    return;
+  }
+  const seq = detailSeq;
+  targetSwitching.value = true;
+  detailError.value = '';
+  try {
+    const d = await fetchSuspectDetail(detail.value.suspect.suspectUserId, {
+      targetId,
+      limit: detailLimit.value,
+    });
+    if (seq !== detailSeq) return;
+    detail.value = d;
+  } catch (e) {
+    if (seq !== detailSeq) return;
+    detailError.value = (e as Error)?.message || t('sdata.detail.error');
+  } finally {
+    if (seq === detailSeq) targetSwitching.value = false;
+  }
+}
+
 function closeDetail(): void {
   detailOpen.value = false;
   detailSeq += 1;
+  targetSwitching.value = false;
+  detailMore.value = false;
+  detailLoading.value = false;
 }
 
 
@@ -591,6 +749,7 @@ const { loading, error, run: reload } = useAsyncData(
       rows.value = d.items ?? [];
       total.value = d.total ?? 0;
       accounts.value = d.totalAccounts ?? 0;
+      totalPairs.value = d.totalPairs ?? d.totalAccounts ?? 0;
     },
   },
 );
@@ -702,6 +861,30 @@ onMounted(() => {
 
 .target:hover {
   text-decoration: underline;
+}
+
+.target-multi {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.target-multi .target + .target::before {
+  content: '、';
+  color: var(--ink-3);
+  text-decoration: none;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 1.4;
+  border-radius: 999px;
+  background: var(--hover, rgba(0, 0, 0, 0.05));
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 
 /* ==================== 嫌疑人详情抽屉 ==================== */
@@ -824,6 +1007,53 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   padding: 10px 0 2px;
+}
+
+.dt-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.dt-target {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm, 6px);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dt-target:hover {
+  border-color: var(--c-brand);
+}
+
+.dt-target.is-active {
+  border-color: var(--c-brand);
+  background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--c-brand);
+}
+
+.dt-target:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.dt-target__name {
+  font-weight: 600;
+}
+
+.dt-target__meta {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 @media (max-width: 560px) {

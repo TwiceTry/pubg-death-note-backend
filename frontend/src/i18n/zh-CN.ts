@@ -563,10 +563,14 @@ export const zhCN = {
   'sdata.unknownPlayer': '（未知玩家）',
 
   // ---------- 管理端 · 狙击 · 嫌疑人详情抽屉 ----------
-  'sdata.detail.hint': '点击嫌疑人名字看逐场证据与判据分解',
+  'sdata.detail.hint':
+    '点击嫌疑人名字看逐场证据与判据分解（同一账号盯多个对象会合并为一行）',
+  'sdata.relations': '{n} 条判定关系',
+  'sdata.targetBadge': '共 {n} 人',
   'sdata.detail.title': '嫌疑人详情',
   'sdata.detail.open': '查看 {name} 的详细数据',
   'sdata.detail.sub': '{level} · LLR {llr} · 与 {target} 同场 {matches} 场',
+  'sdata.detail.subMulti': '涉及 {n} 个分析对象 · 最高{level} · 最高 LLR {llr}',
   'sdata.detail.loading': '加载嫌疑人详情…',
   'sdata.detail.error': '加载详情失败',
   'sdata.detail.notFound': '未找到该嫌疑人',
@@ -619,6 +623,19 @@ export const zhCN = {
   'sdata.detail.ev.joint': 'joint',
   'sdata.detail.ev.p0': 'p0(top1)',
   'sdata.detail.ev.dropBase': '落点基础率',
+  'sdata.detail.accountInfo': '账号信息',
+  'sdata.detail.targetCount': '涉及分析对象',
+  'sdata.detail.maxLlr': '最高 LLR',
+  'sdata.detail.totalMatches': '合计同场',
+  'sdata.detail.totalKills': '合计击杀',
+  'sdata.detail.totalFarKills': '合计远杀',
+  'sdata.detail.sumNote':
+    '合计按各分析对象关系求和；同一场同时遇到多个对象会按关系重复计。',
+  'sdata.detail.targets': '观察对象',
+  'sdata.detail.targetsNote':
+    '该账号同时盯多个分析对象；点击切换下方的判据分解与逐场证据。',
+  'sdata.detail.targetSection': '当前对象：{name}',
+  'sdata.detail.switching': '切换对象中…',
 
   // ---------- 插件数据页 · 名册（global 插件） ----------
   'rdata.title': '玩家档案',

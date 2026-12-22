@@ -444,12 +444,25 @@ export class TaskController {
     const prisma = (this.pubgMatchService as any).prisma.client;
     const p = Math.max(1, Number(page) || 1);
     const l = Math.min(200, Math.max(1, Number(limit) || 50));
+    const requestedLevel = level && level !== 'all' ? level : null;
+    if (
+      requestedLevel &&
+      !['alarm', 'watch', 'prelim'].includes(requestedLevel)
+    ) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'BAD_LEVEL',
+          code: 'BAD_LEVEL',
+          message: 'level 只能是 alarm / watch / prelim / all',
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
     /**
-     * 数据本来就是按 target 隔离的（唯一键 `(targetId, suspectUserId)`），
-     * 所以「某个玩家的名单」只要再加一个 targetId 条件，不需要另写查询。
-     * 昵称解析不到时返回空列表 + `target: null`，让前端能显示「这个玩家还没分析过」，
-     * 而不是把全库名单当成他的。
+     * 昵称解析不到时返回空列表 + `target: null`，让前端能显示「这个玩家还没
+     * 分析过」，而不是把全库名单当成他的。
      */
     let targetId: number | null = null;
     if (target) {
@@ -464,115 +477,183 @@ export class TaskController {
           pageSize: l,
           total: 0,
           totalAccounts: 0,
+          totalPairs: 0,
           target: null,
         });
       }
       targetId = t.id;
     }
 
-    const levelWhere =
-      level && level !== 'all'
-        ? { level }
-        : { level: { in: ['alarm', 'watch', 'prelim'] } };
-    const where = targetId ? { ...levelWhere, targetId } : levelWhere;
+    /**
+     * 一个狙击仔可能同时盯多个死亡笔记玩家：`sniper_suspects` 的唯一键是
+     * `(targetId, suspectUserId)`，同一账号在不同 target 下会有多行。
+     *
+     * 管理端列表按 **账号** 展示：先取三个可疑档位的全部关系（量级几百~几千条），
+     * 在内存里按 `suspectUserId` 合并 —— 档位取最严重（alarm > watch > prelim），
+     * LLR 取最严重关系里的最高值，同场/击杀/远杀按关系合计，最近同场取最大。
+     * `level` 过滤按账号的「最严重档位」分桶，保证同一个账号只在其中一个档位出现；
+     * `targets[]` 仍保留每条关系的明细，供前端展示「在盯谁」与下钻切换。
+     */
+    const rows = await prisma.sniperSuspect.findMany({
+      where: targetId
+        ? { targetId, level: { in: ['alarm', 'watch', 'prelim'] } }
+        : { level: { in: ['alarm', 'watch', 'prelim'] } },
+      select: {
+        id: true,
+        targetId: true,
+        suspectUserId: true,
+        // 不选 nickname —— 那张表已经不存名字了，下面按 id 批量取当前名
+        level: true,
+        llr: true,
+        matches: true,
+        kills: true,
+        farKills: true,
+        lastSeenAt: true,
+        target: { select: { nickname: true } },
+      },
+    });
 
-    const [rows, total, accounts] = await Promise.all([
-      prisma.sniperSuspect.findMany({
-        where,
-        orderBy: [{ level: 'asc' }, { llr: 'desc' }],
-        skip: (p - 1) * l,
-        take: l,
-        select: {
-          id: true,
-          targetId: true,
-          suspectUserId: true,
-          // 不选 nickname —— 那张表已经不存名字了，下面按 id 批量取当前名
-          level: true,
-          llr: true,
-          matches: true,
-          kills: true,
-          farKills: true,
-          lastSeenAt: true,
-          target: { select: { nickname: true } },
-        },
-      }),
-      prisma.sniperSuspect.count({ where }),
-      // 同上：用 groupBy 代替 COUNT(DISTINCT)
-      // 覆盖账号数：同样要跟着 target 过滤走，否则「某个玩家」的页头会显示全库账号数
-      prisma.sniperSuspect.groupBy({
-        by: ['suspectUserId'],
-        where: targetId
-          ? { level: { in: ['alarm', 'watch', 'prelim'] }, targetId }
-          : { level: { in: ['alarm', 'watch', 'prelim'] } },
-      }),
-    ]);
+    const rank: Record<string, number> = { alarm: 0, watch: 1, prelim: 2 };
+    const groups = new Map<string, any[]>();
+    for (const r of rows) {
+      const arr = groups.get(r.suspectUserId);
+      if (arr) arr.push(r);
+      else groups.set(r.suspectUserId, [r]);
+    }
+
+    const ts = (d: any): number => (d ? new Date(d).getTime() : 0);
+    const grouped = [...groups.entries()]
+      .map(([suspectUserId, list]) => {
+        const targets = list
+          .map((r: any) => ({
+            suspectId: r.id,
+            targetId: r.targetId,
+            targetNickname: r.target?.nickname ?? '',
+            level: r.level,
+            llr: Number(r.llr ?? 0),
+            matches: r.matches ?? 0,
+            kills: r.kills ?? 0,
+            farKills: r.farKills ?? 0,
+            lastSeenAt: r.lastSeenAt ?? null,
+          }))
+          .sort(
+            (a: any, b: any) =>
+              (rank[a.level] ?? 9) - (rank[b.level] ?? 9) ||
+              b.llr - a.llr ||
+              a.targetId - b.targetId,
+          );
+        const primary = targets[0];
+        const lastSeenAt = targets.reduce(
+          (max: any, t: any) =>
+            ts(t.lastSeenAt) > ts(max) ? t.lastSeenAt : max,
+          null,
+        );
+        return {
+          suspectUserId,
+          level: primary.level,
+          llr: primary.llr,
+          matches: targets.reduce(
+            (n: number, t: any) => n + Number(t.matches ?? 0),
+            0,
+          ),
+          kills: targets.reduce(
+            (n: number, t: any) => n + Number(t.kills ?? 0),
+            0,
+          ),
+          farKills: targets.reduce(
+            (n: number, t: any) => n + Number(t.farKills ?? 0),
+            0,
+          ),
+          lastSeenAt,
+          targetCount: targets.length,
+          targets,
+          // 兼容旧字段（取最严重关系）
+          id: primary.suspectId,
+          targetId: primary.targetId,
+          targetNickname: primary.targetNickname,
+        };
+      })
+      .filter((g) => !requestedLevel || g.level === requestedLevel)
+      .sort(
+        (a, b) =>
+          (rank[a.level] ?? 9) - (rank[b.level] ?? 9) ||
+          b.llr - a.llr ||
+          b.targetCount - a.targetCount ||
+          a.suspectUserId.localeCompare(b.suspectUserId),
+      );
 
     // 昵称不在 `sniper_suspects` 里了：按 suspectUserId 批量取当前名
     const nameMap = await loadCurrentNicknames(
       prisma,
-      rows.map((r: any) => r.suspectUserId),
+      grouped.map((g) => g.suspectUserId),
     );
+    const items = grouped.map((g) => ({
+      ...g,
+      nickname: nameMap.get(g.suspectUserId) ?? '',
+    }));
+    const total = items.length;
+    const totalPairs = items.reduce((n, g) => n + g.targets.length, 0);
 
     return successResponse({
-      items: rows.map((r: any) => ({
-        id: r.id,
-        targetId: r.targetId,
-        targetNickname: r.target?.nickname ?? '',
-        suspectUserId: r.suspectUserId,
-        nickname: nameMap.get(r.suspectUserId) ?? '',
-        level: r.level,
-        llr: Number(r.llr ?? 0),
-        matches: r.matches,
-        kills: r.kills,
-        farKills: r.farKills,
-        lastSeenAt: r.lastSeenAt,
-      })),
+      items: items.slice((p - 1) * l, (p - 1) * l + l),
       page: p,
       pageSize: l,
       total,
-      totalAccounts: (accounts as unknown[]).length,
+      totalAccounts: total,
+      totalPairs,
       target: target ?? null,
     });
   }
 
   /**
-   * 单个嫌疑人详情（+ 逐场证据、对局元信息）。
+   * 单个嫌疑人（账号）详情 + 其盯的全部死亡笔记玩家 + 当前对象的逐场证据。
    *
-   * `GET /pubg/tasks/suspects/:suspectId?limit=200`
+   * `GET /pubg/tasks/suspects/account/:suspectUserId?targetId=1&limit=200`
    *
-   * 管理端狙击页点嫌疑人下钻用：与列表同一套鉴权，避免暴露公开接口之外的数据；
-   * `limit` 默认 200、上限 500（按最近 playedAt 倒序）。
+   * - 一个狙击仔可能同时盯多个死亡笔记玩家：`targets` 返回全部关系及各维度字段，
+   *   以便切换查看；`summary` 给跨 target 汇总（合计口径见 `suspectAccountDetail`）；
+   * - `targetId` 可选：指定返回哪个对象的逐场证据；不传取最严重档位（alarm→watch→prelim）
+   *   里 LLR 最高的那条关系；
+   * - `limit` 默认 200、上限 500（按最近 playedAt 倒序）。
    */
-  @Get('suspects/:suspectId')
+  @Get('suspects/account/:suspectUserId')
   async getSuspectDetail(
-    @Param('suspectId') suspectId: string,
+    @Param('suspectUserId') suspectUserId: string,
+    @Query('targetId') targetId?: string,
     @Query('limit') limit = '200',
   ): Promise<Record<string, any>> {
-    const id = Number(suspectId);
-    if (!Number.isInteger(id) || id <= 0) {
+    const tid =
+      targetId !== undefined && targetId !== '' ? Number(targetId) : undefined;
+    if (tid !== undefined && (!Number.isInteger(tid) || tid <= 0)) {
       throw new HttpException(
         {
           success: false,
-          error: 'BAD_SUSPECT_ID',
-          code: 'BAD_SUSPECT_ID',
-          message: '嫌疑人 id 不合法',
+          error: 'BAD_TARGET_ID',
+          code: 'BAD_TARGET_ID',
+          message: 'targetId 不合法',
         },
         HttpStatus.BAD_REQUEST,
       );
     }
-    const detail = await this.sniping.suspectDetail(id, Number(limit) || 200);
-    if (!detail) {
+    const res = await this.sniping.suspectAccountDetail(suspectUserId, {
+      targetId: tid,
+      evidenceLimit: Number(limit) || 200,
+    });
+    if (!res.ok) {
+      const isTarget = res.reason === 'target';
       throw new HttpException(
         {
           success: false,
-          error: 'SUSPECT_NOT_FOUND',
-          code: 'SUSPECT_NOT_FOUND',
-          message: '未找到该嫌疑人',
+          error: isTarget ? 'TARGET_NOT_FOUND' : 'SUSPECT_NOT_FOUND',
+          code: isTarget ? 'TARGET_NOT_FOUND' : 'SUSPECT_NOT_FOUND',
+          message: isTarget
+            ? '该嫌疑人没有针对该分析对象的记录'
+            : '未找到该嫌疑人',
         },
         HttpStatus.NOT_FOUND,
       );
     }
-    return successResponse(detail);
+    return successResponse(res.data);
   }
 
   @Get('list')

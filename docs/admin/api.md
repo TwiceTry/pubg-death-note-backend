@@ -48,14 +48,31 @@ GET /pubg/tasks/overview
 > 界面上人数是主数字，条数放副标题。只显示一个数会让管理员误解
 > （alarm 34 条其实是 33 个人）。
 
-### 1.1.1 嫌疑人下钻（跨 target）
+### 1.1.1 嫌疑人下钻（跨 target · 按账号聚合）
 
 ```
 GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
 ```
 
-`level` 省略或 `all` 时返回三个档位的全部。**每行带 `targetNickname`** ——
-这个列表是跨 target 的汇总，不标明归属就没法回答「为什么是他」。
+`level` 省略或 `all` 时返回三个档位的全部，可选 `alarm` / `watch` / `prelim`（其它值 → 400 `BAD_LEVEL`）。
+
+**一个狙击仔可能同时盯多个死亡笔记玩家**（`sniper_suspects` 唯一键是
+`(targetId, suspectUserId)`，同一账号在不同 target 下会有多行）。列表**按账号
+（`suspectUserId`）合并为一行**：
+
+- `level` = 该账号所有关系中最严重的档位（`alarm > watch > prelim`）；`level` 过滤按
+  「最严重档位」分桶，同一个账号只会出现在一个档位里；
+- `llr` = 最严重关系中的最高 LLR；`matches` / `kills` / `farKills` = 各关系合计
+  （同一场同时遇到多个 target 会按关系重复计）；
+- `lastSeenAt` = 各关系中最近出现时间；
+- `targets[]` = 该账号的全部 target 关系明细（`suspectId` / `targetId` /
+  `targetNickname` / `level` / `llr` / `matches` / `kills` / `farKills` / `lastSeenAt`），
+  按档位严重度 → LLR 降序；`targetCount` = `targets.length`；
+- 排序：最严重档位（alarm → watch → prelim）→ `llr` 降序 → 涉及对象数降序；
+- `total` / `totalAccounts` 均为聚合后的账号数；`totalPairs` 是这些账号的关系总数
+  （`> totalAccounts` 说明有人盯多个对象）；
+- 查询参数 `target=<昵称>` 仍只返回该对象名下的关系（每个账号最多一条）；
+- 兼容字段 `id` / `targetId` / `targetNickname` 取最严重的那条关系。
 
 **响应**
 
@@ -65,37 +82,65 @@ GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
   "data": {
     "items": [
       {
-        "id": 957713,
-        "targetId": 1,
-        "targetNickname": "andySOSOS",
         "suspectUserId": "account.b1a0753c...",
-        "nickname": "l-m_twist",
+        "nickname": "I-m_twist",
         "level": "alarm",
-        "llr": 157.9,
-        "matches": 138,
-        "kills": 29,
-        "farKills": 10,
-        "lastSeenAt": "2026-11-21T03:55:43.000Z"
+        "llr": 188.01,
+        "matches": 206,
+        "kills": 35,
+        "farKills": 12,
+        "lastSeenAt": "2026-12-19T16:16:21.000Z",
+        "targetCount": 2,
+        "targets": [
+          {
+            "suspectId": 807035,
+            "targetId": 1,
+            "targetNickname": "andySOSOS",
+            "level": "alarm",
+            "llr": 188.01,
+            "matches": 166,
+            "kills": 34,
+            "farKills": 12,
+            "lastSeenAt": "2026-12-19T16:16:21.000Z"
+          },
+          {
+            "suspectId": 881203,
+            "targetId": 2,
+            "targetNickname": "TargetTwo",
+            "level": "watch",
+            "llr": 25.4,
+            "matches": 40,
+            "kills": 1,
+            "farKills": 0,
+            "lastSeenAt": "2026-12-18T10:00:00.000Z"
+          }
+        ],
+        "id": 807035,
+        "targetId": 1,
+        "targetNickname": "andySOSOS"
       }
     ],
     "page": 1,
     "pageSize": 50,
     "total": 34,
-    "totalAccounts": 33
+    "totalAccounts": 34,
+    "totalPairs": 37
   }
 }
 ```
 
-### 1.1.2 单个嫌疑人详情（含逐场证据）
+### 1.1.2 单个嫌疑人（账号）详情：全部 target + 逐场证据
 
 ```
-GET /pubg/tasks/suspects/:suspectId?limit=200
+GET /pubg/tasks/suspects/account/:suspectUserId?targetId=1&limit=200
 ```
 
 | 参数 | 说明 |
 |---|---|
-| `suspectId` | 列表接口返回的 `id`（`sniper_suspects.id` 主键，**不是** `suspectUserId` 账号 id）；非法/≤0 → 400 `BAD_SUSPECT_ID` |
-| `limit` | 逐场证据条数上限，默认 200、最大 500；按 `playedAt` 倒序；查不到嫌疑人 → 404 `SUSPECT_NOT_FOUND` |
+| `suspectUserId` | 账号 id（如 `account.b1a0753c...`；前端会 URL 编码） |
+| `targetId` | 可选：返回哪个死亡笔记玩家的逐场证据；不传取最严重档位里 LLR 最高的那条关系 |
+| `limit` | 逐场证据条数上限，默认 200、最大 500；按 `playedAt` 倒序 |
+| 错误 | `targetId` 非法 → 400 `BAD_TARGET_ID`；账号查不到 → 404 `SUSPECT_NOT_FOUND`；该账号没有这个对象的关系 → 404 `TARGET_NOT_FOUND` |
 
 **响应**
 
@@ -111,6 +156,7 @@ GET /pubg/tasks/suspects/:suspectId?limit=200
       "suspectUserId": "account.b1a0753c8b3a464da64279e4f594379f",
       "nickname": "I-m_twist",
       "formerNames": [],
+      "targetCount": 2,
       "level": "alarm",
       "llr": 188.01,
       "llrTop1": 30.63,
@@ -133,6 +179,46 @@ GET /pubg/tasks/suspects/:suspectId?limit=200
       "firstSeenAt": "2026-06-24T15:33:04.000Z",
       "lastSeenAt": "2026-12-19T16:16:21.000Z"
     },
+    "summary": {
+      "targetCount": 2,
+      "worstLevel": "alarm",
+      "maxLlr": 188.01,
+      "totalMatches": 206,
+      "totalKills": 35,
+      "totalFarKills": 12,
+      "firstSeenAt": "2026-06-24T15:33:04.000Z",
+      "lastSeenAt": "2026-12-19T16:16:21.000Z"
+    },
+    "targets": [
+      {
+        "id": 807035,
+        "targetId": 1,
+        "targetNickname": "andySOSOS",
+        "targetPubgId": "account.0593fc928a4040e990806e03a898fc13",
+        "level": "alarm",
+        "llr": 188.01,
+        "llrTop1": 30.63,
+        "llrJoint": 57.72,
+        "llrDrop": 130.3,
+        "specMatches": 146,
+        "top1Count": 36,
+        "jointCount": 23,
+        "dropHits": 95,
+        "kills": 34,
+        "farKills": 12,
+        "outOfZoneKills": 0,
+        "suicideAfterTargets": 0,
+        "logoutAfterTargets": 0,
+        "encounter3Matches": 0,
+        "followLandings": 0,
+        "landingSamples": 0,
+        "deaths": 7,
+        "matches": 166,
+        "firstSeenAt": "2026-06-24T15:33:04.000Z",
+        "lastSeenAt": "2026-12-19T16:16:21.000Z"
+      }
+    ],
+    "selectedTargetId": 1,
     "evidence": [
       {
         "id": 933507,
@@ -162,8 +248,16 @@ GET /pubg/tasks/suspects/:suspectId?limit=200
 }
 ```
 
-- 管理端专用（与列表同鉴权）；公开只读接口是 `/api/v1/sniping/nickname/:nickname/suspect/:suspect`。
-- `specMatches` 是 LLR 的分母（n），`evidenceTotal` 是该嫌疑人全部证据条数；`evidence` 只返回最近 `limit` 条。
+- 顶层 `suspect` = **当前选中 target 的完整字段** + 账号身份（`suspectUserId` / `nickname` /
+  `formerNames` / `targetCount`）；`targets[]` 给该账号的全部关系（结构同上），供切换。
+- `summary` 是跨 target 汇总：`worstLevel`（最严重档位）/ `maxLlr` / 合计
+  `totalMatches` / `totalKills` / `totalFarKills`（按关系求和，同场同遇多人按关系重复计）/
+  `firstSeenAt` / `lastSeenAt`。
+- `selectedTargetId` 对应当前返回证据的关系；切换对象时带 `?targetId=` 重查即可，
+  `limit` 可保持一致。
+- 管理端专用（与列表同鉴权）；公开只读接口按玩家视角提供：`/api/v1/sniping/nickname/:nickname/suspect/:suspect`
+  与 `/evidence`。
+- `specMatches` 是 LLR 的分母（n），`evidenceTotal` 是该对象下全部证据条数；`evidence` 只返回最近 `limit` 条。
 - 证据行带 `mapName` / `gameMode` / `matchType`（来自 `matches` 表，供管理端逐场表展示/筛选）；
   `p0Top1` / `dropBaseRate` 是逐场零假设值，保留用于离线复算。
 
@@ -1611,7 +1705,7 @@ GET /pubg/admin/logs/read
 | POST | `/pubg/tasks/pause-all` | 全部暂停 |
 | GET | `/pubg/tasks/overview` | 管理端 KPI |
 | GET | `/pubg/tasks/suspects` | 嫌疑人下钻（跨 target） |
-| GET | `/pubg/tasks/suspects/:suspectId` | 单个嫌疑人详情 + 逐场证据 |
+| GET | `/pubg/tasks/suspects/account/:suspectUserId` | 单个嫌疑人（账号）详情：多 target + 逐场证据 |
 | GET | `/pubg/tasks/local-matches` | 本地数据总览 |
 | GET | `/pubg/tasks/nicknames` | 名册分页 |
 

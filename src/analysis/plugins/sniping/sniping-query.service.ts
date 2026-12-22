@@ -879,32 +879,141 @@ export class SnipingQueryService {
   }
 
   /**
-   * 管理端：按主键 id 取单个嫌疑人详情 + 逐场证据（带对局元信息）。
+   * 管理端：按账号（suspectUserId）取跨 target 的详情。
    *
-   * 为什么按 id 而不是 nickname：
-   *   - 管理端列表 `GET /pubg/tasks/suspects` 已经返回 id，直接点开下钻少一次
-   *     昵称解析（昵称会改名，id 不会）；
-   *   - 证据行只存 matchId，管理端需要地图/模式筛选，顺手 include matches 取
-   *     mapName / gameMode / matchType（最多 evidenceLimit 条，JOIN 成本可忽略）。
+   * 同一个狙击仔可以同时盯多个死亡笔记玩家 —— `sniper_suspects` 的唯一键是
+   * `(targetId, suspectUserId)`，账号维度天然会分散成多条关系。管理端要回答
+   * 「这个狙击仔都盯着谁」，所以这里按 `suspectUserId` 汇总：
+   *   - `targets`：该账号关联的全部 target 关系（含各自的 LLR 分解与行为信号），
+   *     按「档位严重度（alarm > watch > prelim）→ LLR 降序」排序；
+   *   - `summary`：跨 target 汇总（最高档位 / 最高 LLR / 合计同场、击杀、远杀等，
+   *     合计按关系求和；同一场同时遇到多个 target 会按关系重复计）；
+   *   - `evidence`：当前选中 target 的逐场证据（默认取最严重档位中 LLR 最高的那条关系；
+   *     用 `targetId` 切换）。
    */
-  async suspectDetail(suspectId: number, evidenceLimit = 200) {
-    const row = await this.prisma.client.sniperSuspect.findUnique({
-      where: { id: suspectId },
+  async suspectAccountDetail(
+    suspectUserId: string,
+    opts: { targetId?: number; evidenceLimit?: number } = {},
+  ): Promise<
+    | { ok: true; data: Record<string, any> }
+    | { ok: false; reason: 'suspect' | 'target' }
+  > {
+    const rows = await this.prisma.client.sniperSuspect.findMany({
+      where: { suspectUserId },
     });
-    if (!row) return null;
+    if (!rows.length) return { ok: false, reason: 'suspect' };
 
-    const target = await this.prisma.client.sniperTarget.findUnique({
-      where: { id: row.targetId },
-      select: { id: true, nickname: true, userId: true },
+    const targetIds = [...new Set(rows.map((r) => r.targetId))];
+    // 单个嫌疑人关联的分析对象数很少（通常 1~3 个），逐个 findUnique 避免变长 in
+    const targetInfo = await Promise.all(
+      targetIds.map((id) =>
+        this.prisma.client.sniperTarget.findUnique({
+          where: { id },
+          select: { id: true, nickname: true, userId: true },
+        }),
+      ),
+    );
+    const targetById = new Map(
+      targetInfo
+        .filter((t): t is NonNullable<typeof t> => !!t)
+        .map((t) => [t.id, t]),
+    );
+
+    const named = await this.attachCurrentNames(rows.map((r) => ({ ...r })));
+    const withNames = await this.attachFormerNames(named);
+
+    const rank: Record<string, number> = {
+      alarm: 0,
+      watch: 1,
+      prelim: 2,
+      normal: 3,
+    };
+    const sorted = [...withNames].sort(
+      (a, b) =>
+        (rank[a.level] ?? 9) - (rank[b.level] ?? 9) ||
+        Number(b.llr ?? 0) - Number(a.llr ?? 0) ||
+        Number(a.targetId) - Number(b.targetId),
+    );
+
+    const selected =
+      opts.targetId != null
+        ? sorted.find((r) => Number(r.targetId) === opts.targetId)
+        : sorted[0];
+    if (!selected) return { ok: false, reason: 'target' };
+
+    const ev = await this.evidenceWithMatch(
+      Number(selected.id),
+      opts.evidenceLimit ?? 200,
+    );
+
+    const firstTimes = sorted
+      .filter((r) => r.firstSeenAt)
+      .map((r) => new Date(r.firstSeenAt).getTime());
+    const lastTimes = sorted
+      .filter((r) => r.lastSeenAt)
+      .map((r) => new Date(r.lastSeenAt).getTime());
+    const firstSeenAt = firstTimes.length
+      ? new Date(Math.min(...firstTimes))
+      : null;
+    const lastSeenAt = lastTimes.length
+      ? new Date(Math.max(...lastTimes))
+      : null;
+
+    const targets: Array<Record<string, any>> = sorted.map((r) => {
+      const copy: Record<string, any> = { ...r };
+      delete copy.formerNames;
+      const info = targetById.get(Number(r.targetId));
+      return {
+        ...copy,
+        targetNickname: info?.nickname ?? '',
+        targetPubgId: info?.userId ?? '',
+      };
     });
 
-    const named = await this.attachCurrentNames([{ ...row }]);
-    const [withNames] = await this.attachFormerNames(named);
+    const nickname = String(withNames[0]?.nickname ?? '');
+    const formerNames = (withNames[0]?.formerNames ?? []) as string[];
+    const selectedTarget = targets.find(
+      (t) => Number(t.targetId) === Number(selected.targetId),
+    ) as Record<string, any>;
 
+    return {
+      ok: true,
+      data: {
+        // 顶层 suspect = 当前选中对象的完整字段 + 账号身份/对象数，前端旧字段可直接沿用
+        suspect: {
+          ...selectedTarget,
+          suspectUserId,
+          nickname,
+          formerNames,
+          targetCount: sorted.length,
+        },
+        summary: {
+          targetCount: sorted.length,
+          worstLevel: sorted[0].level,
+          maxLlr: Math.max(...sorted.map((r) => Number(r.llr ?? 0))),
+          totalMatches: sorted.reduce((n, r) => n + Number(r.matches ?? 0), 0),
+          totalKills: sorted.reduce((n, r) => n + Number(r.kills ?? 0), 0),
+          totalFarKills: sorted.reduce(
+            (n, r) => n + Number(r.farKills ?? 0),
+            0,
+          ),
+          firstSeenAt,
+          lastSeenAt,
+        },
+        targets,
+        selectedTargetId: Number(selected.targetId),
+        evidence: ev.evidence,
+        evidenceTotal: ev.evidenceTotal,
+      },
+    };
+  }
+
+  /** 证据 + 对局元信息（管理端详情专用，limit 默认 200 / 上限 500） */
+  private async evidenceWithMatch(suspectRowId: number, evidenceLimit: number) {
     const take = Math.min(500, Math.max(1, Math.floor(evidenceLimit) || 200));
     const [evidence, evidenceTotal] = await Promise.all([
       this.prisma.client.sniperMatchEvidence.findMany({
-        where: { suspectId },
+        where: { suspectId: suspectRowId },
         orderBy: { playedAt: 'desc' },
         take,
         include: {
@@ -913,15 +1022,11 @@ export class SnipingQueryService {
           },
         },
       }),
-      this.prisma.client.sniperMatchEvidence.count({ where: { suspectId } }),
+      this.prisma.client.sniperMatchEvidence.count({
+        where: { suspectId: suspectRowId },
+      }),
     ]);
-
     return {
-      suspect: {
-        ...withNames,
-        targetNickname: target?.nickname ?? '',
-        targetPubgId: target?.userId ?? '',
-      },
       evidence: evidence.map((e) => {
         const { match, ...rest } = e;
         return {

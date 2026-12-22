@@ -248,8 +248,11 @@ export class SnipingService {
     return this.query.evidence(targetId, suspectUserId, limit);
   }
 
-  async suspectDetail(suspectId: number, evidenceLimit = 200) {
-    return this.query.suspectDetail(suspectId, evidenceLimit);
+  async suspectAccountDetail(
+    suspectUserId: string,
+    opts: { targetId?: number; evidenceLimit?: number } = {},
+  ) {
+    return this.query.suspectAccountDetail(suspectUserId, opts);
   }
 
   // ══ 写入侧：委托给 SnipingIngestService ══════════════════

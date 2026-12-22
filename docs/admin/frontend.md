@@ -641,31 +641,41 @@ GET logs/read      读某个频道（按日期 + 关键字）
 **数据**
 
 ```
-fetchSuspects({ level, page, limit })   → /pubg/tasks/suspects
-fetchSuspectDetail(id, limit = 200)     → /pubg/tasks/suspects/:id（详情抽屉）
+fetchSuspects({ level, page, limit })   → /pubg/tasks/suspects（按账号聚合）
+fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
+                                        → /pubg/tasks/suspects/account/:suspectUserId
 ```
 
 **布局**
 
 ```
 ┌ DATA ──────────────────────────────────────────────┐
-│ 狙击                             632 条判定 · 611 账号│
+│ 狙击                    632 账号 · 640 条判定关系   │
 ├ [全部可疑][高度可疑][观察][初步]        第 1 / 13 页 ┤
-│ 嫌疑人        档位     证据强度  在盯谁  同场 击杀   │
-│ I-m_twist    高度可疑   166     andySOSOS 160  30   │
-│ vghbj        高度可疑   114     andySOSOS 101  13   │
+│ 嫌疑人        档位     证据强度  在盯谁       同场 击杀│
+│ I-m_twist    高度可疑   166   andySOSOS、xx 共2人 206 35│
+│ vghbj        高度可疑   114     andySOSOS      101  13 │
 └─────────────────────────────────────────────────────┘
 ```
+
+**一个账号盯多个对象（按账号聚合，2026-12-22）**
+
+`sniper_suspects` 唯一键是 `(targetId, suspectUserId)` —— 一个狙击仔可能同时盯多个
+死亡笔记玩家，原始数据里同一账号会出现多行。管理端列表按 `suspectUserId` **合并为一行**：
+
+- 档位取最严重关系（`alarm > watch > prelim`），`level` 过滤也按账号最严重档位分桶；
+- 证据强度取最严重关系的最高 LLR；同场/击杀/远杀为各关系合计（tooltip 说明「同场同遇多人
+  按关系计」）；最近出现取最大值；
+- 「在盯谁」列：单对象直接显示链接；多对象最多显示 2 个对象 + `+N` + `共 N 人` 徽标
+  （tooltip 列出每个对象的档位与 LLR）；页头账号数旁会显示 `N 条判定关系`；
+- 行尾「同场」等汇总数字的 tooltip 说明合计口径；点「在盯谁」的链接跳到玩家详情。
 
 **和客户端「狙击分析」的区别**
 
 ```
 客户端 /n/:nickname/sniping   一个玩家的视角：谁在盯我
-本页                         运维的视角：全库哪些人被判定为可疑
+本页                         运维的视角：全库哪些人被判定为可疑（按账号合并）
 ```
-
-所以没有目标切换器 —— 按档位筛，用「在盯谁」这一列看归属；
-点那一列跳到玩家详情。
 
 **为什么没有 normal 档**
 
@@ -678,13 +688,17 @@ fetchSuspectDetail(id, limit = 200)     → /pubg/tasks/suspects/:id（详情抽
 
 **嫌疑人详情抽屉（`AdDrawer`，2026-12-22）**
 
-点击列表里的嫌疑人名字打开右侧抽屉（`AdDrawer`，760px），按「概览 → 判据分解 →
-行为信号 → 逐场证据」排列：
+点击列表里的嫌疑人名字打开右侧抽屉（`AdDrawer`，760px）。详情按**账号**加载
+（`GET /pubg/tasks/suspects/account/:suspectUserId`），响应里 `targets` 给该账号盯的
+全部对象，`summary` 给跨对象汇总；默认选中「最严重档位中 LLR 最高」的对象：
 
 ```
-┌ I-m_twist ──────────────────────────────── 高度可疑 · LLR 188.0 · 同场 166 场 ┐
-│ 概览      档位 / LLR / 同场 / LLR 计入 / 击杀 / 远杀 / 被目标击杀 /          │
-│           首末同场 / 在盯谁 / 账号 ID / 曾用名                                │
+┌ I-m_twist ──────────────── 涉及 2 个分析对象 · 最高高度可疑 · 最高 LLR 188.0 ┐
+│ 观察对象   [andySOSOS 高度可疑 LLR 188 · 166场] [TargetTwo 观察 LLR 25 · 40场]│
+│            （多个对象时显示切换器；点其它对象会重查该对象的证据）             │
+│ 概览      当前对象：andySOSOS                                                │
+│           档位 / LLR / 同场 / LLR 计入 / 击杀 / 远杀 / 被目标击杀 /          │
+│           首末同场 / 在盯谁 / 账号 ID / 曾用名 / 涉及分析对象 / 多对象合计    │
 │ 证据强度分解  全场最关注(top1) / top1且伤害≥50(joint) / 落点重合(drop)      │
 │           每行：命中 / 有效场次、命中率、LLR(nats) + 公式与 15/30 说明        │
 │ 行为信号   圈外击杀 / 目标死后自杀 / 登出 / 单局遭遇≥3 / 跟跳 / 有落点样本    │
@@ -693,9 +707,12 @@ fetchSuspectDetail(id, limit = 200)     → /pubg/tasks/suspects/:id（详情抽
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- 详情按列表行的 `id` 查 `GET /pubg/tasks/suspects/:id`（不是按昵称，避免改名后解析错人）；
-  返回 `suspect + evidence + evidenceTotal`；
-- 用 `detailSeq` 序号防快速切换不同嫌疑人时的竞态；点遮罩/Esc/底部「关闭」关闭，焦点归还触发按钮；
+- 列表点击/抽屉打开用 `suspectUserId` 查详情（不是昵称）；切换对象时带 `?targetId=` 重查，
+  `selectedTargetId` 决定当前对象的字段与证据；
+- 多对象时 `summary` 在概览显示「涉及分析对象 / 最高档位 / 最高 LLR / 合计同场、击杀、远杀」
+  并注明合计口径（同场同遇多人按关系重复计）；
+- 用 `detailSeq` 序号防快速切换不同嫌疑人时的竞态；`targetSwitching` 防对象切换重复点击；
+  点遮罩/Esc/底部「关闭」关闭，焦点归还触发按钮；
 - 逐场证据最多显示 500 条：未加载完时出现「加载更多」，达到上限时提示总条数。
 
 ---

@@ -368,14 +368,12 @@ export interface OverviewStats {
   runningTasks: number
 }
 
-/** 嫌疑人下钻列表的一行 */
-export interface SuspectRow {
-  id: number
+/** 嫌疑人针对某一个死亡笔记玩家的关系（同一账号可有多条） */
+export interface SuspectTargetRef {
+  /** `sniper_suspects.id`（关系行主键） */
+  suspectId: number
   targetId: number
-  /** 这个嫌疑人属于哪个被分析的玩家 */
   targetNickname: string
-  suspectUserId: string
-  nickname: string
   level: string
   llr: number
   matches: number
@@ -384,15 +382,46 @@ export interface SuspectRow {
   lastSeenAt: string | null
 }
 
+/**
+ * 嫌疑人下钻列表的一行 —— **按账号聚合**。
+ *
+ * 同一个狙击仔可能同时盯多个死亡笔记玩家；接口按 `suspectUserId` 合并成一行，
+ * `targets` 保留每条关系（在「在盯谁」列/详情抽屉里展示）；档位取最严重关系，
+ * llr 取最严重关系中最高值，matches/kills/farKills 为各关系合计（同场同遇多人按关系计）。
+ */
+export interface SuspectRow {
+  suspectUserId: string
+  nickname: string
+  /** 账号最严重档位（alarm > watch > prelim） */
+  level: string
+  /** 最严重关系中的最高 LLR */
+  llr: number
+  /** 各关系合计（同场同遇多人按关系重复计） */
+  matches: number
+  kills: number
+  farKills: number
+  lastSeenAt: string | null
+  /** 涉及多少个死亡笔记玩家 */
+  targetCount: number
+  targets: SuspectTargetRef[]
+  /** 兼容旧字段（最严重关系的 suspectId / targetId / targetNickname） */
+  id: number
+  targetId: number
+  targetNickname: string
+}
+
 export interface SuspectListResult {
   /** 按用户过滤时回显该昵称；解析不到时为 null（前端要区分「他没数据」与「没这个人」） */
   target?: string | null
   items: SuspectRow[]
   page: number
   pageSize: number
+  /** 当前筛选下的账号数（列表行数） */
   total: number
-  /** 跨档位的不同账号总数 */
+  /** 同 total（保留旧字段名） */
   totalAccounts: number
+  /** 当前筛选下这些账号的 target 关系总数（>total 说明有人盯多个对象） */
+  totalPairs?: number
 }
 
 export async function fetchOverview(): Promise<{ success: boolean } & OverviewStats> {
@@ -458,54 +487,84 @@ export interface SuspectEvidenceRow {
   matchType: string | null
 }
 
-/** 嫌疑人详情（含 LLR 分解字段与曾用名） */
+/** 单个（账号 → 死亡笔记玩家）关系的完整详情字段 */
+export interface SuspectTargetDetail {
+  id: number
+  targetId: number
+  targetNickname: string
+  targetPubgId: string
+  level: string
+  llr: number
+  llrTop1: number
+  llrJoint: number
+  llrDrop: number
+  specMatches: number
+  top1Count: number
+  jointCount: number
+  dropHits: number
+  kills: number
+  farKills: number
+  outOfZoneKills: number
+  suicideAfterTargets: number
+  logoutAfterTargets: number
+  encounter3Matches: number
+  followLandings: number
+  landingSamples: number
+  deaths: number
+  matches: number
+  firstSeenAt: string | null
+  lastSeenAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SuspectAccountSummary {
+  targetCount: number
+  worstLevel: string
+  maxLlr: number
+  /** 各关系合计（同一场同时遇到多个对象按关系重复计） */
+  totalMatches: number
+  totalKills: number
+  totalFarKills: number
+  firstSeenAt: string | null
+  lastSeenAt: string | null
+}
+
+/** 嫌疑人账号详情（跨 target 汇总 + 当前选中对象的逐场证据） */
 export interface SuspectDetail {
-  suspect: {
-    id: number
-    targetId: number
+  /**
+   * 当前选中对象的完整字段 + 账号身份/对象数（顶层兼容旧字段，切换对象即整块更新）。
+   */
+  suspect: SuspectTargetDetail & {
     suspectUserId: string
     nickname: string
     formerNames?: string[]
-    level: string
-    llr: number
-    llrTop1: number
-    llrJoint: number
-    llrDrop: number
-    specMatches: number
-    top1Count: number
-    jointCount: number
-    dropHits: number
-    kills: number
-    farKills: number
-    outOfZoneKills: number
-    suicideAfterTargets: number
-    logoutAfterTargets: number
-    encounter3Matches: number
-    followLandings: number
-    landingSamples: number
-    deaths: number
-    matches: number
-    firstSeenAt: string | null
-    lastSeenAt: string | null
-    createdAt: string
-    updatedAt: string
-    targetNickname: string
-    targetPubgId: string
+    targetCount: number
   }
+  summary: SuspectAccountSummary
+  targets: SuspectTargetDetail[]
+  selectedTargetId: number
   evidence: SuspectEvidenceRow[]
   evidenceTotal: number
 }
 
 /**
- * 单个嫌疑人详情 + 逐场证据（管理端鉴权接口）。
+ * 嫌疑人（账号）详情 + 指定对象的逐场证据（管理端鉴权接口）。
  *
- * 列表接口已返回 `id`，这里直接按 id 下钻，避免昵称改名后的二次解析。
+ * 一个狙击仔可能盯多个死亡笔记玩家：响应里 `targets` 给全部关系，`summary`
+ * 给跨 target 汇总；`targetId` 不传时返回最严重档位中 LLR 最高那条关系的证据，
+ * 传了则切换到对应对象的证据。
  */
 export async function fetchSuspectDetail(
-  id: number,
-  limit = 200,
+  suspectUserId: string,
+  opts: { targetId?: number; limit?: number } = {},
 ): Promise<{ success: boolean } & SuspectDetail> {
-  const res = await apiFetch(`/tasks/suspects/${id}?limit=${limit}`)
+  const q = new URLSearchParams()
+  if (opts.targetId != null) q.set('targetId', String(opts.targetId))
+  q.set('limit', String(opts.limit ?? 200))
+  const res = await apiFetch(
+    `/tasks/suspects/account/${encodeURIComponent(suspectUserId)}?${q.toString()}`,
+  )
   return pick(await res.json())
 }
 
