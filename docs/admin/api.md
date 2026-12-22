@@ -1615,7 +1615,7 @@ GET /pubg/admin/logs/read
 | GET | `/pubg/tasks/local-matches` | 本地数据总览 |
 | GET | `/pubg/tasks/nicknames` | 名册分页 |
 
-> ⚠️ 这 13 个里有 9 个是**单段路径**，和 `@Get(':taskId')` 在同一个 controller 里，
+> ⚠️ 这 14 个里有 9 个是**单段路径**，和 `@Get(':taskId')` 在同一个 controller 里，
 > 靠源码顺序保证静态路由先命中。它们不能随便挪到别的 controller ——
 > 详见 `architecture.md` §2.1。
 
