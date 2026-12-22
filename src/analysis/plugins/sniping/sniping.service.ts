@@ -325,6 +325,7 @@ export class SnipingService {
     telemetryEvents: unknown[];
     playedAt: number | null;
     matchType?: string;
+    gameMode?: string;
   }): Promise<IngestResult> {
     return this.ingest.ingestMatch(params);
   }
@@ -340,6 +341,7 @@ export class SnipingService {
     playedAt: number | null;
     targets: Array<{ userId: string; nickname: string }>;
     matchType?: string;
+    gameMode?: string;
   }): Promise<Map<string, IngestResult>> {
     return this.ingest.ingestMatchMulti(params);
   }

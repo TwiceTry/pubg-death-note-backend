@@ -43,6 +43,7 @@
 | `check-env-contract.mjs` | 环境变量契约：Joi schema / `.env.example` / 代码裸读三方键集合与关键默认值 | 加变量 / 改 `.env.example` 之后 |
 | `check-query-shape.mjs` | Prisma 查询形状：变长 `in`/`OR` 必须分块/补齐，或有 `// qs-allow:` 理由 | 加查询 / 改分页逻辑之后 |
 | `check-algo-fork.mjs` | 研究/生产算法副本：`interfaces.ts`/`types.ts` 必须一致、生产侧不能多出未登记算法文件（`/research` 不在时自动跳过） | 改 `core/` 算法 / 移植研究结论之后 |
+| `check-p0.mjs` | 零假设表 v3 冻结值快照（`P0_MODEL_VERSION`、`p0GroupOf`、`p0Top1`/`p0Joint` 桶命中/组均值/全局兜底，按 `research/sniping/ALGO-p0-v3.md §6`） | 改 `core/p0.ts` 或看到 LLR/档位漂移时（需 `bun` 运行） |
 | `check-api-shape.mjs` | 响应信封：代表端点必须是 `{success,data}`，404 走 Nest 异常格式（需服务已启动 + `.admin-token`） | 改 controller / 响应包装之后 |
 | `check-shard-consistency.mjs` | 区服一致性：取值合法、已生成玩家必须有区服、NULL 存量统计 | 改区服/玩家档案相关逻辑之后 |
 | `client-uni/scripts/check-runtime.mjs` | 用户端真实逻辑：URL⇄内部路由、resolve 真请求、**改名后 session 纠正** | 改客户端 api/url-sync 之后（`cd client-uni && bun scripts/check-runtime.mjs`，需服务） |
