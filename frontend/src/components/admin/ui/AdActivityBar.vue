@@ -10,7 +10,7 @@
     <ul class="list">
       <li v-for="t in shown" :key="t.id" class="item">
         <div class="item__row">
-          <span class="item__name">{{ taskTypeLabel(t.type) }}</span>
+          <span class="item__name">{{ taskName(t) }}</span>
           <span class="item__pct mono">{{ t.progress }}%</span>
           <button class="item__x" type="button" title="取消任务" @click="askCancel(t)">
             取消
@@ -63,7 +63,8 @@ import AdProgress from './AdProgress.vue'
 import { useTasksStore } from '@/stores/tasks'
 import { confirmDialog } from '@/composables/useConfirm'
 import { toast } from '@/composables/useAdminToast'
-import { conflictHint, errorText, taskTypeLabel } from '@/api/errors'
+import { conflictHint, errorText } from '@/api/errors'
+import { useTaskDisplay } from '@/composables/useTaskDisplay'
 import type { Task } from '@/api/types'
 
 const store = useTasksStore()
@@ -92,14 +93,15 @@ function stalled(t: Task): boolean {
   return t.status === 'running' && (t.heartbeatAgeMs ?? 0) > 60_000
 }
 
+const { taskName, taskHint } = useTaskDisplay()
+
 function doneText(t: Task): string {
-  const name = taskTypeLabel(t.type)
+  const name = taskName(t)
   if (t.status === 'completed') {
-    const msg = (t.result as any)?.message
-    return `${name}：${typeof msg === 'string' ? msg : '已完成'}`
+    return `${name}：${taskHint(t) || '已完成'}`
   }
   if (t.status === 'cancelled') return `${name}：已取消`
-  return `${name}：${t.error || '失败'}`
+  return `${name}：${taskHint(t) || '失败'}`
 }
 
 function formatDuration(ms: number): string {
@@ -112,7 +114,7 @@ function formatDuration(ms: number): string {
 
 async function askCancel(t: Task) {
   const ok = await confirmDialog({
-    title: `取消「${taskTypeLabel(t.type)}」？`,
+    title: `取消「${taskName(t)}」？`,
     message:
       '取消是协作式的：正在处理的这一场会跑完，然后在下一个检查点停下。\n' +
       '已经写入的数据不会回滚。',

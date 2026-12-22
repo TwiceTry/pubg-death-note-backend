@@ -153,6 +153,11 @@
             <AdTag v-else tone="bad">ERR</AdTag>
           </td>
           <td class="url" :title="r.url">{{ shortUrl(r.url) }}</td>
+          <td class="num">
+            <AdButton size="sm" variant="ghost" @click="openReq(r)">
+              {{ t('api.detail.open') }}
+            </AdButton>
+          </td>
         </tr>
       </AdTable>
 
@@ -161,6 +166,92 @@
         <span>{{ t('api.bufferTip') }}</span>
       </template>
     </AdCard>
+
+    <AdDrawer
+      :open="detailOpen"
+      :title="t('api.detail.title')"
+      :sub="detailSub"
+      @close="detailOpen = false"
+    >
+      <template v-if="detailReq">
+        <div class="rd-grid">
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.time') }}</span>
+            <span class="rd-v mono">{{ detailReq.requestTime }}</span>
+          </div>
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.endpoint') }}</span>
+            <span class="rd-v mono">{{ detailReq.endpoint }}</span>
+          </div>
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.key') }}</span>
+            <span class="rd-v mono">{{ detailReq.tokenUsed }}</span>
+          </div>
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.cost') }}</span>
+            <span class="rd-v num">{{ detailReq.responseTime }} ms</span>
+          </div>
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.status') }}</span>
+            <span class="rd-v">
+              <AdTag :tone="detailReq.success ? 'ok' : 'bad'">
+                {{
+                  detailReq.responseStatus != null
+                    ? detailReq.responseStatus
+                    : detailReq.success
+                      ? 'OK'
+                      : 'ERR'
+                }}
+              </AdTag>
+              <AdTag v-if="detailReq.rateLimited" tone="warn">429</AdTag>
+            </span>
+          </div>
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.attempt') }}</span>
+            <span class="rd-v num">
+              {{ detailReq.attempt ?? 1 }} / {{ detailReq.maxAttempts ?? 1 }}
+            </span>
+          </div>
+          <div class="rd-item">
+            <span class="rd-k">{{ t('api.detail.responseMeta') }}</span>
+            <span class="rd-v num">
+              {{
+                t('api.detail.responseMetaValue', {
+                  size: detailReq.responseSize ?? 0,
+                  truncated: detailReq.responseTruncated ? '…' : '',
+                })
+              }}
+            </span>
+          </div>
+          <div class="rd-item rd-item--wide">
+            <span class="rd-k">URL</span>
+            <code class="rd-code">{{ detailReq.url }}</code>
+          </div>
+          <div v-if="detailReq.params" class="rd-item rd-item--wide">
+            <span class="rd-k">{{ t('api.detail.params') }}</span>
+            <pre class="rd-pre">{{ formatJson(detailReq.params) }}</pre>
+          </div>
+          <div v-if="detailReq.requestBody" class="rd-item rd-item--wide">
+            <span class="rd-k">{{ t('api.detail.requestBody') }}</span>
+            <pre class="rd-pre">{{ detailReq.requestBody }}</pre>
+          </div>
+          <div v-if="detailReq.error" class="rd-item rd-item--wide">
+            <span class="rd-k">{{ t('api.detail.error') }}</span>
+            <span class="rd-v rd-error">{{ detailReq.error }}</span>
+          </div>
+          <div class="rd-item rd-item--wide">
+            <span class="rd-k">{{ t('api.detail.response') }}</span>
+            <pre class="rd-pre">{{ detailReq.responseData || '—' }}</pre>
+          </div>
+        </div>
+      </template>
+      <template #foot>
+        <span />
+        <AdButton size="sm" @click="detailOpen = false">
+          {{ t('api.detail.close') }}
+        </AdButton>
+      </template>
+    </AdDrawer>
   </AdPage>
 </template>
 
@@ -185,11 +276,32 @@ import AdTable from '@/components/admin/ui/AdTable.vue'
 import AdButton from '@/components/admin/ui/AdButton.vue'
 import AdTag from '@/components/admin/ui/AdTag.vue'
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
+import AdDrawer from '@/components/admin/ui/AdDrawer.vue'
 import { confirmDialog } from '@/composables/useConfirm'
 import { toast } from '@/composables/useAdminToast'
 import { errorText } from '@/api/errors'
 
 const keys = ref<ApiKeySnapshot[]>([])
+
+// 最近请求详情抽屉（请求参数 + 返回值预览）
+const detailOpen = ref(false)
+const detailReq = ref<ApiRequestRow | null>(null)
+const detailSub = computed(() =>
+  detailReq.value
+    ? `${detailReq.value.method} ${detailReq.value.endpoint} · ${detailReq.value.responseTime} ms · ${detailReq.value.success ? 'OK' : 'ERR'}`
+    : '',
+)
+function openReq(r: ApiRequestRow): void {
+  detailReq.value = r
+  detailOpen.value = true
+}
+function formatJson(v: unknown): string {
+  try {
+    return JSON.stringify(v, null, 2)
+  } catch {
+    return String(v)
+  }
+}
 
 // 添加表单
 const showAddForm = ref(false)
@@ -289,6 +401,7 @@ const reqColumns = [
   { key: 'cost', label: t('api.col.cost'), align: 'right' as const, width: '90px' },
   { key: 'result', label: t('api.col.result'), width: '76px' },
   { key: 'url', label: 'URL' },
+  { key: 'detail', label: t('api.col.detail'), align: 'right' as const, width: '76px' },
 ]
 
 const total = computed(() => keys.value.length)
@@ -575,5 +688,64 @@ onUnmounted(() => {
 
 .row-failed td {
   background: var(--bad-wash);
+}
+
+/* 请求详情抽屉 */
+.rd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.rd-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--hairline);
+  font-size: 12px;
+}
+.rd-item--wide {
+  grid-column: 1 / -1;
+}
+.rd-k {
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.rd-v {
+  color: var(--ink);
+  font-weight: 500;
+  word-break: break-all;
+}
+.rd-v.num {
+  font-variant-numeric: tabular-nums;
+}
+.rd-code {
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2, rgba(0, 0, 0, 0.03));
+  color: var(--ink-2);
+  font-size: 11px;
+  word-break: break-all;
+}
+.rd-pre {
+  margin: 0;
+  padding: 8px;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface-2, rgba(0, 0, 0, 0.02));
+  color: var(--ink-2);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.rd-error {
+  color: var(--bad, #b91c1c);
+}
+@media (max-width: 560px) {
+  .rd-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -129,6 +129,18 @@
                 <span>个玩家关掉</span>
               </div>
               <!--
+              独立重跑：仍走同一条分析管线，只跑这个插件（依赖由后端自动补齐）。
+              内部基础能力（比赛拉取）不是分析插件，不显示重跑。
+            -->
+              <AdButton
+                v-if="!st.internal"
+                size="sm"
+                :disabled="rerunning === st.name"
+                @click="rerun(st)"
+              >
+                {{ rerunning === st.name ? '提交中…' : '重跑' }}
+              </AdButton>
+              <!--
               清空数据：只在插件实现了 purge() 时出现。
               二次确认里列出会被删的表 —— 「不可逆」要说清楚删的是什么。
             -->
@@ -174,6 +186,7 @@ import { errorText } from '@/api/errors';
 import {
   fetchPipelineConfig,
   purgePluginData,
+  reanalyzePlugin,
   setPipelineConfig,
   type PipelineStage,
 } from '@/api/admin';
@@ -236,6 +249,43 @@ function summaryText(s: PipelineStage['summary']) {
 }
 
 const purging = ref('');
+const rerunning = ref('');
+
+/**
+ * 独立重跑某个插件：仍走同一条分析管线，只跑这个插件 + 它声明的依赖。
+ * 默认重跑方式由后端按插件性质决定（累积型用 analysis，按场覆盖型用 none）。
+ */
+async function rerun(st: PipelineStage) {
+  const deps = (st.requires ?? []).map(labelOf);
+  const ok = await confirmDialog({
+    title: `重跑「${st.label}」？`,
+    message: [
+      '仍走同一条分析管线，只跑这一个插件。',
+      deps.length
+        ? `会自动同时运行依赖：${deps.join(' / ')}`
+        : '该插件没有依赖插件，会单独运行。',
+      '范围：全部场次（只跑某个玩家请到插件数据页 / 玩家页操作）。',
+      '只读数据库里的场次，不调用 PUBG API。',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    confirmText: '开始重跑',
+  });
+  if (!ok) return;
+  rerunning.value = st.name;
+  try {
+    const d = await reanalyzePlugin(st.name);
+    if (!d.taskId) throw new Error('创建任务失败');
+    const depText = d.dependencies?.length
+      ? `（同时运行依赖：${d.dependencies.map((x) => x.label).join(' / ')}）`
+      : '';
+    toast.ok(`已提交：重跑「${d.label}」${depText}`);
+  } catch (e) {
+    toast.bad(errorText(e));
+  } finally {
+    rerunning.value = '';
+  }
+}
 
 /**
  * 清空一个插件的数据。

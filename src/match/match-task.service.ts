@@ -46,6 +46,18 @@ import * as fs from 'fs';
  *
  * 全单向，Ingest 不回调 Task。
  */
+/** 同步完成后是否接力管线，以及用哪种重跑方式 */
+export type SyncRebuild = 'none' | 'analysis' | 'all';
+export type SyncRerunOption =
+  | false
+  | {
+      /** 只跑这些插件（省略 = 当前全局启用且 autoRun 的全部插件）；依赖会自动补齐 */
+      stages?: string[];
+      rebuild?: SyncRebuild;
+      /** 来源插件名（仅任务展示用） */
+      plugin?: string;
+    };
+
 @Injectable()
 export class MatchTaskService {
   constructor(
@@ -91,15 +103,29 @@ export class MatchTaskService {
   @ExecutableTask({
     type: 'sync_local_matches',
     async: true,
-    buildResult: (result) => ({
-      success: true,
-      message:
-        (result as { message?: string })?.message ||
-        'Local match sync completed',
-      ...(result as Record<string, unknown>),
-    }),
+    buildResult: (result) => {
+      const r = result as Record<string, any>;
+      return {
+        success: true,
+        message: r?.message || 'Local match sync completed',
+        code: 'sync.done',
+        params: {
+          total: Number(r?.totalMatches ?? 0),
+          processed: Number(r?.processedMatches ?? 0),
+          newMatches: Number(r?.newMatches ?? 0),
+          updatedMatches: Number(r?.updatedMatches ?? 0),
+          newUserMatches: Number(r?.newUserMatches ?? 0),
+          promoted: Number(r?.promoted ?? 0),
+          relayed: r?.relayTaskId ? 1 : 0,
+        },
+        ...r,
+      };
+    },
   })
-  async syncLocalMatches(userIds?: string[]): Promise<{
+  async syncLocalMatches(
+    userIds?: string[],
+    rerun?: SyncRerunOption,
+  ): Promise<{
     success: boolean;
     message: string;
     totalMatches: number;
@@ -107,13 +133,20 @@ export class MatchTaskService {
     newMatches: number;
     updatedMatches: number;
     newUserMatches: number;
+    promoted: number;
     pendingKillEvents: number;
     awaitingParse: number;
+    relayTaskId: string | null;
+    relayStages: string[];
+    relayRebuild: SyncRebuild | null;
+    relayError: string | null;
   }> {
     const localMatchIds = this.query.getLocalMatchFiles();
     const totalMatches = localMatchIds.length;
 
     if (totalMatches === 0) {
+      // 即使本地没有文件，用户显式要求「同步并重跑」时也要把重跑跑起来
+      const relay = await this.relayPipelineAfterSync(rerun, false);
       return {
         success: true,
         message: 'No local match files found',
@@ -122,8 +155,10 @@ export class MatchTaskService {
         newMatches: 0,
         updatedMatches: 0,
         newUserMatches: 0,
+        promoted: 0,
         pendingKillEvents: 0,
         awaitingParse: 0,
+        ...relay,
       };
     }
 
@@ -253,44 +288,20 @@ export class MatchTaskService {
     await this.ingest.invalidateDeathNoteCache();
 
     /**
-     * 入库完立刻接力一次解析（kills + sniping）。
+     * 入库完接力解析：
+     * - 未传 rerun（定时增量 / 旧调用方）：只有新增/变更场次时才接力一次增量解析
+     *   （`rebuild: 'none'`，已解析过的场次会被快筛跳过）；
+     * - `rerun: false`：只同步，不自动接力；
+     * - `rerun: { stages?, rebuild? }`：无论有没有新增场次，都按指定插件与重跑方式
+     *   启动管线任务（页面「同步并重跑」= 同步 + 显式 rerun，一次提交）。
      *
-     * ## 为什么合并成「同步 = 入库 + 解析」
-     *
-     * 只入库不解析的话，玩家的笔记页会是「有 3800 场对局，但只有个位数击杀、
-     * 日历只认出几天」——因为击杀事件和日历日期都来自分析产物。
-     * 用户点完「同步」看到这一幕，只会以为同步没生效。
-     *
-     * ## 为什么不是同步任务自己跑
-     *
-     * 解析是 `cpu` 池（限 1 并发）的长活，塞进同步任务会让「同步」这个动作
-     * 迟迟不返回、也没法单独取消。接力成一个独立的 `pipeline_analyze` 任务，
-     * 两件事在任务列表里各占一行，各自可取消。
-     *
-     * `rebuild: 'none'` → 已经解析过的场次会被快筛跳过，只补新的。
+     * 解析始终作为独立的 `pipeline_analyze` 任务执行，不在同步任务里串行跑：
+     * 两件事在任务列表里各占一行，各自可取消；结果里带 `relay*` 字段可追溯到它。
      */
-    if (newMatches > 0 || updatedMatches > 0) {
-      try {
-        // stage 来源必须和「增量更新」一致：`defaultPipelineStages` = 全局启用
-        // 且 `autoRun` 的那些（kills / sniping / roster …）。
-        const stages = await this.stagePref.defaultPipelineStages();
-        const ret = (await this.pipeline.run({
-          scope: 'all',
-          stages,
-          rebuild: 'none',
-        })) as unknown as { taskId?: string };
-        this.logger.log(
-          `[同步] 已自动接力解析任务 ${ret?.taskId ?? '(未返回 taskId)'}（${stages.join(' + ')}）`,
-        );
-      } catch (error) {
-        // 解析失败不该让「入库成功」这件事看起来也失败 —— 数据已经在库里，
-        // 用户还能手动点「重跑分析」。
-        this.logger.error(
-          '[同步] 自动接力解析失败（数据已入库，可手动重跑分析）',
-          error as Error,
-        );
-      }
-    }
+    const relay = await this.relayPipelineAfterSync(
+      rerun,
+      newMatches > 0 || updatedMatches > 0,
+    );
 
     return {
       success: true,
@@ -302,10 +313,72 @@ export class MatchTaskService {
       newMatches,
       updatedMatches,
       newUserMatches,
+      promoted,
       pendingKillEvents,
       // 入库了但还没解析的场次数 —— 提示用户「该点解析了」
       awaitingParse: newMatches + updatedMatches,
+      ...relay,
     };
+  }
+
+  /**
+   * 同步结束后的解析接力（见 syncLocalMatches 注释）。
+   * 失败不把同步判失败：数据已入库，用户可手动重跑；错误记入 relayError。
+   */
+  private async relayPipelineAfterSync(
+    rerun: SyncRerunOption | undefined,
+    hasChanges: boolean,
+  ): Promise<{
+    relayTaskId: string | null;
+    relayStages: string[];
+    relayRebuild: SyncRebuild | null;
+    relayError: string | null;
+  }> {
+    const explicit = rerun && typeof rerun === 'object' ? rerun : null;
+    const disabled = rerun === false;
+    if (!explicit && (disabled || !hasChanges)) {
+      return {
+        relayTaskId: null,
+        relayStages: [],
+        relayRebuild: null,
+        relayError: null,
+      };
+    }
+    try {
+      const requestedStages = explicit?.stages?.length
+        ? explicit.stages
+        : await this.stagePref.defaultPipelineStages();
+      const effectiveStages =
+        this.stagePref.resolveStageClosure(requestedStages);
+      const rebuild: SyncRebuild = explicit?.rebuild ?? 'none';
+      const ret = (await this.pipeline.run({
+        scope: 'all',
+        stages: requestedStages,
+        rebuild,
+        ...(explicit?.plugin ? { plugin: explicit.plugin } : {}),
+      })) as unknown as { taskId?: string };
+      const taskId = ret?.taskId ?? null;
+      this.logger.log(
+        `[同步] 已接力解析任务 ${taskId ?? '(未返回 taskId)'}（${effectiveStages.join(' + ') || '默认全部'}，rebuild=${rebuild}）`,
+      );
+      return {
+        relayTaskId: taskId,
+        relayStages: effectiveStages,
+        relayRebuild: rebuild,
+        relayError: null,
+      };
+    } catch (error) {
+      this.logger.error(
+        '[同步] 接力解析失败（数据已入库，可手动重跑分析）',
+        error as Error,
+      );
+      return {
+        relayTaskId: null,
+        relayStages: [],
+        relayRebuild: null,
+        relayError: (error as Error)?.message ?? String(error),
+      };
+    }
   }
 
   // ============================================================

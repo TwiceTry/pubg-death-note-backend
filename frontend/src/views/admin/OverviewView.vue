@@ -27,6 +27,7 @@ import { confirmDialog } from '@/composables/useConfirm';
 import { toast } from '@/composables/useAdminToast';
 import { errorText } from '@/api/errors';
 import { useFormat } from '@/composables/useFormat';
+import { useTaskDisplay } from '@/composables/useTaskDisplay';
 import { t } from '@/i18n';
 import type { Task } from '@/api/types';
 import AdPage from '@/components/admin/ui/AdPage.vue';
@@ -39,7 +40,8 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdStat from '@/components/admin/ui/AdStat.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 
-const { formatTaskType, formatDateTime } = useFormat();
+const { formatDateTime } = useFormat();
+const { taskName } = useTaskDisplay();
 
 const STATUS_TEXT: Record<string, string> = {
   pending: '等待中',
@@ -216,7 +218,7 @@ async function loadGlossaryMissing(): Promise<void> {
         <ul v-else class="rows">
           <li v-for="t in recentTasks" :key="t.id">
             <span class="dot" :class="t.status" aria-hidden="true" />
-            <span class="name">{{ formatTaskType(t.type) }}</span>
+            <span class="name">{{ taskName(t) }}</span>
             <span class="when mono">{{ formatDateTime(t.createdAt) }}</span>
             <span class="pct mono">{{ t.progress }}%</span>
             <AdTag :tone="statusTone(t.status)">{{

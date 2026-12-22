@@ -145,18 +145,22 @@
               <span v-else class="expand expand--empty" aria-hidden="true" />
 
               <span class="dot" :class="task.status" aria-hidden="true" />
-              <span
-                class="name"
+              <button
+                type="button"
+                class="name name--btn"
                 :title="
+                  t('tasks.detail.open', { name: taskName(task) }) +
+                  '\n' +
                   task.id +
-                  (paramsSummary(task) ? '\n' + paramsSummary(task) : '')
+                  (taskSummary(task) ? '\n' + taskSummary(task) : '')
                 "
+                @click.stop="openDetail(task)"
               >
-                {{ formatTaskType(task.type) }}
-                <em v-if="paramsSummary(task)" class="name__params">{{
-                  paramsSummary(task)
+                {{ taskName(task) }}
+                <em v-if="taskSummary(task)" class="name__params">{{
+                  taskSummary(task)
                 }}</em>
-              </span>
+              </button>
 
               <!--
               进度条**永远渲染**，非运行中时用 visibility 隐藏。
@@ -179,8 +183,8 @@
                 shortDateTime(task.createdAt)
               }}</span>
               <span class="dur">{{ durationText(task) }}</span>
-              <span class="hint" :title="task.error || resultHint(task)">{{
-                resultHint(task)
+              <span class="hint" :title="task.error || taskHint(task)">{{
+                taskHint(task)
               }}</span>
               <!--
                 右侧操作区：按钮 + 标签。
@@ -272,11 +276,16 @@
                 class="subrow"
               >
                 <span class="dot" :class="c.status" aria-hidden="true" />
-                <span class="subrow__name">{{
-                  c.userId ? playerName(c.userId) : c.type
-                }}</span>
+                <button
+                  type="button"
+                  class="subrow__name subrow__name--btn"
+                  :title="t('tasks.detail.open', { name: taskName(c) })"
+                  @click.stop="openDetail(c)"
+                >
+                  {{ taskName(c) }}
+                </button>
                 <span class="subrow__prog mono">{{ c.progress }}%</span>
-                <span class="subrow__hint">{{ resultHint(c) }}</span>
+                <span class="subrow__hint">{{ taskHint(c) }}</span>
                 <AdTag :tone="statusTone(c.status)" class="subrow__tag">
                   {{ statusText(c.status) }}
                 </AdTag>
@@ -301,19 +310,204 @@
         />
       </template>
     </AdCard>
+
+    <AdDrawer
+      :open="detailOpen"
+      :title="detailComputed?.name || t('tasks.detail.title')"
+      :sub="detailSub"
+      @close="closeDetail"
+    >
+      <template v-if="detailComputed && detailTask">
+        <AdBanner v-if="detailError" tone="error" class="dt-err">
+          {{ detailError }}
+        </AdBanner>
+
+        <section class="dt-section">
+          <h3 class="dt-h">{{ t('tasks.detail.basic') }}</h3>
+          <div class="dt-grid">
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.taskId') }}</span>
+              <span class="dt-v mono">{{ detailTask.id }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.type') }}</span>
+              <span class="dt-v">{{ terms.taskLabel(detailTask.type) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.status') }}</span>
+              <span class="dt-v">
+                <AdTag :tone="statusTone(detailTask.status)">
+                  {{ statusText(detailTask.status) }}
+                </AdTag>
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.progress') }}</span>
+              <span class="dt-v num">{{ detailTask.progress ?? 0 }}%</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.duration') }}</span>
+              <span class="dt-v">{{ durationText(detailTask) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.created') }}</span>
+              <span class="dt-v mono">
+                {{ shortDateTime(detailTask.createdAt) }}
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.started') }}</span>
+              <span class="dt-v mono">
+                {{ shortDateTime(detailTask.startedAt) }}
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.completed') }}</span>
+              <span class="dt-v mono">
+                {{ shortDateTime(detailTask.completedAt) }}
+              </span>
+            </div>
+            <div v-if="detailTask.parentId" class="dt-item dt-item--wide">
+              <span class="dt-k">{{ t('tasks.detail.parent') }}</span>
+              <span class="dt-v mono">{{ detailTask.parentId }}</span>
+            </div>
+            <div
+              v-if="detailTask.childCount || detailChildren.length"
+              class="dt-item"
+            >
+              <span class="dt-k">{{ t('tasks.detail.childrenCount') }}</span>
+              <span class="dt-v num">
+                {{
+                  detailTask.childCount ?? detailChildren.length
+                }}
+              </span>
+            </div>
+            <div v-if="detailTask.phase" class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.phase') }}</span>
+              <span class="dt-v">{{ detailTask.phase }}</span>
+            </div>
+            <div
+              v-if="detailTask.queue && detailTask.queue.total > 0"
+              class="dt-item"
+            >
+              <span class="dt-k">{{ t('tasks.detail.queue') }}</span>
+              <span class="dt-v num">
+                {{ taskHint(detailTask) }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="dt-section">
+          <h3 class="dt-h">{{ t('tasks.detail.params') }}</h3>
+          <p v-if="!detailComputed.params.length" class="dt-note">
+            {{ t('tasks.detail.noParams') }}
+          </p>
+          <div v-else class="dt-grid">
+            <div
+              v-for="row in detailComputed.params"
+              :key="row.label"
+              class="dt-item"
+            >
+              <span class="dt-k">{{ row.label }}</span>
+              <span class="dt-v">{{ row.value }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="dt-section">
+          <h3 class="dt-h">{{ t('tasks.detail.result') }}</h3>
+          <p v-if="detailComputed.hint" class="dt-result">
+            {{ detailComputed.hint }}
+          </p>
+          <p v-else-if="!detailComputed.errorRaw" class="dt-note">
+            {{ t('tasks.detail.noResult') }}
+          </p>
+          <div v-if="detailComputed.resultRows.length" class="dt-grid">
+            <div
+              v-for="row in detailComputed.resultRows"
+              :key="'r-' + row.label"
+              class="dt-item"
+            >
+              <span class="dt-k">{{ row.label }}</span>
+              <span class="dt-v">{{ row.value }}</span>
+            </div>
+          </div>
+          <div v-if="detailComputed.errorRaw" class="dt-error">
+            <div class="dt-k">{{ t('tasks.detail.error') }}</div>
+            <p class="dt-error__msg">
+              {{ detailComputed.errorFriendly || detailComputed.errorRaw }}
+            </p>
+            <details
+              v-if="
+                detailComputed.errorFriendly &&
+                detailComputed.errorFriendly !== detailComputed.errorRaw
+              "
+              class="dt-raw"
+            >
+              <summary>原始错误</summary>
+              <pre>{{ detailComputed.errorRaw }}</pre>
+            </details>
+          </div>
+        </section>
+
+        <section v-if="detailChildren.length" class="dt-section">
+          <h3 class="dt-h">
+            {{ t('tasks.detail.children') }}
+            <span class="dt-count">{{ detailChildren.length }}</span>
+          </h3>
+          <ul class="dt-children">
+            <li v-for="c in detailChildren" :key="c.id">
+              <button
+                type="button"
+                class="subrow__name subrow__name--btn"
+                @click.stop="openDetail(c)"
+              >
+                {{ taskName(c) }}
+              </button>
+              <AdTag :tone="statusTone(c.status)">
+                {{ statusText(c.status) }}
+              </AdTag>
+              <span class="dt-child-hint">{{ taskHint(c) }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <details v-if="detailComputed.rawResult" class="dt-raw dt-section">
+          <summary>{{ t('tasks.detail.raw') }}</summary>
+          <pre>{{ detailComputed.rawResult }}</pre>
+        </details>
+      </template>
+      <template v-else>
+        <AdBanner v-if="detailError" tone="error" class="dt-err">
+          {{ detailError }}
+        </AdBanner>
+        <AdEmpty
+          v-else-if="detailLoading"
+          state="loading"
+          :text="t('common.loading')"
+        />
+        <AdEmpty v-else state="empty" :text="t('tasks.emptyText')" />
+      </template>
+
+      <template #foot>
+        <span />
+        <AdButton size="sm" @click="closeDetail">
+          {{ t('common.close') }}
+        </AdButton>
+      </template>
+    </AdDrawer>
   </AdPage>
 </template>
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, computed, watch, ref, reactive } from 'vue';
 import { useAdminStore } from '@/stores/admin';
-import { useFormat } from '@/composables/useFormat';
 import type { Task } from '@/api/types';
 import {
   continueTask,
   fetchTaskTypes,
   fetchTaskDetail,
-  fetchPipelineStages,
   pauseTask,
   resumeTask,
   setGlobalPause,
@@ -326,21 +520,25 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import AdProgress from '@/components/admin/ui/AdProgress.vue';
+import AdDrawer from '@/components/admin/ui/AdDrawer.vue';
+import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useQueryFilters } from '@/composables/useQueryFilters';
 import { confirmDialog } from '@/composables/useConfirm';
 import { toast } from '@/composables/useAdminToast';
-import { conflictHint, errorText, taskTypeLabel } from '@/api/errors';
+import { conflictHint, errorText } from '@/api/errors';
 import { t } from '@/i18n';
-import { formatTaskResult } from '@/api/task-result';
 // 子任务行只有 userId（没有昵称）→ 渲染时收集、合并成一次 /players/names
-import { ensureNames, playerName } from '@/api/name-batch';
+import { ensureNames } from '@/api/name-batch';
 import AdPager from '@/components/admin/ui/AdPager.vue';
-import {shortDateTime, formatNumber} from '@/utils/format';
+import { shortDateTime, formatNumber } from '@/utils/format';
 import { useTermsStore } from '@/stores/terms';
+import { useTaskDisplay } from '@/composables/useTaskDisplay';
 
 const store = useAdminStore();
 const tasks = useTasksStore();
+const { taskName, taskSummary, taskHint, taskDetail } = useTaskDisplay();
+const terms = useTermsStore();
 /**
  * 「当前看的是哪一类任务」是**可复现的上下文**，必须进 URL：
  * 排查问题时说「我在看失败任务」对方能直接打开同一个视图；
@@ -526,7 +724,7 @@ async function togglePause(task: Task) {
 
 async function cancelOne(task: Task) {
   const ok = await confirmDialog({
-    title: t('tasks.cancel.title', { name: taskTypeLabel(task.type) }),
+    title: t('tasks.cancel.title', { name: taskName(task) }),
     message: t('tasks.cancel.detail'),
     confirmText: t('tasks.cancel.confirmText'),
     cancelText: t('tasks.cancel.cancelText'),
@@ -557,7 +755,7 @@ function canContinue(task: Task): boolean {
 async function continueOne(task: Task) {
   const pending = task.queue?.pending ?? 0;
   const ok = await confirmDialog({
-    title: t('tasks.continue.title', { name: taskTypeLabel(task.type) }),
+    title: t('tasks.continue.title', { name: taskName(task) }),
     message: t('tasks.continue.detail', { n: pending }),
     confirmText: t('tasks.continue.btn'),
   });
@@ -574,54 +772,6 @@ async function continueOne(task: Task) {
     continuing.value = '';
   }
 }
-
-const { formatTaskType } = useFormat();
-
-/**
- * 任务参数的「一句话摘要」，跟在类型名后面。
- *
- * 一排「解析管线」看不出区别 —— 必须把范围和阶段摊开：
- *
- *   全部都跑          → 全部场次 · kills+sniping
- *   只重算击杀        → 全部场次 · kills
- *   单场重解析        → 单场 e46eafc7 · kills+sniping
- *   清空重建          → 全部场次 · sniping · 重算分析
- *
- * 非 pipeline 任务没有 params，返回空字符串（不占位）。
- */
-function paramsSummary(task: Task): string {
-  const p = task.params;
-  if (!p) return '';
-
-  const parts: string[] = [];
-
-  // 范围
-  if (p.scope === 'all') parts.push(t('tasks.params.all'));
-  else if (p.scope === 'match') {
-    const id = p.matchIds?.[0];
-    parts.push(
-      id ? t('tasks.params.single', { id: id.slice(0, 8) }) : t('tasks.params.singleShort'),
-    );
-  } else if (p.scope === 'user') {
-    parts.push(t('tasks.params.player', { name: p.nickname || (p.targetId ? '#' + p.targetId : '') }));
-  }
-
-  // 阶段（用中文名，`kills+sniping` → 「击杀事件+狙击分析」）
-  if (p.stages?.length) {
-    parts.push(p.stages.map(stageLabelOf).join(' + '));
-  } else if (p.skip?.length) {
-    parts.push(t('tasks.params.except', { stages: p.skip.map(stageLabelOf).join(' + ') }));
-  }
-
-  // 重建档位（none 是默认，不显示，否则每行都挂个「增量」很吵）
-  if (p.rebuild === 'analysis') parts.push(t('tasks.params.rebuildAnalysis'));
-  else if (p.rebuild === 'all') parts.push(t('tasks.params.rebuildAll'));
-
-  return parts.join(' · ');
-}
-
-const terms = useTermsStore();
-
 
 function statusText(s: string) {
   // 状态名是领域术语（后端口径），走术语表；不再本地维护一份
@@ -656,101 +806,70 @@ function durationText(task: Task) {
     : t('tasks.duration.hoursMinutes', { h: Math.floor(m / 60), m: m % 60 });
 }
 
-/**
- * 失败原因原文 → 列表可读摘要（展示审计 F2）。
- *
- * 后端 `task.error` 是原始异常（可能含 Prisma 调用栈、本机绝对路径）：
- * 列表只展示一句人话；完整原文留在 `title` 里供排障复制。
- */
-function friendlyError(raw?: string | null): string {
-  const text = String(raw ?? '');
-  if (!text.trim()) return '';
-  if (/prisma/i.test(text)) {
-    // 底层数据库原因（若有）保留，否则统称数据库查询失败
-    const db =
-      text.match(
-        /(?:The query parameter|no such (?:table|column)|SQLITE_[A-Z]+|database is locked|UNIQUE constraint|Unknown column)[^\n]*/i,
-      ) || [];
-    return db[0] ? `数据库错误：${db[0].slice(0, 90)}` : '数据库查询失败（完整信息见 title）';
-  }
-  // 去本机绝对路径（/home/...、C:\... 等）
-  const cleaned = text.replace(
-    /(?:[A-Za-z]:)?[\\/](?:home|root|app|srv|var|usr|tmp|opt|Users)[\\/][^\s"'`:)]+/g,
-    '…',
-  );
-  // 压掉堆栈行
-  const flat = cleaned
-    .split('\n')
-    .filter((l) => !/^\s*at\s/.test(l))
-    .join(' ');
-  return flat.replace(/\s+/g, ' ').trim().slice(0, 120);
-}
-
-/** 从 result 里摘一句有价值的话（不同任务类型字段不同） */
-function resultHint(task: Task): string {
-  // 队列任务：显示真实的工作项分布（done/total，失败时有 failed）
-  // 这比内存里的 processed 更可信 —— 重启后依然准确
-  const q = task.queue;
-  if (q && q.total > 0 && (task.status === 'running' || task.status === 'pending')) {
-    const settled = q.done + q.failed + q.skipped;
-    const parts = [t('tasks.queue.settled', { settled, total: q.total })];
-    if (q.failed) parts.push(t('tasks.queue.failed', { n: q.failed }));
-    if (q.pending) parts.push(t('tasks.queue.pending', { n: q.pending }));
-    return parts.join(' · ');
-  }
-
-  // 失败原因在 task.error（后端原样透出），result 通常为 null ——
-  // 必须放在 result 判空之前，否则失败行永远是空白（UX-05）；展示前做人话化（F2）
-  if (task.status === 'failed') {
-    const r0 = task.result as any;
-    const msg =
-      task.error ||
-      (r0 && typeof r0 === 'object' ? r0.error || r0.message : '');
-    return friendlyError(msg);
-  }
-
-  const r = task.result;
-  if (!r || typeof r !== 'object') return '';
-  /**
-   * 结果文案：后端给 `code + params`，这里按当前语言拼（`formatTaskResult`）。
-   * 历史任务只有 `message`，它会兜底 —— 所以不用再猜字段名了。
-   */
-  const composed = formatTaskResult(r as any, { max: 0 });
-  if (composed) return localizeMessage(composed);
-  return '';
-}
-
-/**
- * 历史任务的 result 里存的是当时的英文消息（已落库，改不回来）。
- * 这里做一层展示层兼容，避免任务列表里一半中文一半英文。
- */
-function localizeMessage(msg: string): string {
-  const map: Array<[RegExp, string]> = [
-    [/^Match (\S+) telemetry reparse completed$/i, '单场重解析完成'],
-    [/^Match telemetry reparse completed$/i, '单场重解析完成'],
-    [/^User telemetry reparse completed: (\S+)$/i, '该玩家遥测重解析完成：$1'],
-    [/^User telemetry reparse completed$/i, '该玩家遥测重解析完成'],
-    [/^All telemetry reparse completed: (\S+)$/i, '全部遥测重解析完成：$1'],
-    [/^All telemetry reparse completed$/i, '全部遥测重解析完成'],
-    [/^Local match sync completed: (\S+)$/i, '本地数据同步完成：$1'],
-    [/^No local match files found$/i, '没有可同步的本地文件'],
-    // 新文案（2026-12-16 更名后）与旧文案都认：旧任务行的 message 已落库
-    [
-      /^Refresh latest matches completed\. Total: (\d+) matches?\.$/i,
-      '刷新最新场次完成，共 $1 场',
-    ],
-    [
-      /^Force generation completed\. Total: (\d+) matches?\.$/i,
-      '刷新最新场次完成，共 $1 场',
-    ],
-    [/^Incremental update completed.*$/i, '增量更新完成'],
+// ---------- 任务详情抽屉 ----------
+const detailOpen = ref(false);
+const detailTask = ref<Task | null>(null);
+const detailLoading = ref(false);
+const detailError = ref('');
+let detailSeq = 0;
+const detailComputed = computed(() =>
+  detailTask.value ? taskDetail(detailTask.value) : null,
+);
+const detailChildren = computed<Task[]>(
+  () => (detailTask.value as { children?: Task[] } | null)?.children ?? [],
+);
+const detailSub = computed(() => {
+  const task = detailTask.value;
+  if (!task) return '';
+  const parts = [
+    statusText(task.status),
+    `${task.progress ?? 0}%`,
+    durationText(task),
   ];
-  for (const [re, rep] of map) {
-    if (re.test(msg)) return msg.replace(re, rep).slice(0, 60);
+  const summary = taskSummary(task);
+  if (summary) parts.push(summary);
+  return parts.join(' · ');
+});
+
+async function openDetail(task: Task): Promise<void> {
+  detailOpen.value = true;
+  detailTask.value = task;
+  detailError.value = '';
+  detailLoading.value = true;
+  const seq = ++detailSeq;
+  try {
+    const d = await fetchTaskDetail(task.id);
+    if (seq !== detailSeq) return;
+    detailTask.value = (d.task ?? task) as Task;
+    void ensureNames(
+      (d.task?.children ?? [])
+        .map((c: Task) => c.userId)
+        .filter((id): id is string => !!id),
+    );
+  } catch (e) {
+    if (seq !== detailSeq) return;
+    detailError.value = errorText(e) || t('tasks.error.failed');
+  } finally {
+    if (seq === detailSeq) detailLoading.value = false;
   }
-  return msg.slice(0, 60);
 }
 
+function closeDetail(): void {
+  detailOpen.value = false;
+  detailSeq += 1;
+}
+
+// 顶层任务的 userId 也要预热昵称（taskName 里会显示「类型 · 玩家」）
+watch(
+  () => store.tasks,
+  (list) => {
+    const ids = (list ?? [])
+      .map((t) => t.userId)
+      .filter((id): id is string => !!id);
+    if (ids.length) void ensureNames(ids);
+  },
+  { immediate: true },
+);
 
 function refresh() {
   void reload(store.taskPage);
@@ -786,28 +905,8 @@ watch(
   { immediate: true },
 );
 
-/**
- * stage 的中文名（`name → label`），摘要里把 `kills+sniping` 显示成「击杀事件+狙击分析」。
- *
- * 从 `/pipeline/stages` 来 —— 加插件不用改这里。拿不到时退化成显示 name。
- */
-const stageLabels = ref<Record<string, string>>({});
-
-function stageLabelOf(name: string) {
-  return stageLabels.value[name] ?? name;
-}
-
 onMounted(() => {
   void reload(1);
-  void fetchPipelineStages()
-    .then((d) => {
-      stageLabels.value = Object.fromEntries(
-        (d.stages ?? []).map((s) => [s.name, s.label]),
-      );
-    })
-    .catch(() => {
-      /* 拿不到就显示原始 name，不影响列表 */
-    });
 });
 
 // 浏览器后退/前进换了筛选 → 跟着重新取数
@@ -1124,5 +1223,159 @@ onUnmounted(() => {
   color: var(--text);
   font-size: var(--t-xs);
   line-height: var(--lh);
+}
+
+/* 任务名/子任务名作为详情入口 */
+.name--btn,
+.subrow__name--btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.name--btn:hover,
+.subrow__name--btn:hover {
+  color: var(--c-brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* 任务详情抽屉 */
+.dt-err {
+  margin: 12px 0;
+}
+.dt-section {
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.dt-section:last-child {
+  border-bottom: none;
+}
+.dt-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: var(--w-semi, 600);
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+}
+.dt-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.dt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.dt-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--hairline);
+  font-size: 12px;
+}
+.dt-item--wide {
+  grid-column: 1 / -1;
+}
+.dt-k {
+  flex: none;
+  color: var(--ink-3);
+}
+.dt-v {
+  color: var(--ink);
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+.dt-v.num {
+  font-variant-numeric: tabular-nums;
+}
+.dt-note {
+  margin: 4px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.dt-result {
+  margin: 4px 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.dt-error {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bad-bg, rgba(220, 38, 38, 0.06));
+  font-size: 12px;
+}
+.dt-error__msg {
+  margin: 4px 0 0;
+  color: var(--bad, #b91c1c);
+  word-break: break-word;
+}
+.dt-raw {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.dt-raw summary {
+  cursor: pointer;
+  user-select: none;
+}
+.dt-raw pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface-2, rgba(0, 0, 0, 0.02));
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.dt-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dt-children li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--hairline);
+  font-size: 12px;
+}
+.dt-children li:last-child {
+  border-bottom: none;
+}
+.dt-child-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+@media (max-width: 560px) {
+  .dt-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

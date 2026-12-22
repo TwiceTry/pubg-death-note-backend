@@ -11,6 +11,14 @@ import { ApiStatsService } from './api-stats.service';
 import { ApiKeyPool } from './api-key-pool';
 import { ApiRequestDetailService } from './api-request-detail.service';
 import {
+  describeRequestError,
+  parseUrlParams,
+  pickSafeHeaders,
+  type ApiRequestEndContext,
+  type ApiRequestHook,
+  type ApiRequestStartContext,
+} from './api-request-hooks';
+import {
   PubgClanInfo,
   PubgMatchResponse,
   PubgPlayerInfo,
@@ -47,6 +55,10 @@ export class PubgApiService implements OnModuleInit {
   private readonly MAX_BATCH_SIZE = PUBG_API_MAX_BATCH_SIZE;
   private cachedAxiosInstance: AxiosInstance | null = null;
   private cachedAxiosOptions: AxiosInstanceOptions | null = null;
+  /** API 请求 hook 列表（每次实际 HTTP 尝试触发 onRequest → onResponse/onError） */
+  private readonly requestHooks = new Set<ApiRequestHook>();
+  private requestSeq = 0;
+  private traceSeq = 0;
 
   constructor(
     private configService: ConfigService,
@@ -56,6 +68,90 @@ export class PubgApiService implements OnModuleInit {
     private apiRequestDetailService: ApiRequestDetailService,
   ) {
     this.initializeApiTokens();
+    // 内置 recorder hook：记录每次请求/响应并归档 JSONL（详见 api-request-detail.service）
+    this.registerRequestHook(this.apiRequestDetailService.createRecorderHook());
+  }
+
+  /**
+   * 注册 API 请求 hook。返回注销函数。
+   * hook 抛错会被隔离，不影响实际请求。
+   */
+  registerRequestHook(hook: ApiRequestHook): () => void {
+    this.requestHooks.add(hook);
+    return () => {
+      this.requestHooks.delete(hook);
+    };
+  }
+
+  private nextTraceId(): string {
+    this.traceSeq += 1;
+    return `api-${Date.now()}-${this.traceSeq}`;
+  }
+
+  private nextRequestId(): string {
+    this.requestSeq += 1;
+    return `req-${Date.now()}-${this.requestSeq}`;
+  }
+
+  private buildStartContext(
+    traceId: string,
+    endpoint: string,
+    url: string,
+    config: any,
+    tokenUsed: string,
+    attempt: number,
+    maxAttempts: number,
+  ): ApiRequestStartContext {
+    const params = parseUrlParams(url);
+    return {
+      requestId: this.nextRequestId(),
+      traceId,
+      requestTime: new Date(),
+      endpoint,
+      url,
+      method: 'GET',
+      tokenUsed,
+      attempt,
+      maxAttempts,
+      params: Object.keys(params).length ? params : undefined,
+      requestBody: config?.data,
+    };
+  }
+
+  private emitRequest(ctx: ApiRequestStartContext): void {
+    for (const hook of this.requestHooks) {
+      try {
+        hook.onRequest?.(ctx);
+      } catch (e) {
+        this.logger.warn(
+          `[API hook] ${hook.name ?? 'hook'}.onRequest 失败：${(e as Error)?.message ?? e}`,
+        );
+      }
+    }
+  }
+
+  private emitResponse(ctx: ApiRequestEndContext): void {
+    for (const hook of this.requestHooks) {
+      try {
+        hook.onResponse?.(ctx);
+      } catch (e) {
+        this.logger.warn(
+          `[API hook] ${hook.name ?? 'hook'}.onResponse 失败：${(e as Error)?.message ?? e}`,
+        );
+      }
+    }
+  }
+
+  private emitError(ctx: ApiRequestEndContext): void {
+    for (const hook of this.requestHooks) {
+      try {
+        hook.onError?.(ctx);
+      } catch (e) {
+        this.logger.warn(
+          `[API hook] ${hook.name ?? 'hook'}.onError 失败：${(e as Error)?.message ?? e}`,
+        );
+      }
+    }
   }
 
   async onModuleInit() {
@@ -288,10 +384,9 @@ export class PubgApiService implements OnModuleInit {
   /**
    * 执行带限流的 API 请求。
    *
-   * 和旧实现的三个关键区别：
-   *   ① key 不再是闭包里的固定值 —— 429 / 401 时可以换下一个
-   *   ② 等待发生在 limiter 之外 —— 不占住该 key 的并发槽
-   *   ③ 不再每请求写一次 lastRequest（那是全局单值，多 key 语义本就错误）
+   * 每次实际 HTTP 尝试（含重试）都会按 hook 生命周期触发：
+   *   onRequest → onResponse / onError
+   * 内置 recorder hook 负责记录请求/返回值与元信息，apiStats 同步记统计。
    */
   private async makeApiRequest<T>(
     url: string,
@@ -304,6 +399,7 @@ export class PubgApiService implements OnModuleInit {
 
     let lastError: any = null;
     let rateLimited = false;
+    const traceId = this.nextTraceId();
 
     for (let attempt = 1; attempt <= retryCount; attempt++) {
       const lease = pool.acquire();
@@ -319,7 +415,6 @@ export class PubgApiService implements OnModuleInit {
       }
 
       const limiter = this.keyLimiters.get(lease.index);
-      const startTime = Date.now();
       const reqConfig = {
         ...config,
         headers: {
@@ -327,6 +422,17 @@ export class PubgApiService implements OnModuleInit {
           Authorization: `Bearer ${lease.token}`,
         },
       };
+      const base = this.buildStartContext(
+        traceId,
+        endpoint,
+        url,
+        config,
+        lease.masked,
+        attempt,
+        retryCount,
+      );
+      this.emitRequest(base);
+      const startTime = Date.now();
 
       try {
         const response = limiter
@@ -335,41 +441,51 @@ export class PubgApiService implements OnModuleInit {
 
         const responseTime = Date.now() - startTime;
         pool.reportOk(lease.index);
-        this.record(
+        this.emitResponse({
+          ...base,
+          responseTime,
+          success: true,
+          rateLimited,
+          responseStatus: response?.status,
+          response: response?.data,
+          responseHeaders: pickSafeHeaders(response?.headers),
+        });
+        void this.apiStatsService.recordRequest(
           endpoint,
-          url,
-          lease.masked,
           responseTime,
           true,
-          undefined,
-          response,
           rateLimited,
         );
         return response;
       } catch (error) {
         const responseTime = Date.now() - startTime;
-        const status = error?.response?.status;
-        const errorMessage = error?.response
-          ? `${status} ${error.response.statusText ?? ''}`.trim()
-          : ((error as Error)?.message ?? String(error));
+        const { status, message: errorMessage } = describeRequestError(error);
         lastError = error;
+        const errResponse: ApiRequestEndContext = {
+          ...base,
+          responseTime,
+          success: false,
+          rateLimited,
+          responseStatus: status,
+          response: error?.response?.data,
+          responseHeaders: pickSafeHeaders(error?.response?.headers),
+          error: errorMessage,
+        };
 
         // 429：给这个 key 打冷却，立刻换下一个，不在这里睡
         if (status === 429) {
           rateLimited = true;
+          errResponse.rateLimited = true;
           const retryAfter = Number(error?.response?.headers?.['retry-after']);
           pool.reportRateLimited(lease.index, retryAfter);
           this.logger.warn(
             `API rate limited on key #${lease.index} ${lease.masked}, switching key (${attempt}/${retryCount})`,
           );
-          this.record(
+          this.emitError(errResponse);
+          void this.apiStatsService.recordRequest(
             endpoint,
-            url,
-            lease.masked,
             responseTime,
             false,
-            errorMessage,
-            undefined,
             true,
           );
           continue;
@@ -381,24 +497,17 @@ export class PubgApiService implements OnModuleInit {
           this.logger.error(
             `API key #${lease.index} ${lease.masked} rejected (${status}), disabled`,
           );
-          this.record(
+          this.emitError(errResponse);
+          void this.apiStatsService.recordRequest(
             endpoint,
-            url,
-            lease.masked,
             responseTime,
             false,
-            errorMessage,
-            undefined,
             rateLimited,
           );
           continue;
         }
 
-        // 404 / 400 / 422 这类是**确定性失败**：重试不会变，只浪费请求和等待。
-        //
-        // 实测：查一个不存在的昵称（404）会重试 3 次、每次 sleep 1s/2s，
-        // 一次「新建玩家」要白等约 3 秒，日志还被重试刷满、把真因（404）
-        // 埋在最后一行堆栈里。只有 408/429/5xx 值得重试。
+        // 404 / 400 / 422 这类是确定性失败：重试不会变，只浪费请求和等待。
         if (
           typeof status === 'number' &&
           status >= 400 &&
@@ -406,32 +515,27 @@ export class PubgApiService implements OnModuleInit {
           status !== 408 &&
           status !== 429
         ) {
-          this.record(
+          this.emitError(errResponse);
+          void this.apiStatsService.recordRequest(
             endpoint,
-            url,
-            lease.masked,
             responseTime,
             false,
-            errorMessage,
-            undefined,
             rateLimited,
           );
           throw error;
         }
 
         pool.reportFail(lease.index, errorMessage);
-        this.record(
+        this.emitError(errResponse);
+        void this.apiStatsService.recordRequest(
           endpoint,
-          url,
-          lease.masked,
           responseTime,
           false,
-          errorMessage,
-          undefined,
           rateLimited,
         );
 
         if (attempt >= retryCount) break;
+
         this.logger.warn(
           `API request failed, retrying (${attempt}/${retryCount})...`,
         );
@@ -439,67 +543,13 @@ export class PubgApiService implements OnModuleInit {
       }
     }
 
-    throw lastError ?? new Error('Max retries exceeded');
-  }
-
-  /**
-   * 统一记录：统计与明细都是内存操作，不阻塞请求。
-   */
-  private record(
-    endpoint: string,
-    url: string,
-    maskedToken: string,
-    responseTime: number,
-    success: boolean,
-    error?: string,
-    response?: any,
-    rateLimited = false,
-  ): void {
-    let responseData: string | undefined;
-    if (success && response) {
-      if (endpoint === 'match') {
-        responseData = JSON.stringify({ matchId: response?.data?.id });
-      } else if (endpoint === 'telemetry') {
-        responseData = JSON.stringify({
-          telemetrySize: response?.data?.length || 0,
-        });
-      } else {
-        responseData = JSON.stringify(response.data).substring(0, 1000);
-      }
-    }
-    void this.apiStatsService.recordRequest(
-      endpoint,
-      responseTime,
-      success,
-      rateLimited,
-    );
-    void this.apiRequestDetailService.recordRequest(
-      url,
-      'GET',
-      maskedToken,
-      responseTime,
-      success,
-      endpoint,
-      error,
-      responseData,
-    );
+    throw lastError || new Error('Max retries exceeded');
   }
 
   /**
    * 执行直接请求（不限流）
    *
-   * 功能说明：
-   * - 不使用 Bottleneck 限流器
-   * - 支持自动重试
-   * - 记录请求详情
-   * - 支持自定义 axios 实例（用于遥测数据等特殊场景）
-   *
-   * @param url - 请求 URL
-   * @param config - Axios 配置
-   * @param retryCount - 重试次数
-   * @param endpoint - 端点类型
-   * @param axiosInstance - 可选的自定义 axios 实例
-   * @returns Axios 响应
+   * 支持自动重试；每次尝试同样触发请求 hook（每次尝试都落一条，含重试）。
    */
   private async makeDirectRequest<T>(
     url: string,
@@ -509,36 +559,40 @@ export class PubgApiService implements OnModuleInit {
     axiosInstance: AxiosInstance = axios,
   ): Promise<any> {
     let attempts = 0;
-    const startTime = Date.now();
     const isTelemetry = endpoint === 'telemetry';
+    const traceId = this.nextTraceId();
 
     while (attempts < retryCount) {
+      attempts += 1;
+      const base = this.buildStartContext(
+        traceId,
+        endpoint,
+        url,
+        config,
+        'direct',
+        attempts,
+        retryCount,
+      );
+      this.emitRequest(base);
+      const startTime = Date.now();
+
       try {
         const response = await axiosInstance.get<T>(url, config);
         const responseTime = Date.now() - startTime;
-
-        let responseData: string | undefined;
-        if (endpoint === 'match') {
-          responseData = JSON.stringify({
-            matchId: (response.data as any)?.data?.id,
-          });
-        } else if (endpoint === 'telemetry') {
-          responseData = JSON.stringify({
-            telemetrySize: (response.data as any)?.length || 0,
-          });
-        } else {
-          responseData = JSON.stringify(response.data).substring(0, 1000);
-        }
-
-        await this.apiRequestDetailService.recordRequest(
-          url,
-          'GET',
-          'direct',
+        this.emitResponse({
+          ...base,
+          responseTime,
+          success: true,
+          rateLimited: false,
+          responseStatus: response?.status,
+          response: response?.data,
+          responseHeaders: pickSafeHeaders(response?.headers),
+        });
+        void this.apiStatsService.recordRequest(
+          endpoint,
           responseTime,
           true,
-          endpoint,
-          undefined,
-          responseData,
+          false,
         );
 
         if (isTelemetry) {
@@ -552,25 +606,26 @@ export class PubgApiService implements OnModuleInit {
 
         return response;
       } catch (error) {
-        attempts++;
-        if (attempts >= retryCount) {
-          const responseTime = Date.now() - startTime;
-          const errorMessage = error.response
-            ? `${error.response.status} ${error.response.statusText}`
-            : error.message;
+        const responseTime = Date.now() - startTime;
+        const { status, message: errorMessage } = describeRequestError(error);
+        this.emitError({
+          ...base,
+          responseTime,
+          success: false,
+          rateLimited: false,
+          responseStatus: status,
+          response: error?.response?.data,
+          responseHeaders: pickSafeHeaders(error?.response?.headers),
+          error: errorMessage,
+        });
+        void this.apiStatsService.recordRequest(
+          endpoint,
+          responseTime,
+          false,
+          false,
+        );
 
-          await this.apiRequestDetailService.recordRequest(
-            url,
-            'GET',
-            'direct',
-            responseTime,
-            false,
-            endpoint,
-            errorMessage,
-          );
-
-          throw error;
-        }
+        if (attempts >= retryCount) throw error;
         const delay = isTelemetry
           ? Math.min(5000 * attempts, 30000)
           : 1000 * attempts;
@@ -814,7 +869,7 @@ export class PubgApiService implements OnModuleInit {
       return info;
     } catch (e) {
       // 404 = 战队不存在/已解散（正常情况），按负缓存处理；其它错误不缓存
-      const status = (e as any)?.response?.status;
+      const status = e?.response?.status;
       if (status === 404) {
         this.clanCache.set(cacheKey, { at: Date.now(), info: null });
         return null;

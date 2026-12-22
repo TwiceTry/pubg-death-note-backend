@@ -1,8 +1,8 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useTasksStore } from '@/stores/tasks'
 import { errorText } from '@/api/errors'
-import { taskTypeLabel } from '@/api/errors'
 import { formatTaskResult as composeResultText } from '@/api/task-result'
+import { useTaskDisplay } from '@/composables/useTaskDisplay'
 import { t as i18n } from '@/i18n'
 import type { Task } from '@/api/types'
 
@@ -22,6 +22,7 @@ import type { Task } from '@/api/types'
  */
 export function useTaskPolling() {
   const store = useTasksStore()
+  const { taskName } = useTaskDisplay()
   const taskId = ref('')
   /** 本地错误（创建任务失败等），任务自身的失败看 taskError */
   const error = ref('')
@@ -41,7 +42,7 @@ export function useTaskPolling() {
   const progressText = computed(() => {
     const t = liveTask.value
     if (!t) return ''
-    const name = taskTypeLabel(t.type)
+    const name = taskName(t)
     if (t.phase && t.done != null && t.total != null) return `${t.phase} ${t.done}/${t.total}`
     if (t.phase) return `${t.phase} · ${t.progress}%`
     return `${name} · ${t.progress}%`

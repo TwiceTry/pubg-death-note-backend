@@ -948,6 +948,28 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 改成水平方向。同页顺带：候选下拉原本 `@focus="onInput"` 空输入也会展开显示「没找到」；
 改成聚焦只重开已有候选、空输入不展开、失焦延迟 150ms 收起（给点候选留 click 窗口）。
 
+### 10.17 任务名/详情/结果统一走展示层，执行参数保存「解析后的代表信息」
+
+- 同一任务在任务列表、活动条、进度条、Toast、确认框里的名字必须由**同一个展示 helper**
+  （`useTaskDisplay`：类型中文名 + 代表对象/参数摘要/结果/详情）生成；各处手拼
+  `formatTaskType` 必然漂移（子任务只剩 `type`/`playerName`、插件重跑看不出是哪个插件）。
+- 任务参数里**同时保存用户选择与解析后的实际执行列表**（`stages` 与 `effectiveStages`）：
+  依赖补齐、重启后续跑、失败回看都以实际执行列表为准；任务标题/摘要用 `plugin` 等来源
+  字段点明「谁触发的」，结果统一给 `code + params` 由前端本地化（旧 `message` 兜底）。
+- 详情抽屉按「基本信息 / 任务参数 / 执行结果 / 子任务 / 原始 JSON」固定分区，
+  比把字段堆在 `title` 里可读，也不丢排障所需的原文。
+
+### 10.18 API 请求记录：hook 生命周期 + 可扩展记录 + 定时/定量清理
+
+- 请求/重试生命周期做成 hook（`onRequest → onResponse/onError`），记录只是其中一个
+  内置 hook；每次**实际 HTTP 尝试**都记录（traceId 关联同一逻辑请求），大响应/大数组
+  在记录时先做上限（`API_RESPONSE_MAX_CHARS`）+ 大数组只留长度/样本，避免日志与内存被撑爆。
+- 记录字段带脱敏 key 标签（绝不放 token 原文）、状态码、耗时、attempt、参数、返回值预览
+  与截断标记；内存环形缓冲按容量+时间清理，JSONL 归档由日志系统按「保留天数/频道文件数/
+  频道容量」启动时与定时清理（`LOG_RETENTION_DAYS` / `LOG_MAX_FILES_PER_CHANNEL` /
+  `LOG_MAX_CHANNEL_MB`）。只做内存/按天切文件不等于有清理，必须有定时+定量两条线。
+- 大数组（遥测事件）序列化前先识别，避免为了记 4000 字符去 `JSON.stringify` 几十 MB 数组。
+
 ### 10.16 内存峰值看 /proc VmHWM，不要只看 process.memoryUsage().rss
 
 2026-12-21 内存整改（方案 `memory-remediation-plan.md` / 审计 `memory-audit-2026-12-21.md`）：

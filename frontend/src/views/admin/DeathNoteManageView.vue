@@ -132,7 +132,7 @@
                 {{ record.isGenerated ? t('players.state.generated') : t('players.state.generating') }}
               </AdTag>
             </td>
-            <td class="dim">{{ formatTaskType(record.latestTaskType) }}</td>
+            <td class="dim">{{ terms.taskLabel(record.latestTaskType) }}</td>
             <td>
               <AdProgress
                 :percent="record.latestTaskProgress"
@@ -385,7 +385,7 @@ const {
   start,
   cancel: cancelTask,
 } = useTaskPolling();
-const { formatTaskType, formatDateTime } = useFormat();
+const { formatDateTime } = useFormat();
 
 /**
  * 搜索词与状态筛选进 URL：刷新、后退、把链接发给同事都还能看到同一屏。

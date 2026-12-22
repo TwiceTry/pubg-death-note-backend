@@ -965,6 +965,16 @@ logs/api-YYYY-MM-DD.log      API 请求归档（JSONL）
 logs/task-*.log              任务日志
 ```
 
+**API 请求 hook 与记录（2026-12-22）**：`PubgApiService` 每次 HTTP 尝试（含重试）触发
+`onRequest → onResponse/onError` hook（`api-request-hooks.ts`，可 `registerRequestHook` 扩展）；
+内置 recorder hook 把请求信息（requestId/traceId/endpoint/url/params/脱敏 key/attempt）与
+响应结果（状态码/耗时/成功/rateLimited/error/返回值预览 responseData+responseSize+
+responseTruncated）写入内存环形缓冲（`API_REQUEST_RING_SIZE`，默认 500）与
+`logs/api-YYYY-MM-DD.log` JSONL。返回值上限 `API_RESPONSE_MAX_CHARS`（默认 4000，遥测大数组
+只记长度+样本）；内存按 `API_REQUEST_RETENTION_DAYS`（默认 7 天）清理，日志文件由 logger
+按 `LOG_RETENTION_DAYS`（14 天）/ `LOG_MAX_FILES_PER_CHANNEL`（60）/ `LOG_MAX_CHANNEL_MB`（100MB）
+启动时及 `LOG_CLEANUP_INTERVAL_MINUTES`（60 分钟）定时定量清理。
+
 `LogViewerController` 读的是文件（带白名单校验，`../../etc/passwd` 返回 400）。
 
 ### 4.4 鉴权

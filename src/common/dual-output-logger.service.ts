@@ -1,15 +1,28 @@
 import { inspect } from 'util';
-import { LoggerService, Injectable, Optional } from '@nestjs/common';
+import {
+  LoggerService,
+  Injectable,
+  Optional,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
 
 @Injectable()
-export class DualOutputLoggerService implements LoggerService {
+export class DualOutputLoggerService implements LoggerService, OnModuleDestroy {
   private logDir: string;
   private timezone: string;
   private maxFileSize = 10 * 1024 * 1024; // 10MB
   private maxFiles = 5;
+  /** 日志保留天数（定时清理：超过天数的旧文件删除） */
+  private readonly retentionDays: number;
+  /** 每个频道最多保留文件数（定量清理：按 mtime 从旧到新删） */
+  private readonly maxFilesPerChannel: number;
+  /** 每个频道最大总字节数（定量清理） */
+  private readonly maxChannelBytes: number;
+  private oneShotCleanupIntervalMs: number;
+  private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(@Optional() configService?: ConfigService) {
     this.logDir =
@@ -20,7 +33,89 @@ export class DualOutputLoggerService implements LoggerService {
       configService?.get<string>('TZ', 'Asia/Shanghai') ??
       process.env.TZ ??
       'Asia/Shanghai';
+    const num = (key: string, fallback: number): number => {
+      const n = Number(process.env[key]);
+      return Number.isFinite(n) && n > 0 ? n : fallback;
+    };
+    this.maxFileSize = num('LOG_MAX_FILE_MB', 10) * 1024 * 1024;
+    this.retentionDays = num('LOG_RETENTION_DAYS', 14);
+    this.maxFilesPerChannel = Math.max(
+      5,
+      Math.floor(num('LOG_MAX_FILES_PER_CHANNEL', 60)),
+    );
+    this.maxChannelBytes = num('LOG_MAX_CHANNEL_MB', 100) * 1024 * 1024;
+    this.oneShotCleanupIntervalMs =
+      num('LOG_CLEANUP_INTERVAL_MINUTES', 60) * 60_000;
     this.ensureLogDirectory();
+    // 启动先清一次，之后按间隔定时清理；unref 避免阻止进程退出
+    this.cleanupOldLogFiles();
+    this.cleanupTimer = setInterval(
+      () => this.cleanupOldLogFiles(),
+      this.oneShotCleanupIntervalMs,
+    );
+    this.cleanupTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+  }
+
+  /**
+   * 定时 + 定量清理日志文件：
+   *   - 时间：mtime 早于 `LOG_RETENTION_DAYS`（默认 14 天）的删除；
+   *   - 数量：每个频道保留最多 `LOG_MAX_FILES_PER_CHANNEL`（默认 60 个）文件；
+   *   - 容量：每个频道总大小不超过 `LOG_MAX_CHANNEL_MB`（默认 100MB）；
+   * 覆盖 app/error/api/task 等频道，文件命名 `<channel>-YYYY-MM-DD.log[.<ts>]`。
+   */
+  cleanupOldLogFiles(): void {
+    try {
+      if (!fs.existsSync(this.logDir)) return;
+      const cutoff = Date.now() - this.retentionDays * 24 * 60 * 60 * 1000;
+      const re = /^([a-z][a-z0-9]*)-(\d{4}-\d{2}-\d{2})\.log(?:\.(\d+))?$/;
+      const channels = new Map<
+        string,
+        Array<{ name: string; full: string; mtimeMs: number; size: number }>
+      >();
+      for (const name of fs.readdirSync(this.logDir)) {
+        const m = name.match(re);
+        if (!m) continue;
+        const full = path.join(this.logDir, name);
+        try {
+          const st = fs.statSync(full);
+          if (!st.isFile()) continue;
+          const arr = channels.get(m[1]) ?? [];
+          arr.push({ name, full, mtimeMs: st.mtimeMs, size: st.size });
+          channels.set(m[1], arr);
+        } catch {
+          /* 文件刚好被删：跳过 */
+        }
+      }
+      for (const arr of channels.values()) {
+        arr.sort(
+          (a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name),
+        );
+        let remaining = arr.length;
+        let totalBytes = arr.reduce((n, f) => n + f.size, 0);
+        for (const f of arr) {
+          const tooOld = f.mtimeMs < cutoff;
+          const tooMany = remaining > this.maxFilesPerChannel;
+          const tooBig = totalBytes > this.maxChannelBytes;
+          if (!tooOld && !tooMany && !tooBig) continue;
+          try {
+            fs.unlinkSync(f.full);
+            remaining -= 1;
+            totalBytes -= f.size;
+          } catch {
+            /* 忽略单个文件删除失败 */
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Failed to cleanup log files:', error);
+    }
   }
 
   private ensureLogDirectory(): void {
@@ -221,6 +316,7 @@ export class DualOutputLoggerService implements LoggerService {
     rateLimited?: boolean;
     error?: string;
     responseData?: string;
+    [key: string]: unknown;
   }): void {
     const line = JSON.stringify({
       t: this.formatTimestamp(),

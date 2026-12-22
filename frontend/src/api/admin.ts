@@ -298,8 +298,18 @@ export interface PluginOverview {
  */
 export async function reanalyzePlugin(
   name: string,
-  params: { user?: string } = {},
-): Promise<{ taskId?: string; plugin: string; label: string; user: string | null; rebuild: string }> {
+  params: { user?: string; rebuild?: 'none' | 'analysis' | 'all' } = {},
+): Promise<{
+  taskId?: string
+  plugin: string
+  label: string
+  user: string | null
+  rebuild: string
+  /** 本次实际运行的插件（含依赖），按管线顺序 */
+  stages?: string[]
+  /** 自动补齐的依赖插件 */
+  dependencies?: Array<{ name: string; label: string }>
+}> {
   const res = await apiFetch(`/plugins/${encodeURIComponent(name)}/reanalyze`, {
     method: 'POST',
     body: JSON.stringify(params),
@@ -678,6 +688,8 @@ export async function deleteApiKey(id: number): Promise<{ id: number; deleted: b
 
 export interface ApiRequestRow {
   id: number
+  requestId?: string
+  traceId?: string
   requestTime: string
   url: string
   method: string
@@ -686,7 +698,15 @@ export interface ApiRequestRow {
   success: boolean
   error?: string
   responseData?: string
+  responseSize?: number
+  responseTruncated?: boolean
+  responseStatus?: number
+  rateLimited?: boolean
   endpoint: string
+  attempt?: number
+  maxAttempts?: number
+  params?: Record<string, string>
+  requestBody?: string
 }
 
 export async function fetchApiRequests(params: {
@@ -1335,6 +1355,8 @@ export interface PipelineStage {
    * 「试图关它」的请求。
    */
   core?: boolean
+  /** 内部虚拟条目（比赛拉取）：不是分析插件，不能重跑/没有分析入口 */
+  internal?: boolean
 }
 
 export async function fetchPipelineStages(): Promise<{ stages: PipelineStage[] }> {
@@ -1486,10 +1508,29 @@ export async function runPipeline(params: PipelineParams): Promise<CreateTaskRes
   return pick(await res.json())
 }
 
-// ==================== 数据同步 ====================
+// ==================== 数据同步 / 同步并重跑 ====================
 
-export async function syncLocalMatches(): Promise<CreateTaskResponse> {
-  const res = await apiFetch('/tasks/sync-local-matches', { method: 'POST' })
+/** 同步完成后是否接力解析，以及接力方式（与后端 SyncRerunOption 对应） */
+export type SyncRerunOption =
+  | false
+  | {
+      stages?: string[]
+      rebuild?: 'none' | 'analysis' | 'all'
+    }
+
+/**
+ * 同步本地数据。可选在同步完成后接力一个管线任务：
+ * - 省略 rerun：旧行为（有新增/变更场次时自动增量接力）
+ * - `false`：只同步
+ * - `{ stages?, rebuild? }`：同步后按指定插件/重跑方式接力（页面「同步并重跑」）
+ */
+export async function syncLocalMatches(
+  rerun?: SyncRerunOption,
+): Promise<CreateTaskResponse> {
+  const res = await apiFetch('/tasks/sync-local-matches', {
+    method: 'POST',
+    body: JSON.stringify(rerun === undefined ? {} : { rerun }),
+  })
   return pick(await res.json())
 }
 

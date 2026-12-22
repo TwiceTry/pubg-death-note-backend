@@ -421,10 +421,14 @@ export class AnalysisRunnerService implements OnModuleInit {
   async resetAllStates(opts: {
     all?: boolean;
     targetId?: number;
+    /** 只重置这些插件（缺省 = 全部实现了 resetState 的插件） */
+    stages?: string[];
   }): Promise<{ evidence: number; suspects: number }> {
     let evidence = 0;
     let suspects = 0;
+    const only = opts.stages?.length ? new Set(opts.stages) : null;
     for (const a of this.analyzers) {
+      if (only && !only.has(a.name)) continue;
       if (!a.resetState) continue;
       try {
         const r = await a.resetState(opts);

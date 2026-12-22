@@ -31,6 +31,7 @@ import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { validateNickname } from '../common/validation.utils';
+import type { SyncRerunOption } from '../match/match-task.service';
 import type { AsyncTaskResult } from './task.types';
 import { successResponse } from '../common/api-response';
 
@@ -674,18 +675,57 @@ export class TaskActionController {
 
   @Post('sync-local-matches')
   async createSyncLocalMatchesTask(
-    @Body() body?: { userIds?: string[] },
+    @Body()
+    body?: {
+      userIds?: string[];
+      /**
+       * 同步完成后的解析接力：
+       * - `false`：只同步，不接力；
+       * - 省略：旧行为（有新增/变更时自动增量接力）；
+       * - `{ stages?, rebuild? }`：同步后按指定插件/重跑方式接力（页面「同步并重跑」）。
+       */
+      rerun?:
+        false | { stages?: string[]; rebuild?: 'none' | 'analysis' | 'all' };
+    },
   ): Promise<Record<string, any>> {
     const userIds = Array.isArray(body?.userIds)
       ? body.userIds.filter(Boolean)
       : undefined;
+    let rerun: SyncRerunOption | undefined;
+    if (body?.rerun === false) {
+      rerun = false;
+    } else if (body?.rerun && typeof body.rerun === 'object') {
+      const raw = body.rerun;
+      const rebuild = raw.rebuild ?? 'none';
+      if (!['none', 'analysis', 'all'].includes(rebuild)) {
+        this.fail(
+          HttpStatus.BAD_REQUEST,
+          'BAD_REBUILD',
+          'rebuild 只能是 none / analysis / all',
+        );
+      }
+      const stages = Array.isArray(raw.stages)
+        ? raw.stages.map((x) => String(x)).filter(Boolean)
+        : undefined;
+      const params: PipelineParams = {
+        scope: 'all',
+        ...(stages?.length ? { stages } : {}),
+        rebuild,
+      };
+      // 提前校验插件名/组合，避免同步跑完才在接力时失败
+      await this.pipeline.validate(params);
+      rerun = { ...(stages?.length ? { stages } : {}), rebuild };
+    }
     const result = (await this.pubgMatchService.syncLocalMatches(
       userIds?.length ? userIds : undefined,
+      rerun,
     )) as unknown as AsyncTaskResult;
 
     const msg = userIds?.length
       ? `已开始同步 ${userIds.length} 个玩家的本地数据`
-      : '本地数据同步任务已创建';
+      : rerun && typeof rerun === 'object'
+        ? '本地数据同步与重跑任务已创建'
+        : '本地数据同步任务已创建';
     return this.taskCreatedResponse(result.taskId, msg);
   }
 }

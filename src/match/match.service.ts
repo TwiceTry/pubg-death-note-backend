@@ -19,6 +19,7 @@ import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
 import { MatchIngestService } from './match-ingest.service';
 import { MatchTaskService } from './match-task.service';
+import type { SyncRerunOption } from './match-task.service';
 
 @Injectable()
 export class MatchService {
@@ -154,7 +155,10 @@ export class MatchService {
 
   // ══ 批量任务：委托给 MatchTaskService ══════════════════════
 
-  async syncLocalMatches(userIds?: string[]): Promise<{
+  async syncLocalMatches(
+    userIds?: string[],
+    rerun?: SyncRerunOption,
+  ): Promise<{
     success: boolean;
     message: string;
     totalMatches: number;
@@ -162,9 +166,14 @@ export class MatchService {
     newMatches: number;
     updatedMatches: number;
     newUserMatches: number;
+    promoted: number;
     pendingKillEvents: number;
     awaitingParse: number;
+    relayTaskId: string | null;
+    relayStages: string[];
+    relayRebuild: 'none' | 'analysis' | 'all' | null;
+    relayError: string | null;
   }> {
-    return this.task.syncLocalMatches(userIds);
+    return this.task.syncLocalMatches(userIds, rerun);
   }
 }

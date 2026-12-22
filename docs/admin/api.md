@@ -383,11 +383,21 @@ POST /pubg/tasks/sync-local-matches
 **请求体**（可选）
 
 ```json
-{ "userIds": ["account.0593fc..."] }
+{
+  "userIds": ["account.0593fc..."],
+  "rerun": { "stages": ["kills", "sniping"], "rebuild": "analysis" }
+}
 ```
 
 - 传 `userIds`：只给这些玩家建 `userMatch`（参赛者里没有他们的场次照样入库）
 - 不传：处理全部本地文件，只写 `Match` 和 `UserMatch`
+- `rerun`：同步完成后的解析接力方式（页面「同步并重跑」用它一次提交）
+  - 省略：旧行为 —— 有新增/变更场次时自动接力一次 `rebuild: "none"` 的默认启用插件；
+  - `false`：只同步，不接力；
+  - `{ stages?, rebuild? }`：无论有没有新增场次，同步完成后都按指定插件/重跑方式启动管线任务
+    （`stages` 省略 = 全部启用且 autoRun 的插件；未知插件名会在创建任务前返回 400）。
+    任务结果会带 `relayTaskId / relayStages / relayRebuild / relayError`，同步任务
+    `result.code = "sync.done"`（+ `params.total/processed/newMatches/...`）供任务列表统一展示。
 
 **写什么 / 不写什么**
 
@@ -426,9 +436,10 @@ POST /pubg/tasks/pipeline
 | `scope` | `all` / `user` / `match` | ✓ | 跑哪些场次 |
 | `targetId` | number | scope=user 时 | target id |
 | `matchIds` | string[] | scope=match 时 | 对局 id 列表 |
-| `stages` | string[] | | 只跑这些阶段，省略 = 全部启用的 |
+| `stages` | string[] | | 只跑这些阶段，省略 = 全部启用的；未知/内部虚拟条目名 → 400；传 `sniping` 时依赖 `kills` 自动补齐 |
 | `skip` | string[] | | 跳过这些（与 `stages` 互斥，`stages` 优先） |
-| `rebuild` | `none` / `analysis` / `all` | | 默认 `none` |
+| `rebuild` | `none` / `analysis` / `all` | | 默认 `none`；只重置本次参与且实现了 `resetState` 的插件（目前仅 `sniping`，未选 `sniping` 时 `preview.willClear` 为 0） |
+| `plugin` | string | | 来源插件名（仅任务展示：单个插件重跑时标出「重跑分析 · 狙击分析」）；不参与执行选择 |
 
 **`rebuild` 三档**
 
@@ -440,8 +451,10 @@ POST /pubg/tasks/pipeline
 
 **依赖自动补齐**
 
-只传 `stages: ["sniping"]` 时，后端会自动补上 `kills` —— 「只跑分析」的本意是
-「别跑我不关心的」，而不是「在没击杀数据的情况下硬跑分析」。
+只传 `stages: ["sniping"]` 时，后端会按插件声明的 `requires` 递归补齐依赖（如 `kills`），
+按管线 `order` 排好写入 `Task.params.effectiveStages` 与任务结果 `stages` ——「只跑分析」的
+本意是「别跑我不关心的」，而不是「在没击杀数据的情况下硬跑分析」。预览接口返回的
+`stages` 也是补齐依赖后的列表。
 
 **常用组合**
 
@@ -1549,7 +1562,14 @@ GET /pubg/api/memory
 GET /pubg/api/requests
 ```
 
-**明细只存内存**（最近 500 条环形缓冲），不写数据库。
+**每次 HTTP 尝试（含重试）都通过请求 hook 记录**：请求信息（端点 / URL / 查询参数 /
+脱敏 key 标签 / traceId / requestId / attempt）+ 响应结果（状态码、耗时、成功/失败、
+rateLimited、错误信息、返回值预览 `responseData` + `responseSize` + `responseTruncated`）。
+内存只保留最近 N 条（`API_REQUEST_RING_SIZE` 默认 500，且按 `API_REQUEST_RETENTION_DAYS`
+默认 7 天清理）；同时逐条 JSONL 归档到 `logs/api-YYYY-MM-DD.log`，
+由日志系统按时间（`LOG_RETENTION_DAYS`）+ 数量（`LOG_MAX_FILES_PER_CHANNEL`）+
+容量（`LOG_MAX_CHANNEL_MB`）定时清理（`LOG_CLEANUP_INTERVAL_MINUTES`）。
+返回值序列化上限 `API_RESPONSE_MAX_CHARS`（默认 4000 字符）；遥测这类大数组只记长度+前 2 条样本。
 
 | 参数 | 位置 | 类型 | 默认 | 说明 |
 |---|---|---|---|---|
@@ -1567,20 +1587,40 @@ GET /pubg/api/requests
   "items": [
     {
       "id": 128,
+      "requestId": "req-1797...-128",
+      "traceId": "api-1797...-120",
       "requestTime": "2026-11-18T07:00:16.954Z",
       "url": "https://api.pubg.com/shards/steam/players",
       "method": "GET",
-      "tokenUsed": "eyJ0eXAi...",
+      "tokenUsed": "key#1(eyJ0…X9)",
+      "endpoint": "player",
+      "params": { "filter[playerNames]": "andySOSOS" },
+      "attempt": 1,
+      "maxAttempts": 3,
+      "responseStatus": 200,
       "responseTime": 430,
       "success": true,
-      "endpoint": "player",
-      "error": null
+      "rateLimited": false,
+      "error": null,
+      "responseData": "{\"data\":[{\"type\":\"player\",...}]}",
+      "responseSize": 412,
+      "responseTruncated": false
     }
   ]
 }
 ```
 
-> 长期归档见 `/pubg/admin/logs` 的 `api` 频道（JSONL 格式，落文件）。
+| 字段 | 说明 |
+|---|---|
+| `requestId` / `traceId` | 单次 HTTP 尝试 id / 同一逻辑请求（多次重试共享）traceId |
+| `params` / `requestBody` | 解析后的 URL 查询参数 / 请求体预览（GET 通常无） |
+| `attempt` / `maxAttempts` | 第几次尝试 / 最多允许次数（429、401/403、5xx 会重试） |
+| `responseStatus` / `rateLimited` | HTTP 状态码 / 是否 429 限流 |
+| `responseData` / `responseSize` / `responseTruncated` | 返回值预览（默认上限 4000 字符）/ 原始字符数 / 是否被截断 |
+| `tokenUsed` | **脱敏后的 key 标签**，不包含 token 原文 |
+
+> 长期归档见 `/pubg/admin/logs` 的 `api` 频道（JSONL 格式，落文件）；管理端「API」页的
+> 「最近请求」可点「详情」抽屉查看完整请求参数、状态码、错误与返回值预览。
 
 ### 4.3 端点累计统计
 
@@ -2053,18 +2093,22 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 → { "success": true,
     "data": { "taskId": "cmx…", "plugin": "sniping", "label": "狙击分析",
               "user": "andySOSOS", "rebuild": "analysis",
-              "message": "已提交：重新解析 andySOSOS 的「狙击分析」" } }
+              "stages": ["kills", "sniping"],
+              "dependencies": [{ "name": "kills", "label": "击杀事件" }],
+              "message": "已提交：重新解析 andySOSOS 的「狙击分析」（同时运行依赖：击杀事件）" } }
 ```
 
-实际落库的任务参数：
+`stages`/`dependencies` 由插件声明的 `requires` 递归补齐（如狙击依赖击杀），仍然走同一条管线，
+只是选择性执行该插件 + 依赖。任务参数会额外记录 `plugin` 来源与解析后的 `effectiveStages`：
 
-| 选择 | `params` |
+| 选择 | `params`（落库） |
 |---|---|
-| 汇总 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
-| 某用户 | `{ "scope": "user", "nickname": "andySOSOS", "stages": ["sniping"], "rebuild": "analysis" }` |
+| 汇总 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis", "plugin": "sniping", "effectiveStages": ["kills","sniping"] }` |
+| 某用户 | `{ "scope": "user", "nickname": "andySOSOS", "stages": ["sniping"], "rebuild": "analysis", "plugin": "sniping", "effectiveStages": ["kills","sniping"] }` |
 
 `rebuild` 默认：`sniping` → `analysis`（累积算法，不清空不生效）；`kills` / `player_profile` → `none`
 （自己按场覆盖写）。**要完全从零重建**才显式传 `{ "rebuild": "all" }`。
+重建清理只作用于本次参与且实现了 `resetState` 的插件（例如只重跑 `glossary` 不会清狙击证据）。
 
 | 错误 | HTTP | 说明 |
 |---|---|---|

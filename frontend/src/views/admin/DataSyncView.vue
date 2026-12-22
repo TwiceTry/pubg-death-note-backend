@@ -6,9 +6,6 @@
       :sub="t('data.sub')"
     >
       <template #actions>
-        <AdButton size="sm" variant="ghost" @click="rerunAll">
-          {{ t('data.rerunAll') }}
-        </AdButton>
         <AdButton size="sm" @click="loadLocal">{{ t('common.refresh') }}</AdButton>
       </template>
     </AdPageHead>
@@ -28,31 +25,119 @@
     />
 
     <div class="top top--single">
-      <!-- 同步：说明在左、按钮在右，卡片不被撑成三段 -->
-      <AdCard eyebrow="Sync" :title="t('data.sync.title')">
+      <!-- 同步 + 重跑统一卡片：先入库、再（或只）按插件重跑；依赖自动补齐 -->
+      <AdCard eyebrow="Sync" :title="t('data.combo.title')">
         <p class="desc">
-          <b>{{ t('data.sync.descLead') }}</b>{{ t('data.sync.descRest') }}
+          <b>{{ t('data.combo.descLead') }}</b>{{ t('data.combo.descRest') }}
         </p>
+
+        <div class="field">
+          <span class="field__label">{{ t('data.combo.stepSync') }}</span>
+          <div class="field__body">
+            <label class="check">
+              <input
+                v-model="comboSync"
+                type="checkbox"
+                :disabled="comboRunning"
+              />
+              <span>{{ t('data.combo.syncLabel') }}</span>
+            </label>
+            <p class="field__hint">{{ t('data.combo.syncHint') }}</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field__label">{{ t('data.combo.stepStages') }}</span>
+          <div class="field__body">
+            <div class="stages">
+              <label
+                v-for="st in stages"
+                :key="st.name"
+                class="stage"
+                :class="{ 'is-off': !st.enabled, 'is-dep': isAutoDep(st.name) }"
+              >
+                <input
+                  type="checkbox"
+                  :checked="effectiveStages.includes(st.name)"
+                  :disabled="comboRunning || !st.enabled"
+                  @change="
+                    onToggleStage(
+                      st.name,
+                      ($event.target as HTMLInputElement).checked,
+                    )
+                  "
+                />
+                <span class="stage__name">{{ st.label }}</span>
+                <code v-if="st.requires?.length" class="stage__dep">
+                  {{
+                    t('data.field.depends', {
+                      stages: st.requires.map(stageLabel).join(' / '),
+                    })
+                  }}
+                </code>
+                <span v-if="isAutoDep(st.name)" class="stage__auto">
+                  {{ t('data.combo.autoDep') }}
+                </span>
+              </label>
+              <p v-if="!stages.length" class="stage__empty">
+                {{ t('common.loading') }}
+              </p>
+            </div>
+            <p class="field__hint">
+              {{
+                effectiveStages.length
+                  ? t('data.combo.stagesHint', {
+                      stages: effectiveStages.map(stageLabel).join(' + '),
+                    })
+                  : t('data.combo.stagesEmpty')
+              }}
+            </p>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field__label">{{ t('data.combo.stepMode') }}</span>
+          <div class="field__body">
+            <div class="seg">
+              <button
+                v-for="opt in rebuildOptions"
+                :key="opt.value"
+                type="button"
+                class="seg__btn"
+                :class="{ 'seg__btn--on': comboRebuild === opt.value }"
+                :disabled="comboRunning"
+                @click="comboRebuild = opt.value"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+            <p class="field__hint">{{ rebuildHint }}</p>
+          </div>
+        </div>
+
         <div class="row">
-          <AdButton variant="primary" :disabled="syncRunning" @click="doSync">
-            {{ syncRunning ? t('data.sync.running') : t('data.sync.start') }}
+          <AdButton
+            variant="primary"
+            :disabled="!canSubmit"
+            @click="submitCombo"
+          >
+            {{ primaryLabel }}
           </AdButton>
-          <span class="ad-hint">{{ t('data.sync.hint') }}</span>
+          <span class="ad-hint">{{ comboSubmitHint }}</span>
         </div>
 
         <!-- 进度：阶段 + 数量 + 取消。切到别的页面时，进度条在左下角继续可见 -->
-        <div v-if="syncRunning" class="run">
-          <AdProgress :percent="syncProgress" tone="night" show-label />
+        <div v-if="comboRunning" class="run">
+          <AdProgress :percent="comboProgress" tone="night" show-label />
           <div class="run__row">
-            <span class="ad-hint">{{ syncProgressText }}</span>
-            <AdButton size="sm" variant="ghost" @click="syncCancel"
-              >取消</AdButton
-            >
+            <span class="ad-hint">{{ comboProgressText }}</span>
+            <AdButton size="sm" variant="ghost" @click="cancelCombo">
+              取消
+            </AdButton>
           </div>
         </div>
-        <p v-else-if="syncError" class="result bad">{{ syncError }}</p>
+        <p v-else-if="comboError" class="result bad">{{ comboError }}</p>
       </AdCard>
-
     </div>
 
     <!-- 本地比赛文件：按天列出，和数据库对账 -->
@@ -295,12 +380,14 @@ import { t } from '@/i18n';
 import {
   syncLocalMatches,
   runPipeline,
+  fetchPipelinePreview,
   fetchPipelineStages,
   fetchLocalMatches,
   fetchLocalMatchDetail,
   fetchDeathNoteList,
   type LocalMatchDay,
   type LocalMatchFile,
+  type PipelinePreview,
   type PipelineStage,
 } from '@/api/admin';
 
@@ -314,20 +401,53 @@ const {
   cancel: syncCancel,
 } = useTaskPolling();
 
+const {
+  progress: runProgress,
+  progressText: runProgressText,
+  running: runRunning,
+  error: runError,
+  finalTask: runFinal,
+  start: runStart,
+  cancel: runCancel,
+} = useTaskPolling();
 
 /**
  * 任务结束后刷新「本地数据总览」。
  *
- * 原来这里什么都不做：同步跑完，页面上的「已入库 3902」还是同步前的数字
- * （后端有 60 秒缓存），用户会以为同步没生效，然后再点一次。
+ * 同步完成后如果接力了重跑任务（result.relayTaskId），继续跟踪管线任务并展示其进度；
+ * 否则只提示同步结果。两种结束都刷新本地数据总览（缓存 60 秒）。
  */
 watch(syncFinal, (task) => {
+  if (!task) return;
+  if (task.status === 'completed') {
+    const relayTaskId = (task.result as { relayTaskId?: string } | null)
+      ?.relayTaskId;
+    if (relayTaskId) {
+      toast.ok(t('data.combo.syncDoneRelay'));
+      runStart(relayTaskId);
+    } else {
+      toast.ok(formatTaskResult(task));
+    }
+    void loadLocal();
+  } else if (task.status === 'cancelled') {
+    toast.info(t('data.toast.syncCancelled'));
+    void loadLocal();
+  } else if (task.status === 'failed') {
+    toast.bad(errorText(task.error) || t('tasks.error.failed'));
+    void loadLocal();
+  }
+});
+
+watch(runFinal, (task) => {
   if (!task) return;
   if (task.status === 'completed') {
     toast.ok(formatTaskResult(task));
     void loadLocal();
   } else if (task.status === 'cancelled') {
-    toast.info(t('data.toast.syncCancelled'));
+    toast.info(t('data.toast.rebuildCancelled'));
+    void loadLocal();
+  } else if (task.status === 'failed') {
+    toast.bad(errorText(task.error) || t('tasks.error.failed'));
     void loadLocal();
   }
 });
@@ -391,74 +511,231 @@ function fmtSize(bytes: number): string {
 }
 
 const i18n = useI18nStore();
-/** 启用的环节（插件清单来自后端；页头的「全部环节重跑」用它） */
+
+// ---------- 同步与重跑统一操作区 ----------
 const stages = ref<PipelineStage[]>([]);
+const stagesLoaded = ref(false);
+/** 用户显式勾选的插件；依赖通过 effectiveStages 自动补齐 */
+const pickedStages = ref<string[]>([]);
+const comboSync = ref(true);
+const comboRebuild = ref<'none' | 'analysis' | 'all'>('analysis');
+const comboSubmitting = ref(false);
+const comboCreateError = ref('');
 
-/**
- * 阶段的显示名。
- *
- * 后端只给 `name`（插件标识），中文名在前端维护 —— 这样新增插件时
- * 即使前端还没加翻译，也能正常显示原始 name，不会白屏。
- */
-/**
- * stage 的中文名来自后端（`PipelineStage.label`，由插件自己声明）。
- *
- * 原来这里是前端写死的一张 `{ kills: '击杀事件', sniping: '狙击分析' }` ——
- * 加一个插件就要在前端补一行，漏了就显示英文 name。现在只剩查表兜底。
- */
-function stageLabel(name: string) {
-  return stages.value.find((s) => s.name === name)?.label ?? name;
+const rebuildOptions = [
+  {
+    value: 'none' as const,
+    label: t('data.mode.incr'),
+    hint: t('data.mode.incrHint'),
+  },
+  {
+    value: 'analysis' as const,
+    label: t('data.mode.analysis'),
+    hint: t('data.mode.analysisHint'),
+  },
+  {
+    value: 'all' as const,
+    label: t('data.mode.all'),
+    hint: t('data.mode.allHint'),
+  },
+];
+const rebuildHint = computed(
+  () => rebuildOptions.find((r) => r.value === comboRebuild.value)?.hint ?? '',
+);
+function stageMeta(name: string): PipelineStage | undefined {
+  return stages.value.find((s) => s.name === name);
 }
-
-/** 启用的环节（插件清单来自后端，加插件不用改这里） */
-async function loadStages() {
+/** 阶段中文名来自后端（插件自己声明的 label），找不到时退回原始 name */
+function stageLabel(name: string) {
+  return stageMeta(name)?.label ?? name;
+}
+function stageClosureOf(name: string, seen = new Set<string>()): Set<string> {
+  if (seen.has(name)) return seen;
+  seen.add(name);
+  for (const dep of stageMeta(name)?.requires ?? []) stageClosureOf(dep, seen);
+  return seen;
+}
+/** 显式勾选 + 依赖闭包（按插件 order 排好）—— 实际会跑的插件列表 */
+const effectiveStages = computed(() => {
+  const picked = new Set<string>();
+  const visit = (name: string) => {
+    if (picked.has(name)) return;
+    picked.add(name);
+    for (const dep of stageMeta(name)?.requires ?? []) visit(dep);
+  };
+  for (const n of pickedStages.value) visit(n);
+  return stages.value.filter((s) => picked.has(s.name)).map((s) => s.name);
+});
+/** 仅因被依赖而自动包含（不是用户显式勾选）的插件 */
+function isAutoDep(name: string): boolean {
+  return (
+    effectiveStages.value.includes(name) && !pickedStages.value.includes(name)
+  );
+}
+function onToggleStage(name: string, checked: boolean): void {
+  if (checked) {
+    if (!pickedStages.value.includes(name)) {
+      pickedStages.value = [...pickedStages.value, name];
+    }
+    return;
+  }
+  // 取消某个插件时，依赖它的已勾选插件也一起取消（不能让依赖悬空）
+  pickedStages.value = pickedStages.value.filter(
+    (p) => p !== name && !stageClosureOf(p).has(name),
+  );
+}
+async function loadStages(): Promise<void> {
   try {
     const d = await fetchPipelineStages();
     stages.value = d.stages ?? [];
+    if (!stagesLoaded.value) {
+      // 默认勾选所有启用的插件 —— 大多数时候用户就是要「全跑」
+      pickedStages.value = stages.value
+        .filter((s) => s.enabled)
+        .map((s) => s.name);
+      stagesLoaded.value = true;
+    }
   } catch {
     stages.value = [];
   }
 }
 
-/**
- * 全部环节重跑 —— 页头的**次要入口**。
- *
- * 主路径是各插件数据页上的「重新解析」（只跑那一个插件、可只跑某个用户）。
- * 这里保留「一次跑全部环节」，因为升级算法后经常要整体重来一遍；
- * 固定 `rebuild: 'analysis'`：清空分析结果、保留档位变更时间线。
- */
-async function rerunAll() {
-  const enabled = stages.value.filter((x) => x.enabled).map((x) => x.name);
-  if (!enabled.length) return;
+const comboRunning = computed(
+  () => comboSubmitting.value || syncRunning.value || runRunning.value,
+);
+const comboError = computed(
+  () => comboCreateError.value || syncError.value || runError.value || '',
+);
+const comboProgress = computed(() =>
+  syncRunning.value
+    ? syncProgress.value
+    : runRunning.value
+      ? runProgress.value
+      : 0,
+);
+const comboProgressText = computed(() =>
+  syncRunning.value
+    ? syncProgressText.value
+    : runRunning.value
+      ? runProgressText.value
+      : '',
+);
+const canSubmit = computed(
+  () =>
+    !comboRunning.value &&
+    (comboSync.value || effectiveStages.value.length > 0),
+);
+const primaryLabel = computed(() => {
+  if (syncRunning.value) return t('data.combo.runningSync');
+  if (runRunning.value) return t('data.combo.runningRerun');
+  if (comboSync.value) {
+    if (!effectiveStages.value.length) return t('data.combo.startSyncOnly');
+    return comboRebuild.value === 'none'
+      ? t('data.combo.startSyncIncr')
+      : t('data.combo.startBoth');
+  }
+  return comboRebuild.value === 'none'
+    ? t('data.combo.startRerunIncr')
+    : t('data.combo.startRerun');
+});
+const comboSubmitHint = computed(() => {
+  if (comboSync.value && effectiveStages.value.length) {
+    return t('data.combo.hintBoth');
+  }
+  if (comboSync.value) return t('data.combo.syncOnlyHint');
+  return t('data.combo.hintRerunOnly');
+});
 
-  const ok = await confirmDialog({
-    title: t('data.confirm.title'),
-    message: [
-      t('data.confirm.range'),
-      t('data.confirm.stages', { stages: enabled.map(stageLabel).join(' + ') }),
-      t('data.confirm.mode', { mode: t('data.mode.analysis') }),
-      '',
-      t('data.confirm.warnEmpty'),
+async function submitCombo(): Promise<void> {
+  comboCreateError.value = '';
+  if (!canSubmit.value) return;
+  const selected = effectiveStages.value;
+  const doSync = comboSync.value;
+  const rebuild = comboRebuild.value;
+
+  if (selected.length && rebuild !== 'none') {
+    let preview: PipelinePreview | null = null;
+    try {
+      preview = await fetchPipelinePreview({
+        scope: 'all',
+        stages: selected,
+        rebuild,
+      });
+    } catch {
+      preview = null;
+    }
+    const modeLabel =
+      rebuildOptions.find((r) => r.value === rebuild)?.label ?? rebuild;
+    const lines = [
+      doSync ? t('data.combo.confirmSync') : t('data.combo.confirmNoSync'),
+      t('data.confirm.stages', {
+        stages: selected.map(stageLabel).join(' + '),
+      }),
+      t('data.confirm.mode', { mode: modeLabel }),
+      preview
+        ? t('data.confirm.estimate', {
+            n: preview.matchCount,
+            minutes: Math.max(1, Math.round(preview.estimatedSeconds / 60)),
+          })
+        : '',
+      preview && preview.willClear.evidence > 0
+        ? t('data.confirm.clearEvidence', {
+            evidence: preview.willClear.evidence.toLocaleString(),
+            suspects: preview.willClear.suspects.toLocaleString(),
+            targets: preview.targets.length,
+          })
+        : '',
+      rebuild === 'all'
+        ? t('data.combo.confirmWarnAll')
+        : t('data.combo.confirmWarnAnalysis'),
       t('data.confirm.noApi'),
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    confirmText: t('data.confirm.ok'),
-    danger: true,
-  });
-  if (!ok) return;
-
-  try {
-    const data = await runPipeline({
-      scope: 'all',
-      stages: enabled,
-      rebuild: 'analysis',
+    ].filter(Boolean);
+    const ok = await confirmDialog({
+      title: t('data.confirm.title'),
+      message: lines.join('\n'),
+      confirmText: t('data.confirm.ok'),
+      danger: true,
     });
-    if (!data.taskId) throw new Error(data.message || t('data.toast.createFailed'));
-    toast.info(t('data.toast.created'));
+    if (!ok) return;
+  }
+
+  comboSubmitting.value = true;
+  try {
+    if (doSync) {
+      const rerun = selected.length
+        ? { stages: selected, rebuild }
+        : (false as const);
+      const data = await syncLocalMatches(rerun);
+      if (!data.taskId) {
+        throw new Error(data.message || t('data.toast.createFailed'));
+      }
+      syncStart(data.taskId);
+      toast.info(
+        t('data.toast.syncCreated'),
+        t('data.toast.syncCreatedSub'),
+      );
+    } else {
+      const data = await runPipeline({
+        scope: 'all',
+        stages: selected,
+        rebuild,
+      });
+      if (!data.taskId) {
+        throw new Error(data.message || t('data.toast.createFailed'));
+      }
+      runStart(data.taskId);
+      toast.info(t('data.toast.created'));
+    }
   } catch (e) {
     reportCreateError(e);
+  } finally {
+    comboSubmitting.value = false;
   }
+}
+
+function cancelCombo(): void {
+  if (syncRunning.value) syncCancel();
+  else if (runRunning.value) runCancel();
 }
 
 // ---- 本地比赛文件 ----
@@ -588,23 +865,8 @@ onMounted(() => {
 
 /** 创建任务失败的统一处理：错误码能翻译成「下一步」就一起显示 */
 function reportCreateError(e: unknown) {
-  syncError.value = '';
+  comboCreateError.value = '';
   toast.bad(errorText(e), conflictHint(e) ?? undefined);
-}
-
-async function doSync() {
-  syncError.value = '';
-  try {
-    const data = await syncLocalMatches();
-    if (!data.taskId) throw new Error(data.message || '创建任务失败');
-    syncStart(data.taskId);
-    toast.info(
-      t('data.toast.syncCreated'),
-      t('data.toast.syncCreatedSub'),
-    );
-  } catch (e) {
-    reportCreateError(e);
-  }
 }
 </script>
 
@@ -652,10 +914,31 @@ async function doSync() {
 }
 
 .field__label {
-  flex: 0 0 3.5em;
+  flex: 0 0 4.5em;
   padding-top: 5px;
   font-size: var(--t-xs);
   color: var(--ink-3);
+}
+
+.field__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-xs);
+  color: var(--ink-1);
+  cursor: pointer;
+}
+
+.check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--c-brand, #6c5ce7);
+  cursor: pointer;
 }
 
 .scope-fixed {
@@ -723,6 +1006,18 @@ async function doSync() {
 
 .stage__dep {
   font-size: 11px;
+  color: var(--ink-3);
+}
+
+.stage.is-dep {
+  color: var(--ink-2);
+}
+
+.stage__auto {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.05);
+  font-size: 10px;
   color: var(--ink-3);
 }
 

@@ -497,6 +497,16 @@ readonly outputScope = 'target' as const;
 
 插件侧只需要提供一个方法：给定「全体 / 某个人」，各返回一组**同 key** 的 `stats`
 （现有实现在 `PluginOverviewService.targetStats()`，`sniping` 与 `kills` 各一份）。
+
+#### 插件独立重跑入口（2026-12-22）
+
+`POST /pubg/plugins/:name/reanalyze` 与管线 `stages` 选择共用依赖闭包算法
+（`StagePrefService.resolveStageClosure`）：单跑 `sniping` 会自动带上 `requires` 的 `kills`，
+返回 `stages/dependencies` 并在任务参数里写 `plugin` + `effectiveStages`，任务名称/详情据此展示。
+`internal: true` 的内部虚拟条目（`match_ingest`）不能重跑；重建清理只作用于本次参与且实现了
+`resetState` 的插件（例如只重跑 `glossary` 不会清空狙击证据）。
+插件管理页每个非内部插件卡片都有独立「重跑」按钮（`reanalyzePlugin`），数据页总览的
+「重新解析」可按某个用户范围重跑。
 ### 3.5.1.1 `outputScope`：产出是「全场一份」还是「按用户分片」
 
 管理端每个插件数据页的首屏都是**总览**（表行数 / 覆盖场次 / 最近一次跑），

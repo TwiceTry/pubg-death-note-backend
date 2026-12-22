@@ -37,6 +37,20 @@ const COMPOSERS: Record<string, (p: Record<string, string | number>) => string> 
     (Number(p.skipped) > 0 ? t('result.pipeline.skipped', { skipped: Number(p.skipped) }) : '') +
     (Number(p.failed) > 0 ? t('result.pipeline.failed', { failed: Number(p.failed) }) : ''),
   'pipeline.continued': (p) => t('result.pipeline.continued', { processed: Number(p.processed ?? 0) }),
+  'sync.done': (p) =>
+    t('result.sync.done', {
+      processed: Number(p.processed ?? 0),
+      total: Number(p.total ?? 0),
+    }) +
+    (Number(p.newMatches) > 0 ? t('result.sync.newMatches', { n: Number(p.newMatches) }) : '') +
+    (Number(p.updatedMatches) > 0
+      ? t('result.sync.updatedMatches', { n: Number(p.updatedMatches) })
+      : '') +
+    (Number(p.newUserMatches) > 0
+      ? t('result.sync.newUserMatches', { n: Number(p.newUserMatches) })
+      : '') +
+    (Number(p.promoted) > 0 ? t('result.sync.promoted', { n: Number(p.promoted) }) : '') +
+    (Number(p.relayed) > 0 ? t('result.sync.relayed') : ''),
 }
 
 /**

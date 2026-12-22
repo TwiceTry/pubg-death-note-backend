@@ -57,6 +57,11 @@ export interface PipelineParams {
   skip?: string[];
   /** 默认 'none' */
   rebuild?: PipelineRebuild;
+  /**
+   * 来源插件名（仅用于任务展示：单个插件重跑时告诉任务列表「是谁触发的」）。
+   * 不参与执行选择；`stages` 已经包含该插件（及自动补齐的依赖）。
+   */
+  plugin?: string;
 }
 /**
  * 一次管线执行的**影响预览**（`POST /tasks/pipeline/preview` 的响应）。
@@ -172,7 +177,12 @@ export class PipelineService {
     markAnalyzed: boolean;
   }> {
     if (params.stages?.length) {
-      return { stages: params.stages, markAnalyzed: false };
+      // 显式选择的插件要补齐依赖闭包（sniping → kills），按管线 order 排好；
+      // runner 内部还会再补一次，两处用同一份声明，保证结果/日志/任务详情一致。
+      return {
+        stages: this.stagePref.resolveStageClosure(params.stages),
+        markAnalyzed: false,
+      };
     }
 
     const userId = await this.resolveOwnerUserId(params);
@@ -297,6 +307,31 @@ export class PipelineService {
     if (params.stages && params.skip) {
       throw new BadRequestException('stages 与 skip 不能同时传');
     }
+
+    // 显式传入的插件名必须存在（旧名 roster 由 normalize 兼容）；
+    // 否则 runner 会静默忽略未知名字，跑出「成功但什么都没做」的假象。
+    if (params.stages?.length) {
+      const { unknown } = this.stagePref.normalizeRequestedStages(
+        params.stages,
+      );
+      if (unknown.length) {
+        throw new BadRequestException(`未知的插件：${unknown.join(' / ')}`);
+      }
+    }
+    if (params.skip?.length) {
+      const { unknown } = this.stagePref.normalizeRequestedStages(params.skip);
+      if (unknown.length) {
+        throw new BadRequestException(`未知的插件：${unknown.join(' / ')}`);
+      }
+    }
+    if (params.plugin) {
+      const { unknown } = this.stagePref.normalizeRequestedStages([
+        params.plugin,
+      ]);
+      if (unknown.length) {
+        throw new BadRequestException(`未知的插件：${unknown.join(' / ')}`);
+      }
+    }
   }
 
   /**
@@ -350,8 +385,16 @@ export class PipelineService {
     await this.validate(params);
 
     const rebuild: PipelineRebuild = params.rebuild ?? 'none';
-    const targets =
-      rebuild === 'none' ? [] : await this.resolveTargetsForRebuild(params);
+    // 本次实际要跑哪些 stage —— 和 run() 用同一套解析，
+    // 避免「preview 说跑 2 个、实际跑 3 个」这种不一致
+    const { stages: previewStages } = await this.resolveStages(params);
+    // rebuild 只清「本次参与重跑的插件」中实现了 resetState 的数据；
+    // 目前只有 sniping 会清证据/嫌疑人，因此没选 sniping 时不应吓唬用户「会清空」。
+    const clearsSniping = previewStages.includes('sniping');
+    const clearsAny = rebuild !== 'none' && clearsSniping;
+    const targets = clearsAny
+      ? await this.resolveTargetsForRebuild(params)
+      : [];
     const targetIds = targets.map((t) => t.id);
 
     let suspects = 0;
@@ -374,10 +417,6 @@ export class PipelineService {
     }
 
     const matchCount = (await this.resolveMatches(params)).length;
-
-    // 本次实际要跑哪些 stage —— 和 run() 用同一套解析，
-    // 避免「preview 说跑 2 个、实际跑 3 个」这种不一致
-    const { stages: previewStages } = await this.resolveStages(params);
     const perMatchSeconds = previewStages.reduce(
       (sum, n) => sum + this.stageCost(n),
       0,
@@ -386,7 +425,7 @@ export class PipelineService {
     return {
       scope: params.scope,
       rebuild,
-      stages: params.stages ?? null,
+      stages: previewStages,
       skip: params.skip ?? null,
       targets,
       matchCount,
@@ -436,11 +475,15 @@ export class PipelineService {
       await this.resolveStages(params);
 
     // 把参数落到 Task.params —— 任务详情页能看到「这次到底跑了什么」
+    // 同时写上解析依赖后的 effectiveStages（如 sniping → kills + sniping），
+    // 任务列表/详情就能显示实际要跑的插件，而不只是用户点名的那一个。
     if (taskId !== 'no-task') {
       await this.prisma.client.task
         .update({
           where: { id: taskId },
-          data: { params: JSON.stringify(params) },
+          data: {
+            params: JSON.stringify({ ...params, effectiveStages }),
+          },
         })
         .catch(() => undefined);
     }
@@ -451,7 +494,7 @@ export class PipelineService {
         success: true,
         message: '没有匹配的场次',
         scope: params.scope,
-        stages: params.stages ?? [],
+        stages: effectiveStages,
         totalMatches: 0,
         processedMatches: 0,
         skippedMatches: 0,
@@ -460,7 +503,11 @@ export class PipelineService {
     }
 
     if (rebuild !== 'none') {
-      const cleared = await this.rebuildAnalysis(params, rebuild);
+      const cleared = await this.rebuildAnalysis(
+        params,
+        rebuild,
+        effectiveStages,
+      );
       this.logger.log(
         `[管线] 重建(${rebuild})：清空 ${cleared.evidence} 条证据 / ${cleared.suspects} 个嫌疑人`,
       );
@@ -468,7 +515,7 @@ export class PipelineService {
 
     this.logger.log(
       `[管线] scope=${params.scope} 共 ${matchIds.length} 场，` +
-        `阶段=${(params.stages ?? ['全部']).join(',')}`,
+        `阶段=${effectiveStages.join(',') || '全部'}`,
     );
 
     await this.taskRunner.enqueue(
@@ -728,7 +775,7 @@ export class PipelineService {
         (skipped ? `，跳过 ${skipped} 场（已分析过）` : '') +
         (failed ? `，失败 ${failed} 场` : ''),
       scope: params.scope,
-      stages: params.stages ?? [],
+      stages: ctx.effectiveStages,
       totalMatches: ctx.totalMatches,
       processedMatches: processed,
       skippedMatches: skipped,
@@ -880,9 +927,13 @@ export class PipelineService {
   private async rebuildAnalysis(
     params: PipelineParams,
     level: PipelineRebuild,
+    stages: string[],
   ): Promise<{ evidence: number; suspects: number }> {
     if (level === 'all') {
-      const r = await this.analysisRunner.resetAllStates({ all: true });
+      const r = await this.analysisRunner.resetAllStates({
+        all: true,
+        stages,
+      });
       return { evidence: r.evidence, suspects: r.suspects };
     }
 
@@ -897,7 +948,10 @@ export class PipelineService {
     let suspects = 0;
     for (const t of targets) {
       // 行数由插件自己数 —— 它的表，它清楚
-      const r = await this.analysisRunner.resetAllStates({ targetId: t.id });
+      const r = await this.analysisRunner.resetAllStates({
+        targetId: t.id,
+        stages,
+      });
       evidence += r.evidence;
       suspects += r.suspects;
     }

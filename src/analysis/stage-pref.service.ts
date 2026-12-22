@@ -260,6 +260,59 @@ export class StagePrefService {
     return stages.filter((n) => auto.has(n));
   }
 
+  /** 旧插件名兼容（见 AnalysisRunnerService.selectAnalyzers 的同名别名） */
+  private aliasStage(raw: string): string {
+    return raw === 'roster' ? 'player_profile' : raw;
+  }
+
+  /**
+   * 校验显式传入的插件名（`stages` / `skip`）是否都是已注册的分析插件。
+   *
+   * 返回规范化后的名字与未知列表；调用方用 `unknown` 抛 400，
+   * 避免拼错插件名时静默跑 0 个插件却显示成功。
+   */
+  normalizeRequestedStages(requested: string[]): {
+    stages: string[];
+    unknown: string[];
+  } {
+    const known = new Set(
+      this.all()
+        .filter((s) => s.internal !== true)
+        .map((s) => s.name),
+    );
+    const stages: string[] = [];
+    const unknown: string[] = [];
+    for (const raw of requested) {
+      const name = this.aliasStage(String(raw));
+      if (!known.has(name)) unknown.push(String(raw));
+      else stages.push(name);
+    }
+    return { stages, unknown };
+  }
+
+  /**
+   * 显式选择的插件 → 依赖闭包（递归 `requires`），按管线 order 排序。
+   *
+   * 例如 `['sniping']` → `['kills', 'sniping']`：插件重跑/选择性重跑仍走
+   * 同一套管线时，依赖插件会自动一起跑（runner 内部也会再补一次，两处一致）。
+   * 未知名字原样跳过（由 `normalizeRequestedStages` 先行拦截）。
+   */
+  resolveStageClosure(requested: string[]): string[] {
+    const all = this.all();
+    const byName = new Map(all.map((s) => [s.name, s]));
+    const picked = new Set<string>();
+    const visit = (raw: string) => {
+      const name = this.aliasStage(raw);
+      if (picked.has(name)) return;
+      picked.add(name);
+      for (const dep of byName.get(name)?.requires ?? []) visit(dep);
+    };
+    for (const n of requested) visit(n);
+    return all
+      .filter((s) => picked.has(s.name) && s.internal !== true)
+      .map((s) => s.name);
+  }
+
   /**
    * 和 `resolveFor` 一样，但带完整元信息 —— 前端渲染列头要用。
    *

@@ -117,18 +117,31 @@ export class PluginAdminController {
     const rebuild = body?.rebuild ?? (name === 'sniping' ? 'analysis' : 'none');
     const user = body?.user?.trim() || undefined;
 
+    // 依赖闭包：例如 sniping 需要 kills —— 仍走同一条管线，由后端按插件声明补齐
+    const resolvedStages = this.stagePref.resolveStageClosure([name]);
+    const dependencies = resolvedStages
+      .filter((s) => s !== name)
+      .map((s) => ({
+        name: s,
+        label: this.stagePref.all().find((x) => x.name === s)?.label ?? s,
+      }));
+
     const params = {
       scope: user ? ('user' as const) : ('all' as const),
       ...(user ? { nickname: user } : {}),
       stages: [name],
       rebuild,
+      plugin: name,
     };
 
-    await this.pipeline.validate(params as any);
-    const result = (await this.pipeline.run(params as any)) as unknown as {
+    await this.pipeline.validate(params);
+    const result = (await this.pipeline.run(params)) as unknown as {
       taskId?: string;
     };
 
+    const depHint = dependencies.length
+      ? `（同时运行依赖：${dependencies.map((d) => d.label).join(' / ')}）`
+      : '';
     return successResponse(
       {
         taskId: result.taskId,
@@ -136,10 +149,12 @@ export class PluginAdminController {
         label: stage.label,
         user: user ?? null,
         rebuild,
+        stages: resolvedStages,
+        dependencies,
       },
       user
-        ? `已提交：重新解析 ${user} 的「${stage.label}」`
-        : `已提交：重新解析全部「${stage.label}」`,
+        ? `已提交：重新解析 ${user} 的「${stage.label}」${depHint}`
+        : `已提交：重新解析全部「${stage.label}」${depHint}`,
     );
   }
 }

@@ -113,6 +113,9 @@ export interface Task {
   progress: number
   createdAt: string
   updatedAt: string
+  /** 开始/完成时间（任务详情接口返回；pending 时可能为 null/缺省） */
+  startedAt?: string | null
+  completedAt?: string | null
   result?: Record<string, any>
   /**
    * 任务参数（后端已解析成对象）。
@@ -127,8 +130,13 @@ export interface Task {
     nickname?: string
     matchIds?: string[]
     stages?: string[]
+    /** 后端解析依赖后实际要跑的插件（如 sniping → kills + sniping） */
+    effectiveStages?: string[]
+    /** 单个插件重跑时的来源插件名 */
+    plugin?: string
     skip?: string[]
     rebuild?: 'none' | 'analysis' | 'all'
+    [key: string]: any
   } | null
   /** 失败原因（后端 Task.error 原样透出） */
   error?: string | null
