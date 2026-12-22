@@ -829,6 +829,12 @@ team 只有 1.52%（3 倍多），混合拟合对 solo 低估零假设、对 tea
 阈值保持 `LLR_WATCH=15 / LLR_ALARM=30` 不变（端到端评估 alarm 42→41 / watch 65→57，
 标注命中仍为 21）。表是**冻结**的，版本号 `P0_MODEL_VERSION` 写在代码里。
 
+**存量重建（2026-12-22）**：按方案 A 走 `pipeline {scope:'all', stages:['sniping'], rebuild:'all'}`
+全量重建 4,222 场：用时 **19 分 07 秒**（Bun 1.5.0，0 失败），重建前已停服务并备份
+`prisma/dev.db.bak-p0v3-20261222-072348`（定时任务临时停用、完成后恢复）。
+重建后 evidence 193,267 / suspects 164,187 / transitions 705；档位 alarm 34 / watch 70 /
+prelim 500 / normal 163,583；evidence 的 `p0_top1` 仅出现 v3 表 22 个值，无旧 v2 值残留。
+
 三者各贡献一段 LLR，加起来是 `llr`；同时各自计数（`top1Count` 等）
 用于界面解释「凭什么是他」。
 
