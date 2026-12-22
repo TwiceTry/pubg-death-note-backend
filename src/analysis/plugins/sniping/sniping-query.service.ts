@@ -879,6 +879,63 @@ export class SnipingQueryService {
   }
 
   /**
+   * 管理端：按主键 id 取单个嫌疑人详情 + 逐场证据（带对局元信息）。
+   *
+   * 为什么按 id 而不是 nickname：
+   *   - 管理端列表 `GET /pubg/tasks/suspects` 已经返回 id，直接点开下钻少一次
+   *     昵称解析（昵称会改名，id 不会）；
+   *   - 证据行只存 matchId，管理端需要地图/模式筛选，顺手 include matches 取
+   *     mapName / gameMode / matchType（最多 evidenceLimit 条，JOIN 成本可忽略）。
+   */
+  async suspectDetail(suspectId: number, evidenceLimit = 200) {
+    const row = await this.prisma.client.sniperSuspect.findUnique({
+      where: { id: suspectId },
+    });
+    if (!row) return null;
+
+    const target = await this.prisma.client.sniperTarget.findUnique({
+      where: { id: row.targetId },
+      select: { id: true, nickname: true, userId: true },
+    });
+
+    const named = await this.attachCurrentNames([{ ...row }]);
+    const [withNames] = await this.attachFormerNames(named);
+
+    const take = Math.min(500, Math.max(1, Math.floor(evidenceLimit) || 200));
+    const [evidence, evidenceTotal] = await Promise.all([
+      this.prisma.client.sniperMatchEvidence.findMany({
+        where: { suspectId },
+        orderBy: { playedAt: 'desc' },
+        take,
+        include: {
+          match: {
+            select: { mapName: true, gameMode: true, matchType: true },
+          },
+        },
+      }),
+      this.prisma.client.sniperMatchEvidence.count({ where: { suspectId } }),
+    ]);
+
+    return {
+      suspect: {
+        ...withNames,
+        targetNickname: target?.nickname ?? '',
+        targetPubgId: target?.userId ?? '',
+      },
+      evidence: evidence.map((e) => {
+        const { match, ...rest } = e;
+        return {
+          ...rest,
+          mapName: match?.mapName ?? null,
+          gameMode: match?.gameMode ?? null,
+          matchType: match?.matchType ?? null,
+        };
+      }),
+      evidenceTotal,
+    };
+  }
+
+  /**
    * 缓存占用快照（同步，不触发查询）。给 `SnipingService.memoryStats()` 汇总。
    */
   cacheStats(): {

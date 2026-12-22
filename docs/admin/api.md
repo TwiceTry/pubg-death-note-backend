@@ -86,6 +86,87 @@ GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
 }
 ```
 
+### 1.1.2 单个嫌疑人详情（含逐场证据）
+
+```
+GET /pubg/tasks/suspects/:suspectId?limit=200
+```
+
+| 参数 | 说明 |
+|---|---|
+| `suspectId` | 列表接口返回的 `id`（`sniper_suspects.id` 主键，**不是** `suspectUserId` 账号 id）；非法/≤0 → 400 `BAD_SUSPECT_ID` |
+| `limit` | 逐场证据条数上限，默认 200、最大 500；按 `playedAt` 倒序；查不到嫌疑人 → 404 `SUSPECT_NOT_FOUND` |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "suspect": {
+      "id": 807035,
+      "targetId": 1,
+      "targetNickname": "andySOSOS",
+      "targetPubgId": "account.0593fc928a4040e990806e03a898fc13",
+      "suspectUserId": "account.b1a0753c8b3a464da64279e4f594379f",
+      "nickname": "I-m_twist",
+      "formerNames": [],
+      "level": "alarm",
+      "llr": 188.01,
+      "llrTop1": 30.63,
+      "llrJoint": 57.72,
+      "llrDrop": 130.3,
+      "specMatches": 146,
+      "top1Count": 36,
+      "jointCount": 23,
+      "dropHits": 95,
+      "kills": 34,
+      "farKills": 12,
+      "outOfZoneKills": 0,
+      "suicideAfterTargets": 0,
+      "logoutAfterTargets": 0,
+      "encounter3Matches": 0,
+      "followLandings": 0,
+      "landingSamples": 0,
+      "deaths": 7,
+      "matches": 166,
+      "firstSeenAt": "2026-06-24T15:33:04.000Z",
+      "lastSeenAt": "2026-12-19T16:16:21.000Z"
+    },
+    "evidence": [
+      {
+        "id": 933507,
+        "suspectId": 807035,
+        "targetId": 1,
+        "matchId": "b55c4e4e-ecec-4049-a6a2-6efe00a3a8f6",
+        "playedAt": "2026-12-19T16:16:21.000Z",
+        "targetSec": 10.001,
+        "medianDist": 5185.27,
+        "encounters": 0,
+        "landDelayS": null,
+        "landDistM": null,
+        "damage": 0,
+        "kill": false,
+        "dropOverlap": false,
+        "top1": false,
+        "joint": false,
+        "p0Top1": 0.039245,
+        "dropBaseRate": 0.0943,
+        "mapName": "Tiger_Main",
+        "gameMode": "solo",
+        "matchType": "official"
+      }
+    ],
+    "evidenceTotal": 146
+  }
+}
+```
+
+- 管理端专用（与列表同鉴权）；公开只读接口是 `/api/v1/sniping/nickname/:nickname/suspect/:suspect`。
+- `specMatches` 是 LLR 的分母（n），`evidenceTotal` 是该嫌疑人全部证据条数；`evidence` 只返回最近 `limit` 条。
+- 证据行带 `mapName` / `gameMode` / `matchType`（来自 `matches` 表，供管理端逐场表展示/筛选）；
+  `p0Top1` / `dropBaseRate` 是逐场零假设值，保留用于离线复算。
+
 ### 1.2 死亡笔记列表
 
 ```
@@ -1530,6 +1611,7 @@ GET /pubg/admin/logs/read
 | POST | `/pubg/tasks/pause-all` | 全部暂停 |
 | GET | `/pubg/tasks/overview` | 管理端 KPI |
 | GET | `/pubg/tasks/suspects` | 嫌疑人下钻（跨 target） |
+| GET | `/pubg/tasks/suspects/:suspectId` | 单个嫌疑人详情 + 逐场证据 |
 | GET | `/pubg/tasks/local-matches` | 本地数据总览 |
 | GET | `/pubg/tasks/nicknames` | 名册分页 |
 

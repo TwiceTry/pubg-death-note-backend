@@ -66,10 +66,16 @@
             <!--
               昵称现在不在 sniper_suspects 里（只有 nickname_history 是权威源），
               接口返回的已经是「当前名」。accountId 放在 title 里，排查时能看到。
+              点击昵称打开详情抽屉（逐场证据 / LLR 分解 / 行为信号）。
             -->
-            <span class="nick" :title="r.suspectUserId">
+            <button
+              type="button"
+              class="nick-link"
+              :title="t('sdata.detail.open', { name: r.nickname || r.suspectUserId })"
+              @click="openDetail(r)"
+            >
               {{ r.nickname || t('sdata.unknownPlayer') }}
-            </span>
+            </button>
           </td>
           <td>
             <AdTag :tone="toneOf(r.level)">{{ levelLabel(r.level) }}</AdTag>
@@ -93,7 +99,7 @@
       <template #foot>
         <span>
           {{ t('sdata.sortNote') }}
-          {{ targetKey ? t('sdata.sortNoteOne') : '' }}
+          {{ targetKey ? t('sdata.sortNoteOne') : '' }} · {{ t('sdata.detail.hint') }}
         </span>
         <AdPager
           :page="page"
@@ -104,6 +110,242 @@
         />
       </template>
     </AdCard>
+
+    <AdDrawer
+      :open="detailOpen"
+      :title="detailTitle"
+      :sub="detailSub"
+      @close="closeDetail"
+    >
+      <template v-if="detail">
+        <AdBanner v-if="detailError" tone="error" class="dt-err">{{ detailError }}</AdBanner>
+
+        <section class="dt-section">
+          <h3 class="dt-h">{{ t('sdata.detail.summary') }}</h3>
+          <div class="dt-grid">
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.level') }}</span>
+              <span class="dt-v">
+                <AdTag :tone="toneOf(detail.suspect.level)">
+                  {{ levelLabel(detail.suspect.level) }}
+                </AdTag>
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.llr') }}</span>
+              <span class="dt-v num">{{ detail.suspect.llr.toFixed(1) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.matches') }}</span>
+              <span class="dt-v num">{{ formatNumber(detail.suspect.matches) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.specMatches') }}</span>
+              <span class="dt-v num">{{ formatNumber(detail.suspect.specMatches) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.kills') }}</span>
+              <span class="dt-v num">{{ detail.suspect.kills ?? 0 }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.farKills') }}</span>
+              <span class="dt-v num">{{ detail.suspect.farKills ?? 0 }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.deaths') }}</span>
+              <span class="dt-v num">{{ detail.suspect.deaths ?? 0 }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.lastSeen') }}</span>
+              <span class="dt-v mono">{{ shortDateTime(detail.suspect.lastSeenAt) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.firstSeen') }}</span>
+              <span class="dt-v mono">{{ shortDateTime(detail.suspect.firstSeenAt) }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.target') }}</span>
+              <span class="dt-v">
+                <router-link
+                  :to="`/admin/players/${encodeURIComponent(detail.suspect.targetNickname)}`"
+                  class="target"
+                  @click="closeDetail"
+                >
+                  {{ detail.suspect.targetNickname || '—' }}
+                </router-link>
+              </span>
+            </div>
+            <div class="dt-item dt-item--wide">
+              <span class="dt-k">{{ t('sdata.detail.suspectId') }}</span>
+              <span class="dt-v mono">{{ detail.suspect.suspectUserId }}</span>
+            </div>
+            <div
+              v-if="detail.suspect.formerNames?.length"
+              class="dt-item dt-item--wide"
+            >
+              <span class="dt-k">{{ t('sdata.detail.formerNames') }}</span>
+              <span class="dt-v">
+                {{ detail.suspect.formerNames.join(' / ') }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="dt-section">
+          <h3 class="dt-h">{{ t('sdata.detail.breakdown') }}</h3>
+          <table class="dt-tbl">
+            <thead>
+              <tr>
+                <th>{{ t('sdata.detail.dim') }}</th>
+                <th class="num">{{ t('sdata.detail.hits') }}</th>
+                <th class="num">{{ t('sdata.detail.rate') }}</th>
+                <th class="num">{{ t('sdata.detail.nats') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in breakdown" :key="d.key">
+                <td>{{ d.label }}</td>
+                <td class="num">
+                  {{ d.hits }} / {{ formatNumber(detail.suspect.specMatches) }}
+                </td>
+                <td class="num">{{ d.rate }}</td>
+                <td class="num">{{ d.nats.toFixed(2) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="dt-note">{{ t('sdata.detail.breakdownNote') }}</p>
+        </section>
+
+        <section class="dt-section">
+          <h3 class="dt-h">{{ t('sdata.detail.signals') }}</h3>
+          <p class="dt-note">{{ t('sdata.detail.signalsNote') }}</p>
+          <div class="dt-grid">
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.sig.outOfZone') }}</span>
+              <span class="dt-v num">{{ detail.suspect.outOfZoneKills ?? 0 }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.sig.suicide') }}</span>
+              <span class="dt-v num">
+                {{ detail.suspect.suicideAfterTargets ?? 0 }}
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.sig.logout') }}</span>
+              <span class="dt-v num">
+                {{ detail.suspect.logoutAfterTargets ?? 0 }}
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.sig.encounter3') }}</span>
+              <span class="dt-v num">
+                {{ detail.suspect.encounter3Matches ?? 0 }}
+              </span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.sig.follow') }}</span>
+              <span class="dt-v num">{{ detail.suspect.followLandings ?? 0 }}</span>
+            </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.sig.landed') }}</span>
+              <span class="dt-v num">{{ detail.suspect.landingSamples ?? 0 }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="dt-section">
+          <h3 class="dt-h">
+            {{ t('sdata.detail.evidence') }}
+            <span class="dt-count">
+              {{
+                t('sdata.detail.evidenceCount', {
+                  shown: detail.evidence.length,
+                  total: detail.evidenceTotal,
+                })
+              }}
+            </span>
+          </h3>
+          <AdEmpty
+            v-if="!detail.evidence.length"
+            state="empty"
+            :text="t('sdata.detail.evidenceNone')"
+          />
+          <template v-else>
+            <div class="ev-wrap">
+              <table class="dt-tbl ev-tbl">
+                <thead>
+                  <tr>
+                    <th>{{ t('sdata.detail.ev.time') }}</th>
+                    <th>{{ t('sdata.detail.ev.match') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.targetSec') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.medianDist') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.encounters') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.drop') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.follow') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.damage') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.kill') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.top1') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.joint') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.p0') }}</th>
+                    <th class="num">{{ t('sdata.detail.ev.dropBase') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="e in detail.evidence" :key="e.id">
+                    <td class="mono">{{ shortDateTime(e.playedAt) }}</td>
+                    <td class="ev-match">{{ fmtMatchMeta(e) }}</td>
+                    <td class="num">{{ fmtSec(e.targetSec) }}</td>
+                    <td class="num">{{ fmtMeters(e.medianDist) }}</td>
+                    <td class="num">{{ e.encounters ?? 0 }}</td>
+                    <td class="num">{{ yesNo(e.dropOverlap) }}</td>
+                    <td class="num">{{ fmtFollow(e) }}</td>
+                    <td class="num">{{ fmtDamage(e.damage) }}</td>
+                    <td class="num">{{ yesNo(e.kill) }}</td>
+                    <td class="num">{{ yesNo(e.top1) }}</td>
+                    <td class="num">{{ yesNo(e.joint) }}</td>
+                    <td class="num">{{ fmtPct(e.p0Top1) }}</td>
+                    <td class="num">{{ fmtPct(e.dropBaseRate, 1) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div
+              v-if="detail.evidenceTotal > detail.evidence.length"
+              class="dt-more"
+            >
+              <AdButton
+                v-if="detail.evidence.length < 500"
+                size="sm"
+                :loading="detailMore"
+                @click="loadMoreEvidence"
+              >
+                {{ t('sdata.detail.more') }}
+              </AdButton>
+              <span v-else class="dt-note">
+                {{ t('sdata.detail.moreMax', { total: detail.evidenceTotal }) }}
+              </span>
+            </div>
+          </template>
+        </section>
+      </template>
+
+      <template v-else>
+        <AdBanner v-if="detailError" tone="error" class="dt-err">
+          {{ detailError }}
+        </AdBanner>
+        <AdEmpty
+          v-else-if="detailLoading"
+          state="loading"
+          :text="t('sdata.detail.loading')"
+        />
+        <AdEmpty v-else state="empty" :text="t('sdata.detail.notFound')" />
+      </template>
+
+      <template #foot>
+        <span />
+        <AdButton size="sm" @click="closeDetail">{{ t('common.close') }}</AdButton>
+      </template>
+    </AdDrawer>
   </AdPage>
 </template>
 
@@ -135,14 +377,21 @@ import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdPager from '@/components/admin/ui/AdPager.vue';
-import { shortDateTime } from '@/utils/format';
+import AdDrawer from '@/components/admin/ui/AdDrawer.vue';
+import { formatNumber, shortDateTime } from '@/utils/format';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
-import { fetchSuspects, type SuspectRow } from '@/api/admin';
+import {
+  fetchSuspectDetail,
+  fetchSuspects,
+  type SuspectDetail,
+  type SuspectEvidenceRow,
+  type SuspectRow,
+} from '@/api/admin';
 import { useAsyncData } from '@/composables/useAsyncData';
 
 const terms = useTermsStore();
@@ -195,6 +444,136 @@ function toneOf(lv: string): 'bad' | 'warn' | 'info' | 'muted' {
   if (lv === 'watch') return 'warn';
   if (lv === 'prelim') return 'info';
   return 'muted';
+}
+
+// ==================== 嫌疑人详情抽屉 ====================
+const detailOpen = ref(false);
+const detail = ref<SuspectDetail | null>(null);
+const detailLoading = ref(false);
+const detailMore = ref(false);
+const detailError = ref('');
+/** 竞态序号：快速点不同嫌疑人时只接受最后一次请求的结果 */
+let detailSeq = 0;
+
+const detailTitle = computed(() => {
+  const s = detail.value?.suspect;
+  return s?.nickname || s?.suspectUserId || t('sdata.detail.title');
+});
+const detailSub = computed(() => {
+  const s = detail.value?.suspect;
+  if (!s) return '';
+  return t('sdata.detail.sub', {
+    level: levelLabel(s.level),
+    llr: (s.llr ?? 0).toFixed(1),
+    target: s.targetNickname || '—',
+    matches: formatNumber(s.matches ?? 0),
+  });
+});
+const breakdown = computed(() => {
+  const s = detail.value?.suspect;
+  if (!s) return [];
+  const base = s.specMatches || 0;
+  return [
+    {
+      key: 'top1',
+      label: t('sdata.detail.dim.top1'),
+      hits: s.top1Count ?? 0,
+      rate: fmtRate(s.top1Count ?? 0, base),
+      nats: s.llrTop1 ?? 0,
+    },
+    {
+      key: 'joint',
+      label: t('sdata.detail.dim.joint'),
+      hits: s.jointCount ?? 0,
+      rate: fmtRate(s.jointCount ?? 0, base),
+      nats: s.llrJoint ?? 0,
+    },
+    {
+      key: 'drop',
+      label: t('sdata.detail.dim.drop'),
+      hits: s.dropHits ?? 0,
+      rate: fmtRate(s.dropHits ?? 0, base),
+      nats: s.llrDrop ?? 0,
+    },
+  ];
+});
+
+function fmtRate(hits: number, base: number): string {
+  if (!base) return '—';
+  return `${((hits / base) * 100).toFixed(1)}%`;
+}
+function fmtSec(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${Math.round(v)}s`;
+}
+function fmtMeters(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${Math.round(v)}m`;
+}
+function fmtPct(v: number | null | undefined, digits = 2): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${(v * 100).toFixed(digits)}%`;
+}
+function fmtDamage(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return Math.round(v).toLocaleString('zh-CN');
+}
+function fmtFollow(e: SuspectEvidenceRow): string {
+  const parts: string[] = [];
+  if (e.landDelayS != null) {
+    parts.push(`${e.landDelayS >= 0 ? '+' : ''}${e.landDelayS}s`);
+  }
+  if (e.landDistM != null) parts.push(`${Math.round(e.landDistM)}m`);
+  return parts.length ? parts.join(' / ') : '—';
+}
+function fmtMatchMeta(e: SuspectEvidenceRow): string {
+  const mode = [e.gameMode, e.matchType].filter(Boolean).join(' / ');
+  const map = e.mapName || '—';
+  return mode ? `${map} · ${mode}` : map;
+}
+function yesNo(v: boolean): string {
+  return v ? '✓' : '—';
+}
+
+async function openDetail(r: SuspectRow): Promise<void> {
+  detailOpen.value = true;
+  detail.value = null;
+  detailError.value = '';
+  detailLoading.value = true;
+  const seq = ++detailSeq;
+  try {
+    const d = await fetchSuspectDetail(r.id);
+    if (seq !== detailSeq) return;
+    detail.value = d;
+  } catch (e) {
+    if (seq !== detailSeq) return;
+    detailError.value = (e as Error)?.message || t('sdata.detail.error');
+  } finally {
+    if (seq === detailSeq) detailLoading.value = false;
+  }
+}
+
+async function loadMoreEvidence(): Promise<void> {
+  if (!detail.value || detailMore.value) return;
+  const next = Math.min(500, detail.value.evidence.length + 200);
+  const seq = detailSeq;
+  detailMore.value = true;
+  detailError.value = '';
+  try {
+    const d = await fetchSuspectDetail(detail.value.suspect.id, next);
+    if (seq !== detailSeq) return;
+    detail.value = d;
+  } catch (e) {
+    if (seq !== detailSeq) return;
+    detailError.value = (e as Error)?.message || t('sdata.detail.error');
+  } finally {
+    if (seq === detailSeq) detailMore.value = false;
+  }
+}
+
+function closeDetail(): void {
+  detailOpen.value = false;
+  detailSeq += 1;
 }
 
 
@@ -300,6 +679,22 @@ onMounted(() => {
   cursor: help;
 }
 
+.nick-link {
+  appearance: none;
+  border: none;
+  border-bottom: 1px dashed var(--ink-3, #999);
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nick-link:hover {
+  color: var(--c-brand);
+  border-bottom-color: var(--c-brand);
+}
+
 .target {
   color: var(--c-brand);
   text-decoration: none;
@@ -307,6 +702,134 @@ onMounted(() => {
 
 .target:hover {
   text-decoration: underline;
+}
+
+/* ==================== 嫌疑人详情抽屉 ==================== */
+.dt-err {
+  margin: 12px 0;
+}
+
+.dt-section {
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dt-section:last-child {
+  border-bottom: none;
+}
+
+.dt-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: var(--w-semi, 600);
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+}
+
+.dt-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.dt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+
+.dt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--hairline);
+  font-size: 12px;
+}
+
+.dt-item--wide {
+  grid-column: 1 / -1;
+}
+
+.dt-k {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.dt-v {
+  color: var(--ink);
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+
+.dt-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.dt-tbl th {
+  padding: 5px 8px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+.dt-tbl td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: top;
+}
+
+.dt-tbl .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dt-note {
+  margin: 6px 0 2px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.ev-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm, 4px);
+}
+
+.ev-tbl {
+  min-width: 980px;
+}
+
+.ev-tbl tbody tr:nth-child(even) {
+  background: var(--surface-2);
+}
+
+.ev-match {
+  white-space: nowrap;
+}
+
+.dt-more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 2px;
+}
+
+@media (max-width: 560px) {
+  .dt-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 </style>

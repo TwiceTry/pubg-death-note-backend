@@ -248,6 +248,10 @@ export class SnipingService {
     return this.query.evidence(targetId, suspectUserId, limit);
   }
 
+  async suspectDetail(suspectId: number, evidenceLimit = 200) {
+    return this.query.suspectDetail(suspectId, evidenceLimit);
+  }
+
   // ══ 写入侧：委托给 SnipingIngestService ══════════════════
   //
   // detector 状态只能有一份（238MB），所以由 Ingest 独占持有。

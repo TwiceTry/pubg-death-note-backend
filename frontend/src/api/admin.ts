@@ -433,6 +433,82 @@ export async function fetchSuspects(params: {
   return pick(await res.json())
 }
 
+/** 嫌疑人逐场证据（管理端详情接口，带对局元信息） */
+export interface SuspectEvidenceRow {
+  id: number
+  suspectId: number
+  targetId: number
+  matchId: string
+  playedAt: string
+  targetSec: number
+  medianDist: number | null
+  encounters: number
+  landDelayS: number | null
+  landDistM: number | null
+  damage: number
+  kill: boolean
+  dropOverlap: boolean
+  top1: boolean
+  joint: boolean
+  p0Top1: number
+  dropBaseRate: number
+  /** 来自 matches 表（只读展示用，可能为空） */
+  mapName: string | null
+  gameMode: string | null
+  matchType: string | null
+}
+
+/** 嫌疑人详情（含 LLR 分解字段与曾用名） */
+export interface SuspectDetail {
+  suspect: {
+    id: number
+    targetId: number
+    suspectUserId: string
+    nickname: string
+    formerNames?: string[]
+    level: string
+    llr: number
+    llrTop1: number
+    llrJoint: number
+    llrDrop: number
+    specMatches: number
+    top1Count: number
+    jointCount: number
+    dropHits: number
+    kills: number
+    farKills: number
+    outOfZoneKills: number
+    suicideAfterTargets: number
+    logoutAfterTargets: number
+    encounter3Matches: number
+    followLandings: number
+    landingSamples: number
+    deaths: number
+    matches: number
+    firstSeenAt: string | null
+    lastSeenAt: string | null
+    createdAt: string
+    updatedAt: string
+    targetNickname: string
+    targetPubgId: string
+  }
+  evidence: SuspectEvidenceRow[]
+  evidenceTotal: number
+}
+
+/**
+ * 单个嫌疑人详情 + 逐场证据（管理端鉴权接口）。
+ *
+ * 列表接口已返回 `id`，这里直接按 id 下钻，避免昵称改名后的二次解析。
+ */
+export async function fetchSuspectDetail(
+  id: number,
+  limit = 200,
+): Promise<{ success: boolean } & SuspectDetail> {
+  const res = await apiFetch(`/tasks/suspects/${id}?limit=${limit}`)
+  return pick(await res.json())
+}
+
 /** 同步本地数据：可指定玩家（不传则全局） */
 export async function syncLocalMatchesForUsers(
   userIds?: string[],
