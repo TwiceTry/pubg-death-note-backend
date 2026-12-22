@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { loadCurrentNicknames } from '../user/nickname-history.util';
 import { MatchService } from '../match/match.service';
+import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserMatchService } from '../match/user-match.service';
 import { TaskService } from '../task/task.service';
@@ -46,6 +47,7 @@ export class TaskController {
     private readonly scheduler: TaskScheduler,
     private readonly taskRunner: TaskRunner,
     private readonly logger: DualOutputLoggerService,
+    private readonly sniping: SnipingService,
   ) {}
 
   /**
@@ -531,6 +533,46 @@ export class TaskController {
       totalAccounts: (accounts as unknown[]).length,
       target: target ?? null,
     });
+  }
+
+  /**
+   * 单个嫌疑人详情（+ 逐场证据、对局元信息）。
+   *
+   * `GET /pubg/tasks/suspects/:suspectId?limit=200`
+   *
+   * 管理端狙击页点嫌疑人下钻用：与列表同一套鉴权，避免暴露公开接口之外的数据；
+   * `limit` 默认 200、上限 500（按最近 playedAt 倒序）。
+   */
+  @Get('suspects/:suspectId')
+  async getSuspectDetail(
+    @Param('suspectId') suspectId: string,
+    @Query('limit') limit = '200',
+  ): Promise<Record<string, any>> {
+    const id = Number(suspectId);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'BAD_SUSPECT_ID',
+          code: 'BAD_SUSPECT_ID',
+          message: '嫌疑人 id 不合法',
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const detail = await this.sniping.suspectDetail(id, Number(limit) || 200);
+    if (!detail) {
+      throw new HttpException(
+        {
+          success: false,
+          error: 'SUSPECT_NOT_FOUND',
+          code: 'SUSPECT_NOT_FOUND',
+          message: '未找到该嫌疑人',
+        },
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return successResponse(detail);
   }
 
   @Get('list')
