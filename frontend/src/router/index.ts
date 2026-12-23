@@ -43,7 +43,8 @@ const router = createRouter({
         {
           path: 'data',
           name: 'admin-data',
-          redirect: '/admin/data/players',
+          // 数据菜单按「core 在前、可插拔在后」排序，首个是比赛
+          redirect: '/admin/data/matches',
         },
         {
           // 一个插件（player_profile）一页；玩家/战队是页内两个顶级 tab

@@ -53,22 +53,24 @@ const groups = [
   },
   {
     // 「数据」= 一插件一页（插件自己的展示页 + 该插件自己的操作，如词表编辑/总览重解析）：
-    //   玩家档案 → 昵称/区服/封禁 + 战队（player_profile 插件，页内两个 tab）
-    //   比赛 → Match / KillEvent（match_ingest 总览 + 入库对账）
-    //   狙击 → sniper_*（sniping 插件产出）
-    //   词表 → game_glossary（glossary 插件，可编辑保存）
+    //   core 插件页在前：比赛（match_ingest）→ 玩家档案（player_profile）→ 词表（glossary）
+    //   可插拔插件页在后：狙击（sniping）
+    // 比赛 → Match / KillEvent（match_ingest 总览 + 入库对账）
+    // 玩家档案 → 昵称/区服/封禁 + 战队（player_profile 插件，页内两个 tab）
+    // 词表 → game_glossary（glossary 插件，可编辑保存）
+    // 狙击 → sniper_*（sniping 插件产出）
     //
     // 跨插件批量编排与系统运维（同步与重跑、定时、插件开关/清空、API、日志）放「工具」。
     label: '数据',
     items: [
+      { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
       {
         to: '/admin/data/players',
         label: '玩家档案',
         name: 'admin-data-players',
       },
-      { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
-      { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
       { to: '/admin/data/glossary', label: '词表', name: 'admin-data-glossary' },
+      { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
     ],
   },
   {

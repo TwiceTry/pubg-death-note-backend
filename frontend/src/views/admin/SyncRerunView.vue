@@ -286,7 +286,12 @@ function onToggleStage(name: string, checked: boolean): void {
 async function loadStages(): Promise<void> {
   try {
     const d = await fetchPipelineStages();
-    stages.value = d.stages ?? [];
+    // 展示顺序：core 插件在前，可插拔插件在后；组内按管线 order 保持稳定
+    stages.value = [...(d.stages ?? [])].sort((a, b) => {
+      const coreDiff = Number(!!b.core) - Number(!!a.core);
+      if (coreDiff !== 0) return coreDiff;
+      return (a.order ?? 0) - (b.order ?? 0);
+    });
     if (!stagesLoaded.value) {
       // 默认勾选所有启用的插件 —— 大多数时候用户就是要「全跑」
       pickedStages.value = stages.value
