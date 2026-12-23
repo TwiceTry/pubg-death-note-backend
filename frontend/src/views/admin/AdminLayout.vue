@@ -52,13 +52,13 @@ const groups = [
     ],
   },
   {
-    // 「数据」是一组**严格只读**的展示页，按数据来源分：
+    // 「数据」= 一插件一页（插件自己的展示页 + 该插件自己的操作，如词表编辑/总览重解析）：
     //   玩家档案 → 昵称/区服/封禁 + 战队（player_profile 插件，页内两个 tab）
-    //   比赛 → Match / KillEvent（入库 + 对账）
+    //   比赛 → Match / KillEvent（match_ingest 总览 + 入库对账）
     //   狙击 → sniper_*（sniping 插件产出）
+    //   词表 → game_glossary（glossary 插件，可编辑保存）
     //
-    // 任何会修改数据的入口（同步重跑、插件重跑、词表编辑）都放「工具」，
-    // 不污染只读展示区。
+    // 跨插件批量编排与系统运维（同步与重跑、定时、插件开关/清空、API、日志）放「工具」。
     label: '数据',
     items: [
       {
@@ -68,13 +68,13 @@ const groups = [
       },
       { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
       { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
+      { to: '/admin/data/glossary', label: '词表', name: 'admin-data-glossary' },
     ],
   },
   {
     label: '工具',
     items: [
       { to: '/admin/sync', label: '同步', name: 'admin-sync' },
-      { to: '/admin/glossary', label: '词表', name: 'admin-glossary' },
       { to: '/admin/scheduled', label: '定时', name: 'admin-scheduled' },
       { to: '/admin/plugins', label: '插件', name: 'admin-plugins' },
       { to: '/admin/api', label: 'API', name: 'admin-api' },

@@ -832,7 +832,7 @@ export const zhCN = {
   'rt.onOk': '已切到 worker 线程',
   'rt.offOk': '已切回主线程',
 
-  // ---------- 游戏词表（工具 · 词表） ----------
+  // ---------- 游戏词表（数据 · 词表，glossary 插件页） ----------
   'glossary.title': '游戏词表',
   'glossary.sub': '地图 / 模式 / 武器的中文名 · 改完保存立即生效（版本 {v}）',
   'glossary.search': '搜索原值或中文名',

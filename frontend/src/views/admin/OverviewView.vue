@@ -169,7 +169,7 @@ async function loadGlossaryMissing(): Promise<void> {
     <AdBanner v-if="glossaryMissing > 0" tone="warn">
       {{ t('overview.glossaryMissing', { n: glossaryMissing }) }}
       <template #action>
-        <router-link class="glossary-link" to="/admin/glossary">
+        <router-link class="glossary-link" to="/admin/data/glossary">
           {{ t('overview.glossaryMissingAction') }}
         </router-link>
       </template>

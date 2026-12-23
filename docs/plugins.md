@@ -91,7 +91,7 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 **`skipIn` 只是显示层**：真正的跳过逻辑在 `analyze()` 里（比如 sniping 用 `RANKED_MODE` 正则）。两处必须一致，改一处要改另一处。
 
 **独立重跑与选择性管线（2026-12-22）**：每个非内部插件都有独立的「重跑」入口
-（插件管理页卡片按钮；数据页总览 `AdPluginOverview` 已改为只读，不再提供重跑按钮）；
+（插件管理页卡片按钮 + 插件数据页 `AdPluginOverview` 的「重新解析」，可按全部/某用户作用域；跨插件批量编排在工具 → 同步）；
 `POST /pubg/plugins/:name/reanalyze` 与 `POST /pubg/tasks/pipeline` 的显式 `stages`
 都走同一套 `StagePrefService.resolveStageClosure()` 补齐依赖（如狙击→击杀），
 按 `order` 排序并在任务参数/结果里记录 `effectiveStages`；因此仍是一条管线，只是选择性执行。
