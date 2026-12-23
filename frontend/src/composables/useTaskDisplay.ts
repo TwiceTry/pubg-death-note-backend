@@ -124,8 +124,8 @@ export function useTaskDisplay() {
   };
 
   const rebuildLabel = (value?: string | null): string => {
-    if (value === 'analysis') return t('data.mode.analysis');
-    if (value === 'all') return t('data.mode.all');
+    // analysis 是历史任务里的旧值，已并入 all（统一清空重跑）
+    if (value === 'all' || value === 'analysis') return t('data.mode.rerun');
     return t('data.mode.incr');
   };
 
@@ -240,8 +240,9 @@ export function useTaskDisplay() {
         }),
       );
     }
-    if (p.rebuild === 'analysis') parts.push(t('tasks.params.rebuildAnalysis'));
-    else if (p.rebuild === 'all') parts.push(t('tasks.params.rebuildAll'));
+    if (p.rebuild && p.rebuild !== 'none') {
+      parts.push(t('tasks.params.rebuildRerun'));
+    }
     return parts.join(' · ');
   }
 

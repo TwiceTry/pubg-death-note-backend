@@ -1,6 +1,6 @@
 <template>
   <AdPage>
-    <AdPageHead eyebrow="Data" :title="t('glossary.title')" :sub="subText">
+    <AdPageHead eyebrow="Tools" :title="t('glossary.title')" :sub="subText">
       <template #actions>
         <AdButton
           size="sm"

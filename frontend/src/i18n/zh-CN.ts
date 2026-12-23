@@ -148,8 +148,7 @@ export const zhCN = {
   'tasks.params.singleShort': '单场',
   'tasks.params.player': '玩家 {name}',
   'tasks.params.except': '除 {stages}',
-  'tasks.params.rebuildAnalysis': '重算分析',
-  'tasks.params.rebuildAll': '完全重建',
+  'tasks.params.rebuildRerun': '清空重跑',
   'tasks.params.pluginWithDeps': '{plugin}（依赖：{deps}）',
   'tasks.params.moreMatches': '等 {n} 场',
   'tasks.name.withSuffix': '{name} · {suffix}',
@@ -230,7 +229,9 @@ export const zhCN = {
   // ---------- 数据 → 比赛 ----------
   'data.rerunAll': '全部环节重跑',
   'data.title': '比赛',
-  'data.sub': '把 game-data 目录里的三种原始数据（比赛 / 遥测 / 2D 回放）灌进数据库，并在这里对账',
+  'data.sub':
+    '只读展示：game-data 原始数据与数据库入库对账（比赛 / 遥测 / 2D 回放）；同步与重跑请到「工具 → 同步」',
+  'data.gotoSync': '同步与重跑 →',
   'data.sync.title': '同步本地比赛数据',
   'data.sync.descLead': '入库 + 自动接力解析。',
   'data.sync.descRest':
@@ -238,11 +239,14 @@ export const zhCN = {
   'data.sync.start': '开始同步',
   'data.sync.running': '同步中…',
   'data.sync.hint': '读取整个目录；已入库的场次会跳过',
-  // 同步与重跑统一卡片
+  // 工具 → 同步与重跑
+  'sync.title': '同步与重跑',
+  'sync.sub': '本地数据同步 + 分析插件重跑；数据页只读展示，所有修改类操作集中在这里与工具分组',
+  'sync.viewMatches': '查看比赛数据 →',
   'data.combo.title': '同步与重跑',
-  'data.combo.descLead': '本地同步 + 按需重跑，统一在这一张卡里完成。',
+  'data.combo.descLead': '本地同步 + 按插件重跑。',
   'data.combo.descRest':
-    '勾「同步本地数据」会先扫描 game-data 目录入库；选好插件后再按同一套分析管线重跑（依赖自动带上）。两者都选 = 同步完成后自动接力重跑。',
+    '勾「同步本地数据」会先扫描 game-data 目录入库；选好插件后再按同一套分析管线重跑（依赖自动带上）。两者都选 = 同步完成后自动接力重跑；「重跑」会清空所选插件旧结果（含档位历史）。',
   'data.combo.stepSync': '本地同步',
   'data.combo.stepStages': '分析插件',
   'data.combo.stepMode': '重跑方式',
@@ -264,10 +268,8 @@ export const zhCN = {
   'data.combo.syncDoneRelay': '同步完成，已接力重跑任务',
   'data.combo.confirmSync': '动作：同步本地数据 → 重跑所选插件',
   'data.combo.confirmNoSync': '动作：不同步，直接重跑所选插件',
-  'data.combo.confirmWarnAnalysis':
-    '警告：「重算」会先清空所选插件（目前是狙击分析）的证据与嫌疑人，保留档位变更历史。',
   'data.combo.confirmWarnAll':
-    '警告：「重建」会连档位变更历史一起清空，完全从零开始。',
+    '警告：「重跑」会先清空所选插件（目前是狙击分析）的旧结果：证据、嫌疑人、档位变更历史，全部从零重算。',
   'data.combo.confirmNoSyncNote': '（只读本地文件 / 数据库，不调用 PUBG API）',
   'data.analysis.title': '重跑分析',
   'data.analysis.descLead': '入库之后按需重跑。击杀事件是所有分析的地基 ——',
@@ -281,10 +283,9 @@ export const zhCN = {
   'data.rebuild.running': '执行中…',
   'data.mode.incr': '增量',
   'data.mode.incrHint': '跳过已分析过的场次，只补新的。跑得最快。',
-  'data.mode.analysis': '重算',
-  'data.mode.analysisHint': '先清空证据与嫌疑人再重算，保留档位变更历史。改了算法用这个。',
-  'data.mode.all': '重建',
-  'data.mode.allHint': '连档位变更历史一起清空，完全从零开始。',
+  'data.mode.rerun': '重跑',
+  'data.mode.rerunHint':
+    '清空所选插件的旧结果（证据 / 嫌疑人 / 算法状态 / 档位变更历史），全部场次从零重算。改了算法用这个。',
   'data.perf.title': '解析性能',
   'data.perf.desc':
     '遥测解析（读文件 → 解压 → JSON.parse）有两条路径，各有代价：主线程直读每场占住事件循环约 270ms；worker 线程不占主线程，但把 30MB 事件对象传回来要 300~450ms。',
@@ -356,7 +357,8 @@ export const zhCN = {
   'data.confirm.keepTransitions': '  保留 {n} 条档位变更历史',
   'data.confirm.estimate': '预计处理 {n} 场，约 {minutes} 分钟',
   'data.confirm.noApi': '纯本地重算，不消耗 API。',
-  'data.confirm.clearEvidence': '⚠️ 将清空 {evidence} 条证据 / {suspects} 个嫌疑人（{targets} 个分析目标）',
+  'data.confirm.clearEvidence':
+    '⚠️ 将清空 {evidence} 条证据 / {suspects} 个嫌疑人 / {transitions} 条档位历史（{targets} 个分析目标）',
   'data.confirm.warnEmpty': '⚠️ 该模式会先清空已有分析结果，期间客户端的狙击分析页没有数据。',
   'data.confirm.ok': '开始执行',
 
@@ -541,8 +543,8 @@ export const zhCN = {
   'player.next': '下一页',
   'player.unknownMap': '未知地图',
   'player.confirm.title': '重算「{name}」的全部对局？',
-  'player.confirm.intro': '只清空这个玩家的分析结果（证据 / 嫌疑人 / 算法状态），保留档位变更历史。',
-  'player.confirm.clear': '· 将清空 {evidence} 条证据 / {suspects} 个嫌疑人',
+  'player.confirm.intro': '只清空这个玩家的分析结果（证据 / 嫌疑人 / 算法状态 / 档位变更历史），从零重算。',
+  'player.confirm.clear': '· 将清空 {evidence} 条证据 / {suspects} 个嫌疑人 / {transitions} 条档位历史',
   'player.confirm.total': '· 共 {n} 场',
   'player.confirm.keep': '· 保留 {n} 条档位变更历史',
   'player.confirm.estimate': '· 预计处理 {n} 场，约 {minutes} 分钟',
@@ -830,7 +832,7 @@ export const zhCN = {
   'rt.onOk': '已切到 worker 线程',
   'rt.offOk': '已切回主线程',
 
-  // ---------- 游戏词表（数据页 · 词表） ----------
+  // ---------- 游戏词表（工具 · 词表） ----------
   'glossary.title': '游戏词表',
   'glossary.sub': '地图 / 模式 / 武器的中文名 · 改完保存立即生效（版本 {v}）',
   'glossary.search': '搜索原值或中文名',

@@ -416,7 +416,7 @@ async function rebuildAll() {
     scope: 'user',
     nickname: nickname.value,
     stages: ['kills', 'sniping'],
-    rebuild: 'analysis',
+    rebuild: 'all',
   };
 
   // 先算清「要清掉多少」再让用户确认。预览失败不阻断。
@@ -436,11 +436,9 @@ async function rebuildAll() {
         ? t('player.confirm.clear', {
             evidence: preview.willClear.evidence.toLocaleString(),
             suspects: preview.willClear.suspects.toLocaleString(),
+            transitions: preview.willClear.transitions.toLocaleString(),
           })
         : t('player.confirm.total', { n: meta.value?.total?.toLocaleString() ?? '?' }),
-      preview?.willKeep.transitions
-        ? t('player.confirm.keep', { n: preview.willKeep.transitions.toLocaleString() })
-        : '',
       preview
         ? t('player.confirm.estimate', {
             n: preview.matchCount.toLocaleString(),

@@ -52,13 +52,13 @@ const groups = [
     ],
   },
   {
-    // 「数据」是一组**只读浏览**页，按数据来源分：
+    // 「数据」是一组**严格只读**的展示页，按数据来源分：
     //   玩家档案 → 昵称/区服/封禁 + 战队（player_profile 插件，页内两个 tab）
     //   比赛 → Match / KillEvent（入库 + 对账）
     //   狙击 → sniper_*（sniping 插件产出）
     //
-    // 它们和下面的「定时 / 插件 / API / 日志」（运维动作）性质不同，
-    // 混在一组里会显得零碎。
+    // 任何会修改数据的入口（同步重跑、插件重跑、词表编辑）都放「工具」，
+    // 不污染只读展示区。
     label: '数据',
     items: [
       {
@@ -68,12 +68,13 @@ const groups = [
       },
       { to: '/admin/data/matches', label: '比赛', name: 'admin-data-matches' },
       { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
-      { to: '/admin/data/glossary', label: '词表', name: 'admin-data-glossary' },
     ],
   },
   {
     label: '工具',
     items: [
+      { to: '/admin/sync', label: '同步', name: 'admin-sync' },
+      { to: '/admin/glossary', label: '词表', name: 'admin-glossary' },
       { to: '/admin/scheduled', label: '定时', name: 'admin-scheduled' },
       { to: '/admin/plugins', label: '插件', name: 'admin-plugins' },
       { to: '/admin/api', label: 'API', name: 'admin-api' },

@@ -171,7 +171,7 @@ export class MatchService {
     awaitingParse: number;
     relayTaskId: string | null;
     relayStages: string[];
-    relayRebuild: 'none' | 'analysis' | 'all' | null;
+    relayRebuild: 'none' | 'all' | null;
     relayError: string | null;
   }> {
     return this.task.syncLocalMatches(userIds, rerun);

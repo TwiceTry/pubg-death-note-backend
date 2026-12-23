@@ -385,7 +385,7 @@ POST /pubg/tasks/sync-local-matches
 ```json
 {
   "userIds": ["account.0593fc..."],
-  "rerun": { "stages": ["kills", "sniping"], "rebuild": "analysis" }
+  "rerun": { "stages": ["kills", "sniping"], "rebuild": "all" }
 }
 ```
 
@@ -438,16 +438,17 @@ POST /pubg/tasks/pipeline
 | `matchIds` | string[] | scope=match 时 | 对局 id 列表 |
 | `stages` | string[] | | 只跑这些阶段，省略 = 全部启用的；未知/内部虚拟条目名 → 400；传 `sniping` 时依赖 `kills` 自动补齐 |
 | `skip` | string[] | | 跳过这些（与 `stages` 互斥，`stages` 优先） |
-| `rebuild` | `none` / `analysis` / `all` | | 默认 `none`；只重置本次参与且实现了 `resetState` 的插件（目前仅 `sniping`，未选 `sniping` 时 `preview.willClear` 为 0） |
+| `rebuild` | `none` / `all` | | 默认 `none`；`all` = 清空本次参与且实现了 `resetState` 的插件旧结果（证据 / 嫌疑人 / 算法状态 / ingested / 档位变更历史）；旧值 `analysis` 仍兼容但等同 `all` |
 | `plugin` | string | | 来源插件名（仅任务展示：单个插件重跑时标出「重跑分析 · 狙击分析」）；不参与执行选择 |
 
-**`rebuild` 三档**
+**`rebuild` 两档（统一重跑，不再保留旧算法档位历史）**
 
 | 值 | 清什么 | 用途 |
 |---|---|---|
 | `none` | 不清 | 增量。已分析过的场次会被 `sniper_ingested` 跳过 |
-| `analysis` | 证据 / 嫌疑人 / 算法状态 | 改了算法后重算，**保留**档位变更历史 |
-| `all` | 上面 + 档位变更 | 完全从零重建 |
+| `all` | 证据 / 嫌疑人 / 算法状态 / ingested / 档位变更历史 | 重跑：全部从零重算 |
+
+> 旧参数 `analysis`（曾用于保留 transitions）已合并进 `all`，仍接受但按 `all` 执行；任务参数落库时归一化为 `rebuild: "all"`。
 
 **依赖自动补齐**
 
@@ -461,7 +462,7 @@ POST /pubg/tasks/pipeline
 | 场景 | 参数 |
 |---|---|
 | 只重算击杀 | `{ "scope": "all", "stages": ["kills"] }` |
-| 改算法后重算分析 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
+| 改算法后重跑分析 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "all" }` |
 | 单个玩家的全部对局 | `{ "scope": "user", "targetId": 1 }` |
 | 单场重解析 | `{ "scope": "match", "matchIds": ["34173c62-..."] }` |
 
@@ -1128,7 +1129,7 @@ POST /pubg/tasks/pipeline
 | 场景 | 参数 |
 |---|---|
 | 击杀判定逻辑改了（武器归属、队伍过滤、时间窗） | `{ "scope": "all", "stages": ["kills"] }` |
-| 狙击分析算法改了 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis" }` |
+| 狙击分析算法改了 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "all" }` |
 | 遥测重拉了，击杀和分析都要重算 | `{ "scope": "all" }` |
 
 分析是重活（每场几百毫秒到几秒），击杀只是写库（几十毫秒）。
@@ -1149,15 +1150,15 @@ POST /pubg/tasks/pipeline
 
 （上述 3.8 / 3.10 / 3.11 / 3.12 / 3.13 / 3.14 已覆盖主要接口，本节说明关联关系）
 
-数据页的操作与接口对应：
+工具页（同步 / 插件 / 词表）的操作与接口对应；数据分组页面只读、不再提供任何修改按钮：
 
 | 页面按钮 | 接口 |
 |---|---|
-| 同步本地比赛数据 | `POST /pubg/tasks/sync-local-matches` |
-| 解析击杀 | `POST /pubg/tasks/pipeline`（`stages:["kills"]`） |
+| 同步与重跑 | `POST /pubg/tasks/sync-local-matches`（可带 `rerun`）/ `POST /pubg/tasks/pipeline` |
+| 重跑单个插件 | `POST /pubg/plugins/:name/reanalyze`（依赖自动补齐；累积型默认 `rebuild:"all"`） |
 | 重解析单场 | `POST /pubg/tasks/pipeline`（`scope:"match"`） |
-| 重解析全部 | `POST /pubg/tasks/pipeline`（`scope:"all"`） |
-| 重建狙击分析 | `POST /pubg/tasks/pipeline`（`rebuild:"analysis"`） |
+| 重解析全部 / 清空重跑 | `POST /pubg/tasks/pipeline`（`scope:"all"`, `rebuild:"all"`） |
+| 修改游戏词表 | `PUT /pubg/game-glossary/:category` |
 
 ---
 
@@ -2076,14 +2077,14 @@ DELETE /pubg/cache/client
 > 内部虚拟条目 `match_ingest`（比赛拉取，非 analyzer）也走这个接口：
 > `outputScope: 'target'`，`stats` = 汇总口径，`targets[]` = 每个死亡笔记用户
 > （`user_matches` 里他参与的对局）的同 key 指标：入库对局 / 已剔除 / 已分析场次 /
-> 分析覆盖；`canReanalyze: false`（前端据此不显示「重新解析」按钮）；不会 404。
+> 分析覆盖；`canReanalyze: false`（前端数据页已不再渲染任何修改/重跑按钮）；不会 404。
 
 配合：`GET /pubg/tasks/suspects` 新增 `target=<昵称>` 参数，只返回那个用户的名单
 （解析不到昵称时返回空列表 + `target: null`）。
 
 #### E2. 重新解析单个插件：`POST /pubg/plugins/:name/reanalyze`
 
-数据页上那颗「重新解析」按钮就是它。页面只传**插件名 + 可选用户**，
+插件管理页的「重跑」按钮走它（数据页只读展示，不再有修改按钮）。页面只传**插件名 + 可选用户**，
 `stages` / `rebuild` 由后端按插件性质补默认值（页面拼必错，见 `plugin-contract.md §3.5.1`）。
 
 ```json
@@ -2092,7 +2093,7 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 
 → { "success": true,
     "data": { "taskId": "cmx…", "plugin": "sniping", "label": "狙击分析",
-              "user": "andySOSOS", "rebuild": "analysis",
+              "user": "andySOSOS", "rebuild": "all",
               "stages": ["kills", "sniping"],
               "dependencies": [{ "name": "kills", "label": "击杀事件" }],
               "message": "已提交：重新解析 andySOSOS 的「狙击分析」（同时运行依赖：击杀事件）" } }
@@ -2103,11 +2104,11 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 
 | 选择 | `params`（落库） |
 |---|---|
-| 汇总 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "analysis", "plugin": "sniping", "effectiveStages": ["kills","sniping"] }` |
-| 某用户 | `{ "scope": "user", "nickname": "andySOSOS", "stages": ["sniping"], "rebuild": "analysis", "plugin": "sniping", "effectiveStages": ["kills","sniping"] }` |
+| 汇总 | `{ "scope": "all", "stages": ["sniping"], "rebuild": "all", "plugin": "sniping", "effectiveStages": ["kills","sniping"] }` |
+| 某用户 | `{ "scope": "user", "nickname": "andySOSOS", "stages": ["sniping"], "rebuild": "all", "plugin": "sniping", "effectiveStages": ["kills","sniping"] }` |
 
-`rebuild` 默认：`sniping` → `analysis`（累积算法，不清空不生效）；`kills` / `player_profile` → `none`
-（自己按场覆盖写）。**要完全从零重建**才显式传 `{ "rebuild": "all" }`。
+`rebuild` 默认：`sniping` → `all`（累积算法，必须清空旧结果并从零重算，连带清空档位变更历史）；
+`kills` / `player_profile` / `glossary` → `none`（自己按场覆盖写）。旧值 `analysis` 兼容并入 `all`。
 重建清理只作用于本次参与且实现了 `resetState` 的插件（例如只重跑 `glossary` 不会清狙击证据）。
 
 | 错误 | HTTP | 说明 |

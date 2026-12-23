@@ -253,7 +253,8 @@ const rerunning = ref('');
 
 /**
  * 独立重跑某个插件：仍走同一条分析管线，只跑这个插件 + 它声明的依赖。
- * 默认重跑方式由后端按插件性质决定（累积型用 analysis，按场覆盖型用 none）。
+ * 累积型插件（如狙击分析）后端默认 rebuild=all：清空旧结果（含档位历史）后从零重算；
+ * 按场覆盖型插件用 none。
  */
 async function rerun(st: PipelineStage) {
   const deps = (st.requires ?? []).map(labelOf);
@@ -264,7 +265,8 @@ async function rerun(st: PipelineStage) {
       deps.length
         ? `会自动同时运行依赖：${deps.join(' / ')}`
         : '该插件没有依赖插件，会单独运行。',
-      '范围：全部场次（只跑某个玩家请到插件数据页 / 玩家页操作）。',
+      '累积型插件（如狙击分析）会先清空旧结果与档位变更历史，再从零重算。',
+      '范围：全部场次（只跑某个玩家请到玩家页操作）。',
       '只读数据库里的场次，不调用 PUBG API。',
     ]
       .filter(Boolean)

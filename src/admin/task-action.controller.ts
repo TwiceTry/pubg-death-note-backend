@@ -696,14 +696,16 @@ export class TaskActionController {
       rerun = false;
     } else if (body?.rerun && typeof body.rerun === 'object') {
       const raw = body.rerun;
-      const rebuild = raw.rebuild ?? 'none';
-      if (!['none', 'analysis', 'all'].includes(rebuild)) {
+      const rawRebuild = raw.rebuild ?? 'none';
+      if (!['none', 'analysis', 'all'].includes(String(rawRebuild))) {
         this.fail(
           HttpStatus.BAD_REQUEST,
           'BAD_REBUILD',
-          'rebuild 只能是 none / analysis / all',
+          'rebuild 只能是 none / all',
         );
       }
+      // 旧别名 analysis 并入 all（不再保留档位变更历史）
+      const rebuild: 'none' | 'all' = rawRebuild === 'none' ? 'none' : 'all';
       const stages = Array.isArray(raw.stages)
         ? raw.stages.map((x) => String(x)).filter(Boolean)
         : undefined;

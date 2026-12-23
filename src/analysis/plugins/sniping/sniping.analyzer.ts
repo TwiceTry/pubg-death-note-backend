@@ -288,12 +288,14 @@ export class SnipingAnalyzer implements MatchAnalyzer {
   }
 
   /**
-   * rebuild 时重置。
+   * rebuild 时重置（统一全清：证据 / 嫌疑人 / 算法状态 / ingested / 档位变更历史）。
    *
    * ```
-   * { all: true }      清所有 target 的 evidence + suspects
-   * { targetId: 123 }  只清一个，保留 transitions（那是给人看的时间线）
+   * { all: true }      清所有 target
+   * { targetId: 123 }  只清一个
    * ```
+   *
+   * 不再保留旧算法生成的档位变更历史：重跑就是从零重算。
    */
   async resetState(opts: {
     all?: boolean;
@@ -316,9 +318,7 @@ export class SnipingAnalyzer implements MatchAnalyzer {
           where: { targetId: opts.targetId },
         }),
       ]);
-      await this.sniping.resetTargetState(opts.targetId, {
-        keepTransitions: true,
-      });
+      await this.sniping.resetTargetState(opts.targetId);
       return { evidence, suspects };
     }
 

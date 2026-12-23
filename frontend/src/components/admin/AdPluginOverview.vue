@@ -16,19 +16,7 @@
       <span v-else class="pov__no-users">{{ t('pov.allScope') }}</span>
     </template>
 
-    <!-- 右上角：重跑这个插件（作用域由左边的选择器决定，确认框里再说明一次） -->
-    <template #actions>
-      <AdButton
-        v-if="overview?.canReanalyze !== false"
-        size="sm"
-        :loading="submitting"
-        :disabled="!overview"
-        @click="reanalyze"
-      >
-        {{ t('pov.reanalyze') }}
-      </AdButton>
-    </template>
-
+    <!-- 数据页总览只读展示；重跑/清空等修改动作统一在「工具」分组（同步/插件/词表） -->
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
     <div v-if="!overview && loading" class="pov__kpis">
@@ -87,14 +75,10 @@ import { formatNumber } from '@/utils/format';
 import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
 import AdCard from '@/components/admin/ui/AdCard.vue';
-import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
-import { confirmDialog } from '@/composables/useConfirm';
-import { toast } from '@/composables/useAdminToast';
 import {
   fetchPluginOverview,
-  reanalyzePlugin,
   type PluginMetric,
   type PluginOverview,
   type PluginTargetStat,
@@ -166,48 +150,6 @@ const picked = computed<PluginTargetStat | null>(() => {
   if (!props.user) return null;
   return (overview.value?.targets ?? []).find((x) => x.nickname === props.user) ?? null;
 });
-
-const submitting = ref(false);
-
-/**
- * 重新解析这一个插件。
- *
- * 只传「插件 + 可选用户」，`stages` / `rebuild` 由后端按插件性质补默认值 ——
- * 页面拼这些参数必错（狙击不清空等于什么都不做、击杀清全库纯浪费）。
- */
-async function reanalyze(): Promise<void> {
-  const o = overview.value;
-  if (!o) return;
-  const who = picked.value;
-
-  const ok = await confirmDialog({
-    title: who
-      ? t('pov.reanalyze.userTitle', { name: who.nickname })
-      : t('pov.reanalyze.allTitle'),
-    message: [
-      who
-        ? t('pov.reanalyze.msgUser', { stage: o.label, name: who.nickname })
-        : t('pov.reanalyze.msgAll', { stage: o.label }),
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    confirmText: t('pov.reanalyze'),
-    danger: o.name === 'sniping',
-  });
-  if (!ok) return;
-
-  submitting.value = true;
-  try {
-    const d = await reanalyzePlugin(props.name, { user: who?.nickname });
-    toast.ok(t('pov.reanalyze.ok', { label: d.label }));
-    // 任务在后台跑，先刷新总览（行数/最近任务会变）；活动条会显示进度
-    await load();
-  } catch (e) {
-    toast.bad(errorText(e));
-  } finally {
-    submitting.value = false;
-  }
-}
 
 async function load(): Promise<void> {
   loading.value = true;

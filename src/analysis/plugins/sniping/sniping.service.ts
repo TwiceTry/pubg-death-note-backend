@@ -298,15 +298,12 @@ export class SnipingService {
     this.matchView.clearCaches();
   }
 
-  /** 重置单个 target 的分析结果（keepTransitions 时保留档位变更历史） */
-  async resetTargetState(
-    targetId: number,
-    opts: { keepTransitions?: boolean } = {},
-  ): Promise<void> {
+  /** 重置单个 target 的分析结果（证据 / 嫌疑人 / 算法状态 / 档位变更历史全清） */
+  async resetTargetState(targetId: number): Promise<void> {
     // 内存缓存也要一起清：重置后 alarmCache 里若还留着旧 ids，
     // 下次 `alarmIdsOf` 会返回旧值（正确性问题，不只是内存）
     this.matchView.clearTargetCaches(targetId);
-    return this.ingest.resetTargetState(targetId, opts);
+    return this.ingest.resetTargetState(targetId);
   }
 
   /** 重建前把所有 target 的分析结果清一遍，返回清掉的条数 */

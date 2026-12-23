@@ -23,15 +23,24 @@ import { StagePrefService } from '../analysis/stage-pref.service';
 export type PipelineScope = 'all' | 'user' | 'match';
 
 /**
- * 重建档位。
+ * 重跑档位。
  *
  * | 值 | 清什么 | 用途 |
  * |---|---|---|
- * | `none` | 不清 | 增量重跑（已分析过的会被跳过） |
- * | `analysis` | 证据 / 嫌疑人 / 状态 / ingested | **真重算分析**，保留档位变更历史 |
- * | `all` | 上面 + 档位变更 | 完全从零重建 |
+ * | `none` | 不清 | 增量解析（已分析过的会被跳过） |
+ * | `all` | 证据 / 嫌疑人 / 状态 / ingested / 档位变更历史 | **重跑**：全部从零重算 |
+ *
+ * 历史参数里的 `'analysis'`（只清证据/嫌疑人、保留档位历史）已并入 `'all'`：
+ * 不再保留旧算法档位变更历史；为兼容旧客户端仍接受该别名，但按 `'all'` 执行。
  */
-export type PipelineRebuild = 'none' | 'analysis' | 'all';
+export type PipelineRebuild = 'none' | 'all';
+
+/** 兼容旧参数值：`analysis` 一律按 `all` 处理 */
+export function normalizePipelineRebuild(
+  value?: string | null,
+): PipelineRebuild {
+  return value === 'all' || value === 'analysis' ? 'all' : 'none';
+}
 
 export interface PipelineParams {
   scope: PipelineScope;
@@ -55,8 +64,8 @@ export interface PipelineParams {
   stages?: string[];
   /** 跳过这些。与 stages 互斥，stages 优先 */
   skip?: string[];
-  /** 默认 'none' */
-  rebuild?: PipelineRebuild;
+  /** 默认 'none'；'analysis' 为旧别名，执行时等同 'all' */
+  rebuild?: PipelineRebuild | 'analysis';
   /**
    * 来源插件名（仅用于任务展示：单个插件重跑时告诉任务列表「是谁触发的」）。
    * 不参与执行选择；`stages` 已经包含该插件（及自动补齐的依赖）。
@@ -251,6 +260,13 @@ export class PipelineService {
       );
     }
 
+    if (
+      params.rebuild != null &&
+      !['none', 'analysis', 'all'].includes(String(params.rebuild))
+    ) {
+      throw new BadRequestException('rebuild 只能是 none / all');
+    }
+
     if (params.scope === 'user') {
       const hasTargetId = Number.isFinite(params.targetId);
       const hasNickname = !!params.nickname?.trim();
@@ -384,7 +400,7 @@ export class PipelineService {
     // 复用 validate：参数不合法时直接 400/404，不用重复写一遍判断
     await this.validate(params);
 
-    const rebuild: PipelineRebuild = params.rebuild ?? 'none';
+    const rebuild: PipelineRebuild = normalizePipelineRebuild(params.rebuild);
     // 本次实际要跑哪些 stage —— 和 run() 用同一套解析，
     // 避免「preview 说跑 2 个、实际跑 3 个」这种不一致
     const { stages: previewStages } = await this.resolveStages(params);
@@ -432,11 +448,11 @@ export class PipelineService {
       willClear: {
         suspects,
         evidence,
-        // `analysis` 档保留 transitions（时间线不该被重算抹掉）
+        // 统一重跑：档位变更历史也一起清（不再保留旧算法档位）
         transitions: rebuild === 'all' ? transitions : 0,
       },
       willKeep: {
-        transitions: rebuild === 'analysis' ? transitions : 0,
+        transitions: 0,
       },
       // 按本次实际要跑的 stage 累加（每个插件的 costPerMatch）
       estimatedSeconds: Math.round(matchCount * perMatchSeconds),
@@ -470,7 +486,7 @@ export class PipelineService {
     failedMatches: number;
   }> {
     const taskId = getCurrentTaskContext()?.taskId ?? 'no-task';
-    const rebuild = params.rebuild ?? 'none';
+    const rebuild = normalizePipelineRebuild(params.rebuild);
     const { stages: effectiveStages, markAnalyzed } =
       await this.resolveStages(params);
 
@@ -482,7 +498,11 @@ export class PipelineService {
         .update({
           where: { id: taskId },
           data: {
-            params: JSON.stringify({ ...params, effectiveStages }),
+            params: JSON.stringify({
+              ...params,
+              rebuild,
+              effectiveStages,
+            }),
           },
         })
         .catch(() => undefined);
@@ -503,13 +523,9 @@ export class PipelineService {
     }
 
     if (rebuild !== 'none') {
-      const cleared = await this.rebuildAnalysis(
-        params,
-        rebuild,
-        effectiveStages,
-      );
+      const cleared = await this.rebuildAnalysis(params, effectiveStages);
       this.logger.log(
-        `[管线] 重建(${rebuild})：清空 ${cleared.evidence} 条证据 / ${cleared.suspects} 个嫌疑人`,
+        `[管线] 重跑（清空旧结果，含档位历史）：清空 ${cleared.evidence} 条证据 / ${cleared.suspects} 个嫌疑人`,
       );
     }
 
@@ -923,25 +939,17 @@ export class PipelineService {
     return summary;
   }
 
-  /** 清空分析结果（不动击杀事件） */
+  /**
+   * 清空分析结果（不动击杀事件）。
+   *
+   * 统一按「重跑」语义：清掉所选插件在作用域 target 上的全部旧结果
+   * （证据 / 嫌疑人 / 算法状态 / ingested / 档位变更历史），不再区分
+   * analysis 与 all 两级。目标范围按 scope 解析（all=全部 target，user=该玩家）。
+   */
   private async rebuildAnalysis(
     params: PipelineParams,
-    level: PipelineRebuild,
     stages: string[],
   ): Promise<{ evidence: number; suspects: number }> {
-    if (level === 'all') {
-      const r = await this.analysisRunner.resetAllStates({
-        all: true,
-        stages,
-      });
-      return { evidence: r.evidence, suspects: r.suspects };
-    }
-
-    // level === 'analysis'：只清与「分析结果」直接相关的，
-    // 档位变更历史（transitions）保留 —— 那是给人看的时间线，
-    // 重建一次不该把它抹掉。
-    // 必须用统一解析（支持 nickname）—— 见 resolveTargetsForRebuild 的注释。
-    // 原来只判断 targetId，导致 {scope:'user', nickname} 会清掉全部 target。
     const targets = await this.resolveTargetsForRebuild(params);
 
     let evidence = 0;

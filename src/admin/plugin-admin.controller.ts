@@ -75,7 +75,7 @@ export class PluginAdminController {
    *
    * ## 为什么不是复用 `POST /pubg/tasks/pipeline`
    *
-   * 数据页上的按钮语义很窄：「重跑这个插件」。让页面自己拼
+   * 插件页的「重跑」按钮语义很窄：「重跑这个插件」。让页面自己拼
    * `{scope, stages, rebuild}` 有三个坑：
    *
    * 1. `stages` 要跟插件名对上（拼错就静默跑 0 场）
@@ -109,12 +109,15 @@ export class PluginAdminController {
 
     /**
      * 默认重跑方式按插件性质定：
-     * - 累积型（sniping）必须 `'analysis'`：不清空就等于什么都不做，
-     *   而且只清分析结果、保留档位变更历史（时间线是给人看的）
-     * - 其它（kills / roster）用 `'none'`：它们自己就是「按场覆盖写」，
-     *   清全库既慢又没意义
+     * - 累积型（sniping）必须 `'all'`：清空旧结果（含档位变更历史）后从零重算；
+     * - 其它（kills / glossary 等）用 `'none'`：它们按场覆盖写或没有可重置状态。
+     * `analysis` 为旧别名，统一按 `all` 处理。
      */
-    const rebuild = body?.rebuild ?? (name === 'sniping' ? 'analysis' : 'none');
+    const rawRebuild = body?.rebuild ?? (name === 'sniping' ? 'all' : 'none');
+    if (!['none', 'analysis', 'all'].includes(String(rawRebuild))) {
+      throw new BadRequestException('rebuild 只能是 none / all');
+    }
+    const rebuild: 'none' | 'all' = rawRebuild === 'none' ? 'none' : 'all';
     const user = body?.user?.trim() || undefined;
 
     // 依赖闭包：例如 sniping 需要 kills —— 仍走同一条管线，由后端按插件声明补齐

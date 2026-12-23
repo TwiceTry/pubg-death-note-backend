@@ -62,10 +62,21 @@ const router = createRouter({
           component: () => import('@/views/admin/SnipingDataView.vue'),
         },
         {
-          // 游戏词表：地图/模式/武器的中文名。**是数据不是代码** —— 赛季一更新就要改，
-          // 改它不该走发版流程。
+          // 旧地址兼容：词表已从「数据」移到「工具」（数据分组严格只读）
           path: 'data/glossary',
-          name: 'admin-data-glossary',
+          redirect: '/admin/glossary',
+        },
+        {
+          // 同步与重跑：本地同步 + 插件重跑（含依赖闭包/清空旧结果）
+          path: 'sync',
+          name: 'admin-sync',
+          component: () => import('@/views/admin/SyncRerunView.vue'),
+        },
+        {
+          // 游戏词表（工具）：地图/模式/武器的中文名。**是数据不是代码** —— 赛季一更新就要改，
+          // 改它不该走发版流程。可编辑，所以放在「工具」而不是只读的「数据」。
+          path: 'glossary',
+          name: 'admin-glossary',
           component: () => import('@/views/admin/GlossaryView.vue'),
         },
         {
@@ -125,7 +136,8 @@ const PAGE_TITLES: Record<string, string> = {
   'admin-data-players': '玩家档案',
   'admin-data-matches': '比赛',
   'admin-data-sniping': '狙击',
-  'admin-data-glossary': '词表',
+  'admin-sync': '同步与重跑',
+  'admin-glossary': '词表',
   'admin-scheduled': '定时任务',
   'admin-plugins': '插件',
   'admin-tasks': '任务',

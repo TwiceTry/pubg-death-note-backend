@@ -290,7 +290,7 @@ export interface PluginOverview {
 }
 
 /**
- * 重新解析**某一个插件**（数据页上的按钮）。
+ * 重新解析**某一个插件**（插件页的「重跑」按钮）。
  *
  * 页面只说「哪个插件」「哪个用户」，`stages` / `rebuild` 的默认值由后端按插件性质定
  * （见 `POST /pubg/plugins/:name/reanalyze` 的注释）——狙击是累积算法，
@@ -298,7 +298,7 @@ export interface PluginOverview {
  */
 export async function reanalyzePlugin(
   name: string,
-  params: { user?: string; rebuild?: 'none' | 'analysis' | 'all' } = {},
+  params: { user?: string; rebuild?: 'none' | 'all' } = {},
 ): Promise<{
   taskId?: string
   plugin: string
@@ -1457,12 +1457,13 @@ export interface PipelineParams {
   /** 跳过这些阶段 */
   skip?: string[]
   /**
-   * 重建档位
-   * · none     不清（已分析过的会被跳过）
-   * · analysis 清证据/嫌疑人/状态，**保留**档位变更历史
-   * · all      全清（含档位变更）
+   * 重跑档位
+   * · none  不清（已分析过的会被跳过，增量解析）
+   * · all   清空所选插件旧结果（证据/嫌疑人/状态/ingested/档位变更历史），从零重算
+   *
+   * 历史参数值 `analysis` 已并入 `all`（后端仍兼容识别并归一化为 `all`）。
    */
-  rebuild?: 'none' | 'analysis' | 'all'
+  rebuild?: 'none' | 'all'
 }
 
 /**
@@ -1479,7 +1480,7 @@ export interface PipelineParams {
  */
 export interface PipelinePreview {
   scope: 'all' | 'user' | 'match'
-  rebuild: 'none' | 'analysis' | 'all'
+  rebuild: 'none' | 'all'
   stages: string[] | null
   skip: string[] | null
   targets: Array<{ id: number; nickname: string }>
@@ -1515,7 +1516,7 @@ export type SyncRerunOption =
   | false
   | {
       stages?: string[]
-      rebuild?: 'none' | 'analysis' | 'all'
+      rebuild?: 'none' | 'all'
     }
 
 /**

@@ -57,7 +57,7 @@ useFactory: (kills, sniping) => [kills, sniping],
 inject: [KillEventAnalyzer, SnipingAnalyzer],
 ```
 
-**注册完就自动生效**：数据页的勾选框、插件页、玩家详情的列、任务摘要 —— 全部跟着变。
+**注册完就自动生效**：工具「同步」页的插件勾选框、插件页、玩家详情的列、任务摘要 —— 全部跟着变。
 
 ---
 
@@ -91,11 +91,12 @@ inject: [KillEventAnalyzer, SnipingAnalyzer],
 **`skipIn` 只是显示层**：真正的跳过逻辑在 `analyze()` 里（比如 sniping 用 `RANKED_MODE` 正则）。两处必须一致，改一处要改另一处。
 
 **独立重跑与选择性管线（2026-12-22）**：每个非内部插件都有独立的「重跑」入口
-（插件管理页卡片按钮 + 插件数据页 `AdPluginOverview` 的重新解析）；后端
+（插件管理页卡片按钮；数据页总览 `AdPluginOverview` 已改为只读，不再提供重跑按钮）；
 `POST /pubg/plugins/:name/reanalyze` 与 `POST /pubg/tasks/pipeline` 的显式 `stages`
 都走同一套 `StagePrefService.resolveStageClosure()` 补齐依赖（如狙击→击杀），
 按 `order` 排序并在任务参数/结果里记录 `effectiveStages`；因此仍是一条管线，只是选择性执行。
-重建清理（`rebuild: analysis/all`）只作用于本次参与且实现 `resetState` 的插件。
+重跑档位统一为 `none / all`（旧 `analysis` 并入 `all`，不再保留档位变更历史）；
+重建清理只作用于本次参与且实现 `resetState` 的插件。
 
 ### 1.3 呈现（玩家详情「每场分析」里怎么显示）
 
@@ -448,7 +449,7 @@ sniping   requires: ['kills']，用 killCount 做「0 击杀短路」
 
 **零改动能到什么程度**：
 
-- 数据页的 stage 勾选框 → `v-for="st in stages"`
+- 工具「同步」页的 stage 勾选框 → `v-for="st in stages"`
 - 插件页的一行 → 同上
 - 玩家详情的「分析」列 → `v-for="st in visibleStages"`
 - 任务摘要 → 查 `label` map

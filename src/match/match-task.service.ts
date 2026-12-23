@@ -47,7 +47,7 @@ import * as fs from 'fs';
  * 全单向，Ingest 不回调 Task。
  */
 /** 同步完成后是否接力管线，以及用哪种重跑方式 */
-export type SyncRebuild = 'none' | 'analysis' | 'all';
+export type SyncRebuild = 'none' | 'all';
 export type SyncRerunOption =
   | false
   | {

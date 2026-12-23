@@ -265,8 +265,8 @@ export class ScheduledTaskService implements OnModuleInit {
    * 语义是**补漏**而不是重算：已分析过的场次会被 `isFullyIngested` 快筛跳过，
    * 只处理之前失败/漏掉的。
    *
-   * 清空重算不可逆（`rebuild: 'analysis'`），不该让一个每小时触发的 cron
-   * 干这事 —— 那种操作应该由人在「数据」页手动确认。
+   * 清空重算不可逆（`rebuild: 'all'`），不该让一个每小时触发的 cron
+   * 干这事 —— 那种操作应该由人在「同步」页手动确认。
    */
   private async executeStageRun(configId: string): Promise<void> {
     const cfg = await this.prisma.client.scheduledTaskConfig.findUnique({
