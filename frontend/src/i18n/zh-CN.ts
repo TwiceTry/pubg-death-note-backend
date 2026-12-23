@@ -256,6 +256,7 @@ export const zhCN = {
   'data.combo.hintBoth': '同步完成后会自动接力重跑任务，两者进度依次显示。',
   'data.combo.hintRerunOnly': '跳过本地扫描，直接重跑数据库里已有的场次。',
   'data.combo.autoDep': '依赖自动带上',
+  'data.combo.coreBadge': '核心',
   'data.combo.stagesHint': '实际将运行：{stages}',
   'data.combo.stagesEmpty': '至少选择一个插件，或只执行同步。',
   'data.combo.startBoth': '同步并重跑',

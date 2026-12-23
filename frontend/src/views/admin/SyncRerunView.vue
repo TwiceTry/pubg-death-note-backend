@@ -36,12 +36,17 @@
               v-for="st in stages"
               :key="st.name"
               class="stage"
-              :class="{ 'is-off': !st.enabled, 'is-dep': isAutoDep(st.name) }"
+              :class="{
+                'is-off': !st.enabled,
+                'is-dep': isAutoDep(st.name),
+                'is-core': st.core,
+              }"
+              :title="st.core ? t('players.plugins.core') : undefined"
             >
               <input
                 type="checkbox"
-                :checked="effectiveStages.includes(st.name)"
-                :disabled="comboRunning || !st.enabled"
+                :checked="st.core || effectiveStages.includes(st.name)"
+                :disabled="comboRunning || !st.enabled || st.core"
                 @change="
                   onToggleStage(
                     st.name,
@@ -50,6 +55,9 @@
                 "
               />
               <span class="stage__name">{{ st.label }}</span>
+              <span v-if="st.core" class="stage__core">
+                {{ t('data.combo.coreBadge') }}
+              </span>
               <code v-if="st.requires?.length" class="stage__dep">
                 {{
                   t('data.field.depends', {
@@ -225,6 +233,9 @@ function stageMeta(name: string): PipelineStage | undefined {
 function stageLabel(name: string) {
   return stageMeta(name)?.label ?? name;
 }
+function isCore(name: string): boolean {
+  return stageMeta(name)?.core === true;
+}
 function stageClosureOf(name: string, seen = new Set<string>()): Set<string> {
   if (seen.has(name)) return seen;
   seen.add(name);
@@ -233,7 +244,12 @@ function stageClosureOf(name: string, seen = new Set<string>()): Set<string> {
   }
   return seen;
 }
-/** 显式勾选 + 依赖闭包（按插件 order 排好）—— 实际会跑的插件列表 */
+/**
+ * 显式勾选 + 依赖闭包 + core 强制包含（按插件 order 排好）—— 实际会跑的插件列表。
+ *
+ * core 插件（玩家档案 / 击杀事件 / 游戏词表）是不可关闭的基础能力，
+ * 即使 pickedStages 里没有（例如依赖取消连带过滤），也必须始终参与本次重跑。
+ */
 const effectiveStages = computed(() => {
   const picked = new Set<string>();
   const visit = (name: string) => {
@@ -242,6 +258,9 @@ const effectiveStages = computed(() => {
     for (const dep of stageMeta(name)?.requires ?? []) visit(dep);
   };
   for (const n of pickedStages.value) visit(n);
+  for (const s of stages.value) {
+    if (s.core && s.enabled) visit(s.name);
+  }
   return stages.value.filter((s) => picked.has(s.name)).map((s) => s.name);
 });
 /** 仅因被依赖而自动包含（不是用户显式勾选）的插件 */
@@ -251,6 +270,8 @@ function isAutoDep(name: string): boolean {
   );
 }
 function onToggleStage(name: string, checked: boolean): void {
+  // core 插件不可取消（UI 已禁用 checkbox，这里再兜一层防止其他路径触发）
+  if (!checked && isCore(name)) return;
   if (checked) {
     if (!pickedStages.value.includes(name)) {
       pickedStages.value = [...pickedStages.value, name];
@@ -550,6 +571,18 @@ onMounted(() => {
 }
 
 .stage.is-dep {
+  color: var(--ink-2);
+}
+
+.stage.is-core {
+  cursor: default;
+}
+
+.stage__core {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  font-size: 10px;
   color: var(--ink-2);
 }
 
