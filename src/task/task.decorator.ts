@@ -261,7 +261,7 @@ export function ExecutableTask(options: TaskDecoratorOptions) {
       },
       ...args: unknown[]
     ): Promise<unknown> {
-      const taskService = this.taskService as TaskService | undefined;
+      const taskService = this.taskService;
 
       if (!taskService) {
         throw new Error(

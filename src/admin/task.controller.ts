@@ -255,8 +255,6 @@ export class TaskController {
       rows = prismaRows as typeof rows;
       total = prismaTotal;
     }
-    const totalRow = [{ n: total }];
-
     // 昵称数 = 改名次数 + 1（每个账号必然有一条基线历史），直接读物化列，
     // 不再回查 user_info_history（原来还要 COUNT(DISTINCT nickname)）
     const countMap = new Map<string, number>(
@@ -1083,19 +1081,4 @@ export class TaskController {
    * 获取用户的任务列表
    * GET /api/v1/pubg/tasks/user/:userId
    */
-}
-
-/**
- * rawQuery 的时间字段有两种形态：
- *   - Prisma 能识别的行 → Date 对象
- *   - 聚合函数（MAX/COUNT 等）产出的值 → 原始字符串，Number() 会得到 NaN
- * 统一转成 ISO 字符串。
- */
-function toIsoString(v: any): string | null {
-  if (v === null || v === undefined) return null;
-  if (v instanceof Date)
-    return Number.isNaN(v.getTime()) ? null : v.toISOString();
-  if (typeof v === 'number') return new Date(v).toISOString();
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }

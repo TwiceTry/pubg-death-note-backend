@@ -182,7 +182,7 @@ export class ReplayService {
 
       const jsonBuf = await gunzipAsync(Buffer.from(b64, 'base64'));
       const text = jsonBuf.toString('utf-8');
-      const replay = JSON.parse(text) as any;
+      const replay = JSON.parse(text);
       if (!replay || typeof replay !== 'object' || !Array.isArray(replay.p)) {
         throw new Error('replay JSON has no players[] (p)');
       }

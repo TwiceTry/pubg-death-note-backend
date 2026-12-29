@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { chunkIdsIn } from '../common/query-shape.util';
 import { StagePrefService } from './stage-pref.service';
 
 /**
@@ -205,14 +206,20 @@ export class PluginOverviewService {
 
     const ids = users.map((u) => u.pubgId);
     const rows = ids.length
-      ? await this.prisma.client.userMatch.findMany({
-          where: { userId: { in: ids } },
-          select: {
-            userId: true,
-            analyzedAt: true,
-            match: { select: { excluded: true } },
-          },
-        })
+      ? (
+          await Promise.all(
+            chunkIdsIn(ids).map((chunk) =>
+              this.prisma.client.userMatch.findMany({
+                where: { userId: { in: chunk } },
+                select: {
+                  userId: true,
+                  analyzedAt: true,
+                  match: { select: { excluded: true } },
+                },
+              }),
+            ),
+          )
+        ).flat()
       : [];
 
     const totalBy = new Map<string, number>();
@@ -269,42 +276,36 @@ export class PluginOverviewService {
   private async snipingStats(
     coverage: PluginOverview['coverage'],
   ): Promise<{ aggregate: PluginMetric[]; targets: PluginTargetStat[] }> {
-    const [
-      targets,
-      byLevel,
-      evidenceBy,
-      ingestedBy,
-      analyzedBy,
-      totalBy,
-      notes,
-    ] = await Promise.all([
-      this.prisma.client.sniperTarget.findMany({
-        select: { id: true, userId: true, nickname: true, lastIngestAt: true },
-        orderBy: { id: 'asc' },
-      }),
-      this.prisma.client.sniperSuspect.groupBy({
-        by: ['targetId', 'level'],
-        _count: { _all: true },
-      }),
-      this.prisma.client.sniperMatchEvidence.groupBy({
-        by: ['targetId'],
-        _count: { _all: true },
-      }),
-      this.prisma.client.sniperIngested.groupBy({
-        by: ['targetId'],
-        _count: { _all: true },
-      }),
-      this.prisma.client.userMatch.groupBy({
-        by: ['userId'],
-        where: { analyzedAt: { not: null } },
-        _count: { _all: true },
-      }),
-      this.prisma.client.userMatch.groupBy({
-        by: ['userId'],
-        _count: { _all: true },
-      }),
-      this.noteUsers(),
-    ]);
+    const [targets, byLevel, evidenceBy, analyzedBy, totalBy, notes] =
+      await Promise.all([
+        this.prisma.client.sniperTarget.findMany({
+          select: {
+            id: true,
+            userId: true,
+            nickname: true,
+            lastIngestAt: true,
+          },
+          orderBy: { id: 'asc' },
+        }),
+        this.prisma.client.sniperSuspect.groupBy({
+          by: ['targetId', 'level'],
+          _count: { _all: true },
+        }),
+        this.prisma.client.sniperMatchEvidence.groupBy({
+          by: ['targetId'],
+          _count: { _all: true },
+        }),
+        this.prisma.client.userMatch.groupBy({
+          by: ['userId'],
+          where: { analyzedAt: { not: null } },
+          _count: { _all: true },
+        }),
+        this.prisma.client.userMatch.groupBy({
+          by: ['userId'],
+          _count: { _all: true },
+        }),
+        this.noteUsers(),
+      ]);
 
     const levelMap = new Map<number, Record<string, number>>();
     for (const r of byLevel as any[]) {

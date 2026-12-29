@@ -373,7 +373,19 @@ if (!existsSync(dbFile)) {
       String(internal),
     );
 
-    await new Promise((r) => setTimeout(r, 800)); // 等 canonicalizeNickname
+    // canonicalizeNickname 是 fire-and-forget，后端 /players/resolve 实测约 0.5~0.8s，
+    // 固定 sleep 800ms 在慢查询时会偶发失败：改为轮询等待状态到位（最多 5s）。
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (
+        store.nickname === NEW &&
+        urlSync.prettyUrlFor('/pages/index/index', {}) ===
+          `/n/${NEW}?shard=steam`
+      ) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
     ok('session 被纠正成当前名', store.nickname === NEW, `session=${store.nickname}`);
     ok('shard 保留', store.shard === 'steam', `shard=${store.shard}`);
     ok(

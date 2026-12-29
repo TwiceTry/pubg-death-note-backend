@@ -238,7 +238,7 @@ export class GameDataI18nService implements OnModuleInit {
       const rows = await this.prisma.client.gameTermSeen.findMany({
         select: { category: true, key: true, count: true, lastSeenAt: true },
       });
-      return rows as any[];
+      return rows;
     } catch {
       return [];
     }

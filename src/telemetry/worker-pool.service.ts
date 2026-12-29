@@ -98,7 +98,6 @@ export class TelemetryWorkerPool implements OnModuleDestroy, OnModuleInit {
   private readonly cpusCount = cpus().length;
 
   constructor(private readonly runtime: RuntimeSettingService) {
-    const cpusCount = this.cpusCount;
     const configured = Number(process.env.TELEMETRY_WORKERS ?? 0);
     this.envWorkers = configured > 0 ? Math.max(1, Math.min(configured, 8)) : 0;
     /**

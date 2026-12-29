@@ -108,6 +108,96 @@ export const envSchema = Joi.object({
     .default(200)
     .description('Prisma 查询计划缓存上限（0 = 禁用）'),
 
+  // PUBG API 超时 / 重试 / key 池限速（与 .env.example 和代码兜底保持一致）
+  PUBG_API_TIMEOUT: Joi.number()
+    .integer()
+    .min(1000)
+    .default(30000)
+    .description('单次 PUBG API 请求超时（毫秒）'),
+  PUBG_API_RETRY_COUNT: Joi.number()
+    .integer()
+    .min(0)
+    .max(10)
+    .default(3)
+    .description('PUBG API 失败重试次数'),
+  PUBG_TELEMETRY_TIMEOUT: Joi.number()
+    .integer()
+    .min(1000)
+    .default(120000)
+    .description('遥测文件下载超时（毫秒）'),
+  PUBG_API_QUOTA_PER_MINUTE: Joi.number()
+    .integer()
+    .min(1)
+    .default(10)
+    .description('每个 API Key 每分钟配额'),
+  PUBG_API_MIN_INTERVAL_MS: Joi.number()
+    .integer()
+    .min(0)
+    .default(1000)
+    .description('同一 Key 两次请求的最小间隔（毫秒）'),
+
+  // 数据库 / 日志 / API 请求记录
+  DATABASE_URL: Joi.string()
+    .default('file:./dev.db')
+    .description('SQLite 文件路径'),
+  LOG_DIR: Joi.string().default('./logs').description('日志目录'),
+  LOG_MAX_FILE_MB: Joi.number()
+    .min(1)
+    .default(10)
+    .description('单日志文件轮转大小（MB）'),
+  LOG_RETENTION_DAYS: Joi.number()
+    .integer()
+    .min(1)
+    .default(14)
+    .description('日志保留天数'),
+  LOG_MAX_FILES_PER_CHANNEL: Joi.number()
+    .integer()
+    .min(5)
+    .default(60)
+    .description('每个日志频道最多保留文件数'),
+  LOG_MAX_CHANNEL_MB: Joi.number()
+    .min(1)
+    .default(100)
+    .description('每个日志频道最大总大小（MB）'),
+  LOG_CLEANUP_INTERVAL_MINUTES: Joi.number()
+    .min(1)
+    .default(60)
+    .description('日志清理间隔（分钟）'),
+  API_REQUEST_RING_SIZE: Joi.number()
+    .integer()
+    .min(50)
+    .default(500)
+    .description('API 请求明细内存环形缓冲条数'),
+  API_RESPONSE_MAX_CHARS: Joi.number()
+    .integer()
+    .min(200)
+    .default(4000)
+    .description('API 请求/返回值记录的最大字符数'),
+  API_REQUEST_RETENTION_DAYS: Joi.number()
+    .min(1)
+    .default(7)
+    .description('API 请求明细内存保留天数'),
+
+  // 定时增量
+  DAILY_INCREMENTAL_TIMEOUT_MIN: Joi.number()
+    .integer()
+    .min(1)
+    .default(60)
+    .description('单个玩家定时增量任务的最长等待（分钟）'),
+
+  // 批量内存清理（batch-memory-cleanup.ts 直接读 process.env，范围与代码夹紧一致）
+  PIPELINE_CLEANUP_EVERY: Joi.number()
+    .integer()
+    .min(1)
+    .max(20)
+    .default(5)
+    .description('遥测批量清理间隔（场，1-20）'),
+  HEAVY_TELEMETRY_EVENTS: Joi.number()
+    .integer()
+    .min(1)
+    .default(60000)
+    .description('重负载场次的遥测事件数阈值'),
+
   // 对局数据配置
   GAME_DATA_DIR: Joi.string()
     .default('./game-data')

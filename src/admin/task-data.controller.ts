@@ -23,7 +23,7 @@ import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
-import { validateNickname, validateUserId } from '../common/validation.utils';
+import { validateNickname } from '../common/validation.utils';
 import { successResponse } from '../common/api-response';
 
 /**

@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import { TimeUtil } from '../common/time.util';
+import { chunkIdsIn } from '../common/query-shape.util';
 import { PubgApiService } from '../api-client/pubg-api.service';
 import { MatchPathService } from './match-path.service';
 import { ReplayPathService } from '../replay/replay-path.service';
@@ -379,10 +380,16 @@ export class MatchQueryService {
   ): Promise<T[]> {
     if (!rows.length) return [];
     const ids = rows.map((r) => r.matchId);
-    const ums = await this.prisma.client.userMatch.findMany({
-      where: { userId, matchId: { in: ids } },
-      select: { matchId: true },
-    });
+    const ums = (
+      await Promise.all(
+        chunkIdsIn(ids).map((chunk) =>
+          this.prisma.client.userMatch.findMany({
+            where: { userId, matchId: { in: chunk } },
+            select: { matchId: true },
+          }),
+        ),
+      )
+    ).flat();
     const keep = new Set(ums.map((u) => u.matchId));
     return rows.filter((r) => keep.has(r.matchId));
   }

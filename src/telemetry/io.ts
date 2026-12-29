@@ -40,11 +40,8 @@ const gunzipAsync = promisify(gunzip);
 
 const GZ_EXT = '.gz';
 const ZST_EXT = '.zst';
-/** 写盘用的压缩级别：3 是「快 + 够小」的拐点，6 只多省 15% 却慢 3 倍 */
-const ZSTD_LEVEL = 3;
 /** 压缩容器类型（实现见 `codec.ts`；这里重导出，保持既有 import 路径可用） */
 export type { TelemetryCodec } from './codec';
-import type { TelemetryCodec } from './codec';
 
 /** 生产写入路径：统一带 .zst 后缀（若传进来的是 .gz/.zst，先剥掉） */
 export function telemetryWritePath(filePath: string): string {
