@@ -9,17 +9,19 @@
         <router-link class="head-link" to="/admin/sync">
           {{ t('data.gotoSync') }}
         </router-link>
-        <AdButton size="sm" @click="loadLocal">{{ t('common.refresh') }}</AdButton>
+        <AdButton size="sm" :loading="localLoading" @click="loadLocal">
+          {{ t('common.refresh') }}
+        </AdButton>
       </template>
     </AdPageHead>
 
     <!--
       比赛拉取（内部基础能力 `match_ingest`）总览：这一页是「比赛数据」的入口，
-      本页只读展示（总览 + 本地原始数据对账），不提供数据修改；
+      本页只读展示（总览 + 本地比赛列表对账），不提供数据修改；
       同步与插件重跑统一在「工具 → 同步」页。
 
       头部 [汇总][昵称…] 是受控的（`v-model:user`）：选中某个死亡笔记用户后，
-      下面的「本地原始数据」也只看他参与的对局（同口径联动，和狙击数据页一致）。
+      下面的「本地比赛列表」也只看他参与的对局（同口径联动，和狙击数据页一致）。
     -->
     <AdPluginOverview
       name="match_ingest"
@@ -27,238 +29,478 @@
       @update:user="(v: string) => (pickedUser = v)"
     />
 
-    <!-- 本地比赛文件：按天列出，和数据库对账 -->
     <AdCard :title="t('data.local.title')" eyebrow="Local" :body-padding="false">
       <template #actions>
         <span v-if="local" class="ad-hint">
-          {{ t('data.local.summary', { days: local.totalDates, files: local.totalFiles.toLocaleString(), inDb: local.totalInDb.toLocaleString() }) }}
+          {{
+            t('data.local.summary', {
+              days: local.totalDates,
+              files: local.totalFiles.toLocaleString(),
+              inDb: local.totalInDb.toLocaleString(),
+            })
+          }}
         </span>
       </template>
 
-      <!-- 数据总览：三种原始数据（对局 / 遥测 / 2D 回放） -->
-      <div v-if="local" class="dataov">
-        <div class="dataov__kinds">
-          <div class="kind">
-            <div class="kind__head">
-              <span class="kind__name">{{ t('data.kind.data') }}</span>
-              <span class="kind__code mono">match-data</span>
+      <div v-if="localError" class="state-pad">
+        <AdBanner tone="error">
+          {{ localError }}
+          <template #action>
+            <AdButton size="sm" @click="loadLocal">{{ t('data.retry') }}</AdButton>
+          </template>
+        </AdBanner>
+      </div>
+
+      <AdEmpty v-if="!local && localLoading" state="loading" />
+      <AdEmpty
+        v-else-if="!local && !localError"
+        state="empty"
+        :text="t('data.local.empty')"
+      />
+
+      <template v-if="local">
+        <!-- 数据健康总览：对局 / 遥测 / 2D 回放 / 存储与覆盖 -->
+        <div class="ov">
+          <div class="ov__cell">
+            <div class="ov__head">
+              <span class="ov__name">{{ t('data.kind.data') }}</span>
+              <code class="ov__code">match-data</code>
             </div>
-            <div class="kind__value">
+            <div class="ov__value">
               {{ local.totalFiles.toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
             </div>
-            <div class="kind__line">
-              <AdTag :tone="(local.missingDb ?? 0) > 0 ? 'bad' : 'ok'">{{
-                (local.missingDb ?? 0) > 0
-                  ? t('data.kind.missingDays', { n: local.missingDb ?? 0 })
-                  : t('data.kind.ok')
-              }}</AdTag>
-              <span class="kind__hint">{{
-                t('data.kind.inDb', { n: local.totalInDb.toLocaleString() })
-              }}</span>
+            <div class="ov__foot">
+              <AdTag :tone="summaryCounts.db > 0 ? 'bad' : 'ok'">
+                {{
+                  summaryCounts.db > 0
+                    ? t('data.kind.missingDays', { n: summaryCounts.db })
+                    : t('data.kind.ok')
+                }}
+              </AdTag>
+              <span class="ov__hint">
+                {{ t('data.kind.inDb', { n: local.totalInDb.toLocaleString() }) }}
+              </span>
             </div>
           </div>
 
-          <div class="kind">
-            <div class="kind__head">
-              <span class="kind__name">{{ t('data.kind.telemetry') }}</span>
-              <span class="kind__code mono">telemetry-data</span>
+          <div class="ov__cell">
+            <div class="ov__head">
+              <span class="ov__name">{{ t('data.kind.telemetry') }}</span>
+              <code class="ov__code">telemetry-data</code>
             </div>
-            <div class="kind__value">
+            <div class="ov__value">
               {{ (local.totalTelemetry ?? 0).toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
             </div>
-            <div class="kind__line">
-              <AdTag :tone="(local.missingTelemetry ?? 0) > 0 ? 'bad' : 'ok'">{{
-                (local.missingTelemetry ?? 0) > 0
-                  ? t('data.kind.missingDays', { n: local.missingTelemetry ?? 0 })
-                  : t('data.kind.ok')
-              }}</AdTag>
-            </div>
-          </div>
-
-          <div class="kind">
-            <div class="kind__head">
-              <span class="kind__name">{{ t('data.kind.replay') }}</span>
-              <span class="kind__code mono">replay-data</span>
-            </div>
-            <div class="kind__value">
-              {{ (local.totalReplay ?? 0).toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
-            </div>
-            <div class="kind__line">
-              <AdTag :tone="(local.missingReplay ?? 0) > 0 ? 'bad' : 'ok'">{{
-                (local.missingReplay ?? 0) > 0
-                  ? t('data.kind.missingDays', { n: local.missingReplay ?? 0 })
-                  : t('data.kind.ok')
-              }}</AdTag>
-              <AdTag v-if="(local.totalExcluded ?? 0) > 0" tone="warn">
-                {{ t('data.kind.excluded', { n: local.totalExcluded ?? 0 }) }}
+            <div class="ov__foot">
+              <AdTag :tone="summaryCounts.telemetry > 0 ? 'bad' : 'ok'">
+                {{
+                  summaryCounts.telemetry > 0
+                    ? t('data.kind.missingDays', { n: summaryCounts.telemetry })
+                    : t('data.kind.ok')
+                }}
               </AdTag>
             </div>
           </div>
-        </div>
 
-        <div class="dataov__meta">
-          <span class="meta">
-            <em>{{ t('data.stat.days') }}</em>
-            <b>{{ local.totalDates }}</b>
-          </span>
-          <span v-if="local.range" class="meta">
-            <em>{{ t('data.stat.range') }}</em>
-            <b>{{ local.range.from }} → {{ local.range.to }}</b>
-          </span>
-          <span class="meta">
-            <em>{{ t('data.stat.disk') }}</em>
-            <b>{{ fmtSize(local.totalBytes || 0) }}</b>
-          </span>
-        </div>
-      </div>
-
-      <!-- 筛选 -->
-      <div v-if="local" class="dimbar">
-        <label class="field">
-          <span class="field__label">{{ t('data.filter.date') }}</span>
-          <input v-model="dayFrom" type="date" />
-          <span class="ad-sep">→</span>
-          <input v-model="dayTo" type="date" />
-        </label>
-
-        <label class="switch">
-          <input v-model="onlyIssue" type="checkbox" />
-          <span>{{ t('data.filter.onlyIssue') }}</span>
-        </label>
-
-        <input
-          v-model="dayKeyword"
-          class="day-search"
-          :placeholder="t('data.filter.searchPlaceholder')"
-        />
-
-        <AdButton
-          v-if="dayFrom || dayTo || onlyIssue || dayKeyword"
-          size="sm"
-          variant="ghost"
-          @click="resetDayFilter"
-        >
-          {{ t('data.filter.reset') }}
-        </AdButton>
-
-        <span class="ad-toolbar__spacer" />
-        <span class="ad-hint"
-          >{{ t('data.filter.count', { shown: filteredDays.length, total: local.items.length }) }}</span
-        >
-      </div>
-
-      <AdEmpty v-if="!local" state="loading" />
-
-      <div v-else class="day-list">
-        <template v-for="d in filteredDays" :key="d.date">
-          <div
-            class="day-row"
-            :class="{ open: expanded === d.date }"
-            role="button"
-            tabindex="0"
-            :aria-expanded="expanded === d.date"
-            @click="toggleDay(d.date)"
-            @keyup.enter="toggleDay(d.date)"
-            @keydown.space.prevent="toggleDay(d.date)"
-          >
-            <span class="chev" aria-hidden="true">{{
-              expanded === d.date ? '▾' : '▸'
-            }}</span>
-            <span class="day mono">{{ d.date }}</span>
-            <span class="triple">
-              <span class="tri" :class="`tri--${dayTone(d, 'data')}`">{{
-                t('data.day.data', { n: d.matchFiles })
-              }}</span>
-              <span class="tri" :class="`tri--${dayTone(d, 'telemetry')}`">{{
-                t('data.day.telemetry', { n: d.telemetryFiles })
-              }}</span>
-              <span class="tri" :class="`tri--${dayTone(d, 'replay')}`">{{
-                t('data.day.replay', { n: d.replayFiles ?? 0 })
-              }}</span>
-              <span v-if="(d.excluded || 0) > 0" class="tri tri--warn">{{
-                t('data.day.excluded', { n: d.excluded ?? 0 })
-              }}</span>
-            </span>
-            <span class="size mono">{{
-              fmtSize(
-                (d.matchBytes || 0) +
-                  (d.telemetryBytes || 0) +
-                  (d.replayBytes || 0),
-              )
-            }}</span>
-            <span class="ad-toolbar__spacer" />
-            <AdTag :tone="d.inDb >= d.matchFiles ? 'ok' : 'bad'">
-              {{
-                d.inDb >= d.matchFiles
-                  ? t('data.day.inDb')
-                  : t('data.day.missing', { n: d.matchFiles - d.inDb })
-              }}
-            </AdTag>
-          </div>
-
-          <!-- 展开：这一天的每场比赛 -->
-          <div v-if="expanded === d.date" class="day-detail">
-            <div v-if="dayLoading" class="dd-hint">{{ t('data.day.reading') }}</div>
-            <div v-else-if="!dayFiles.length" class="dd-hint">
-              {{ t('data.day.empty') }}
+          <div class="ov__cell">
+            <div class="ov__head">
+              <span class="ov__name">{{ t('data.kind.replay') }}</span>
+              <code class="ov__code">replay-data</code>
             </div>
-            <template v-else>
-              <div
-                v-for="f in dayFiles"
-                :key="f.matchId"
-                class="file-row"
-                :class="{ 'file-row--excluded': f.excluded }"
-              >
-                <span class="mid mono" :title="f.matchId">{{
-                  f.matchId.slice(0, 8)
-                }}</span>
-                <span class="when mono">{{ localTime(f.playedAt) }}</span>
-                <span class="map">{{ mapZh(f.mapName) }}</span>
-                <span class="mode">{{ modeZh(f.gameMode) }}</span>
-                <span class="mtype">{{ typeZh(f.matchType) }}</span>
-                <span class="players mono">{{ t('data.file.players', { n: f.playerCount }) }}</span>
-                <span class="ad-toolbar__spacer" />
-                <span class="triple">
-                  <AdTag :tone="f.hasData ? 'ok' : 'bad'">
-                    {{ t('data.file.tagData') }} {{ f.hasData ? '✓' : '✗' }}
-                  </AdTag>
-                  <AdTag :tone="f.hasTelemetry ? 'ok' : 'bad'">
-                    {{ t('data.file.tagTelemetry') }} {{ f.hasTelemetry ? '✓' : '✗' }}
-                  </AdTag>
-                  <AdTag :tone="f.hasReplay ? 'ok' : 'bad'">
-                    {{ t('data.file.tagReplay') }} {{ f.hasReplay ? '✓' : '✗' }}
-                  </AdTag>
-                </span>
-                <AdTag
-                  v-if="f.excluded"
-                  tone="warn"
-                  :title="f.excludeReason || ''"
-                >
-                  {{ t('data.file.excluded') }}
-                </AdTag>
-                <AdTag :tone="f.inDb ? 'ok' : 'bad'">
-                  {{ f.inDb ? t('data.file.inDb') : t('data.file.notInDb') }}
-                </AdTag>
-              </div>
-            </template>
+            <div class="ov__value">
+              {{ (local.totalReplay ?? 0).toLocaleString() }}<small>{{ t('data.kind.unit') }}</small>
+            </div>
+            <div class="ov__foot">
+              <AdTag :tone="summaryCounts.replay > 0 ? 'bad' : 'ok'">
+                {{
+                  summaryCounts.replay > 0
+                    ? t('data.kind.missingDays', { n: summaryCounts.replay })
+                    : t('data.kind.ok')
+                }}
+              </AdTag>
+              <span v-if="(local.totalExcluded ?? 0) > 0" class="ov__hint">
+                {{ t('data.ov.excludedHint', { n: (local.totalExcluded ?? 0).toLocaleString() }) }}
+              </span>
+            </div>
           </div>
-        </template>
-      </div>
+
+          <div class="ov__cell ov__cell--meta">
+            <div class="ov__head">
+              <span class="ov__name">{{ t('data.ov.disk') }}</span>
+            </div>
+            <div class="ov__value">{{ fmtSize(local.totalBytes || 0) }}</div>
+            <div class="ov__foot">
+              <AdTag>{{ t('data.ov.days', { n: local.totalDates }) }}</AdTag>
+              <span v-if="local.range" class="ov__hint mono">
+                {{ t('data.ov.range', { from: local.range.from, to: local.range.to }) }}
+              </span>
+              <span v-else class="ov__hint">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 日期筛选：按问题类型一键切换 + 日期范围/搜索 -->
+        <div class="toolbar">
+          <div class="toolbar__row">
+            <div class="seg" role="group" :aria-label="t('data.day.colDate')">
+              <button
+                v-for="f in dayFilters"
+                :key="f.key"
+                type="button"
+                class="seg__btn"
+                :class="{ 'seg__btn--on': issueFilter === f.key }"
+                :aria-pressed="issueFilter === f.key"
+                @click="issueFilter = f.key"
+              >
+                {{ f.label }}<b class="seg__n">{{ f.count }}</b>
+              </button>
+            </div>
+
+            <span class="toolbar__spacer" />
+
+            <input
+              v-model="dayKeyword"
+              class="inp inp--search"
+              type="search"
+              :placeholder="t('data.filter.searchPlaceholder')"
+              :aria-label="t('data.filter.searchPlaceholder')"
+            />
+            <label class="range">
+              <span class="range__label">{{ t('data.filter.date') }}</span>
+              <input
+                v-model="dayFrom"
+                class="inp inp--date"
+                type="date"
+                :aria-label="t('data.filter.dateFrom')"
+              />
+              <span class="range__sep">→</span>
+              <input
+                v-model="dayTo"
+                class="inp inp--date"
+                type="date"
+                :aria-label="t('data.filter.dateTo')"
+              />
+            </label>
+            <AdButton
+              v-if="hasDayFilter"
+              size="sm"
+              variant="ghost"
+              @click="resetDayFilter"
+            >
+              {{ t('data.filter.reset') }}
+            </AdButton>
+          </div>
+        </div>
+
+        <!-- 主从布局：左侧日期列表，右侧当天比赛列表 -->
+        <div class="explorer">
+          <aside class="day-pane">
+            <div class="pane-head">
+              <span class="pane-head__title">{{ t('data.day.colDate') }}</span>
+              <span class="ad-hint">
+                {{ t('data.filter.count', { shown: filteredDays.length, total: local.items.length }) }}
+              </span>
+            </div>
+
+            <div v-if="!local.items.length" class="pane-empty">
+              <AdEmpty state="empty" :text="t('data.local.empty')" />
+            </div>
+
+            <div v-else-if="!filteredDays.length" class="pane-empty">
+              <AdEmpty
+                state="empty"
+                :text="t('data.filter.empty')"
+                :hint="t('data.filter.emptyHint')"
+              >
+                <AdButton v-if="hasDayFilter" size="sm" @click="resetDayFilter">
+                  {{ t('data.filter.reset') }}
+                </AdButton>
+              </AdEmpty>
+            </div>
+
+            <ul v-else class="day-list">
+              <li v-for="d in filteredDays" :key="d.date">
+                <button
+                  type="button"
+                  class="day-card"
+                  :class="{ 'is-active': d.date === selectedDate }"
+                  :aria-pressed="d.date === selectedDate"
+                  @click="selectDay(d.date)"
+                >
+                  <span class="day-card__top">
+                    <span class="day-card__date mono">{{ d.date }}</span>
+                    <span class="day-card__size mono">{{
+                      fmtSize(dayBytes(d))
+                    }}</span>
+                    <AdTag :tone="dayHasIssue(d) ? 'bad' : 'ok'">
+                      {{ dayHasIssue(d) ? t('data.day.issue') : t('data.kind.ok') }}
+                    </AdTag>
+                  </span>
+                  <span class="day-card__metrics">
+                    <span class="mchip" :class="{ 'mchip--bad': dayHasMissingDb(d) }">
+                      {{ t('data.day.metricDb', { ok: d.inDb, total: d.matchFiles }) }}
+                    </span>
+                    <span
+                      class="mchip"
+                      :class="{ 'mchip--bad': dayHasMissingTelemetry(d) }"
+                    >
+                      {{
+                        t('data.day.metricTelemetry', {
+                          ok: d.telemetryFiles,
+                          total: d.matchFiles,
+                        })
+                      }}
+                    </span>
+                    <span
+                      class="mchip"
+                      :class="{ 'mchip--bad': dayHasMissingReplay(d) }"
+                    >
+                      {{
+                        t('data.day.metricReplay', {
+                          ok: d.replayFiles ?? 0,
+                          total: expectedReplay(d),
+                        })
+                      }}
+                    </span>
+                    <span v-if="(d.excluded || 0) > 0" class="mchip mchip--warn">
+                      {{ t('data.day.excluded', { n: d.excluded ?? 0 }) }}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </aside>
+
+          <section class="match-pane" :aria-busy="dayLoading ? 'true' : undefined">
+            <template v-if="selectedDay">
+              <header class="mp-head">
+                <div class="mp-head__main">
+                  <div class="mp-title">
+                    <h3 class="mp-date mono">{{ selectedDay.date }}</h3>
+                    <AdTag v-if="!selectedDayIssues.length" tone="ok">
+                      {{ t('data.kind.ok') }}
+                    </AdTag>
+                    <AdTag v-for="k in selectedDayIssues" :key="k" tone="bad">
+                      {{ t(k) }}
+                    </AdTag>
+                    <AdTag v-if="(selectedDay.excluded || 0) > 0" tone="warn">
+                      {{ t('data.kind.excluded', { n: selectedDay.excluded ?? 0 }) }}
+                    </AdTag>
+                  </div>
+                  <p class="mp-stats ad-hint">
+                    {{
+                      t('data.day.headStats', {
+                        matches: selectedDay.matchFiles,
+                        inDb: selectedDay.inDb,
+                        excluded: selectedDay.excluded ?? 0,
+                      })
+                    }}
+                    · {{ fmtSize(dayBytes(selectedDay)) }}
+                  </p>
+                </div>
+                <AdButton
+                  size="sm"
+                  variant="ghost"
+                  :loading="dayLoading"
+                  @click="reloadDay"
+                >
+                  {{ t('common.refresh') }}
+                </AdButton>
+              </header>
+
+              <div class="mp-tools">
+                <div class="seg seg--sm" role="group">
+                  <button
+                    v-for="f in matchFilters"
+                    :key="f.key"
+                    type="button"
+                    class="seg__btn"
+                    :class="{ 'seg__btn--on': matchFilter === f.key }"
+                    :aria-pressed="matchFilter === f.key"
+                    @click="matchFilter = f.key"
+                  >
+                    {{ f.label }}<b class="seg__n">{{ f.count }}</b>
+                  </button>
+                </div>
+                <span class="toolbar__spacer" />
+                <input
+                  v-model="matchKeyword"
+                  class="inp inp--search"
+                  type="search"
+                  :placeholder="t('data.match.searchPlaceholder')"
+                  :aria-label="t('data.match.searchPlaceholder')"
+                />
+                <AdButton
+                  v-if="hasMatchFilter"
+                  size="sm"
+                  variant="ghost"
+                  @click="resetMatchFilter"
+                >
+                  {{ t('data.filter.reset') }}
+                </AdButton>
+              </div>
+
+              <div v-if="dayError" class="state-pad">
+                <AdBanner tone="error">
+                  {{ dayError }}
+                  <template #action>
+                    <AdButton size="sm" @click="reloadDay">{{ t('data.retry') }}</AdButton>
+                  </template>
+                </AdBanner>
+              </div>
+              <div v-else-if="dayLoading && !dayFiles.length" class="mp-state">
+                <AdEmpty state="loading" />
+              </div>
+              <AdEmpty
+                v-else-if="!dayFiles.length"
+                state="empty"
+                :text="t('data.day.empty')"
+              />
+              <AdEmpty
+                v-else-if="!filteredFiles.length"
+                state="empty"
+                :text="t('data.match.empty')"
+                :hint="t('data.match.emptyHint')"
+              >
+                <AdButton v-if="hasMatchFilter" size="sm" @click="resetMatchFilter">
+                  {{ t('data.filter.reset') }}
+                </AdButton>
+              </AdEmpty>
+
+              <template v-else>
+                <AdTable
+                  :columns="matchColumns"
+                  max-height="560px"
+                  :loading="dayLoading"
+                >
+                  <tr
+                    v-for="f in filteredFiles"
+                    :key="f.matchId"
+                    class="match-row"
+                    :class="{
+                      'is-excluded': f.excluded,
+                      'is-missing': !f.inDb,
+                    }"
+                  >
+                    <td class="c-match">
+                      <div class="match-title">
+                        <span class="match-map">{{ mapZh(f.mapName) || '—' }}</span>
+                        <span class="match-sub">
+                          {{
+                            [modeZh(f.gameMode), typeZh(f.matchType)]
+                              .filter(Boolean)
+                              .join(' · ') || '—'
+                          }}
+                        </span>
+                      </div>
+                      <div class="match-id">
+                        <code class="mono" :title="f.matchId">{{ shortId(f.matchId) }}</code>
+                        <button
+                          type="button"
+                          class="copy-btn"
+                          :class="{ 'is-copied': copiedId === f.matchId }"
+                          :title="t('data.match.copyTitle')"
+                          @click="copyMatchId(f.matchId)"
+                        >
+                          {{
+                            copiedId === f.matchId
+                              ? t('data.match.copied')
+                              : t('data.match.copyId')
+                          }}
+                        </button>
+                      </div>
+                    </td>
+                    <td class="c-time mono" :title="f.playedAt || ''">
+                      {{ localTime(f.playedAt) }}
+                    </td>
+                    <td class="ad-table__cell--num c-players mono">
+                      {{ f.playerCount ?? '—' }}
+                    </td>
+                    <td class="c-raw">
+                      <div class="raws">
+                        <span
+                          class="raw"
+                          :class="f.hasData ? 'raw--ok' : 'raw--bad'"
+                        >
+                          {{ t('data.file.tagData') }}
+                        </span>
+                        <span
+                          class="raw"
+                          :class="f.hasTelemetry ? 'raw--ok' : 'raw--bad'"
+                        >
+                          {{ t('data.file.tagTelemetry') }}
+                        </span>
+                        <span
+                          class="raw"
+                          :class="rawReplayClass(f)"
+                          :title="
+                            !f.hasReplay && f.excluded
+                              ? t('data.match.replaySkippedTitle')
+                              : undefined
+                          "
+                        >
+                          {{ t('data.file.tagReplay') }}
+                        </span>
+                      </div>
+                    </td>
+                    <td class="c-state">
+                      <div class="state-tags">
+                        <AdTag :tone="f.inDb ? 'ok' : 'bad'">
+                          {{ f.inDb ? t('data.file.inDb') : t('data.file.notInDb') }}
+                        </AdTag>
+                        <AdTag v-if="f.excluded" tone="warn">
+                          {{ t('data.file.excluded') }}
+                        </AdTag>
+                      </div>
+                      <span
+                        v-if="f.excludeReason"
+                        class="reason"
+                        :title="f.excludeReason"
+                      >
+                        {{ f.excludeReason }}
+                      </span>
+                    </td>
+                  </tr>
+                </AdTable>
+                <footer class="mp-foot ad-hint">
+                  {{
+                    t('data.match.showing', {
+                      shown: filteredFiles.length,
+                      total: dayFiles.length,
+                    })
+                  }}
+                </footer>
+              </template>
+            </template>
+
+            <div v-else class="mp-placeholder">
+              <AdEmpty
+                state="empty"
+                :text="t('data.day.pick')"
+                :hint="t('data.day.pickHint')"
+              />
+            </div>
+          </section>
+        </div>
+      </template>
     </AdCard>
   </AdPage>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdTable from '@/components/admin/ui/AdTable.vue';
+import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import { useI18nStore } from '@/stores/i18n';
 import { t } from '@/i18n';
+import { errorText } from '@/api/errors';
 import {
   fetchLocalMatches,
   fetchLocalMatchDetail,
@@ -267,67 +509,10 @@ import {
   type LocalMatchFile,
 } from '@/api/admin';
 
-// ---------- 本地文件筛选 ----------
-const dayFrom = ref('');
-const dayTo = ref('');
-const onlyIssue = ref(false);
-const dayKeyword = ref('');
+type IssueFilter = 'all' | 'issue' | 'db' | 'telemetry' | 'replay';
+type MatchFilter = 'all' | 'missingDb' | 'missingData' | 'excluded';
 
-const filteredDays = computed(() => {
-  const rows = local.value?.items || [];
-  const kw = dayKeyword.value.trim();
-  return rows.filter((d) => {
-    if (dayFrom.value && d.date < dayFrom.value) return false;
-    if (dayTo.value && d.date > dayTo.value) return false;
-    if (onlyIssue.value && !dayHasIssue(d)) return false;
-    if (kw && !d.date.includes(kw)) return false;
-    return true;
-  });
-});
-
-/** 这一天有没有真正缺数据（默认剔除的场次不算问题） */
-function dayHasIssue(d: LocalMatchDay) {
-  const expectedReplay = d.matchFiles - (d.excluded || 0);
-  return (
-    d.inDb < d.matchFiles ||
-    d.telemetryFiles < d.matchFiles ||
-    (d.replayFiles ?? 0) < expectedReplay
-  );
-}
-
-/** 当天三类原始数据各自的展示色：ok（齐） / bad（缺） */
-function dayTone(d: LocalMatchDay, kind: 'data' | 'telemetry' | 'replay') {
-  if (kind === 'data') return d.inDb >= d.matchFiles ? 'ok' : 'bad';
-  if (kind === 'telemetry')
-    return d.telemetryFiles >= d.matchFiles ? 'ok' : 'bad';
-  const expected = d.matchFiles - (d.excluded || 0);
-  return (d.replayFiles ?? 0) >= expected ? 'ok' : 'bad';
-}
-
-function resetDayFilter() {
-  dayFrom.value = '';
-  dayTo.value = '';
-  onlyIssue.value = false;
-  dayKeyword.value = '';
-}
-
-/** 字节 → 人类可读 */
-function fmtSize(bytes: number): string {
-  if (!bytes) return '0';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let i = 0;
-  let v = bytes;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
-}
-
-const i18n = useI18nStore();
-
-// ---- 本地比赛文件 ----
-const local = ref<{
+interface LocalMatchesData {
   items: LocalMatchDay[];
   totalDates: number;
   totalFiles: number;
@@ -336,25 +521,42 @@ const local = ref<{
   totalReplay?: number;
   totalExcluded?: number;
   totalBytes?: number;
-  missingDb?: number;
-  missingTelemetry?: number;
-  missingReplay?: number;
   range?: { from: string; to: string } | null;
-} | null>(null);
-/** 展开的日期 + 该天文件明细 */
-const expanded = ref('');
+}
+
+const i18n = useI18nStore();
+
+// ---------- 本地比赛数据 ----------
+const local = ref<LocalMatchesData | null>(null);
+const localLoading = ref(true);
+const localError = ref('');
+let localReqSeq = 0;
+
+// ---------- 日期筛选 ----------
+const dayFrom = ref('');
+const dayTo = ref('');
+const dayKeyword = ref('');
+const issueFilter = ref<IssueFilter>('all');
+
+// ---------- 当天明细（主从布局右侧） ----------
+const selectedDate = ref('');
 const dayFiles = ref<LocalMatchFile[]>([]);
 const dayLoading = ref(false);
+const dayError = ref('');
+let dayReqSeq = 0;
+const matchFilter = ref<MatchFilter>('all');
+const matchKeyword = ref('');
+const copiedId = ref('');
+let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * 顶部总览里选中的死亡笔记用户（`''` = 汇总）。
  *
- * `AdPluginOverview` 是受控组件：页面接住选中的昵称，下面「本地原始数据」
- * 的日期列表 / 展开对局 / 三张数据卡也按他过滤（后端 `local-matches?userId=`）。
+ * `AdPluginOverview` 是受控组件：页面接住选中的昵称，下面「本地比赛列表」
+ * 的日期列表 / 当天明细 / 顶部数据卡也按他过滤（后端 `local-matches?userId=`）。
  */
 const pickedUser = ref('');
 const userIdByNick = ref<Record<string, string>>({});
-let localReqSeq = 0;
 
 /** 昵称 → pubgId 映射（死亡笔记用户列表，用于过滤本地数据） */
 async function ensureUserMap() {
@@ -376,11 +578,307 @@ async function pickedUserId(): Promise<string | undefined> {
   return userIdByNick.value[nick] || undefined;
 }
 
+// ---------- 日期口径辅助 ----------
+/** 剔除场次不需要回放，因此回放的期望数量要扣掉剔除 */
+function expectedReplay(d: LocalMatchDay): number {
+  return Math.max(0, d.matchFiles - (d.excluded || 0));
+}
+function dayHasMissingDb(d: LocalMatchDay): boolean {
+  return d.inDb < d.matchFiles;
+}
+function dayHasMissingTelemetry(d: LocalMatchDay): boolean {
+  return (d.telemetryFiles ?? 0) < d.matchFiles;
+}
+function dayHasMissingReplay(d: LocalMatchDay): boolean {
+  return (d.replayFiles ?? 0) < expectedReplay(d);
+}
+function dayHasIssue(d: LocalMatchDay): boolean {
+  return (
+    dayHasMissingDb(d) || dayHasMissingTelemetry(d) || dayHasMissingReplay(d)
+  );
+}
+/** 当天的问题类别（用于右侧标题标签），值是 i18n key */
+function dayIssues(d: LocalMatchDay): string[] {
+  const out: string[] = [];
+  if (dayHasMissingDb(d)) out.push('data.day.issueDb');
+  if (dayHasMissingTelemetry(d)) out.push('data.day.issueTelemetry');
+  if (dayHasMissingReplay(d)) out.push('data.day.issueReplay');
+  return out;
+}
+function dayBytes(d: LocalMatchDay): number {
+  return (d.matchBytes || 0) + (d.telemetryBytes || 0) + (d.replayBytes || 0);
+}
+
+/** 当天有没有真正缺数据（默认剔除的场次不算问题） */
+const summaryCounts = computed(() => {
+  const rows = local.value?.items ?? [];
+  let issue = 0;
+  let db = 0;
+  let telemetry = 0;
+  let replay = 0;
+  for (const d of rows) {
+    const mDb = dayHasMissingDb(d);
+    const mTel = dayHasMissingTelemetry(d);
+    const mRep = dayHasMissingReplay(d);
+    if (mDb || mTel || mRep) issue += 1;
+    if (mDb) db += 1;
+    if (mTel) telemetry += 1;
+    if (mRep) replay += 1;
+  }
+  return { all: rows.length, issue, db, telemetry, replay };
+});
+
+const dayFilters = computed<
+  Array<{ key: IssueFilter; label: string; count: number }>
+>(() => [
+  { key: 'all', label: t('data.filter.all'), count: summaryCounts.value.all },
+  { key: 'issue', label: t('data.filter.issue'), count: summaryCounts.value.issue },
+  { key: 'db', label: t('data.filter.missingDb'), count: summaryCounts.value.db },
+  {
+    key: 'telemetry',
+    label: t('data.filter.missingTelemetry'),
+    count: summaryCounts.value.telemetry,
+  },
+  {
+    key: 'replay',
+    label: t('data.filter.missingReplay'),
+    count: summaryCounts.value.replay,
+  },
+]);
+
+const filteredDays = computed(() => {
+  const rows = local.value?.items || [];
+  const kw = dayKeyword.value.trim();
+  return rows.filter((d) => {
+    if (dayFrom.value && d.date < dayFrom.value) return false;
+    if (dayTo.value && d.date > dayTo.value) return false;
+    if (kw && !d.date.includes(kw)) return false;
+    if (issueFilter.value === 'issue' && !dayHasIssue(d)) return false;
+    if (issueFilter.value === 'db' && !dayHasMissingDb(d)) return false;
+    if (issueFilter.value === 'telemetry' && !dayHasMissingTelemetry(d))
+      return false;
+    if (issueFilter.value === 'replay' && !dayHasMissingReplay(d)) return false;
+    return true;
+  });
+});
+
+const hasDayFilter = computed(
+  () =>
+    issueFilter.value !== 'all' ||
+    !!dayFrom.value ||
+    !!dayTo.value ||
+    !!dayKeyword.value.trim(),
+);
+
+const selectedDay = computed(
+  () => filteredDays.value.find((d) => d.date === selectedDate.value) ?? null,
+);
+const selectedDayIssues = computed(() =>
+  selectedDay.value ? dayIssues(selectedDay.value) : [],
+);
+
+function resetDayFilter(): void {
+  dayFrom.value = '';
+  dayTo.value = '';
+  dayKeyword.value = '';
+  issueFilter.value = 'all';
+}
+
+// ---------- 当天比赛筛选 ----------
+function matchNeedsData(f: LocalMatchFile): boolean {
+  return (
+    !f.hasData ||
+    !f.hasTelemetry ||
+    (!f.hasReplay && !f.excluded)
+  );
+}
+
+const matchFilters = computed<
+  Array<{ key: MatchFilter; label: string; count: number }>
+>(() => {
+  const files = dayFiles.value;
+  let missingDb = 0;
+  let missingData = 0;
+  let excluded = 0;
+  for (const f of files) {
+    if (!f.inDb) missingDb += 1;
+    if (matchNeedsData(f)) missingData += 1;
+    if (f.excluded) excluded += 1;
+  }
+  return [
+    {
+      key: 'all',
+      label: t('data.match.filterAll'),
+      count: files.length,
+    },
+    {
+      key: 'missingDb',
+      label: t('data.match.filterMissingDb'),
+      count: missingDb,
+    },
+    {
+      key: 'missingData',
+      label: t('data.match.filterMissingData'),
+      count: missingData,
+    },
+    {
+      key: 'excluded',
+      label: t('data.match.filterExcluded'),
+      count: excluded,
+    },
+  ];
+});
+
+const hasMatchFilter = computed(
+  () => matchFilter.value !== 'all' || !!matchKeyword.value.trim(),
+);
+
+const filteredFiles = computed(() => {
+  const kw = matchKeyword.value.trim().toLowerCase();
+  return dayFiles.value.filter((f) => {
+    if (matchFilter.value === 'missingDb' && f.inDb) return false;
+    if (matchFilter.value === 'missingData' && !matchNeedsData(f)) return false;
+    if (matchFilter.value === 'excluded' && !f.excluded) return false;
+    if (!kw) return true;
+    const hay = [
+      f.matchId,
+      f.mapName || '',
+      mapZh(f.mapName),
+      f.gameMode || '',
+      modeZh(f.gameMode),
+      f.matchType || '',
+      typeZh(f.matchType),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(kw);
+  });
+});
+
+const matchColumns = computed(() => [
+  { key: 'match', label: t('data.match.colMatch') },
+  { key: 'time', label: t('data.match.colTime'), width: '98px' },
+  {
+    key: 'players',
+    label: t('data.match.colPlayers'),
+    width: '64px',
+    align: 'right' as const,
+  },
+  { key: 'raw', label: t('data.match.colRaw'), width: '216px' },
+  { key: 'state', label: t('data.match.colState'), width: '168px' },
+]);
+
+function resetMatchFilter(): void {
+  matchFilter.value = 'all';
+  matchKeyword.value = '';
+}
+
+// ---------- 数据加载 ----------
 watch(pickedUser, () => {
-  expanded.value = '';
+  selectedDate.value = '';
   dayFiles.value = [];
+  dayError.value = '';
+  dayReqSeq += 1;
+  dayLoading.value = false;
+  matchFilter.value = 'all';
+  matchKeyword.value = '';
+  copiedId.value = '';
   void loadLocal();
 });
+
+watch(
+  filteredDays,
+  (rows) => {
+    if (!rows.length) {
+      selectedDate.value = '';
+      dayFiles.value = [];
+      dayError.value = '';
+      dayReqSeq += 1;
+      dayLoading.value = false;
+      return;
+    }
+    if (
+      !selectedDate.value ||
+      !rows.some((d) => d.date === selectedDate.value)
+    ) {
+      selectedDate.value = rows[0].date;
+      matchFilter.value = 'all';
+      matchKeyword.value = '';
+      copiedId.value = '';
+      void loadDay(rows[0].date);
+    }
+  },
+  { immediate: true },
+);
+
+async function loadLocal(): Promise<void> {
+  const seq = ++localReqSeq;
+  localLoading.value = true;
+  localError.value = '';
+  try {
+    const uid = await pickedUserId();
+    const d = await fetchLocalMatches(uid);
+    if (seq !== localReqSeq) return;
+    local.value = d;
+    // 当前选中的日期仍在列表里时刷新当天明细；否则由 filteredDays watcher 选第一天
+    if (
+      selectedDate.value &&
+      filteredDays.value.some((x) => x.date === selectedDate.value)
+    ) {
+      void loadDay(selectedDate.value);
+    }
+  } catch (e) {
+    if (seq !== localReqSeq) return;
+    localError.value = errorText(e) || t('data.local.loadFailed');
+  } finally {
+    if (seq === localReqSeq) localLoading.value = false;
+  }
+}
+
+async function loadDay(date: string): Promise<void> {
+  if (!date) return;
+  const seq = ++dayReqSeq;
+  dayLoading.value = true;
+  dayError.value = '';
+  dayFiles.value = [];
+  try {
+    const uid = await pickedUserId();
+    const d = await fetchLocalMatchDetail(date, uid);
+    if (seq !== dayReqSeq) return;
+    dayFiles.value = d.items ?? [];
+  } catch (e) {
+    if (seq !== dayReqSeq) return;
+    dayError.value = errorText(e) || t('data.day.loadError');
+  } finally {
+    if (seq === dayReqSeq) dayLoading.value = false;
+  }
+}
+
+function selectDay(date: string): void {
+  if (selectedDate.value === date) return;
+  selectedDate.value = date;
+  resetMatchFilter();
+  copiedId.value = '';
+  void loadDay(date);
+}
+
+function reloadDay(): void {
+  if (selectedDate.value) void loadDay(selectedDate.value);
+}
+
+// ---------- 展示辅助 ----------
+/** 字节 → 人类可读 */
+function fmtSize(bytes: number): string {
+  if (!bytes) return '0';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = bytes;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
 
 /**
  * 比赛时间显示为 MM-DD HH:mm。
@@ -389,8 +887,6 @@ watch(pickedUser, () => {
  * 和「库里的记录」一一对照，目录名是后端 `TimeUtil.dayKey` 按配置时区
  * 算出来的业务日期。如果行内换成浏览器时区，就会出现
  * 「目录 11-13、行内显示 11-12」，对不上账。
- *
- * 与之相对，其它只展示「时刻」的页面（榜单、任务列表）已经改成浏览器时区。
  */
 function localTime(v: string | null) {
   if (!v) return '—';
@@ -401,6 +897,10 @@ function localTime(v: string | null) {
     hour12: false,
   });
   return s.slice(5, 16); // "2026-11-13 23:31" → "11-13 23:31"
+}
+
+function shortId(id: string): string {
+  return (id || '').slice(0, 8) || '—';
 }
 
 function mapZh(v: string | null) {
@@ -416,40 +916,45 @@ function typeZh(v: string | null | undefined) {
   return i18n.translateMatchType(v) || v;
 }
 
-async function toggleDay(date: string) {
-  if (expanded.value === date) {
-    expanded.value = '';
-    return;
-  }
-  expanded.value = date;
-  dayLoading.value = true;
-  dayFiles.value = [];
-  try {
-    const uid = await pickedUserId();
-    const d = await fetchLocalMatchDetail(date, uid);
-    if (expanded.value === date && d.success) dayFiles.value = d.items;
-  } catch {
-    if (expanded.value === date) dayFiles.value = [];
-  } finally {
-    if (expanded.value === date) dayLoading.value = false;
-  }
+function rawReplayClass(f: LocalMatchFile): string {
+  if (f.hasReplay) return 'raw--ok';
+  return f.excluded ? 'raw--skip' : 'raw--bad';
 }
 
-async function loadLocal() {
-  const seq = ++localReqSeq;
+async function copyMatchId(id: string): Promise<void> {
   try {
-    const uid = await pickedUserId();
-    const d = await fetchLocalMatches(uid);
-    if (seq === localReqSeq && d.success) local.value = d;
+    await navigator.clipboard.writeText(id);
   } catch {
-    if (seq === localReqSeq) local.value = null;
+    // 无剪贴板权限时退回旧接口
+    const ta = document.createElement('textarea');
+    ta.value = id;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+    } catch {
+      /* 复制失败不阻断查看 */
+    }
+    ta.remove();
   }
+  copiedId.value = id;
+  if (copyTimer) clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
+    if (copiedId.value === id) copiedId.value = '';
+  }, 1600);
 }
+
 onMounted(() => {
   void ensureUserMap();
   void loadLocal();
 });
 
+onBeforeUnmount(() => {
+  if (copyTimer) clearTimeout(copyTimer);
+});
 </script>
 
 <style scoped>
@@ -466,376 +971,173 @@ onMounted(() => {
 }
 
 .head-link:hover {
-  border-color: var(--c-brand);
-  color: var(--c-brand);
+  border-color: var(--violet);
+  color: var(--violet);
 }
 
-/* ---------- 解析性能（运行期开关） ---------- */
-.perf-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
+.state-pad {
+  padding: var(--s-4);
 }
 
-.perf-switch input {
-  width: 16px;
-  height: 16px;
-  accent-color: #ffa500;
-  cursor: pointer;
-}
-
-.perf-hint {
-  margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.75;
-  color: #888;
-}
-
-.perf-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #ececec;
-  font-size: 12px;
-  color: #888;
-  font-variant-numeric: tabular-nums;
-}
-/* ---------- 管线控制台 ---------- */
-.field {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-3);
-  margin-top: var(--s-4);
-}
-
-.field__label {
-  flex: 0 0 4.5em;
-  padding-top: 5px;
-  font-size: var(--t-xs);
-  color: var(--ink-3);
-}
-
-.field__body {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--t-xs);
-  color: var(--ink-1);
-  cursor: pointer;
-}
-
-.check input {
-  width: 14px;
-  height: 14px;
-  accent-color: var(--c-brand, #6c5ce7);
-  cursor: pointer;
-}
-
-.scope-fixed {
-  padding-top: 5px;
-  font-size: var(--t-xs);
-  color: var(--ink-2);
-}
-
-.field__hint {
-  margin: 6px 0 0;
-  font-size: 11px;
-  line-height: var(--lh);
-  color: var(--ink-3);
-}
-
-.seg {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.seg__btn {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  font-size: var(--t-xs);
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.seg__btn--on {
-  background: var(--bg-1, #fff);
-  color: var(--ink-1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
-.seg__btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-3);
-  padding-top: 3px;
-}
-
-.stage {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-xs);
-  color: var(--ink-1);
-  cursor: pointer;
-}
-
-.stage.is-off {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.stage__dep {
-  font-size: 11px;
-  color: var(--ink-3);
-}
-
-.stage.is-dep {
-  color: var(--ink-2);
-}
-
-.stage__auto {
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.05);
-  font-size: 10px;
-  color: var(--ink-3);
-}
-
-.stage__empty {
-  margin: 0;
-  font-size: var(--t-xs);
-  color: var(--ink-3);
-}
-
-/* ---------- 上半：两张动作卡 ---------- */
-.top {
+/* ---------- 顶部数据总览 ---------- */
+.ov {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--s-5);
-  align-items: stretch;
-}
-/* 只有一张卡（同步）：铺满整行，否则右半空白（打磨审计 P-02） */
-.top--single {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--hairline);
 }
 
-.desc {
-  color: var(--ink-2);
-  font-size: var(--t-xs);
-  line-height: var(--lh);
-  max-width: 46em;
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
-  margin-top: var(--s-3);
-}
-
-.match-input {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-
-.mt {
-  margin-top: var(--s-3);
-}
-
-/* 运行中：进度 + 阶段 + 取消 */
-.run {
+.ov__cell {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-}
-
-.run__row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
-.run__row .ad-hint {
-  flex: 1;
+  gap: 5px;
   min-width: 0;
+  padding: 14px 16px;
+  border-right: 1px solid var(--hairline);
+}
+
+.ov__cell:last-child {
+  border-right: none;
+}
+
+.ov__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.ov__name {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.ov__code {
   overflow: hidden;
+  font-size: 10px;
+  color: var(--ink-3);
+  opacity: 0.75;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.result {
-  margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-sm);
-  font-size: var(--t-xs);
-  line-height: var(--lh);
-}
-.result.bad {
-  background: var(--bad-wash);
-  border: 1px solid var(--bad-line);
-  color: #a02a40;
-}
-.result.ok {
-  background: var(--ok-wash);
-  border: 1px solid var(--ok-line);
-  color: var(--ok);
-}
-.result.info {
-  background: var(--violet-wash);
-  border: 1px solid #ddd6f6;
-  color: var(--violet-deep);
-}
-
-/* ---------- 数据总览：三种原始数据（对局 / 遥测 / 2D 回放） ---------- */
-.dataov {
-  border-bottom: 1px solid var(--hairline);
-}
-
-.dataov__kinds {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.kind {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: var(--s-4);
-  border-right: 1px solid var(--hairline);
-}
-
-.kind:last-child {
-  border-right: none;
-}
-
-.kind__head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s-2);
-}
-
-.kind__name {
-  font-size: var(--t-micro);
-  font-weight: var(--w-semi);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-
-.kind__code {
-  font-size: 10px;
-  color: var(--ink-3);
-  opacity: 0.65;
-}
-
-.kind__value {
+.ov__value {
   font-size: 22px;
   font-weight: var(--w-semi);
   line-height: 1.15;
-  letter-spacing: -0.02em;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
-.kind__value small {
-  margin-left: 5px;
+.ov__value small {
+  margin-left: 4px;
   font-size: var(--t-xs);
   font-weight: var(--w-normal);
-  letter-spacing: 0;
   color: var(--ink-3);
 }
 
-.kind__line {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin-top: 2px;
-}
-
-.kind__hint {
-  font-size: var(--t-xs);
-  color: var(--ink-3);
-}
-
-.dataov__meta {
+.ov__foot {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-2) var(--s-5);
-  padding: var(--s-2) var(--s-4);
-  border-top: 1px solid var(--hairline);
-  background: var(--surface-2);
-  font-size: var(--t-xs);
-  color: var(--ink-3);
-}
-
-.dataov__meta .meta {
-  display: inline-flex;
   align-items: center;
   gap: 6px;
-  white-space: nowrap;
+  min-height: 20px;
 }
 
-.dataov__meta .meta em {
-  font-style: normal;
-  font-size: var(--t-micro);
-  font-weight: var(--w-semi);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
+.ov__hint {
+  font-size: 11px;
   color: var(--ink-3);
 }
 
-.dataov__meta .meta b {
-  font-weight: var(--w-medium);
+/* ---------- 工具栏 ---------- */
+.toolbar {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.toolbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.toolbar__spacer {
+  flex: 1 1 auto;
+}
+
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r);
+  background: var(--surface-3);
+}
+
+.seg__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  font-size: var(--t-xs);
   color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.seg__btn:hover {
+  color: var(--ink);
+}
+
+.seg__btn--on {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: var(--w-medium);
+  box-shadow: var(--shadow-1);
+}
+
+.seg__n {
+  font-size: 10px;
+  font-weight: var(--w-medium);
+  color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- 筛选条 ---------- */
-.dimbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-4);
-  padding: var(--s-3) var(--s-4);
-  border-bottom: 1px solid var(--hairline);
-  background: var(--surface-2);
+.seg__btn--on .seg__n {
+  color: var(--violet-deep);
 }
 
-.field {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
+.seg--sm .seg__btn {
+  padding: 3px 8px;
+}
+
+.inp {
+  height: var(--ctl-h-sm);
   font-size: var(--t-xs);
-  color: var(--ink-2);
 }
 
-.field__label {
+.inp--search {
+  width: 190px;
+}
+
+.range {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+.range__label {
   font-size: var(--t-micro);
   font-weight: var(--w-semi);
   letter-spacing: var(--track-micro);
@@ -844,176 +1146,403 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.dimbar .field input[type='date'] {
-  height: var(--ctl-h-sm);
-  width: 124px;
-  font-size: var(--t-xs);
-}
-
-.switch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-xs);
-  color: var(--ink-2);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.dimbar .day-search {
-  width: 190px;
-  height: var(--ctl-h-sm);
-  font-size: var(--t-xs);
-}
-
-/* ---------- 按天列表 ---------- */
-.day-list {
-  max-height: 52vh;
-  overflow-y: auto;
-}
-
-.day-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  height: var(--row-h);
-  padding: 0 var(--s-4);
-  border-bottom: 1px solid var(--hairline);
-  cursor: pointer;
-  transition: background var(--ease);
-}
-
-.day-row:hover {
-  background: var(--surface-2);
-}
-
-.day-row.open {
-  background: var(--surface-2);
-  border-bottom-color: transparent;
-}
-
-.chev {
-  flex: none;
-  width: 10px;
+.range__sep {
   color: var(--ink-3);
-  font-size: 10px;
 }
 
-.day-row .day {
-  width: 96px;
-  color: var(--ink);
-  font-weight: var(--w-medium);
+.inp--date {
+  width: 124px;
 }
 
-/* 三项数据（对局 / 遥测 / 回放）在日行、明细行共用 */
-.triple {
-  display: inline-flex;
+/* ---------- 主从布局 ---------- */
+.explorer {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  min-height: 460px;
+}
+
+.day-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.pane-head__title {
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.pane-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.day-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 600px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.day-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px 8px 12px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ease), border-color var(--ease);
+}
+
+.day-card:hover {
+  background: var(--surface-2);
+}
+
+.day-card.is-active {
+  border-left-color: var(--violet);
+  background: var(--violet-wash);
+}
+
+.day-card__top {
+  display: flex;
   align-items: center;
   gap: var(--s-2);
+  min-width: 0;
 }
 
-.tri {
+.day-card__date {
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.day-card__size {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+.day-card__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+}
+
+.mchip {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
   border: 1px solid var(--hairline);
   border-radius: var(--r-xs);
   background: var(--surface);
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1.6;
   color: var(--ink-2);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.tri--bad {
-  color: var(--bad);
+.mchip--bad {
   border-color: var(--bad-line);
   background: var(--bad-wash);
+  color: var(--bad);
   font-weight: var(--w-medium);
 }
 
-.tri--warn {
-  color: var(--warn);
+.mchip--warn {
   border-color: var(--warn-line);
   background: var(--warn-wash);
+  color: var(--warn);
 }
 
-.day-row .size {
-  width: 70px;
-  color: var(--ink-3);
-  font-size: var(--t-xs);
-  text-align: right;
+/* ---------- 右侧：当天比赛列表 ---------- */
+.match-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
 }
 
-.day-detail {
-  padding: var(--s-1) 0 var(--s-2) 30px;
+.mp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.mp-head__main {
+  min-width: 0;
+}
+
+.mp-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.mp-date {
+  margin: 0;
+  font-size: 16px;
+  font-weight: var(--w-semi);
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.mp-stats {
+  margin: 6px 0 0;
+}
+
+.mp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: 8px 16px;
   border-bottom: 1px solid var(--hairline);
   background: var(--surface-2);
 }
 
-.dd-hint {
-  padding: var(--s-2) 0;
+.mp-state {
+  padding: var(--s-5) 0;
+}
+
+.mp-foot {
+  padding: 8px 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.mp-placeholder {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+}
+
+/* 表格行 */
+.c-match {
+  min-width: 220px;
+}
+
+.match-row.is-missing td.c-match {
+  border-left: 3px solid var(--bad);
+}
+
+.match-row.is-excluded td.c-match {
+  border-left: 3px solid var(--warn-line);
+}
+
+.match-row.is-missing.is-excluded td.c-match {
+  border-left-color: var(--bad);
+}
+
+.match-row.is-excluded .match-map {
+  color: var(--ink-2);
+}
+
+.match-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.match-map {
+  font-weight: var(--w-medium);
+  color: var(--ink);
+}
+
+.match-sub {
   font-size: var(--t-xs);
   color: var(--ink-3);
 }
 
-.file-row {
+.match-id {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
-  padding: 5px 0;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.match-id code {
+  font-size: 11px;
+}
+
+.copy-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: var(--violet);
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.copy-btn.is-copied {
+  color: var(--ok);
+  text-decoration: none;
+}
+
+.c-time {
+  white-space: nowrap;
   font-size: var(--t-xs);
   color: var(--ink-2);
 }
 
-.file-row .mid {
-  width: 68px;
-  color: var(--ink);
+.c-players {
+  color: var(--ink-2);
 }
 
-.file-row .when {
-  width: 86px;
+.raws {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
-.file-row .map {
-  width: 78px;
+.raw {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 
-.file-row .mode {
-  width: 72px;
+.raw::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.raw--ok {
+  border-color: var(--ok-line);
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+
+.raw--ok::before {
+  background: var(--ok);
+}
+
+.raw--bad {
+  border-color: var(--bad-line);
+  background: var(--bad-wash);
+  color: var(--bad);
+  font-weight: var(--w-medium);
+}
+
+.raw--bad::before {
+  background: var(--bad);
+}
+
+.raw--skip {
+  border-color: var(--hairline);
+  background: var(--surface-2);
   color: var(--ink-3);
 }
 
-.file-row .mtype {
-  width: 68px;
-  color: var(--ink-3);
+.raw--skip::before {
+  background: var(--hairline-cool);
 }
 
-.file-row--excluded .mid,
-.file-row--excluded .when,
-.file-row--excluded .map {
-  color: var(--ink-3);
+.c-state {
+  min-width: 120px;
 }
 
-.file-row .players {
-  width: 52px;
-  text-align: right;
+.state-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
-@media (max-width: 1200px) {
-  .top {
-    grid-template-columns: minmax(0, 1fr);
+.reason {
+  display: block;
+  max-width: 180px;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--warn);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1120px) {
+  .ov {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .dataov__kinds {
-    grid-template-columns: minmax(0, 1fr);
+  .ov__cell:nth-child(2) {
+    border-right: none;
   }
-  .kind {
+  .ov__cell:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--hairline);
+  }
+}
+
+@media (max-width: 960px) {
+  .explorer {
+    grid-template-columns: 1fr;
+  }
+  .day-pane {
     border-right: none;
     border-bottom: 1px solid var(--hairline);
   }
-  .kind:last-child {
-    border-bottom: none;
+  .day-list {
+    max-height: 260px;
+  }
+  .toolbar__spacer {
+    display: none;
+  }
+  .inp--search {
+    flex: 1 1 160px;
+    width: auto;
   }
 }
 </style>
