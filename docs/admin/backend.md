@@ -333,6 +333,11 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 | `nickname_refresh` | `30 3 * * *`（每天 03:30） | 按 accountId 反查昵称，更新历史 |
 | `stage_run` | 自定 | 定期补跑某个分析环节（只补没分析过的场次，不清空重算） |
 
+**增量单个用户的超时**：默认 60 分钟，可用 `DAILY_INCREMENTAL_TIMEOUT_MIN` 覆盖。
+实测单场增量约 33 秒：遥测 CDN 下载平均 25.8 秒（约 26MB/场，受出网带宽限制，占 75%）、
+2D 回放约 3.8 秒、落盘/分析约 3 秒。积压 51 场约需 28 分钟；原 20 分钟上限会在 ~36 场时
+取消任务（子任务留 pending 只能等下一个整点），因此默认放宽到 60 分钟。
+
 `stage_run` 只能选「全局启用 + 声明了 `schedulable`」的插件 —— 没启用的跑了没意义，
 没声明 `schedulable` 的不能安全重复跑。**`type` 不再唯一**：主键是 `id`，
 同一类型可以配多条（例如两个不同时间窗的增量计划），配置里另有 `stage` 与 `recentDays`。

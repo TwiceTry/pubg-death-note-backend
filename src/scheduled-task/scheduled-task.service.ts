@@ -22,10 +22,6 @@ import { PUBG_DEFAULT_SHARD_FALLBACK } from '../api-client/constants';
 const DEFAULT_SHARD = PUBG_DEFAULT_SHARD_FALLBACK;
 
 /**
- * 单个用户的增量上限。超过就取消该任务继续下一个。
- * 27 场 × 2 请求 × 7 秒 ≈ 6.5 分钟是正常值，20 分钟足够覆盖异常慢的情况。
- */
-/**
  * 每个定时任务支持的玩家范围。
  *
  * 不是所有任务都对所有类别有意义：
@@ -130,7 +126,19 @@ const TASK_SCOPES: Record<
     ]),
 );
 
-const USER_INCREMENTAL_TIMEOUT_MS = 20 * 60 * 1000;
+/**
+ * 单个用户的增量上限。超过就取消该任务继续下一个玩家。
+ *
+ * 实测（2026-12-29）：单场增量约 33 秒 —— 遥测 CDN 下载平均 25.8 秒
+ * （约 26MB/场，受出网带宽限制，占 75%）、2D 回放约 3.8 秒、落盘/分析约 3 秒。
+ * 旧的 20 分钟上限只够约 36 场：服务停几天后积压 51 场时会在 69% 被取消，
+ * 剩余 pending 只能留到下个小时。默认放宽到 60 分钟（约 100 场积压），
+ * 可用 DAILY_INCREMENTAL_TIMEOUT_MIN 覆盖。
+ */
+const USER_INCREMENTAL_TIMEOUT_MS = (() => {
+  const minutes = Number(process.env.DAILY_INCREMENTAL_TIMEOUT_MIN);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : 60) * 60 * 1000;
+})();
 
 @Injectable()
 export class ScheduledTaskService implements OnModuleInit {
