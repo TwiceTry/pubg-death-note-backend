@@ -371,7 +371,7 @@ runPipeline             提交（scope:'user' + nickname，以及单场重解析
 **插件数据页（一插件一页）**：数据分组下的页面按插件划分，排序规则为 **core 插件在前、可插拔插件在后**；
 core 内部顺序为 比赛（`match_ingest`）→ 玩家档案（`player_profile`）→ 词表（`glossary`），
 可插拔插件（狙击 `sniping`）排在最后；`/admin/data` 默认跳转到排序后的第一个「比赛」。
-以展示为主，但允许**该插件自身**的编辑/执行操作（如词表编辑保存、插件总览的「重新解析」）。
+以展示为主，但允许**该插件自身**的数据维护/操作（如词表编辑保存、插件总览的「重新解析」、比赛页「补充 2D 回放」）。
 原来的「同步与重跑」卡片属于**跨插件批量编排**，已移到「工具 → 同步」（`SyncRerunView`，`/admin/sync`）；
 本页页头保留一个跳转链接「同步与重跑 →」。
 
@@ -382,6 +382,8 @@ fetchLocalMatches / fetchLocalMatchDetail   磁盘上有多少文件、入库多
 （三种原始数据对账：比赛 matchFiles / 遥测 telemetryFiles / 2D 回放 replayFiles）
 plugins/match_ingest/overview               顶部总览（入库对局 / 已剔除 / 已分析 / 覆盖；target 级 → 汇总 + 各用户）
 fetchDeathNoteList                          昵称 → pubgId 映射（本地数据按选中用户过滤用）
+fetchReplayBackfillPreview / startReplayBackfill
+                                            历史 2D 回放补充：预览待补数量 / 发起后台任务
 ```
 
 **布局（2026-12-29 重设计：健康总览 + 问题筛选 + 日期/比赛主从浏览）**
@@ -428,7 +430,14 @@ fetchDeathNoteList                          昵称 → pubgId 映射（本地数
   「复制 ID」按钮，复制成功短暂变「已复制」）、时间、人数、原始数据（对局/遥测/回放圆点胶囊，
   缺项红、已剔除无回放灰）、状态（入库/未入库 + 已剔除标签 + 剔除原因 tooltip/截断）。未入库行左侧红条、
   已剔除行左侧黄条；底部显示 `显示 x / y 场`。
-- **本页只读**：页头只有「同步与重跑 →」跳转链接与刷新；本地同步/跨插件批量重跑统一去「工具 → 同步」。
+- **补充历史 2D 回放（旧版本数据补齐）**：页头「补充 2D 回放」按钮 →
+  `GET /pubg/replay-backfill/preview` 统计（共 X 场 / 已补齐 Y / 本次待补 Z / 非 BR 不可用 N / 预计耗时）→
+  确认框说明「只调 PUBG Bridge、不消耗 API Key、可取消、已完成保留」→ `POST /pubg/replay-backfill/run`
+  创建 `replay_backfill` 任务（`io` 池、2 并发）；卡片顶部显示行内进度条（百分比 + `done/total`）与取消按钮，
+  左下角活动条同步显示；任务完成/取消/失败后自动刷新本地比赛列表与当天明细；重新进入页面若已有任务在跑会自动挂载进度。
+  已 `ok` 且文件在的场次跳过；失败场次下次点击重试；`unavailable`（非 BR 模式 / Bridge 404）默认跳过并同步 `excluded=true`；
+  没有可补场次时只提示结果不建任务；结果 `code = "replay.backfill.done"` 展示成功/无回放/失败场数。
+- **其余为展示**：页头保留「同步与重跑 →」跳转链接与刷新；本地同步/跨插件批量重跑统一去「工具 → 同步」。
 
 ### 1.5.1 SyncRerunView — 同步与重跑（`/admin/sync`）
 

@@ -1144,6 +1144,43 @@ POST /pubg/tasks/pipeline
 { "success": true, "data": { "message": "管线任务已创建（scope=all）", "taskId": "..." } }
 ```
 
+### 1.30 补充历史 2D 回放（PUBG Bridge）
+
+给老版本部署的历史对局补 2D 回放：只扫描 `matches` 里缺回放（`replay_status` 为空/error，或 `ok` 但文件丢失）且未剔除的场次，
+从本地遥测流式取 canonical matchId → 调 PUBG Bridge web-replay → 落盘 `game-data/replay-data/{UTC 日期}/{uuid}.json.zst` →
+回写 `replay_*` 列并同步 `excluded / exclude_reason`。不消耗 PUBG API Key，不重抓对局/遥测，不改分析结果。
+
+```
+GET  /pubg/replay-backfill/preview
+POST /pubg/replay-backfill/run      { "retryUnavailable"?: boolean, "limit"?: number }
+```
+
+**预览响应**（`preview`）
+
+```json
+{
+  "total": 5076, "ok": 0, "unavailable": 0, "failed": 0, "unknown": 5076,
+  "excluded": 103, "pending": 4973, "unsupported": 0,
+  "estimatedSeconds": 2736, "activeTask": null
+}
+```
+
+- `pending` 为本次待处理数（`replay_status` 空/error，或 `ok` 但文件缺失；`retryUnavailable=true` 时含 `unavailable`）；
+- `unsupported` 为待处理中的非 BR 模式场次（`arcade` / `event` / `tutorialatoz`，直接标 unavailable，不发请求）；
+- `activeTask` 为当前排队/运行中的 `replay_backfill` 任务（含 `id/status/progress/phase/done/total`），没有则 `null`。
+
+**发起响应**（`run`）
+
+```json
+{ "success": true, "data": { "taskId": "cmx…", "alreadyRunning": false, "message": "已创建补充 2D 回放任务" } }
+```
+
+- 已有 `replay_backfill` 任务运行/排队时不会重复创建，返回已有 `taskId` + `alreadyRunning: true`；
+- 任务固定 2 并发、每场间隔 150ms；只更新 `matches.replay_*` / `excluded` 与回放文件；取消后已完成场次保留，再次调用自动续补；
+- 结果 `code = "replay.backfill.done"`，`params = { total, ok, skipped, unavailable, failed }`；
+  **任务本身完成即 `success:true`**（部分场次失败体现在 `failed` 与文案里，不会把整条任务标 failed）；
+- 无本地遥测文件且无 `replay_canonical_id` 的场次会记录 `replay_status=error`、`replay_last_error=no_canonical_match_id`，计入 `failed`，下次可重试。
+
 ---
 
 ## 2. 数据同步与解析 🔒
@@ -1815,6 +1852,13 @@ GET /pubg/admin/logs/read
 | GET | `/pubg/admin/logs/channels` | 日志频道 |
 | GET | `/pubg/admin/logs/read` | 读取日志 |
 
+### 补充 2D 回放（2）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/pubg/replay-backfill/preview` | 统计历史对局缺失/待补 2D 回放数量与运行中任务 |
+| POST | `/pubg/replay-backfill/run` | 创建「补充 2D 回放」后台任务 |
+
 ## 附录 · 枚举值
 
 ### 任务状态 status
@@ -1831,18 +1875,20 @@ GET /pubg/admin/logs/read
 
 **权威清单是 `src/task/task.types.ts` 的 `TASK_TYPES`**，
 `createTask(type: TaskType)` 与 `@ExecutableTask({ type })` 都用联合类型卡住，
-写错在编译期就报错。共 **8 种**：
+写错在编译期就报错。共 **10 种**：
 
 | 值 | 中文名 | 说明 | 资源池 | 有队列 | 触发方 |
 |---|---|---|---|:-:|---|
 | `sync_local_matches` | 同步本地数据 | 磁盘文件入库（**不解析**） | `db` | ✓ | 管理端按钮 |
 | `pipeline_analyze` | 重跑分析 | **统一管线**：范围 × 环节 × 重跑方式，见下 | `cpu` | ✓ | 管理端按钮 |
 | `daily_incremental_batch` | 定时增量（总） | cron 触发的聚合任务：给每个玩家建一条子任务，自己只写汇总 | `db` | ✗ | 定时任务 |
+| `clan_refresh` | 战队巡检 | 向官方接口核对战队资料（名称/tag/等级/人数） | `io` | ✗ | 定时任务 |
 | `nickname_refresh` | 昵称巡检 | 拉最新昵称 | `io` | ✓ | 定时任务 |
 | `death_note_generate` | 生成死亡笔记 | 为玩家生成笔记（首次最慢） | `cpu` | ✓ | 管理端按钮 |
 | `death_note_refresh_latest` | 刷新最新场次 | 只刷新 API 返回的场次并重算（保留旧场次） | `cpu` | ✓ | 管理端按钮 |
 | `death_note_incremental_update` | 增量更新 | 只处理新对局 | `cpu` | ✓ | 定时任务（每小时） |
 | `death_note_resume` | 断点续传 | 从历史任务的 `task_items` 继续上次中断的生成 | `cpu` | ✓ | 启动时自动 |
+| `replay_backfill` | 补充 2D 回放 | 历史对局补抓 PUBG Bridge 2D 回放（2 并发；不重抓主数据） | `io` | ✗ | 管理端「数据→比赛」按钮 |
 
 > **`pipeline_analyze` 取代了原来的 5 个类型**（`reparse_match` / `reparse_user` /
 > `reparse_all` / `reparse_kill_events` / `sniping_rebuild`）。差异现在全在

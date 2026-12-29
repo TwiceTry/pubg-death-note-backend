@@ -18,6 +18,7 @@ import { CacheAdminController } from './cache.controller';
 import { PluginAdminController } from './plugin-admin.controller';
 import { TaskActionController } from './task-action.controller';
 import { TaskDataController } from './task-data.controller';
+import { ReplayBackfillController } from './replay-backfill.controller';
 
 /**
  * 管理端 HTTP 入口。
@@ -75,6 +76,7 @@ import { TaskDataController } from './task-data.controller';
     PluginAdminController,
     TaskActionController,
     TaskDataController,
+    ReplayBackfillController,
     TaskController,
     LogViewerController,
   ],

@@ -51,6 +51,14 @@ const COMPOSERS: Record<string, (p: Record<string, string | number>) => string> 
       : '') +
     (Number(p.promoted) > 0 ? t('result.sync.promoted', { n: Number(p.promoted) }) : '') +
     (Number(p.relayed) > 0 ? t('result.sync.relayed') : ''),
+  'replay.backfill.done': (p) =>
+    t('result.replayBackfill.done', { ok: Number(p.ok ?? 0) }) +
+    (Number(p.unavailable) > 0
+      ? t('result.replayBackfill.unavailable', { unavailable: Number(p.unavailable) })
+      : '') +
+    (Number(p.failed) > 0
+      ? t('result.replayBackfill.failed', { failed: Number(p.failed) })
+      : ''),
 }
 
 /**

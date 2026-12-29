@@ -77,6 +77,8 @@ export const TASK_TYPES = [
    * 而不是 3 条看不出关系的平级任务。
    */
   'daily_incremental_batch',
+  /** 历史场次补充 2D 回放（PUBG Bridge web-replay，只补缺失/失败，不重抓对局与遥测） */
+  'replay_backfill',
 ] as const;
 
 export type TaskType = (typeof TASK_TYPES)[number];

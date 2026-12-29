@@ -726,7 +726,9 @@ scopeType 两层（`all` / `category`），都是运行时现查的集合。
                    接口要 canonical matchId，从遥测 LogMatchDefinition.MatchId 提取。
                    入库下载一场时与遥测同批抓（fetchMatchDataFromApi），状态/摘要
                    写在 matches.replay_* 列上（原 match_replays 表已并入）；
-                   历史场次用 tools/backfill-replays.mjs 回填。**分析侧暂未接入**（等狙击分析对接）。
+                   历史场次用 tools/backfill-replays.mjs 或管理端「数据→比赛」页「补充 2D 回放」
+                   任务回填（`GET /pubg/replay-backfill/preview` / `POST /pubg/replay-backfill/run`，
+                   从本地遥测流式取 canonical，2 并发，可取消续跑）。**分析侧暂未接入**（等狙击分析对接）。
 
 「入库」和「解析」是**两件独立的事**：
    同步          磁盘文件 → Match / UserMatch            快（秒级）

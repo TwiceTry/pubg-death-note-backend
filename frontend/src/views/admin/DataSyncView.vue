@@ -9,6 +9,21 @@
         <router-link class="head-link" to="/admin/sync">
           {{ t('data.gotoSync') }}
         </router-link>
+        <AdButton
+          size="sm"
+          class="head-action"
+          :loading="rbChecking || rbSubmitting || rbRunning"
+          :disabled="rbRunning"
+          @click="openReplayBackfill"
+        >
+          {{
+            rbRunning
+              ? t('data.replayBackfill.running')
+              : rbChecking
+                ? t('data.replayBackfill.checking')
+                : t('data.replayBackfill.action')
+          }}
+        </AdButton>
         <AdButton size="sm" :loading="localLoading" @click="loadLocal">
           {{ t('common.refresh') }}
         </AdButton>
@@ -17,8 +32,8 @@
 
     <!--
       比赛拉取（内部基础能力 `match_ingest`）总览：这一页是「比赛数据」的入口，
-      本页只读展示（总览 + 本地比赛列表对账），不提供数据修改；
-      同步与插件重跑统一在「工具 → 同步」页。
+      展示总览 + 本地比赛列表对账；允许 match_ingest 自身的数据补充操作
+      （补充历史 2D 回放）；跨插件同步与重跑统一在「工具 → 同步」页。
 
       头部 [汇总][昵称…] 是受控的（`v-model:user`）：选中某个死亡笔记用户后，
       下面的「本地比赛列表」也只看他参与的对局（同口径联动，和狙击数据页一致）。
@@ -41,6 +56,20 @@
           }}
         </span>
       </template>
+
+      <div v-if="rbRunning" class="rb-run">
+        <span class="rb-run__label">{{ t('data.replayBackfill.progressTitle') }}</span>
+        <div class="rb-run__bar">
+          <AdProgress :percent="rbProgress" tone="violet" show-label />
+        </div>
+        <span class="rb-run__text ad-hint">
+          {{ rbProgressText || t('data.replayBackfill.progressPending') }}
+        </span>
+        <span v-if="rbHookError" class="rb-run__err">{{ rbHookError }}</span>
+        <AdButton size="sm" variant="ghost" @click="rbCancel">
+          {{ t('common.cancel') }}
+        </AdButton>
+      </div>
 
       <div v-if="localError" class="state-pad">
         <AdBanner tone="error">
@@ -497,14 +526,20 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
+import AdProgress from '@/components/admin/ui/AdProgress.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import { useI18nStore } from '@/stores/i18n';
 import { t } from '@/i18n';
 import { errorText } from '@/api/errors';
+import { useTaskPolling, formatTaskResult } from '@/composables/useTaskPolling';
+import { confirmDialog } from '@/composables/useConfirm';
+import { toast } from '@/composables/useAdminToast';
 import {
   fetchLocalMatches,
   fetchLocalMatchDetail,
   fetchDeathNoteList,
+  fetchReplayBackfillPreview,
+  startReplayBackfill,
   type LocalMatchDay,
   type LocalMatchFile,
 } from '@/api/admin';
@@ -525,6 +560,19 @@ interface LocalMatchesData {
 }
 
 const i18n = useI18nStore();
+
+// ---------- 补充历史 2D 回放（PUBG Bridge） ----------
+const {
+  running: rbRunning,
+  progress: rbProgress,
+  progressText: rbProgressText,
+  finalTask: rbFinal,
+  error: rbHookError,
+  start: rbStart,
+  cancel: rbCancel,
+} = useTaskPolling();
+const rbChecking = ref(false);
+const rbSubmitting = ref(false);
 
 // ---------- 本地比赛数据 ----------
 const local = ref<LocalMatchesData | null>(null);
@@ -921,6 +969,96 @@ function rawReplayClass(f: LocalMatchFile): string {
   return f.excluded ? 'raw--skip' : 'raw--bad';
 }
 
+/** 点击「补充 2D 回放」：先统计待补数量 → 确认 → 创建后台任务并展示进度 */
+async function openReplayBackfill(): Promise<void> {
+  if (rbChecking.value || rbSubmitting.value || rbRunning.value) return;
+  rbChecking.value = true;
+  try {
+    const p = await fetchReplayBackfillPreview();
+    if (p.activeTask) {
+      rbStart(p.activeTask.id);
+      toast.info(t('data.replayBackfill.alreadyRunning'));
+      return;
+    }
+    if (!p.pending) {
+      toast.ok(
+        p.unavailable > 0
+          ? t('data.replayBackfill.noneNeedWithUnavailable', {
+              total: p.total,
+              ok: p.ok,
+              unavailable: p.unavailable,
+            })
+          : t('data.replayBackfill.noneNeed', { total: p.total, ok: p.ok }),
+      );
+      return;
+    }
+    const estimate =
+      p.estimatedSeconds < 60
+        ? t('data.replayBackfill.estimateLessMinute')
+        : t('data.replayBackfill.estimateMinute', {
+            n: Math.max(1, Math.ceil(p.estimatedSeconds / 60)),
+          });
+    const lines = [
+      t('data.replayBackfill.confirmSummary', {
+        total: p.total,
+        ok: p.ok,
+        pending: p.pending,
+      }),
+      p.unsupported > 0
+        ? t('data.replayBackfill.confirmUnsupported', { n: p.unsupported })
+        : '',
+      t('data.replayBackfill.confirmEstimate', { estimate }),
+      t('data.replayBackfill.confirmSkip'),
+      t('data.replayBackfill.confirmNote'),
+    ].filter(Boolean);
+    const ok = await confirmDialog({
+      title: t('data.replayBackfill.confirmTitle'),
+      message: lines.join('\n'),
+      confirmText: t('data.replayBackfill.confirmStart'),
+    });
+    if (!ok) return;
+
+    rbSubmitting.value = true;
+    const r = await startReplayBackfill({});
+    if (!r.taskId) throw new Error(t('data.replayBackfill.failed'));
+    rbStart(r.taskId);
+    toast.ok(
+      r.alreadyRunning
+        ? t('data.replayBackfill.alreadyRunning')
+        : t('data.replayBackfill.started'),
+    );
+  } catch (e) {
+    toast.bad(errorText(e));
+  } finally {
+    rbChecking.value = false;
+    rbSubmitting.value = false;
+  }
+}
+
+/** 页面重新进入时若已有补充任务在跑，自动挂载进度（不重复创建） */
+async function attachActiveReplayBackfill(): Promise<void> {
+  try {
+    const p = await fetchReplayBackfillPreview();
+    if (p.activeTask && !rbRunning.value) rbStart(p.activeTask.id);
+  } catch {
+    /* 预检失败不影响比赛数据展示 */
+  }
+}
+
+watch(rbFinal, (task) => {
+  if (!task) return;
+  if (task.status === 'completed') {
+    toast.ok(formatTaskResult(task) || t('data.replayBackfill.done'));
+    void loadLocal();
+  } else if (task.status === 'cancelled') {
+    toast.info(t('data.replayBackfill.cancelled'));
+    void loadLocal();
+  } else if (task.status === 'failed') {
+    toast.bad(task.error || t('data.replayBackfill.failed'));
+    void loadLocal();
+  }
+});
+
 async function copyMatchId(id: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(id);
@@ -950,6 +1088,7 @@ async function copyMatchId(id: string): Promise<void> {
 onMounted(() => {
   void ensureUserMap();
   void loadLocal();
+  void attachActiveReplayBackfill();
 });
 
 onBeforeUnmount(() => {
@@ -977,6 +1116,47 @@ onBeforeUnmount(() => {
 
 .state-pad {
   padding: var(--s-4);
+}
+
+.head-action {
+  margin-right: var(--s-2);
+}
+
+/* 补充历史 2D 回放：行内进度条 */
+.rb-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: 10px var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.rb-run__label {
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.rb-run__bar {
+  flex: 0 1 240px;
+  min-width: 120px;
+}
+
+.rb-run__text {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-run__err {
+  flex: 1 1 100%;
+  font-size: var(--t-xs);
+  color: var(--bad);
 }
 
 /* ---------- 顶部数据总览 ---------- */

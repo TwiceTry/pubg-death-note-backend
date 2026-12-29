@@ -1159,6 +1159,54 @@ export async function fetchLocalMatchDetail(date: string, userId?: string): Prom
   return pick(await res.json())
 }
 
+// ==================== 补充历史 2D 回放 ====================
+
+export interface ReplayBackfillActiveTask {
+  id: string
+  status: string
+  progress: number
+  phase?: string
+  done?: number
+  total?: number
+  createdAt?: string
+}
+
+export interface ReplayBackfillPreview {
+  total: number
+  ok: number
+  unavailable: number
+  failed: number
+  unknown: number
+  excluded: number
+  /** 本次待补充场次（缺失 / error，以及开启 retryUnavailable 时的 unavailable） */
+  pending: number
+  /** 待补里非 BR 模式（Bridge 不提供回放，会直接标 unavailable） */
+  unsupported: number
+  estimatedSeconds: number
+  activeTask: ReplayBackfillActiveTask | null
+}
+
+/** 历史对局补充 2D 回放：统计待补数量与正在运行的任务 */
+export async function fetchReplayBackfillPreview(): Promise<ReplayBackfillPreview> {
+  const res = await apiFetch('/replay-backfill/preview')
+  return pick(await res.json())
+}
+
+/** 创建「补充 2D 回放」后台任务（已有任务运行时返回已有 taskId） */
+export async function startReplayBackfill(
+  params: { retryUnavailable?: boolean; limit?: number } = {},
+): Promise<{
+  taskId: string | null
+  alreadyRunning?: boolean
+  message?: string
+}> {
+  const res = await apiFetch('/replay-backfill/run', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  })
+  return pick(await res.json())
+}
+
 export interface PlayerMatchRow {
   matchId: string
   playedAt: string | null

@@ -959,6 +959,16 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   业务资产（如人工标注）时才保留保历史档位。保留 `analysis` 作为 API 入参兼容别名并归一化为 `all`，
   避免旧客户端报错或继续产生两套结果。
 
+### 10.21 老版本缺 2D 数据：补数据功能要旁路补齐、可续跑，不重抓主数据
+
+- 旧版本部署的历史对局没有 `replay-data` 与 `matches.replay_*`（升级后为 NULL）；补数据只做回放旁路：
+  从本地遥测**流式**取 `LogMatchDefinition.MatchId`（解压到匹配即销毁，不 JSON.parse 30MB）→
+  调 Bridge → 写 replay 文件 + `replay_*`/`excluded`；不消耗 PUBG API Key、不重抓对局/遥测、不动分析结果。
+- 任务按 2 并发 + 逐场间隔跑；`replay_status=ok` 且文件在才跳过，error 下次重试，unavailable（非 BR / 404）
+  默认跳过并同步 `excluded=true`（用 `computeMatchExclusion` 同口径）；取消后已完成场次保留，天然可续跑。
+- 部分场次失败不应把整条任务标成 failed：`buildResult` 要返回 `success:true`，失败数放 `params.failed`
+  由前端 `formatTaskResult` 文案体现；否则 `TaskService.setTaskResult` 会把任务整体写 failed 并丢掉结果文案。
+
 ### 10.20 增量任务超时按「实测单场耗时 × 积压规模」定，不要按理论请求数拍脑袋
 
 - 实测增量单场约 33 秒：遥测 CDN 下载平均 25.8 秒（约 26MB/场，受出网带宽限制，占 75%）、

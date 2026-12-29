@@ -6,7 +6,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { ReplayPathService } from './replay-path.service';
 import { writeCompressedJsonFile } from '../telemetry/io';
-import { UNSUPPORTED_REPLAY_MATCH_TYPES } from '../match/match-exclusion.util';
+import {
+  UNSUPPORTED_REPLAY_MATCH_TYPES,
+  computeMatchExclusion,
+} from '../match/match-exclusion.util';
 
 const gunzipAsync = promisify(gunzip);
 
@@ -32,6 +35,8 @@ export interface EnsureReplayInput {
   canonicalId?: string | null;
   /** 遥测事件（刚下载完的这份，里面 `LogMatchDefinition.MatchId` 就是 canonical id） */
   telemetryEvents?: any[] | null;
+  /** 历史回填重试 unavailable 场次时传 true，跳过早退判断 */
+  force?: boolean;
 }
 
 /**
@@ -128,7 +133,7 @@ export class ReplayService {
         return 'skipped';
       }
       // 已明确标注「拿不到」的场次（404 / 不支持的模式）：之后不再请求接口
-      if (existing?.replayStatus === 'unavailable') {
+      if (existing?.replayStatus === 'unavailable' && !input.force) {
         return 'unavailable';
       }
       // 不支持的模式：直接标注 unavailable，一次请求都不发
@@ -249,5 +254,42 @@ export class ReplayService {
       where: { id: matchId },
       data: patch,
     });
+    await this.syncExclusion(matchId, data.status);
+  }
+
+  /**
+   * 回放状态变化后同步「默认剔除」标记（与 computeMatchExclusion 同一套口径）。
+   *
+   * 只在拿到明确结论（ok / unavailable）时重算：
+   *   · unavailable → excluded=true（无 2D 回放（Bridge 404））
+   *   · ok          → 若此前仅因缺回放被剔除，则恢复 excluded=false
+   * error 不改变原有剔除标记，等下次重试。
+   */
+  private async syncExclusion(
+    matchId: string,
+    replayStatus: string,
+  ): Promise<void> {
+    if (replayStatus !== 'ok' && replayStatus !== 'unavailable') return;
+    const cur = await this.prisma.client.match.findUnique({
+      where: { id: matchId },
+      select: {
+        matchType: true,
+        dataStatus: true,
+        telemetryStatus: true,
+        excluded: true,
+        excludeReason: true,
+      },
+    });
+    if (!cur) return;
+    const next = computeMatchExclusion({ ...cur, replayStatus });
+    if (
+      cur.excluded !== next.excluded ||
+      cur.excludeReason !== next.excludeReason
+    ) {
+      await this.prisma.client.match.update({
+        where: { id: matchId },
+        data: { excluded: next.excluded, excludeReason: next.excludeReason },
+      });
+    }
   }
 }

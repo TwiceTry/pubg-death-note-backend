@@ -18,6 +18,7 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   death_note_refresh_latest: '刷新最新场次',
   death_note_incremental_update: '增量更新',
   death_note_resume: '断点续传',
+  replay_backfill: '补充 2D 回放',
 }
 
 /** 一句话说明（按钮 title / 任务列表提示）；没写 hint 的类型是空串 */
@@ -31,6 +32,7 @@ export const TASK_TYPE_HINTS: Record<string, string> = {
   death_note_refresh_latest: '只刷新官方接口最新返回的场次并重算，保留本地旧场次（不重新下载全部遥测）',
   death_note_incremental_update: '只处理新出现的对局（已有场次不重算）',
   death_note_resume: '服务重启后接着上次中断的生成继续',
+  replay_backfill: '为历史对局补抓 PUBG Bridge 的 2D 回放（已有文件跳过，不重抓对局/遥测）',
 }
 
 /** 与术语表的 task 段对齐的词条结构（terms-fallback 直接用） */
@@ -44,4 +46,5 @@ export const TASK_TERMS: Record<string, { label: string; hint?: string }> = {
   death_note_refresh_latest: { label: '刷新最新场次', hint: '只刷新官方接口最新返回的场次并重算，保留本地旧场次（不重新下载全部遥测）' },
   death_note_incremental_update: { label: '增量更新', hint: '只处理新出现的对局（已有场次不重算）' },
   death_note_resume: { label: '断点续传', hint: '服务重启后接着上次中断的生成继续' },
+  replay_backfill: { label: '补充 2D 回放', hint: '为历史对局补抓 PUBG Bridge 的 2D 回放（已有文件跳过，不重抓对局/遥测）' },
 }

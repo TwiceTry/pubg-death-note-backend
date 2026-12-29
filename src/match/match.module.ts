@@ -15,6 +15,7 @@ import { PipelineService } from './pipeline.service';
 import { KillEventService } from './kill-event.service';
 import { UserMatchService } from './user-match.service';
 import { SeasonService } from './season.service';
+import { ReplayBackfillService } from './replay-backfill.service';
 import { ReplayModule } from '../replay/replay.module';
 
 /**
@@ -50,6 +51,7 @@ import { ReplayModule } from '../replay/replay.module';
     KillEventService,
     UserMatchService,
     SeasonService,
+    ReplayBackfillService,
   ],
   exports: [
     MatchService,
@@ -59,6 +61,7 @@ import { ReplayModule } from '../replay/replay.module';
     UserMatchService,
     SeasonService,
     PipelineService,
+    ReplayBackfillService,
   ],
 })
 export class MatchModule {}

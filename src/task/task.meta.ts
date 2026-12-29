@@ -91,6 +91,12 @@ export const TASK_META: Record<TaskType, TaskMeta> = {
     hint: '服务重启后接着上次中断的生成继续',
     resource: 'cpu',
   },
+
+  replay_backfill: {
+    label: '补充 2D 回放',
+    hint: '为历史对局补抓 PUBG Bridge 的 2D 回放（已有文件跳过，不重抓对局/遥测）',
+    resource: 'io',
+  },
 };
 
 /**

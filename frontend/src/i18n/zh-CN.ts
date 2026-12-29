@@ -225,6 +225,9 @@ export const zhCN = {
   'result.sync.newUserMatches': '，新增 {n} 条玩家对局',
   'result.sync.promoted': '，{n} 个新玩家补齐数据',
   'result.sync.relayed': '，已接力重跑',
+  'result.replayBackfill.done': '补充 2D 回放：成功 {ok} 场',
+  'result.replayBackfill.unavailable': '，无回放 {unavailable} 场',
+  'result.replayBackfill.failed': '，失败 {failed} 场',
 
   // ---------- 数据 → 比赛 ----------
   'data.rerunAll': '全部环节重跑',
@@ -304,6 +307,33 @@ export const zhCN = {
   'data.local.empty': '本地目录里还没有比赛数据',
   'data.local.loadFailed': '本地比赛数据加载失败',
   'data.retry': '重试',
+  // 补充历史 2D 回放（PUBG Bridge）
+  'data.replayBackfill.action': '补充 2D 回放',
+  'data.replayBackfill.checking': '正在统计…',
+  'data.replayBackfill.running': '补充中…',
+  'data.replayBackfill.progressTitle': '正在补充 2D 回放',
+  'data.replayBackfill.progressPending': '准备中…',
+  'data.replayBackfill.noneNeed': '2D 回放已齐全：共 {total} 场，已补齐 {ok} 场',
+  'data.replayBackfill.noneNeedWithUnavailable':
+    '2D 回放已齐全：共 {total} 场，已补齐 {ok} 场，另有 {unavailable} 场无回放',
+  'data.replayBackfill.confirmTitle': '补充历史 2D 回放？',
+  'data.replayBackfill.confirmSummary': '共 {total} 场，已补齐 {ok} 场；本次待补充 {pending} 场。',
+  'data.replayBackfill.confirmUnsupported':
+    '其中 {n} 场为非 BR 模式，PUBG Bridge 不提供 2D 回放，会直接标记「不可用」并剔除。',
+  'data.replayBackfill.confirmEstimate':
+    '预计约 {estimate}（2 并发，单场约 1 秒）；任务可在本页或左下角取消，已完成场次会保留。',
+  'data.replayBackfill.confirmSkip':
+    '已补齐的场次会跳过；之前失败的会重试；已标记「不可用」的默认跳过。',
+  'data.replayBackfill.confirmNote':
+    '只调用 PUBG Bridge 回放接口，不消耗 PUBG API Key，不重抓对局/遥测，也不修改分析结果。',
+  'data.replayBackfill.confirmStart': '开始补充',
+  'data.replayBackfill.started': '补充 2D 回放任务已创建，进度在左下角',
+  'data.replayBackfill.alreadyRunning': '已有补充 2D 回放任务在运行',
+  'data.replayBackfill.done': '补充 2D 回放完成',
+  'data.replayBackfill.cancelled': '补充已取消，已完成的场次已保留，可再次点击继续',
+  'data.replayBackfill.failed': '补充 2D 回放失败',
+  'data.replayBackfill.estimateLessMinute': '不到 1 分钟',
+  'data.replayBackfill.estimateMinute': '{n} 分钟',
   // 三种原始数据（对局 / 遥测 / 2D 回放）的总览
   'data.kind.data': '对局数据',
   'data.kind.telemetry': '遥测数据',

@@ -56,6 +56,7 @@ const CASES = [
   { name: '某天明细 有效日期', path: '/pubg/tasks/local-matches/2026-11-18', admin: true },
   { name: '某天明细 无效日期', path: '/pubg/tasks/local-matches/1999-01-01', admin: true },
   { name: '某天明细 非法格式', path: '/pubg/tasks/local-matches/abc', admin: true },
+  { name: '补充2D回放 预览', path: '/pubg/replay-backfill/preview', admin: true },
   { name: '日志频道', path: '/pubg/admin/logs/channels', admin: true },
   { name: '日志读取 task', path: '/pubg/admin/logs/read?channel=task&limit=5', admin: true },
   { name: '日志读取 api（已移除，应 400）', path: '/pubg/admin/logs/read?channel=api&limit=5', admin: true, expectStatus: 400 },

@@ -565,7 +565,7 @@ const TYPE_GROUPS: Record<string, string[]> = {
     'death_note_incremental_update',
     'death_note_resume',
   ],
-  sync: ['sync_local_matches'],
+  sync: ['sync_local_matches', 'replay_backfill'],
   // 定时/自动触发：之前只能在「全部」里和手动任务混着看（UX-05）
   auto: ['daily_incremental_batch', 'clan_refresh', 'nickname_refresh'],
 };
