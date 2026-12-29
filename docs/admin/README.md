@@ -32,7 +32,7 @@
 | `PluginsView` | `/admin/plugins` | 插件管理（全局启停、逐插件清表） |
 | `TaskListView` | `/admin/tasks` | 任务列表（状态、进度、结果、暂停/取消） |
 | `ApiMonitorView` | `/admin/api` | API Key 池 + 请求明细 + 端点统计 |
-| `LogViewerView` | `/admin/logs` | 日志查看（4 个频道） |
+| `LogViewerView` | `/admin/logs` | 日志查看（3 个纯文本频道：app / error / task） |
 | `NotFoundView` | 其它 | 兜底 404 |
 
 详见 `frontend.md`。

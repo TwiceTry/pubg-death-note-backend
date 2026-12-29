@@ -611,7 +611,7 @@ export const zhCN = {
   'api.keysAvailable': '个 Key 可用',
   'api.quotaPerMinute': '每个 {n} 次/分钟',
   'api.bufferNote':
-    '明细内存保留最近 {n} 条；每次请求/返回值归档 logs/api-*.log（按保留天数与文件数/容量定时定量清理）',
+    '明细内存保留最近 {n} 条（管理端仅在本页查看）；每次请求/返回值归档 logs/api-*.log 供磁盘排障（按保留天数与文件数/容量定时定量清理）',
   'api.refreshing': '刷新中',
   'api.keysTitle': 'Key 状态',
   'api.keysHint': '配额按最近 60 秒滑窗计算 · 5 秒自动刷新',

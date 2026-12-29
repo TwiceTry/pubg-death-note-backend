@@ -749,7 +749,8 @@ export interface LogChannel {
   channel: string
   label: string
   desc: string
-  format: 'text' | 'jsonl'
+  /** 日志页只展示纯文本频道（app / error / task）；API 请求明细在 API 页 */
+  format: 'text'
   dates: string[]
   totalBytes: number
   latest: string | null
@@ -766,7 +767,7 @@ export interface LogReadResult {
   channel: string
   date: string | null
   size?: number
-  format: 'text' | 'jsonl'
+  format: 'text'
   total: number
   totalBeforeFilter: number
   start: number

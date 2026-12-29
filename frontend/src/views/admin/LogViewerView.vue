@@ -2,7 +2,9 @@
   <AdPage>
     <AdPageHead eyebrow="Tools" title="日志">
       <template #sub>
-        按频道分文件，只读白名单频道
+        按频道分文件，只读白名单频道（app / error / task）
+        <span class="ad-sep">·</span>
+        <router-link class="api-link" to="/admin/api">API 请求明细到 API 页查看 →</router-link>
         <span class="ad-sep">·</span>
         默认显示最后 {{ pageSize }} 行
       </template>
@@ -216,6 +218,16 @@ watch(
 </script>
 
 <style scoped>
+.api-link {
+  color: var(--violet);
+  text-decoration: none;
+}
+
+.api-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* ---------- 工具条 ---------- */
 .toolbar {
   display: flex;

@@ -68,7 +68,8 @@ export class DualOutputLoggerService implements LoggerService, OnModuleDestroy {
    *   - 时间：mtime 早于 `LOG_RETENTION_DAYS`（默认 14 天）的删除；
    *   - 数量：每个频道保留最多 `LOG_MAX_FILES_PER_CHANNEL`（默认 60 个）文件；
    *   - 容量：每个频道总大小不超过 `LOG_MAX_CHANNEL_MB`（默认 100MB）；
-   * 覆盖 app/error/api/task 等频道，文件命名 `<channel>-YYYY-MM-DD.log[.<ts>]`。
+   * 覆盖 app/error/task 及归档用 api 频道，文件命名 `<channel>-YYYY-MM-DD.log[.<ts>]`。
+   * `api` 频道仅落盘归档（供磁盘排障），管理端日志页不展示；请求明细在「API」页查看。
    */
   cleanupOldLogFiles(): void {
     try {
@@ -287,7 +288,7 @@ export class DualOutputLoggerService implements LoggerService, OnModuleDestroy {
   // 要在几万行里捞出几十行。按频道拆文件后：
   //   app-*.log    常规流程
   //   error-*.log  仅错误
-  //   api-*.log    PUBG API 请求明细（JSONL，可用 jq 分析）
+  //   api-*.log    PUBG API 请求明细（JSONL，仅磁盘归档排障，不在管理端日志页展示）
   //   task-*.log   任务执行（开始/进度/完成/失败）
   // ============================================================
 
@@ -304,7 +305,8 @@ export class DualOutputLoggerService implements LoggerService, OnModuleDestroy {
    *   · 不会因为 URL 里带逗号、引号而被切错列
    *
    * 只写文件，不打控制台 —— 一次同步几千条，打屏就没法看别的了。
-   * 需要实时看的话用管理端「API」页，那边读的是内存里的最近 500 条。
+   * 管理端统一在「API」页查看请求明细（结构化列表 + 详情抽屉，读内存最近 500 条）；
+   * 管理端日志页只读 app / error / task，不展示本 JSONL 归档。
    */
   apiRequest(rec: {
     endpoint: string;

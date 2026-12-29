@@ -961,7 +961,7 @@ api-key-pool.ts
 
 ```
 dual-output-logger.service   同时写控制台和 logs/serve.log
-logs/api-YYYY-MM-DD.log      API 请求归档（JSONL）
+logs/api-YYYY-MM-DD.log      API 请求归档（JSONL，仅磁盘排障；日志页不展示，管理端在 API 页查看）
 logs/task-*.log              任务日志
 ```
 
@@ -975,7 +975,10 @@ responseTruncated）写入内存环形缓冲（`API_REQUEST_RING_SIZE`，默认 
 按 `LOG_RETENTION_DAYS`（14 天）/ `LOG_MAX_FILES_PER_CHANNEL`（60）/ `LOG_MAX_CHANNEL_MB`（100MB）
 启动时及 `LOG_CLEANUP_INTERVAL_MINUTES`（60 分钟）定时定量清理。
 
-`LogViewerController` 读的是文件（带白名单校验，`../../etc/passwd` 返回 400）。
+`LogViewerController` 只读 `app / error / task` 三个纯文本频道的文件（白名单校验，
+`../../etc/passwd` 返回 400；`api` 频道已移除并返回 400）。API 请求明细带嵌套字段，
+管理端统一在「API」页以结构化列表/详情抽屉查看（`GET /pubg/api/requests`），不再放进日志页；
+`logs/api-*.log` 归档只落盘排障。
 
 ### 4.4 鉴权
 

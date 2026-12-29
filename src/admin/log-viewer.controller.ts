@@ -18,24 +18,27 @@ import { successResponse } from '../common/api-response';
  * 频道与文件一一对应（见 DualOutputLoggerService）：
  *   app-2026-11-17.log    常规流程
  *   error-...             仅错误
- *   api-...               API 请求明细（JSONL）
  *   task-...              任务生命周期
+ *
+ * ⚠️ `api-*.log`（PUBG API 请求明细 JSONL）**不在这里展示**：
+ *   API 请求记录有嵌套字段（params / responseData / traceId / attempt …），
+ *   塞进按行文本查看器既难读也难查；管理端统一在「API」页查看结构化明细
+ *   （`GET /pubg/api/requests`）。归档文件仍落盘用于磁盘排障。
  *
  * 只读**白名单频道**，不接任意文件名 —— 否则 `?channel=../../etc/passwd`
  * 就能读到进程有权限的任何文件。
  */
 
-const CHANNELS = ['app', 'error', 'api', 'task'] as const;
+const CHANNELS = ['app', 'error', 'task'] as const;
 type Channel = (typeof CHANNELS)[number];
 
 /** 频道的展示信息 */
 const CHANNEL_META: Record<
   string,
-  { label: string; format: 'text' | 'jsonl'; desc: string }
+  { label: string; format: 'text'; desc: string }
 > = {
   app: { label: '应用', format: 'text', desc: '常规流程日志' },
   error: { label: '错误', format: 'text', desc: '仅错误与堆栈' },
-  api: { label: 'API', format: 'jsonl', desc: 'PUBG API 请求明细' },
   task: { label: '任务', format: 'text', desc: '任务创建/开始/完成/失败' },
 };
 
@@ -172,7 +175,7 @@ export class LogViewerController {
 
     for (const name of entries) {
       // app-2026-11-17.log  /  app-2026-11-17.log.1731234567890
-      const m = name.match(/^(app|error|api|task)-(\d{4}-\d{2}-\d{2})\.log/);
+      const m = name.match(/^(app|error|task)-(\d{4}-\d{2}-\d{2})\.log/);
       if (!m) continue;
       const d = m[2];
       const full = path.join(this.logDir, name);

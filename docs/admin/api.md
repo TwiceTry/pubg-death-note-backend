@@ -1567,8 +1567,8 @@ GET /pubg/api/requests
 脱敏 key 标签 / traceId / requestId / attempt）+ 响应结果（状态码、耗时、成功/失败、
 rateLimited、错误信息、返回值预览 `responseData` + `responseSize` + `responseTruncated`）。
 内存只保留最近 N 条（`API_REQUEST_RING_SIZE` 默认 500，且按 `API_REQUEST_RETENTION_DAYS`
-默认 7 天清理）；同时逐条 JSONL 归档到 `logs/api-YYYY-MM-DD.log`，
-由日志系统按时间（`LOG_RETENTION_DAYS`）+ 数量（`LOG_MAX_FILES_PER_CHANNEL`）+
+默认 7 天清理）；同时逐条 JSONL 归档到 `logs/api-YYYY-MM-DD.log`（磁盘排障用，
+**不在管理端日志页展示**），由日志系统按时间（`LOG_RETENTION_DAYS`）+ 数量（`LOG_MAX_FILES_PER_CHANNEL`）+
 容量（`LOG_MAX_CHANNEL_MB`）定时清理（`LOG_CLEANUP_INTERVAL_MINUTES`）。
 返回值序列化上限 `API_RESPONSE_MAX_CHARS`（默认 4000 字符）；遥测这类大数组只记长度+前 2 条样本。
 
@@ -1620,8 +1620,9 @@ rateLimited、错误信息、返回值预览 `responseData` + `responseSize` + `
 | `responseData` / `responseSize` / `responseTruncated` | 返回值预览（默认上限 4000 字符）/ 原始字符数 / 是否被截断 |
 | `tokenUsed` | **脱敏后的 key 标签**，不包含 token 原文 |
 
-> 长期归档见 `/pubg/admin/logs` 的 `api` 频道（JSONL 格式，落文件）；管理端「API」页的
-> 「最近请求」可点「详情」抽屉查看完整请求参数、状态码、错误与返回值预览。
+> 管理端统一在「API」页的「最近请求」查看：点「详情」抽屉看完整请求参数、状态码、错误与返回值预览。
+> 长期归档只落盘 `logs/api-YYYY-MM-DD.log`（JSONL）供磁盘排障，**不再通过管理端日志页展示**
+> （`/pubg/admin/logs` 只读 `app` / `error` / `task` 纯文本频道）。
 
 ### 4.3 端点累计统计
 
@@ -1659,8 +1660,11 @@ GET /pubg/api/stats
 |---|---|---|---|
 | `app` | `app-*.log` | 文本 | 常规流程 |
 | `error` | `error-*.log` | 文本 | 仅错误 |
-| `api` | `api-*.log` | **JSONL** | PUBG API 请求明细 |
 | `task` | `task-*.log` | 文本 | 任务生命周期 |
+
+> 管理端日志页只展示以上三个**纯文本**频道。`logs/api-*.log`（PUBG API 请求明细，JSONL，
+> 含 `params` / `responseData` 等嵌套字段）仅落盘供排障，**不在日志页展示**；管理端请到
+> 「API」页 / `GET /pubg/api/requests` 查看结构化请求明细。`channel=api` 现在返回 400。
 
 ### 5.1 频道列表
 
@@ -1689,7 +1693,7 @@ GET /pubg/admin/logs/read
 
 | 参数 | 位置 | 类型 | 默认 | 说明 |
 |---|---|---|---|---|
-| `channel` | query | string | **必填** | `app` / `error` / `api` / `task` |
+| `channel` | query | string | **必填** | `app` / `error` / `task`（旧 `api` 已移除，返回 400；请求明细见 API 页） |
 | `date` | query | string | 最新 | `YYYY-MM-DD` |
 | `limit` | query | number | 500 | 返回行数 |
 | `offset` | query | number | 0 | 从末尾往前的偏移（翻页用） |
@@ -1699,20 +1703,20 @@ GET /pubg/admin/logs/read
 
 ```json
 {
-  "channel": "api",
+  "channel": "task",
   "date": "2026-11-18",
   "size": 17408,
-  "format": "jsonl",
+  "format": "text",
   "total": 128,
   "totalBeforeFilter": 128,
   "start": 0,
   "end": 60,
   "hasMore": true,
-  "lines": ["{\"t\":\"2026-11-18T07:00:16\",\"endpoint\":\"player\",...}"]
+  "lines": ["[2026-11-18T07:00:16] [TASK] Created task ..."]
 }
 ```
 
-**安全**：`channel` 走白名单，`?channel=../../etc/passwd` 返回 400。
+**安全**：`channel` 走白名单，`?channel=../../etc/passwd` 返回 400；已移除的 `api` 频道同样返回 400。
 
 **限制**：单文件读上限 10MB，超出返回 413（依赖日志轮转）。
 

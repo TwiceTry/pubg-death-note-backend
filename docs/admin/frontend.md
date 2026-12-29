@@ -624,7 +624,7 @@ fetchClanPlayers        某战队在库里的玩家（战队 tab 展开行）
 ```
 fetchApiKeys       各 key 的配额与使用情况
 fetchApiStats      按 endpoint 的累计统计
-fetchApiRequests   最近请求明细（内存 500 条 + 归档 logs/api-*.log JSONL）
+fetchApiRequests   最近请求明细（内存 500 条 + 归档 logs/api-*.log JSONL；管理端唯一查看入口）
 addApiKey / updateApiKey / deleteApiKey
 ```
 
@@ -663,15 +663,18 @@ addApiKey / updateApiKey / deleteApiKey
   JSONL 归档到 `logs/api-YYYY-MM-DD.log`，由日志系统按天数/频道文件数/频道容量定时清理。
 - **最近请求行有「详情」按钮**：打开抽屉查看完整 URL、查询参数、请求体、响应状态、
   尝试次数、返回值大小/截断标记、错误与返回值预览；列表本身只展示时间/端点/key/耗时/状态/URL。
-- **明细只存内存**（默认 500 条），重启即空；长期归档在 `logs/api-*.log`（JSONL），
+- **明细只存内存**（默认 500 条），重启即空；长期归档在 `logs/api-*.log`（JSONL，磁盘排障用），
   页脚同时写内存容量与清理策略，否则会误以为请求丢了。
+- **API 请求明细不在「日志」页展示**：请求记录带 `params / responseData / traceId / attempt` 等
+  嵌套字段，按行塞进文本日志查看器既难读也难查；管理端统一在本页用结构化列表 + 详情抽屉查看。
+  `logs/api-*.log` 归档继续保留供磁盘排障，但 `/pubg/admin/logs` 只读 `app / error / task` 三个纯文本频道。
 
 ### 1.10 LogViewerView — 日志查看
 
 **数据**
 
 ```
-fetchLogChannels   固定 4 个频道（app / task / api / error）
+fetchLogChannels   固定 3 个频道（app / error / task）
 GET logs/read      读某个频道（按日期 + 关键字）
 ```
 
@@ -679,7 +682,8 @@ GET logs/read      读某个频道（按日期 + 关键字）
 
 ```
 ┌ TOOLS 日志 ─────────────────────────── [刷新] ─┐
-│ [应用 2.4MB][任务 1.1MB][API 5.6MB][错误 4KB]  │
+│ [应用 2.4MB][任务 1.1MB][错误 4KB]              │
+│ 按频道分文件（app/error/task）· API 请求明细到 API 页查看 →
 │                       日期▾  [搜索______] [查询]│
 ├ 夜色面板（等宽 12px，可滚动）──────────────────┤
 │  1 │ [09:31:02] [TASK] sync-local-matches …    │
@@ -697,7 +701,10 @@ GET logs/read      读某个频道（按日期 + 关键字）
 - **行号固定 52px 右对齐**，滚动时不跳；级别用颜色区分（error 粉 / warn 琥珀 /
   task 青柠 / debug 灰），全部从 token 取。
 - **频道是固定枚举**，不是动态列表 → 字段名保留 `channels` 而不是统一成 `items`。
-- **`channel` 参数做白名单校验**。`../../etc/passwd` 这类路径穿越返回 400。
+- **`channel` 参数做白名单校验**。`../../etc/passwd` 这类路径穿越返回 400；旧 `api` 频道已移除
+  （`channel=api` 返回 400，旧分享链接自动回退到 `app`）。**API 请求记录（含嵌套字段）统一在
+  「工具 → API」页用结构化列表 + 详情抽屉查看**，不放进按行文本的日志页；`logs/api-*.log` 归档
+  仅保留在磁盘供排障。
 
 ### 1.11 SnipingDataView — 狙击数据（`/admin/data/sniping`）
 

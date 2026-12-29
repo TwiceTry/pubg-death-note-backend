@@ -990,6 +990,10 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   频道容量」启动时与定时清理（`LOG_RETENTION_DAYS` / `LOG_MAX_FILES_PER_CHANNEL` /
   `LOG_MAX_CHANNEL_MB`）。只做内存/按天切文件不等于有清理，必须有定时+定量两条线。
 - 大数组（遥测事件）序列化前先识别，避免为了记 4000 字符去 `JSON.stringify` 几十 MB 数组。
+- 展示渠道按数据形态分：API 请求记录有 `params / responseData / traceId / attempt` 等嵌套字段，
+  不适合塞进按行文本的日志查看器。管理端统一在「API」页用结构化表格 + 详情抽屉展示
+  （`GET /pubg/api/requests`）；日志页只保留 `app / error / task` 三个纯文本频道，
+  `channel=api` 返回 400；`logs/api-*.log` JSONL 归档只落盘供磁盘排障。
 
 ### 10.16 内存峰值看 /proc VmHWM，不要只看 process.memoryUsage().rss
 

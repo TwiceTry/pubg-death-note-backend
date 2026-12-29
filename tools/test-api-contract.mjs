@@ -58,7 +58,7 @@ const CASES = [
   { name: '某天明细 非法格式', path: '/pubg/tasks/local-matches/abc', admin: true },
   { name: '日志频道', path: '/pubg/admin/logs/channels', admin: true },
   { name: '日志读取 task', path: '/pubg/admin/logs/read?channel=task&limit=5', admin: true },
-  { name: '日志读取 api', path: '/pubg/admin/logs/read?channel=api&limit=5', admin: true },
+  { name: '日志读取 api（已移除，应 400）', path: '/pubg/admin/logs/read?channel=api&limit=5', admin: true, expectStatus: 400 },
   { name: '日志读取 非法频道（应 400）', path: '/pubg/admin/logs/read?channel=../../etc/passwd', admin: true, expectStatus: 400 },
   { name: '日志读取 路径穿越', path: '/pubg/admin/logs/read?channel=..%2F..%2Fetc%2Fpasswd', admin: true, expectStatus: 400 },
   { name: '日志读取 无 channel（应 400）', path: '/pubg/admin/logs/read', admin: true, expectStatus: 400 },

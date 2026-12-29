@@ -9,6 +9,7 @@ import type {
 
 /**
  * API 请求明细：内存环形缓冲（最近 N 条）+ 每日 JSONL 归档（logs/api-*.log）。
+ * 管理端只在「API」页以结构化列表/详情抽屉展示；日志页（app/error/task 纯文本）不展示本记录。
  *
  * 模式：
  *   - PubgApiService 每次 HTTP 尝试（含重试）触发 request hook；
