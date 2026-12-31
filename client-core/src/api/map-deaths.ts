@@ -7,11 +7,9 @@ import { resolvePubgId } from './identity';
  * 公开只读；路径按 pubgId（`/map-deaths/id/:pubgId/...`），昵称在 api 层用
  * resolvePubgId 翻译一次并缓存。
  *
- * 权限边界：`scope='all'` 只统计该玩家参与过的对局（后端按 user_matches 过滤），
- * 不是全库死亡数据。
+ * 权限边界：只返回当前玩家自己的死亡位置，不提供「同场全部」，
+ * 也不会展示同场其他玩家的死亡。
  */
-
-export type MapDeathScope = 'me' | 'all';
 
 export interface MapDeathMapSummary {
   mapName: string;
@@ -20,8 +18,6 @@ export interface MapDeathMapSummary {
   worldSize: number;
   hasImage: boolean;
   myDeaths: number;
-  allDeaths: number;
-  matches: number;
 }
 
 export interface MapDeathOverview {
@@ -31,8 +27,6 @@ export interface MapDeathOverview {
   maps: MapDeathMapSummary[];
   totalMyDeaths: number;
   totalMyDeathMatches: number;
-  totalAllDeaths: number;
-  totalMatches: number;
   totalMaps: number;
 }
 
@@ -59,7 +53,7 @@ export interface MapDeathPoint {
   isHeadshot: boolean;
   timestamp: string;
   source: string;
-  /** 死者是否为当前玩家 */
+  /** 死者是否为当前玩家（客户端接口恒为 true） */
   isMine: boolean;
 }
 
@@ -70,7 +64,6 @@ export interface MapDeathPoints {
   imageUrl: string | null;
   worldSize: number;
   hasImage: boolean;
-  scope: MapDeathScope;
   total: number;
   returned: number;
   truncated: boolean;
@@ -92,7 +85,6 @@ export async function fetchMapDeathPoints(
   nickname: string,
   params: {
     mapName: string;
-    scope?: MapDeathScope;
     from?: string;
     to?: string;
     limit?: number;
@@ -100,7 +92,6 @@ export async function fetchMapDeathPoints(
 ): Promise<MapDeathPoints> {
   return getApi().get<MapDeathPoints>(`${await base(nickname)}/points`, {
     mapName: params.mapName,
-    scope: params.scope || 'me',
     from: params.from,
     to: params.to,
     limit: params.limit,

@@ -4,7 +4,7 @@
       <template #actions>
         <AdButton
           size="sm"
-          :loading="mapsLoading || loading || matchesLoading"
+          :loading="playersLoading || mapsLoading || loading || matchesLoading"
           @click="refreshAll"
         >
           {{ t('common.refresh') }}
@@ -15,6 +15,44 @@
     <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
 
     <AdPluginOverview ref="overviewRef" name="map_deaths" />
+
+    <!-- 玩家页签：只列出已生成死亡笔记的玩家，默认全部已生成玩家 -->
+    <div class="md-players">
+      <div class="md-players__head">
+        <span class="ad-eyebrow">{{ t('mdata.player') }}</span>
+        <span class="ad-hint">{{ t('mdata.playerHint') }}</span>
+      </div>
+      <div class="md-players__list" role="tablist" :aria-label="t('mdata.player')">
+        <button
+          type="button"
+          class="md-player"
+          :class="{ 'is-active': selectedPlayer === '__all__' }"
+          role="tab"
+          :aria-selected="selectedPlayer === '__all__'"
+          @click="onPlayerChange('__all__')"
+        >
+          {{ t('mdata.playerAll') }}
+          <span class="md-player__count">{{ playersTotalDeaths.toLocaleString() }}</span>
+        </button>
+        <button
+          v-for="p in players"
+          :key="p.userId"
+          type="button"
+          class="md-player"
+          :class="{ 'is-active': selectedPlayer === p.userId }"
+          role="tab"
+          :aria-selected="selectedPlayer === p.userId"
+          :title="p.userId"
+          @click="onPlayerChange(p.userId)"
+        >
+          {{ p.nickname }}
+          <span class="md-player__count">{{ p.deaths.toLocaleString() }}</span>
+        </button>
+        <span v-if="!players.length && !playersLoading" class="md-players__empty">
+          {{ t('mdata.playersEmpty') }}
+        </span>
+      </div>
+    </div>
 
     <AdCard :title="mapLabel || t('mdata.title')" eyebrow="Map" :body-padding="false">
       <template #actions>
@@ -90,13 +128,32 @@
                 v-for="d in points"
                 :key="d.id"
                 type="button"
-                class="md-dot"
+                class="md-marker"
                 :class="dotClass(d)"
                 :style="dotStyle(d)"
                 :title="markerTitle(d)"
                 :aria-label="markerTitle(d)"
                 @click="selectedDeath = d"
-              />
+              >
+                <span class="md-pin" aria-hidden="true">
+                  <svg class="md-skull" viewBox="0 0 24 24">
+                    <path
+                      d="M12 2.5c-4.4 0-7.8 3.1-7.8 7.1 0 2.4 1.1 4.4 3 5.7v2.9c0 .8.6 1.4 1.4 1.4h1v2.1c0 .4.3.7.7.7h3.4c.4 0 .7-.3.7-.7v-2.1h1c.8 0 1.4-.6 1.4-1.4v-2.9c1.9-1.3 3-3.3 3-5.7 0-4-3.4-7.1-7.8-7.1Z"
+                      fill="currentColor"
+                    />
+                    <circle cx="8.8" cy="10.2" r="2.05" fill="#151515" />
+                    <circle cx="15.2" cy="10.2" r="2.05" fill="#151515" />
+                    <path d="M12 12.3 10.7 15h2.6L12 12.3Z" fill="#151515" />
+                    <path
+                      d="M10.1 17v2.7M12 17v2.7M13.9 17v2.7"
+                      stroke="#151515"
+                      stroke-width="1.1"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </span>
+                <span class="md-pin-tail" aria-hidden="true"></span>
+              </button>
             </div>
 
             <div v-if="loading" class="md-loading">{{ t('mdata.loading') }}</div>
@@ -268,9 +325,11 @@ import { shortDateTime, shortenId } from '@/utils/format';
 import {
   fetchMapDeathMaps,
   fetchMapDeathMatches,
+  fetchMapDeathPlayers,
   fetchMapDeathPoints,
   type MapDeathMapInfo,
   type MapDeathMatchInfo,
+  type MapDeathPlayerInfo,
   type MapDeathPoint,
   type MapDeathPointsResult,
 } from '@/api/admin';
@@ -278,6 +337,10 @@ import {
 const i18n = useI18nStore();
 const overviewRef = ref<{ reload: () => Promise<void> } | null>(null);
 
+const players = ref<MapDeathPlayerInfo[]>([]);
+const playersTotalDeaths = ref(0);
+const playersLoading = ref(false);
+const selectedPlayer = ref('__all__');
 const maps = ref<MapDeathMapInfo[]>([]);
 const selectedMap = ref('');
 const matches = ref<MapDeathMatchInfo[]>([]);
@@ -300,6 +363,11 @@ const truncated = ref(false);
 const mapsLoading = ref(false);
 const matchesLoading = ref(false);
 const loading = ref(false);
+
+/** 当前选中的玩家（__all__ = 全部已生成死亡笔记玩家） */
+const selectedPlayerId = computed(() =>
+  selectedPlayer.value === '__all__' ? undefined : selectedPlayer.value,
+);
 const error = ref('');
 
 /** 请求序号：快速切地图/场次时丢弃过期响应 */
@@ -334,7 +402,45 @@ const sourceCounts = computed(() => {
   return { telemetry, replay };
 });
 
+function clearMapData(): void {
+  meta.value = null;
+  matches.value = [];
+  points.value = [];
+  selectedDeath.value = null;
+  total.value = 0;
+  truncated.value = false;
+}
+
+async function loadPlayers(): Promise<void> {
+  playersLoading.value = true;
+  try {
+    const res = await fetchMapDeathPlayers();
+    players.value = res.players;
+    playersTotalDeaths.value = res.totalDeaths;
+    if (
+      selectedPlayer.value !== '__all__' &&
+      !res.players.some((p) => p.userId === selectedPlayer.value)
+    ) {
+      selectedPlayer.value = '__all__';
+    }
+  } catch (e) {
+    error.value = errorText(e);
+    players.value = [];
+    playersTotalDeaths.value = 0;
+  } finally {
+    playersLoading.value = false;
+  }
+}
+
 async function loadPoints(): Promise<void> {
+  if (!selectedMap.value && selectedMatch.value === '__all__') {
+    points.value = [];
+    total.value = 0;
+    truncated.value = false;
+    selectedDeath.value = null;
+    loading.value = false;
+    return;
+  }
   const seq = ++pointsSeq;
   loading.value = true;
   error.value = '';
@@ -343,6 +449,7 @@ async function loadPoints(): Promise<void> {
     const res: MapDeathPointsResult = await fetchMapDeathPoints({
       mapName: selectedMap.value || undefined,
       matchId,
+      playerId: selectedPlayerId.value,
       search: keyword.value || undefined,
       limit: matchId ? 3000 : 1000,
     });
@@ -372,14 +479,26 @@ async function loadPoints(): Promise<void> {
 }
 
 async function loadMatches(mapName: string): Promise<void> {
+  if (!mapName) {
+    matches.value = [];
+    selectedMatch.value = '__all__';
+    return;
+  }
   const seq = ++matchesSeq;
   matchesLoading.value = true;
   try {
-    const res = await fetchMapDeathMatches({ mapName, limit: 200 });
+    const res = await fetchMapDeathMatches({
+      mapName,
+      playerId: selectedPlayerId.value,
+      limit: 200,
+    });
     if (seq !== matchesSeq) return;
     matches.value = res.matches;
-    if (!res.matches.some((m) => m.id === selectedMatch.value)) {
-      selectedMatch.value = res.matches[0]?.id ?? '__all__';
+    if (
+      selectedMatch.value !== '__all__' &&
+      !res.matches.some((m) => m.id === selectedMatch.value)
+    ) {
+      selectedMatch.value = '__all__';
     }
   } catch (e) {
     if (seq !== matchesSeq) return;
@@ -394,18 +513,38 @@ async function loadMaps(): Promise<void> {
   mapsLoading.value = true;
   error.value = '';
   try {
-    const res = await fetchMapDeathMaps();
+    const res = await fetchMapDeathMaps({ playerId: selectedPlayerId.value });
     maps.value = res.maps;
     if (!maps.value.some((m) => m.mapName === selectedMap.value)) {
-      selectedMap.value =
-        maps.value.find((m) => m.deaths > 0)?.mapName ??
-        maps.value[0]?.mapName ??
-        '';
+      selectedMap.value = maps.value[0]?.mapName ?? '';
+      selectedMatch.value = '__all__';
+    }
+    if (!selectedMap.value) {
+      clearMapData();
     }
   } catch (e) {
     error.value = errorText(e);
+    maps.value = [];
+    selectedMap.value = '';
+    clearMapData();
   } finally {
     mapsLoading.value = false;
+  }
+}
+
+async function onPlayerChange(playerId: string): Promise<void> {
+  if (selectedPlayer.value === playerId) return;
+  selectedPlayer.value = playerId;
+  selectedDeath.value = null;
+  searchInput.value = '';
+  keyword.value = '';
+  selectedMatch.value = '__all__';
+  await loadMaps();
+  if (selectedMap.value) {
+    await loadMatches(selectedMap.value);
+    await loadPoints();
+  } else {
+    clearMapData();
   }
 }
 
@@ -414,6 +553,10 @@ async function onMapChange(): Promise<void> {
   searchInput.value = '';
   keyword.value = '';
   selectedMatch.value = '__all__';
+  if (!selectedMap.value) {
+    clearMapData();
+    return;
+  }
   await loadMatches(selectedMap.value);
   await loadPoints();
 }
@@ -432,11 +575,23 @@ async function applyFilters(): Promise<void> {
 async function resetFilters(): Promise<void> {
   searchInput.value = '';
   keyword.value = '';
+  selectedMatch.value = '__all__';
   selectedDeath.value = null;
-  await loadPoints();
+  const playerChanged = selectedPlayer.value !== '__all__';
+  selectedPlayer.value = '__all__';
+  if (playerChanged) {
+    await loadMaps();
+  }
+  if (selectedMap.value) {
+    await loadMatches(selectedMap.value);
+    await loadPoints();
+  } else {
+    clearMapData();
+  }
 }
 
 async function refreshAll(): Promise<void> {
+  await loadPlayers();
   await loadMaps();
   if (selectedMap.value) {
     await loadMatches(selectedMap.value);
@@ -489,7 +644,7 @@ function sourceText(source: string): string {
 
 onMounted(async () => {
   void i18n.load();
-  await loadMaps();
+  await Promise.all([loadPlayers(), loadMaps()]);
   if (selectedMap.value) {
     await loadMatches(selectedMap.value);
     await loadPoints();
@@ -498,6 +653,74 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.md-players {
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+
+.md-players__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-2);
+}
+
+.md-players__list {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--s-2);
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.md-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--hairline-cool);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease,
+    background 0.12s ease;
+}
+
+.md-player:hover {
+  border-color: var(--violet);
+  color: var(--ink);
+}
+
+.md-player.is-active {
+  border-color: var(--violet);
+  background: rgba(124, 92, 255, 0.12);
+  color: var(--violet);
+  font-weight: var(--w-medium);
+}
+
+.md-player__count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.md-players__empty {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  line-height: var(--ctl-h-sm);
+}
+
 .md-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -607,55 +830,92 @@ onMounted(async () => {
   z-index: 2;
 }
 
-.md-dot {
+.md-marker {
+  --md-tone: var(--bad);
   position: absolute;
-  width: 11px;
-  height: 11px;
-  margin: -5.5px 0 0 -5.5px;
+  width: 32px;
+  height: 38px;
+  margin: -38px 0 0 -16px;
   padding: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.92);
-  border-radius: 50%;
-  background: var(--bad);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 2;
   cursor: pointer;
-  transition:
-    transform 0.12s ease,
-    box-shadow 0.12s ease;
+  transform-origin: 50% 100%;
+  transition: transform 0.12s ease;
 }
 
-.md-dot.is-dense {
-  width: 7px;
-  height: 7px;
-  margin: -3.5px 0 0 -3.5px;
-  border-width: 1px;
+.md-marker.is-teamkill {
+  --md-tone: #e0902f;
 }
 
-.md-dot:hover {
-  transform: scale(1.35);
-  z-index: 3;
+.md-marker.is-suicide {
+  --md-tone: #8a8f9c;
 }
 
-.md-dot.is-teamkill {
-  background: #e0902f;
+.md-marker.is-dense {
+  transform: scale(0.78);
 }
 
-.md-dot.is-suicide {
-  background: #8a8f9c;
-}
-
-.md-dot.is-headshot {
-  box-shadow:
-    0 0 0 2px rgba(255, 255, 255, 0.28),
-    0 1px 3px rgba(0, 0, 0, 0.55);
-}
-
-.md-dot.is-selected {
+.md-marker:hover {
+  transform: scale(1.16);
   z-index: 4;
-  transform: scale(1.6);
+}
+
+.md-marker.is-headshot .md-pin {
   box-shadow:
-    0 0 0 2px var(--violet),
-    0 0 0 4px rgba(255, 255, 255, 0.85),
-    0 2px 8px rgba(0, 0, 0, 0.6);
+    0 0 0 2px rgba(255, 255, 255, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.md-marker.is-selected {
+  z-index: 5;
+  transform: scale(1.24);
+}
+
+.md-marker.is-dense.is-selected {
+  transform: scale(1.05);
+}
+
+.md-marker.is-selected .md-pin,
+.md-marker.is-headshot.is-selected .md-pin {
+  box-shadow:
+    0 0 0 3px var(--violet),
+    0 0 0 5px rgba(255, 255, 255, 0.92),
+    0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+.md-pin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--md-tone);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.md-skull {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.md-pin-tail {
+  width: 0;
+  height: 0;
+  margin-top: -1px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 9px solid var(--md-tone);
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.85));
 }
 
 .md-loading,

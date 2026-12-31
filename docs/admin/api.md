@@ -1194,10 +1194,27 @@ POST /pubg/replay-backfill/run      { "retryUnavailable"?: boolean, "limit"?: nu
 `LogPlayerKill` 的 `victim.location` 或 2D 回放 `f` 事件（`y=0` 为死亡）提取每场死亡位置，
 按地图世界尺寸归一化到 `[0,1]`，写 `map_death_events` 表；页面把点标记到 4096×4096 高清底图上。
 
+**展示口径（2026-12-31 收紧）**：管理端只展示「已生成死亡笔记的玩家」
+（`death_note_generations.is_generated = 1`）自己的死亡位置，不展示同场其他玩家的死亡；
+`players` 返回这些玩家及各自死亡数，`maps/matches/points` 均可传 `playerId` 只看其中一个
+已生成玩家（传未生成玩家 id 返回空结果，不会越权）。
+
 ```
-GET /pubg/map-deaths/maps
-GET /pubg/map-deaths/matches?mapName=&search=&limit=
-GET /pubg/map-deaths/points?mapName=&matchId=&search=&from=&to=&limit=
+GET /pubg/map-deaths/players
+GET /pubg/map-deaths/maps?playerId=
+GET /pubg/map-deaths/matches?mapName=&playerId=&search=&limit=
+GET /pubg/map-deaths/points?mapName=&matchId=&playerId=&search=&from=&to=&limit=
+```
+
+**已生成玩家列表响应**（`players`）
+
+```json
+{
+  "players": [
+    { "userId": "account.0593fc...", "nickname": "andySOSOS", "deaths": 109 }
+  ],
+  "totalDeaths": 109
+}
 ```
 
 **地图列表响应**（`maps`）
@@ -1206,21 +1223,22 @@ GET /pubg/map-deaths/points?mapName=&matchId=&search=&from=&to=&limit=
 {
   "maps": [
     {
-      "mapName": "Tiger_Main",
-      "label": "泰戈",
-      "imageUrl": "/maps/Tiger_Main.webp",
+      "mapName": "Baltic_Main",
+      "label": "艾伦格",
+      "imageUrl": "/maps/Baltic_Main.webp",
       "worldSize": 816000,
-      "deaths": 2541,
-      "matches": 26
+      "deaths": 26,
+      "matches": 25
     }
   ],
-  "totalDeaths": 14921,
-  "totalMatches": 166
+  "totalDeaths": 109,
+  "totalMatches": 108
 }
 ```
 
 - `imageUrl` 为高清俯视底图（`frontend/public/maps/<MapName>.webp`，4096×4096；无底图的地图返回 `null`）；
-- `worldSize` 为地图边长（厘米）：8×8km=816000、4×4km=408000、3×3km=306000、2×2km=204000；坐标归一化时 816000 档乘 0.99609375 与底图对齐。
+- `worldSize` 为地图边长（厘米）：8×8km=816000、4×4km=408000、3×3km=306000、2×2km=204000；坐标归一化时 816000 档乘 0.99609375 与底图对齐；
+- `deaths` 只统计已生成玩家（或 `playerId` 指定的已生成玩家）的死亡标注；只返回有死亡标注的地图。
 
 **对局列表响应**（`matches`）
 
@@ -1241,7 +1259,8 @@ GET /pubg/map-deaths/points?mapName=&matchId=&search=&from=&to=&limit=
 }
 ```
 
-按 `playedAt` 倒序返回有死亡记录的对局，最多 200 场；`search` 按比赛 ID 片段过滤。
+按 `playedAt` 倒序返回有「已生成玩家」死亡记录的对局，最多 200 场；`search` 按比赛 ID 片段过滤；
+`deathCount` 只统计已生成玩家（或 `playerId` 指定玩家）在该场的死亡次数（不再统计同场其他玩家）。
 
 **死亡点响应**（`points`）
 
@@ -1252,18 +1271,18 @@ GET /pubg/map-deaths/points?mapName=&matchId=&search=&from=&to=&limit=
   "imageUrl": "/maps/Tiger_Main.webp",
   "worldSize": 816000,
   "hasImage": true,
-  "total": 85,
-  "returned": 85,
+  "total": 26,
+  "returned": 26,
   "truncated": false,
   "deaths": [
     {
       "id": 1,
       "matchId": "d3f6…",
       "mapName": "Tiger_Main",
-      "victimId": "account.…",
-      "victimName": "Ah_Valley",
+      "victimId": "account.0593fc...",
+      "victimName": "andySOSOS",
       "killerId": "account.…",
-      "killerName": "DHTFHFHFDH",
+      "killerName": "Onsu_Ace",
       "weaponId": "WeapWinchester_C",
       "damageReason": "TorsoShot",
       "distance": 1938.65,
@@ -1284,6 +1303,7 @@ GET /pubg/map-deaths/points?mapName=&matchId=&search=&from=&to=&limit=
 ```
 
 - 必须提供 `mapName` 或 `matchId`，否则 400；
+- `playerId` 可选：只返回该已生成死亡笔记玩家的死亡点；不传时返回全部已生成玩家的死亡点（仍不包含同场未生成玩家）；
 - `matchId` 指定单场；不传时按地图返回最近死亡点（默认 `limit=1000`，上限 3000，`truncated` 表示是否被截断）；
 - `search` 按死者 / 击杀者昵称或账号 ID（不区分大小写）过滤；
 - `from` / `to` 为 ISO 时间，按死亡时间过滤；
@@ -2029,13 +2049,14 @@ GET /pubg/admin/logs/read
 | GET | `/pubg/replay-backfill/preview` | 统计历史对局缺失/待补 2D 回放数量与运行中任务 |
 | POST | `/pubg/replay-backfill/run` | 创建「补充 2D 回放」后台任务 |
 
-### 地图死亡记录（3）
+### 地图死亡记录（4）
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/pubg/map-deaths/maps` | 地图底图/死亡数/覆盖场次列表 |
-| GET | `/pubg/map-deaths/matches` | 某地图下有死亡记录的对局（最近 N 场） |
-| GET | `/pubg/map-deaths/points` | 按地图/对局/关键词返回死亡位置点（含归一化坐标） |
+| GET | `/pubg/map-deaths/players` | 已生成死亡笔记玩家列表及各自死亡标注数 |
+| GET | `/pubg/map-deaths/maps` | 地图底图/已生成玩家死亡数/覆盖场次列表（可按 `playerId`） |
+| GET | `/pubg/map-deaths/matches` | 某地图下有已生成玩家死亡记录的对局（最近 N 场，可按 `playerId`） |
+| GET | `/pubg/map-deaths/points` | 按地图/对局/玩家/关键词返回已生成玩家死亡位置点（含归一化坐标） |
 
 ## 附录 · 枚举值
 

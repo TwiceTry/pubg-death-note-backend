@@ -792,8 +792,13 @@ frontend/public/maps/*.webp                  4096×4096 地图底图（11 张，
   30 场实测约 1.7s（~55ms/场）；无回放时服务再回退读遥测文件。
 - **客户端**：插件声明 `clientTab = { key:'map_deaths', label:'死亡地图', order:15 }`；用户端 tab
   与页面 `/n/:nickname/map` 消费 `GET /map-deaths/id/:pubgId/overview|points`（公开只读）。
-  `scope=me` 为「我的死亡」，`scope=all` 只统计该玩家参与过的对局（后端按 `user_matches` 关系过滤），
-  不暴露全库死亡数据；客户端页面默认 scope=me，支持地图选择、全部/近7/近30天、缩放、选点详情与最近列表。
+  **客户端只返回当前玩家自己的死亡位置**（`victimId = pubgId`），不提供「同场全部」，
+  传 `scope=all` 返回 400；页面支持地图选择、全部/近 7 天/近 30 天、等比缩放（移动端默认 150%）、
+  骷髅死亡图钉、选点详情与最近列表。
+- **管理端展示口径**：管理端数据页与插件总览也只统计「已生成死亡笔记的玩家」自己的死亡位置，
+  不展示同场其他玩家；`GET /pubg/map-deaths/players` 返回已生成玩家页签数据，
+  `maps/matches/points` 支持 `playerId` 指定某个已生成玩家；表里仍保留全场死亡事件（仅查询侧收口）。
+- **测试**：`smoke-api.ts` 覆盖客户端仅本人 + `scope=all` 400；契约测试覆盖 `players` 与 `playerId` 过滤。
 - **可选**：非 core，可在「插件」页关闭；`purge()` 清空 `map_death_events`；`schedulable: true` 可做 `stage_run`。
 
 ### 10.3 目录约定

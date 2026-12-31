@@ -131,22 +131,50 @@ export class PluginOverviewService {
     coverage: PluginOverview['coverage'],
   ): Promise<PluginMetric[]> {
     if (name === 'map_deaths') {
-      const [deaths, matches, groups] = await Promise.all([
-        this.prisma.client.mapDeathEvent.count(),
-        this.prisma.client.match.count({
-          where: { mapDeaths: { some: {} } },
-        }),
-        this.prisma.client.mapDeathEvent.groupBy({
-          by: ['mapName'],
-          _count: { _all: true },
-        }),
-      ]);
+      // 展示口径：只统计「已生成死亡笔记的玩家」自己的死亡位置（与管理端数据页一致）
+      const gens = await this.prisma.client.deathNoteGeneration.findMany({
+        where: { isGenerated: true },
+        select: { userId: true },
+      });
+      const ids = gens.map((g) => g.userId);
+      if (!ids.length) {
+        return [
+          { key: 'analyzed', value: coverage.analyzedMatches },
+          { key: 'coverage', value: pct(coverage.ratio) },
+          { key: 'deaths', label: '死亡标注', value: 0 },
+          { key: 'matches', label: '覆盖场次', value: 0 },
+          { key: 'maps', label: '覆盖地图', value: 0 },
+        ];
+      }
+      let deaths = 0;
+      const matchIds = new Set<string>();
+      const mapNames = new Set<string>();
+      for (const chunk of chunkIdsIn(ids)) {
+        const [count, matches, groups] = await Promise.all([
+          this.prisma.client.mapDeathEvent.count({
+            where: { victimId: { in: chunk } },
+          }),
+          this.prisma.client.mapDeathEvent.findMany({
+            where: { victimId: { in: chunk } },
+            distinct: ['matchId'],
+            select: { matchId: true },
+          }),
+          this.prisma.client.mapDeathEvent.groupBy({
+            by: ['mapName'],
+            where: { victimId: { in: chunk } },
+            _count: { _all: true },
+          }),
+        ]);
+        deaths += count;
+        for (const m of matches) matchIds.add(m.matchId);
+        for (const g of groups) mapNames.add(g.mapName);
+      }
       return [
         { key: 'analyzed', value: coverage.analyzedMatches },
         { key: 'coverage', value: pct(coverage.ratio) },
         { key: 'deaths', label: '死亡标注', value: deaths },
-        { key: 'matches', label: '覆盖场次', value: matches },
-        { key: 'maps', label: '覆盖地图', value: groups.length },
+        { key: 'matches', label: '覆盖场次', value: matchIds.size },
+        { key: 'maps', label: '覆盖地图', value: mapNames.size },
       ];
     }
     if (name === 'player_profile' || name === 'roster') {

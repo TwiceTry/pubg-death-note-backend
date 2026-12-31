@@ -90,14 +90,13 @@ async function main() {
       if (map) {
         const points = await fetchMapDeathPoints('andySOSOS', {
           mapName: map.mapName,
-          scope: 'me',
           limit: 5,
         });
         assert(points.success === true, 'points 应保留 success:true');
         assert(Array.isArray(points.deaths), 'deaths 应为数组');
         assert(
           points.deaths.every((d) => d.isMine === true),
-          'scope=me 时所有点都应是当前玩家',
+          '客户端地图只应返回当前玩家自己的死亡位置',
         );
         assert(
           points.deaths.every(
@@ -105,6 +104,16 @@ async function main() {
           ),
           '归一化坐标应在 [0,1]',
         );
+        // 不允许通过 scope=all 查看同场其他玩家死亡
+        let allRejected = false;
+        try {
+          await getApi().get(
+            `/map-deaths/id/${encodeURIComponent(overview.pubgId)}/points?mapName=${encodeURIComponent(map.mapName)}&scope=all`,
+          );
+        } catch {
+          allRejected = true;
+        }
+        assert(allRejected, 'scope=all 应被后端拒绝（客户端不展示其他玩家死亡）');
       }
     }
   });

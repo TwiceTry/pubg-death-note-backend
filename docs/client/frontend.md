@@ -865,7 +865,8 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 > 本节描述 `client-uni/src/pages/map/map.vue`（现役实现），不是老 web 的已删除代码。
 
 **数据**：`fetchMapDeathOverview`（`/map-deaths/id/:pubgId/overview`）+ `fetchMapDeathPoints`
-（`/map-deaths/id/:pubgId/points?mapName=&scope=&from=&limit=`）；接口细节见 `api.md §3`。
+（`/map-deaths/id/:pubgId/points?mapName=&from=&limit=`）；接口细节见 `api.md §3`。
+**只展示当前玩家自己的死亡位置**，不提供「同场全部」，后端传 `scope=all` 也会 400。
 页面 tab 高亮 `current="map"`；H5 地址 `/n/<昵称>/map`（兼容 `/n/<昵称>/map-deaths`），由
 `url-sync.ts` 的 `prettyUrlFor('/pages/map/map')` / `internalFromPath` 双向翻译；小程序通过
 `readNickFromQuery` / `withNickQuery` 传昵称与区服。
@@ -875,12 +876,12 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 ```
 ┌ 顶部外壳：品牌 + 昵称 + [死亡笔记][狙击分析][死亡地图] ┐
 │ 死亡地图（英雄卡：109 死亡次数 / 108 涉及场次 / 8 涉及地图）│
-│ [泰戈 26] [艾伦格 26] [萨诺 23] …  ← 横向地图卡（缩略图+数量）│
-│ [我的死亡 109] [同场全部 9533]   [全部][近7天][近30天]     │
-│ 作用域说明                                                │
-│ ┌ 地图面板 [泰戈 26 个标注]              [- 100% + 复位] ┐│
-│ │   高清底图 + 死亡点（普通/队友误伤/自杀/爆头描边）       ││
-│ │   放大后可滚动平移；空态/加载遮罩                       ││
+│ [艾伦格 26] [泰戈 26] [萨诺 23] …  ← 横向地图卡（缩略图+数量）│
+│ [全部][近7天][近30天]                                     │
+│ 只显示你在这个账号下的死亡位置                              │
+│ ┌ 地图面板 [艾伦格 26 个标注]        [- 150% + 复位]   ┐│
+│ │   高清底图 + 骷髅死亡图钉（普通红/队友误伤橙/自杀灰，   ││
+│ │   爆头白圈、选中品牌橙描边放大）；等比缩放 + 可拖动平移 ││
 │ └ 图例 + 截断提示 + 缩放提示                             ┘│
 │ 死亡详情卡（我的死亡/爆头/队友误伤标签；死者/击杀者/武器/  │
 │ 距离/时间/伤害/对局；「查看当日对局 →」跳死亡笔记对应日期）  │
@@ -891,14 +892,25 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 
 **交互与设计要点**
 
-- **个人视角优先**：默认 scope=`me`（只标我死亡的位置）；切换「同场全部」后显示我在这些
-  对局里看到的全部玩家死亡（后端按 `user_matches` 关系过滤，非全库数据）；地图卡数量随
-  scope 在 `myDeaths` / `allDeaths` 间切换，且只展示当前口径下有标注的地图。
+- **只标本人**：客户端页签按玩家账号打开，地图只标该玩家（`victimId = pubgId`）的死亡位置；
+  地图卡数量用 `myDeaths`，后端概览/点位均不再返回同场其他玩家数据。
 - **时间范围**：`全部 / 近 7 天 / 近 30 天` 前端计算 `from`（ISO）传给接口；切换筛选/地图
   用请求序号丢弃过期响应（慢网竞态保护），并保留当前详情选中（若仍存在）。
-- **地图交互**：点标记选中并高亮（品牌橙描边 + 放大）；点击最近列表行同样选中并
-  `uni.pageScrollTo('#death-detail')`；缩放 100%→150%→220%→320% 用可滚动容器实现平移
-  （H5 与小程序行为一致，无自定义手势冲突）；点「查看当日对局」按死亡时间本地日期跳
+- **骷髅死亡图钉**：标记从 10px 小圆点改为白边彩底圆牌（28px）+ 白色骷髅 + 底部尖角，
+  底部尖端精确对准死亡坐标；普通红 / 队友误伤橙 / 自杀灰，爆头加白圈，选中品牌橙描边放大，
+  >220 个点时自动缩至 0.78 倍；骷髅用纯 CSS 画（`.skull-*`），H5 与小程序表现一致。
+- **等比缩放（修复）**：旧实现把 `padding-top: 100%` 放在 `.map-canvas` 上，而百分比 padding
+  相对的是**父容器**宽度，导致宽度变 X 倍时高度不变、底图被拉宽。现改为
+  `.map-canvas { width: zoom*100% } > .map-ratio { height:0; padding-top:100% }`（相对自身
+  宽度撑高 1:1），`.map-surface` 绝对铺满；实测 150% 时 canvas 612×612（视口 408×408），
+  100% 时 408×408，地图/标记坐标严格等比。
+- **移动端默认放大**：`uni.getSystemInfoSync().windowWidth <= 768` 时默认 `zoomIndex=1`
+  （150%）并自动把视野居中到最新/选中的死亡标记（`focusMapOn` 通过 `createSelectorQuery`
+  量视口宽 + `scroll-view` 的 `scroll-left/top`）；桌面默认 100%。切地图/时间范围后也回到
+  该端默认缩放并聚焦选中点；「复位」回到默认缩放（移动端 150%，不是 100%），仍可手动
+  缩到 100%。缩放档位 100% / 150% / 220% / 320%，`scroll-view` 负责放大后的拖动平移。
+- **地图交互**：点标记选中并高亮；点击最近列表行同样选中、在放大状态下把该点居中并
+  `uni.pageScrollTo('#death-detail')`；点「查看当日对局」按死亡时间本地日期跳
   `/pages/index/index?date=YYYY-MM-DD`（保留 n/shard）。
 - **详情展示**：`isMine` → 死者显示「我」+「我的死亡」标签；自杀/队友误伤/爆头用 `MpTag`
   标注；武器名走 `i18n.translateWeapon()`；`distanceM` 为后端四舍五入的米；列表副信息按
@@ -910,6 +922,7 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 - **i18n**：新文案全部走 `client-core/src/i18n/locales/zh-CN.ts` + `en.ts`；
   `zh-CN-mp.ts` 由 `npm run i18n:mp` 生成，CSV 新增「死亡地图→对局地图」等地图页过审替换
   （见 `client-core/i18n/文案替换对照表.csv`）；`pages.json` 标题用保守口径「对局地图」。
+  同场全部相关文案 `map.scope.*` 已移除，改为 `map.onlyMineHint`。
 - **测试**：`client-uni/scripts/check-runtime.mjs` 覆盖 `/n/<昵称>/map` 与 `/map-deaths`
-  的双向 URL 映射；`smoke-api.ts` 覆盖 overview/points 解包、`isMine`、归一化坐标范围与
-  未知玩家空态。
+  的双向 URL 映射；`smoke-api.ts` 覆盖 overview/points 解包、`isMine` 恒真、归一化坐标范围、
+  未知玩家空态以及 `scope=all` 被拒绝（400）。

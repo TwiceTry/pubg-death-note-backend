@@ -336,11 +336,7 @@ export const en: Record<MessageKey, string> = {
   'map.stat.myDeaths': 'My deaths',
   'map.stat.matches': 'Death matches',
   'map.stat.maps': 'Maps',
-  'map.scope.me': 'My deaths',
-  'map.scope.all': 'All in match',
-  'map.scope.meHint': 'Only show where I died in these matches',
-  'map.scope.allHint':
-    'Show every player’s death position in matches I played (up to 1,000 points)',
+  'map.onlyMineHint': 'Only your own death positions are shown',
   'map.range.all': 'All',
   'map.range.7d': 'Last 7 days',
   'map.range.30d': 'Last 30 days',

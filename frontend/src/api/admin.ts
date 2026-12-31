@@ -1689,6 +1689,17 @@ export async function setPlayerFeatured(
 
 // ==================== 地图死亡记录（map_deaths 插件） ====================
 
+export interface MapDeathPlayerInfo {
+  userId: string
+  nickname: string
+  deaths: number
+}
+
+export interface MapDeathPlayersResult {
+  players: MapDeathPlayerInfo[]
+  totalDeaths: number
+}
+
 export interface MapDeathMapInfo {
   mapName: string
   label: string
@@ -1756,18 +1767,30 @@ export interface MapDeathPointsResult {
   deaths: MapDeathPoint[]
 }
 
-export async function fetchMapDeathMaps(): Promise<MapDeathMapsResult> {
-  const res = await apiFetch('/map-deaths/maps')
+export async function fetchMapDeathPlayers(): Promise<MapDeathPlayersResult> {
+  const res = await apiFetch('/map-deaths/players')
+  return pick(await res.json())
+}
+
+export async function fetchMapDeathMaps(params: {
+  playerId?: string
+} = {}): Promise<MapDeathMapsResult> {
+  const qs = new URLSearchParams()
+  if (params.playerId) qs.set('playerId', params.playerId)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await apiFetch(`/map-deaths/maps${suffix}`)
   return pick(await res.json())
 }
 
 export async function fetchMapDeathMatches(params: {
   mapName?: string
+  playerId?: string
   search?: string
   limit?: number
 } = {}): Promise<MapDeathMatchesResult> {
   const qs = new URLSearchParams()
   if (params.mapName) qs.set('mapName', params.mapName)
+  if (params.playerId) qs.set('playerId', params.playerId)
   if (params.search) qs.set('search', params.search)
   if (params.limit) qs.set('limit', String(params.limit))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
@@ -1778,6 +1801,7 @@ export async function fetchMapDeathMatches(params: {
 export async function fetchMapDeathPoints(params: {
   mapName?: string
   matchId?: string
+  playerId?: string
   search?: string
   from?: string
   to?: string
@@ -1786,6 +1810,7 @@ export async function fetchMapDeathPoints(params: {
   const qs = new URLSearchParams()
   if (params.mapName) qs.set('mapName', params.mapName)
   if (params.matchId) qs.set('matchId', params.matchId)
+  if (params.playerId) qs.set('playerId', params.playerId)
   if (params.search) qs.set('search', params.search)
   if (params.from) qs.set('from', params.from)
   if (params.to) qs.set('to', params.to)

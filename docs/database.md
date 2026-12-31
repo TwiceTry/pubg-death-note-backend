@@ -413,6 +413,7 @@ matches（Match）
 - `UNIQUE(match_id, victim_id, timestamp)` —— 同一场同一受害者同一时刻只记一次（重跑幂等；同一玩家同场多次死亡按不同 timestamp 保留多行）；
 - `INDEX(map_name, timestamp)`（地图/时间筛选）、`INDEX(victim_id, timestamp)`（按玩家查）；
 - 写入只经 `MapDeathsService`（map_deaths 插件），每场 `deleteMany + createMany` 交互式事务覆盖写。
+- 展示口径：表里保留全场死亡事件；管理端/客户端查询只返回已生成死亡笔记玩家自己的死亡位置（`victimId IN (已生成玩家)` / `victimId = pubgId`），不展示同场其他玩家。
 
 ### 2.3 三种原始数据的状态列（2026-12-19 并入 `matches`）
 

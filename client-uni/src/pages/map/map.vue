@@ -79,14 +79,8 @@
           </view>
         </scroll-view>
 
-        <!-- 筛选：我的死亡 / 同场全部 + 时间范围 -->
+        <!-- 时间范围（客户端只展示当前玩家自己的死亡位置） -->
         <view class="map-filters">
-          <MpSegmented
-            :model-value="scope"
-            :options="scopeOptions"
-            size="sm"
-            @update:model-value="onScopeChange"
-          />
           <view class="range-chips">
             <view
               v-for="r in rangeOptions"
@@ -99,7 +93,7 @@
             </view>
           </view>
         </view>
-        <text class="scope-hint">{{ scopeHint }}</text>
+        <text class="only-mine-hint">{{ t('map.onlyMineHint') }}</text>
 
         <!-- 地图主体 -->
         <view id="death-map" class="map-panel">
@@ -118,57 +112,81 @@
               >
                 ＋
               </view>
-              <view class="zoom-reset" :class="{ disabled: zoomIndex === 0 }" @click="resetZoom">
+              <view
+                class="zoom-reset"
+                :class="{ disabled: zoomIndex === defaultZoomIndex }"
+                @click="resetZoom"
+              >
                 {{ t('map.zoomReset') }}
               </view>
             </view>
           </view>
 
           <view class="map-viewport" :class="{ 'is-zoomed': zoom > 1 }">
-            <view class="map-scroller">
+            <scroll-view
+              id="death-map-viewport"
+              class="map-scroller"
+              scroll-x
+              scroll-y
+              :scroll-left="scrollLeft"
+              :scroll-top="scrollTop"
+              :show-scrollbar="false"
+            >
               <view class="map-canvas" :style="{ width: `${zoom * 100}%` }">
-                <view class="map-surface">
-                  <image
-                    v-if="mapImageUrl"
-                    class="map-img"
-                    :src="mapImageUrl"
-                    mode="scaleToFill"
-                  />
-                  <view v-else class="map-placeholder">
-                    <view class="mp-grid"></view>
-                    <text class="map-placeholder__text">{{ t('map.noImage') }}</text>
-                  </view>
-
-                  <view v-if="points.length" class="map-markers">
-                    <view
-                      v-for="d in points"
-                      :key="d.id"
-                      class="marker"
-                      :class="[
-                        markerTone(d),
-                        {
-                          selected: selectedId === d.id,
-                          headshot: d.isHeadshot,
-                          dense: points.length > 220,
-                        },
-                      ]"
-                      :style="markerStyle(d)"
-                      @click.stop="selectDeath(d)"
-                    >
-                      <view class="marker-dot"></view>
+                <view class="map-ratio">
+                  <view class="map-surface">
+                    <image
+                      v-if="mapImageUrl"
+                      class="map-img"
+                      :src="mapImageUrl"
+                      mode="scaleToFill"
+                    />
+                    <view v-else class="map-placeholder">
+                      <view class="mp-grid"></view>
+                      <text class="map-placeholder__text">{{ t('map.noImage') }}</text>
                     </view>
-                  </view>
 
-                  <view v-if="loading" class="map-overlay">
-                    <view class="map-spinner"></view>
-                  </view>
-                  <view v-else-if="!points.length" class="map-overlay map-overlay--empty">
-                    <text class="mo-title">{{ t('map.emptyTitle') }}</text>
-                    <text class="mo-sub">{{ t('map.emptyHint') }}</text>
+                    <view v-if="points.length" class="map-markers">
+                      <view
+                        v-for="d in points"
+                        :key="d.id"
+                        class="marker"
+                        :class="[
+                          markerTone(d),
+                          {
+                            selected: selectedId === d.id,
+                            headshot: d.isHeadshot,
+                            dense: points.length > 220,
+                          },
+                        ]"
+                        :style="markerStyle(d)"
+                        @click.stop="selectDeath(d)"
+                      >
+                        <view class="marker-pin">
+                          <view class="skull">
+                            <view class="skull-cranium"></view>
+                            <view class="skull-jaw"></view>
+                            <view class="skull-eye skull-eye--l"></view>
+                            <view class="skull-eye skull-eye--r"></view>
+                            <view class="skull-nose"></view>
+                            <view class="skull-tooth"></view>
+                          </view>
+                        </view>
+                        <view class="marker-tail"></view>
+                      </view>
+                    </view>
+
+                    <view v-if="loading" class="map-overlay">
+                      <view class="map-spinner"></view>
+                    </view>
+                    <view v-else-if="!points.length" class="map-overlay map-overlay--empty">
+                      <text class="mo-title">{{ t('map.emptyTitle') }}</text>
+                      <text class="mo-sub">{{ t('map.emptyHint') }}</text>
+                    </view>
                   </view>
                 </view>
               </view>
-            </view>
+            </scroll-view>
           </view>
 
           <view class="map-legend">
@@ -329,7 +347,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   errorText,
@@ -344,14 +362,12 @@ import {
   type MapDeathOverview,
   type MapDeathPoint,
   type MapDeathPoints,
-  type MapDeathScope,
 } from '@core';
 import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useShareClipboard } from '@/composables/useShareClipboard';
 import MpShell from '@/components/MpShell.vue';
-import MpSegmented, { type SegmentedOption } from '@/components/MpSegmented.vue';
 import MpTag from '@/components/MpTag.vue';
 import MpButton from '@/components/MpButton.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
@@ -364,13 +380,12 @@ const nickname = computed(() => session.nickname);
 
 const overview = ref<MapDeathOverview | null>(null);
 const selectedMap = ref('');
-const scope = ref<MapDeathScope>('me');
 const rangeKey = ref<RangeKey>('all');
 
 const points = ref<MapDeathPoint[]>([]);
 const pointsMeta = ref<Pick<
   MapDeathPoints,
-  'mapName' | 'mapLabel' | 'imageUrl' | 'hasImage' | 'total' | 'returned' | 'truncated' | 'scope'
+  'mapName' | 'mapLabel' | 'imageUrl' | 'hasImage' | 'total' | 'returned' | 'truncated'
 > | null>(null);
 const selectedId = ref<number | null>(null);
 const selectedDeath = computed(
@@ -383,17 +398,25 @@ const error = ref('');
 const listLimit = ref(20);
 
 const zoomLevels = [1, 1.5, 2.2, 3.2];
-const zoomIndex = ref(0);
+// 移动端屏幕窄，100% 时整张 4096 地图缩得太小、标记难以辨认：默认放大到 150%
+const screenWidth = (() => {
+  try {
+    return uni.getSystemInfoSync().windowWidth || 0;
+  } catch {
+    return 0;
+  }
+})();
+const defaultZoomIndex = screenWidth > 0 && screenWidth <= 768 ? 1 : 0;
+const zoomIndex = ref(defaultZoomIndex);
 const zoom = computed(() => zoomLevels[zoomIndex.value]);
+const scrollLeft = ref(0);
+const scrollTop = ref(0);
+let viewportWidth = 0;
 
 let overviewSeq = 0;
 let pointsSeq = 0;
 
-const visibleMaps = computed<MapDeathMapSummary[]>(() =>
-  (overview.value?.maps ?? []).filter((m) =>
-    scope.value === 'all' ? m.allDeaths > 0 : m.myDeaths > 0,
-  ),
-);
+const visibleMaps = computed<MapDeathMapSummary[]>(() => overview.value?.maps ?? []);
 
 const selectedMapMeta = computed<MapDeathMapSummary | null>(
   () => overview.value?.maps.find((m) => m.mapName === selectedMap.value) ?? null,
@@ -408,34 +431,16 @@ const mapLabel = computed(
     i18n.translateMap(selectedMap.value),
 );
 
-const scopeOptions = computed<SegmentedOption[]>(() => [
-  {
-    value: 'me',
-    label: t('map.scope.me'),
-    count: overview.value?.totalMyDeaths ?? 0,
-  },
-  {
-    value: 'all',
-    label: t('map.scope.all'),
-    count: overview.value?.totalAllDeaths ?? 0,
-  },
-]);
-
 const rangeOptions = computed<Array<{ value: RangeKey; label: string }>>(() => [
   { value: 'all', label: t('map.range.all') },
   { value: '7', label: t('map.range.7d') },
   { value: '30', label: t('map.range.30d') },
 ]);
 
-const scopeHint = computed(() =>
-  scope.value === 'all' ? t('map.scope.allHint') : t('map.scope.meHint'),
-);
-
 const visibleDeaths = computed(() => points.value.slice(0, listLimit.value));
 
 function markerCountText(m: MapDeathMapSummary): string {
-  const n = scope.value === 'all' ? m.allDeaths : m.myDeaths;
-  return t('map.markers', { n });
+  return t('map.markers', { n: m.myDeaths });
 }
 
 /**
@@ -449,6 +454,51 @@ function assetUrl(url: string | null | undefined): string | null {
   const base = (getPlatform().baseUrl || '').replace(/\/+$/, '');
   if (!base) return url.startsWith('/') ? url : `/${url}`;
   return `${base}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
+function measureViewportWidth(): Promise<number> {
+  return new Promise((resolve) => {
+    try {
+      uni.createSelectorQuery()
+        .select('#death-map-viewport')
+        .boundingClientRect((rect) => {
+          const info = (Array.isArray(rect) ? rect[0] : rect) as
+            | { width?: number }
+            | null;
+          const w = Number(info?.width) || 0;
+          if (w > 0) viewportWidth = w;
+          resolve(viewportWidth);
+        })
+        .exec();
+    } catch {
+      resolve(viewportWidth);
+    }
+  });
+}
+
+/** 缩放后把视野中心移到选中的死亡标记（无选中时移到地图中心） */
+async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
+  const z = zoom.value;
+  if (z <= 1) {
+    scrollLeft.value = 0;
+    scrollTop.value = 0;
+    return;
+  }
+  const w = viewportWidth > 0 ? viewportWidth : await measureViewportWidth();
+  if (!w) return;
+  const xn = d ? Math.min(1, Math.max(0, Number(d.xNorm) || 0)) : 0.5;
+  const yn = d ? Math.min(1, Math.max(0, Number(d.yNorm) || 0)) : 0.5;
+  const content = w * z;
+  const max = Math.max(0, content - w);
+  scrollLeft.value = Math.max(0, Math.min(max, xn * content - w / 2));
+  scrollTop.value = Math.max(0, Math.min(max, yn * content - w / 2));
+}
+
+function focusCurrentZoom(): void {
+  void nextTick(() => {
+    const target = selectedDeath.value ?? points.value[0] ?? null;
+    void focusMapOn(target);
+  });
 }
 
 async function loadOverview(): Promise<void> {
@@ -466,7 +516,9 @@ async function loadOverview(): Promise<void> {
       selectedId.value = null;
       points.value = [];
       pointsMeta.value = null;
-      zoomIndex.value = 0;
+      zoomIndex.value = defaultZoomIndex;
+      scrollLeft.value = 0;
+      scrollTop.value = 0;
     }
     if (res.ready && selectedMap.value) {
       await loadPoints();
@@ -474,6 +526,9 @@ async function loadOverview(): Promise<void> {
       points.value = [];
       pointsMeta.value = null;
       loading.value = false;
+      zoomIndex.value = 0;
+      scrollLeft.value = 0;
+      scrollTop.value = 0;
     }
   } catch (e) {
     if (seq !== overviewSeq) return;
@@ -505,7 +560,6 @@ async function loadPoints(): Promise<void> {
     }
     const res = await fetchMapDeathPoints(name, {
       mapName: map,
-      scope: scope.value,
       from,
       limit: 1000,
     });
@@ -521,19 +575,26 @@ async function loadPoints(): Promise<void> {
       total: res.total,
       returned: res.returned,
       truncated: res.truncated,
-      scope: res.scope,
     };
     listLimit.value = 20;
-    zoomIndex.value = 0;
     if (res.deaths.length) {
       const keep =
         selectedId.value != null
           ? res.deaths.find((d) => d.id === selectedId.value)
           : null;
       selectedId.value = keep?.id ?? res.deaths[0].id;
+      zoomIndex.value = defaultZoomIndex;
     } else {
       selectedId.value = null;
+      zoomIndex.value = 0;
     }
+    scrollLeft.value = 0;
+    scrollTop.value = 0;
+    // 等宽度/高度按新 zoom 渲染后再把视野对到选中的死亡点
+    void nextTick(() => {
+      const target = selectedDeath.value ?? res.deaths[0] ?? null;
+      void focusMapOn(target);
+    });
   } catch (e) {
     if (seq !== pointsSeq) return;
     error.value = errorText(e);
@@ -551,24 +612,9 @@ function pickMap(mapName: string): void {
   selectedId.value = null;
   points.value = [];
   pointsMeta.value = null;
-  zoomIndex.value = 0;
-  void loadPoints();
-}
-
-function onScopeChange(value: string): void {
-  const next: MapDeathScope = value === 'all' ? 'all' : 'me';
-  if (next === scope.value) return;
-  scope.value = next;
-  const nextMaps = (overview.value?.maps ?? []).filter((m) =>
-    next === 'all' ? m.allDeaths > 0 : m.myDeaths > 0,
-  );
-  if (nextMaps.length && !nextMaps.some((m) => m.mapName === selectedMap.value)) {
-    selectedMap.value = nextMaps[0].mapName;
-    points.value = [];
-    pointsMeta.value = null;
-  }
-  selectedId.value = null;
-  zoomIndex.value = 0;
+  zoomIndex.value = defaultZoomIndex;
+  scrollLeft.value = 0;
+  scrollTop.value = 0;
   void loadPoints();
 }
 
@@ -585,6 +631,11 @@ function selectDeath(d: MapDeathPoint): void {
 
 function selectFromList(d: MapDeathPoint): void {
   selectedId.value = d.id;
+  if (zoom.value > 1) {
+    void nextTick(() => {
+      void focusMapOn(d);
+    });
+  }
   try {
     uni.pageScrollTo({ selector: '#death-detail', duration: 160 });
   } catch {
@@ -594,14 +645,17 @@ function selectFromList(d: MapDeathPoint): void {
 
 function zoomIn(): void {
   if (zoomIndex.value < zoomLevels.length - 1) zoomIndex.value += 1;
+  focusCurrentZoom();
 }
 
 function zoomOut(): void {
   if (zoomIndex.value > 0) zoomIndex.value -= 1;
+  focusCurrentZoom();
 }
 
 function resetZoom(): void {
-  zoomIndex.value = 0;
+  zoomIndex.value = defaultZoomIndex;
+  focusCurrentZoom();
 }
 
 function markerTone(d: MapDeathPoint): string {
@@ -949,7 +1003,7 @@ onShow(() => {
   font-weight: 600;
 }
 
-.scope-hint {
+.only-mine-hint {
   display: block;
   margin: 0 0 10px 2px;
   color: $c-text-3;
@@ -1057,22 +1111,23 @@ onShow(() => {
   position: absolute;
   left: 0;
   top: 0;
-  right: 0;
-  bottom: 0;
-  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
 }
 
-.map-viewport.is-zoomed .map-scroller {
-  overflow: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
+/* 宽度是 X%，.map-ratio 用自己的宽度撑出 1:1 高度：
+   padding-top 的百分比相对 .map-canvas 宽度，所以宽高始终等比，不会只拉宽 */
 .map-canvas {
+  position: relative;
+  width: 100%;
+}
+
+.map-ratio {
   position: relative;
   width: 100%;
   height: 0;
   padding-top: 100%;
-  transition: width 0.18s ease;
 }
 
 .map-surface {
@@ -1132,64 +1187,154 @@ onShow(() => {
   bottom: 0;
 }
 
+/* 死亡图钉：底部尖端对准死亡坐标；圆牌里是白色骷髅 + 类型配色 */
 .marker {
   position: absolute;
-  width: 26px;
-  height: 26px;
-  margin: -13px 0 0 -13px;
+  width: 32px;
+  height: 38px;
+  margin: -38px 0 0 -16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 2;
+  transform-origin: 50% 100%;
+  transition: transform 0.12s ease;
+}
+
+.marker-pin {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: $c-negative;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 2;
 }
 
-.marker-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: $c-negative;
-  border: 1.5px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
-  box-sizing: border-box;
-  transition: transform 0.15s ease;
+.marker-tail {
+  width: 0;
+  height: 0;
+  margin-top: -1px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 9px solid $c-negative;
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.85));
 }
 
-.marker.is-team .marker-dot {
+.marker.is-team .marker-pin {
   background: $c-watch;
 }
 
-.marker.is-suicide .marker-dot {
+.marker.is-team .marker-tail {
+  border-top-color: $c-watch;
+}
+
+.marker.is-suicide .marker-pin {
   background: #8a8f9c;
 }
 
-.marker.headshot .marker-dot {
-  box-shadow:
-    0 0 0 2px rgba(255, 255, 255, 0.3),
-    0 1px 4px rgba(0, 0, 0, 0.65);
+.marker.is-suicide .marker-tail {
+  border-top-color: #8a8f9c;
 }
 
-.marker.dense .marker-dot {
-  width: 7px;
-  height: 7px;
-  border-width: 1px;
+.marker.headshot .marker-pin {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+.marker.dense {
+  transform: scale(0.78);
 }
 
 .marker.selected {
-  z-index: 5;
+  z-index: 6;
+  transform: scale(1.24);
 }
 
-.marker.selected .marker-dot {
-  transform: scale(1.6);
+.marker.dense.selected {
+  transform: scale(1.05);
+}
+
+.marker.selected .marker-pin,
+.marker.headshot.selected .marker-pin {
   box-shadow:
-    0 0 0 2px $c-brand,
-    0 0 0 4px rgba(0, 0, 0, 0.55),
-    0 2px 8px rgba(0, 0, 0, 0.7);
+    0 0 0 3px $c-brand,
+    0 0 0 5px rgba(0, 0, 0, 0.55),
+    0 3px 10px rgba(0, 0, 0, 0.7);
 }
 
-.marker.selected.dense .marker-dot {
-  width: 10px;
-  height: 10px;
-  border-width: 1.5px;
+/* 纯 CSS 骷髅：白色头骨 + 深色眼窝/鼻孔/牙缝，H5 与小程序表现一致 */
+.skull {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.skull-cranium {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 10.5px;
+  border-radius: 50% 50% 42% 42%;
+  background: #fff;
+}
+
+.skull-jaw {
+  position: absolute;
+  left: 3px;
+  bottom: 0;
+  width: 8px;
+  height: 5.5px;
+  border-radius: 0 0 2.5px 2.5px;
+  background: #fff;
+}
+
+.skull-eye {
+  position: absolute;
+  top: 3px;
+  width: 3.2px;
+  height: 3.6px;
+  border-radius: 50%;
+  background: rgba(18, 18, 18, 0.92);
+  z-index: 1;
+}
+
+.skull-eye--l {
+  left: 2.4px;
+}
+
+.skull-eye--r {
+  right: 2.4px;
+}
+
+.skull-nose {
+  position: absolute;
+  top: 6.1px;
+  left: 50%;
+  width: 2.2px;
+  height: 2.2px;
+  border-radius: 0.5px;
+  background: rgba(18, 18, 18, 0.92);
+  transform: translateX(-50%) rotate(45deg);
+  z-index: 1;
+}
+
+.skull-tooth {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1.2px;
+  height: 3.4px;
+  background: rgba(18, 18, 18, 0.6);
+  transform: translateX(-50%);
+  z-index: 1;
 }
 
 .map-overlay {

@@ -14,10 +14,10 @@ import { MapDeathsQueryService } from './map-deaths-query.service';
  * 客户端使用 `/map-deaths/id/:pubgId/...`（与 `/sniping/id/:pubgId/...` 一致，
  * 昵称在客户端由 resolvePubgId 翻译成稳定 pubgId）：
  *   GET /api/v1/map-deaths/id/:pubgId/overview
- *   GET /api/v1/map-deaths/id/:pubgId/points?mapName=&scope=me|all&from=&to=&limit=
+ *   GET /api/v1/map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
  *
- * 权限边界：scope=all 只统计「该 pubgId 参与过的对局」（user_matches 关系过滤），
- * 不是全库死亡数据。
+ * 权限边界：客户端只返回当前 pubgId 玩家自己的死亡位置，不提供「同场全部」，
+ * 也不会展示同场其他玩家的死亡；显式传 scope=all 会返回 400。
  */
 @Controller('map-deaths/id')
 export class MapDeathsClientController {
@@ -44,8 +44,8 @@ export class MapDeathsClientController {
     const uid = (pubgId ?? '').trim();
     if (!uid) throw new BadRequestException('缺少 pubgId');
     if (!mapName?.trim()) throw new BadRequestException('必须提供 mapName');
-    if (scope && scope !== 'me' && scope !== 'all') {
-      throw new BadRequestException('scope 只能是 me / all');
+    if (scope && scope !== 'me') {
+      throw new BadRequestException('客户端只能查看当前玩家自己的死亡位置');
     }
     if (from && !Number.isFinite(Date.parse(from))) {
       throw new BadRequestException('from 不是合法时间');
@@ -61,7 +61,6 @@ export class MapDeathsClientController {
     return successResponse(
       await this.query.pointsForUser(uid, {
         mapName: mapName.trim(),
-        scope: scope === 'all' ? 'all' : 'me',
         from: from || undefined,
         to: to || undefined,
         limit: take,

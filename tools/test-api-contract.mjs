@@ -63,11 +63,14 @@ const CASES = [
   { name: '某天明细 非法格式', path: '/pubg/tasks/local-matches/abc', admin: true },
   { name: '补充2D回放 预览', path: '/pubg/replay-backfill/preview', admin: true },
 
-  // 地图死亡记录（map_deaths 插件）
+  // 地图死亡记录（map_deaths 插件；只返回已生成死亡笔记玩家的死亡位置）
+  { name: '地图死亡 已生成玩家列表', path: '/pubg/map-deaths/players', admin: true },
   { name: '地图死亡 地图列表', path: '/pubg/map-deaths/maps', admin: true },
   { name: '地图死亡 对局列表', path: '/pubg/map-deaths/matches?mapName=Tiger_Main&limit=10', admin: true },
   { name: '地图死亡 死亡点', path: '/pubg/map-deaths/points?mapName=Tiger_Main&limit=50', admin: true },
   { name: '地图死亡 按关键词搜索', path: '/pubg/map-deaths/points?mapName=Tiger_Main&search=andy&limit=10', admin: true },
+  { name: '地图死亡 按已生成玩家筛选', path: '/pubg/map-deaths/points?mapName=Tiger_Main&playerId=account.0593fc928a4040e990806e03a898fc13&limit=10', admin: true },
+  { name: '地图死亡 未生成玩家应为空', path: '/pubg/map-deaths/points?mapName=Tiger_Main&playerId=account.not_generated&limit=10', admin: true },
   { name: '地图死亡 缺参数（应 400）', path: '/pubg/map-deaths/points', admin: true, expectStatus: 400 },
   { name: '日志频道', path: '/pubg/admin/logs/channels', admin: true },
   { name: '日志读取 task', path: '/pubg/admin/logs/read?channel=task&limit=5', admin: true },
