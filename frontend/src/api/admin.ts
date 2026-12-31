@@ -1686,3 +1686,111 @@ export async function setPlayerFeatured(
   const body = await res.json().catch(() => ({}))
   return pick(body)
 }
+
+// ==================== 地图死亡记录（map_deaths 插件） ====================
+
+export interface MapDeathMapInfo {
+  mapName: string
+  label: string
+  imageUrl: string | null
+  worldSize: number
+  deaths: number
+  matches: number
+}
+
+export interface MapDeathMapsResult {
+  maps: MapDeathMapInfo[]
+  totalDeaths: number
+  totalMatches: number
+}
+
+export interface MapDeathMatchInfo {
+  id: string
+  mapName: string
+  mapLabel: string
+  playedAt: string | null
+  gameMode: string | null
+  matchType: string | null
+  deathCount: number
+}
+
+export interface MapDeathMatchesResult {
+  matches: MapDeathMatchInfo[]
+  total: number
+}
+
+export interface MapDeathPoint {
+  id: number
+  matchId: string
+  mapName: string
+  mapLabel: string
+  victimId: string
+  victimName: string
+  killerId: string | null
+  killerName: string | null
+  weaponId: string | null
+  damageReason: string | null
+  distance: number | null
+  distanceM: number | null
+  x: number
+  y: number
+  z: number | null
+  xNorm: number
+  yNorm: number
+  isSuicide: boolean
+  isTeamKill: boolean
+  isHeadshot: boolean
+  timestamp: string
+  source: string
+}
+
+export interface MapDeathPointsResult {
+  mapName: string
+  mapLabel: string
+  imageUrl: string | null
+  worldSize: number
+  hasImage: boolean
+  total: number
+  returned: number
+  truncated: boolean
+  deaths: MapDeathPoint[]
+}
+
+export async function fetchMapDeathMaps(): Promise<MapDeathMapsResult> {
+  const res = await apiFetch('/map-deaths/maps')
+  return pick(await res.json())
+}
+
+export async function fetchMapDeathMatches(params: {
+  mapName?: string
+  search?: string
+  limit?: number
+} = {}): Promise<MapDeathMatchesResult> {
+  const qs = new URLSearchParams()
+  if (params.mapName) qs.set('mapName', params.mapName)
+  if (params.search) qs.set('search', params.search)
+  if (params.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await apiFetch(`/map-deaths/matches${suffix}`)
+  return pick(await res.json())
+}
+
+export async function fetchMapDeathPoints(params: {
+  mapName?: string
+  matchId?: string
+  search?: string
+  from?: string
+  to?: string
+  limit?: number
+} = {}): Promise<MapDeathPointsResult> {
+  const qs = new URLSearchParams()
+  if (params.mapName) qs.set('mapName', params.mapName)
+  if (params.matchId) qs.set('matchId', params.matchId)
+  if (params.search) qs.set('search', params.search)
+  if (params.from) qs.set('from', params.from)
+  if (params.to) qs.set('to', params.to)
+  if (params.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await apiFetch(`/map-deaths/points${suffix}`)
+  return pick(await res.json())
+}

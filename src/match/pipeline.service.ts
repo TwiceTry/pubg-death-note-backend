@@ -688,6 +688,11 @@ export class PipelineService {
       label: '管线',
     });
     const heavyTelemetryEvents = readHeavyTelemetryEvents();
+    // 本次阶段是否真的需要遥测：只跑 map_deaths 等 needsTelemetry=false
+    // 的插件时跳过 30MB 遥测解压，直接读元数据 + 2D 回放。
+    const needTelemetry = this.analysisRunner.needsTelemetryFor(
+      ctx.effectiveStages,
+    );
 
     // 只有「跑分析 + 不重建」时才值得做跳过快筛。
     // rebuild 会清空 sniper_ingested，查询自然不命中，不需要特判。
@@ -716,10 +721,14 @@ export class PipelineService {
               return { status: 'skipped' as const };
             }
 
-            const data = await this.ingest.getMatchOriginalData(item.key);
+            const data = await this.ingest.getMatchOriginalData(item.key, {
+              withTelemetry: needTelemetry,
+            });
             // finalize 的 finally 会把 telemetryEvents.length 置 0，必须在之前取
             const eventCount = data?.telemetryEvents?.length ?? 0;
-            if (data.telemetryEvents?.length) {
+            // 需要遥测时保持原逻辑（没有遥测就跳过）；不需要遥测时即使遥测为空
+            // 也要跑 finalize，让 needsTelemetry=false 的插件能读回放/元数据。
+            if (data.telemetryEvents?.length || !needTelemetry) {
               await this.ingest.finalizeMatchProcessing(item.key, data, {
                 only: ctx.effectiveStages.length
                   ? ctx.effectiveStages

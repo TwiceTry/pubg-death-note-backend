@@ -959,6 +959,20 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   业务资产（如人工标注）时才保留保历史档位。保留 `analysis` 作为 API 入参兼容别名并归一化为 `all`，
   避免旧客户端报错或继续产生两套结果。
 
+### 10.24 2D 回放死亡事件：f.y===0 才是死亡；同场可多次死亡；地图坐标有 0.99609375 修正
+
+- 回放 `f` 数组同时含**击倒（y=1）和击杀（y=0）**（还可能是同一玩家反复被扶起/复活后再死亡），
+  不能按受害者取最后一条，也不能只看血量；`f.y === 0` 的数量与遥测 `LogPlayerKillV2` 完全一致
+  （`p.l.e===2` 同），同一玩家可能同场死多次，唯一键必须是 `(matchId, victimId, timestamp)`。
+- 回放坐标单位是米（×100 = 遥测厘米），世界边长取 `t.w`（816000/408000/306000/204000/102000）；
+  8×8km 地图图片对应 8192×8192，归一化坐标要乘 `0.99609375`（8160/8192 折算）才能和底图重合。
+- 地图底图来源：pubgsh/client 的 4096×4096 资源（与回放 mapName 一一对应）转 WebP 放在
+  `frontend/public/maps/`；`/public` 在 .gitignore 里，所以源文件必须放 **frontend/public**，
+  由 Vite 构建复制到 `public/maps`。
+- 独立重跑重插件要避免被迫解压 30MB 遥测：管线根据 `AnalysisRunnerService.needsTelemetryFor(effectiveStages)`
+  决定是否调用 `getMatchOriginalData({ withTelemetry:false })`（只读 150KB 元数据），
+  `needsTelemetry:false` 的插件自行读 150KB 回放；30 场实测 1.7s（~55ms/场）。
+
 ### 10.23 定时任务类型/字段元信息只维护后端一份，前端动态渲染；新建/更新共用校验
 
 - 管理端出现「想要的配置或插件生成的配置配不了」的根因通常是**后端能力与前端硬编码清单漂移**：

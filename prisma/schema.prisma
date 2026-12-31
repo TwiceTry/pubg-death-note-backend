@@ -55,6 +55,8 @@ model Match {
 
   killEvents  KillEvent[]
   userMatches UserMatch[]
+  /// 地图死亡记录（map_deaths 插件）：全场每个死亡事件的位置（遥测 / 2D 回放提取）
+  mapDeaths   MapDeathEvent[]
 
   /// 反向关系：这场里有哪些 target 的狙击证据。
   /// 加它是为了让「已解析但没有某 target 证据的场次」能用 `evidence: { none: ... }`
@@ -107,6 +109,60 @@ model KillEvent {
   @@index([victimId, timestamp])
 
   @@map("kill_events")
+}
+
+// 地图死亡记录表（map_deaths 插件）
+//
+// 每场对局 × 每个最终死亡事件一行；位置来自：
+//   source = telemetry  遥测 LogPlayerKillV2/LogPlayerKill 的 victim.location
+//   source = replay     2D 回放 f 事件 + 玩家轨迹（回放坐标 ×100 转回遥测厘米坐标）
+//
+// x/y/z 保留遥测原始厘米坐标（回放来源 z 为 NULL）；x_norm/y_norm 为按地图世界
+// 尺寸归一化到 [0,1] 的道路坐标——前端直接用百分比定位标记，不必关心各地图是
+// 8×8 / 4×4 / 3×3 / 2×2 哪一档。
+model MapDeathEvent {
+  id      Int    @id @default(autoincrement())
+  matchId String @map("match_id")
+  match   Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  mapName String @map("map_name")
+
+  victimId   String @map("victim_id")
+  victimName String @map("victim_name")
+  killerId   String? @map("killer_id")
+  killerName String? @map("killer_name")
+
+  /// 单场临时队伍（与长期战队无关），用于判断击杀队友
+  victimTeamId Int? @map("victim_team_id")
+  killerTeamId Int? @map("killer_team_id")
+
+  weaponId     String? @map("weapon_id")
+  damageReason String? @map("damage_reason")
+  /// 遥测原始击杀距离（厘米）；回放来源为 NULL
+  distance     Float?
+
+  /// 遥测原始坐标（厘米）
+  x Float
+  y Float
+  z Float?
+
+  /// 归一化到地图图片坐标 [0,1]（x 向右、y 向下；8km 地图按 0.99609375 修正）
+  xNorm Float @map("x_norm")
+  yNorm Float @map("y_norm")
+
+  isSuicide  Boolean @default(false) @map("is_suicide")
+  isTeamKill Boolean @default(false) @map("is_team_kill")
+  isHeadshot Boolean @default(false) @map("is_headshot")
+
+  timestamp DateTime
+  /// telemetry | replay
+  source    String   @default("telemetry")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([matchId, victimId, timestamp], name: "matchId_victimId_timestamp")
+  @@index([mapName, timestamp])
+  @@index([victimId, timestamp])
+  @@map("map_death_events")
 }
 
 // 用户表：存储用户信息，处理昵称变化

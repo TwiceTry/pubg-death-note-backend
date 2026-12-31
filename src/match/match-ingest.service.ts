@@ -84,8 +84,22 @@ export class MatchIngestService {
     return this.apiFetchCache.has(matchId);
   }
 
-  async getMatchOriginalData(matchId: string): Promise<MatchDataResult> {
+  async getMatchOriginalData(
+    matchId: string,
+    opts?: { withTelemetry?: boolean },
+  ): Promise<MatchDataResult> {
     const paths = this.paths.getMatchPaths(matchId);
+
+    // 管线里所有选中阶段都不需要遥测（如只跑 map_deaths）：
+    // 只读 ~150KB 的比赛元数据，跳过 30MB 遥测的解压 + JSON.parse。
+    if (opts?.withTelemetry === false) {
+      const meta = await this.paths.readLocalMatchMeta(matchId, paths);
+      if (meta) {
+        this.apiFetchCache.delete(matchId);
+        return meta;
+      }
+    }
+
     this.paths.ensureDirectoriesExist(paths);
 
     const localData = await this.paths.readLocalMatchData(matchId, paths);

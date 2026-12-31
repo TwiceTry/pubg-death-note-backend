@@ -663,6 +663,7 @@ plugins/kills/           击杀事件（写 kill_events）
 plugins/roster/          玩家档案（写 users / nickname_history / player_clan_history；
                          战队资料由 clan_refresh 巡检写 clans）
 plugins/sniping/         狙击分析（写 sniper_* 全套）
+plugins/map-deaths/      地图死亡记录（可选；写 map_death_events；遥测/2D 回放双来源 + 管理端数据页）
 plugins.controller.ts    GET /plugins/client-tabs（客户端插件 tab）
 ```
 

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { HistoryModule } from '../user/history.module';
 import { DiscoveryModule } from '@nestjs/core';
 import { PrismaModule } from '../prisma/prisma.module';
+import { ReplayModule } from '../replay/replay.module';
+import { GameDataI18nModule } from '../game-data-i18n/game-data-i18n.module';
 import { SnipingModule } from './plugins/sniping/sniping.module';
 import { KillEventModule } from './plugins/kills/kill-event.module';
 import { AnalysisRunnerService } from './analysis-runner.service';
@@ -13,6 +15,10 @@ import { RosterAnalyzer } from './plugins/roster/roster.analyzer';
 import { RosterWriterService } from './plugins/roster/roster-writer.service';
 import { SnipingAnalyzer } from './plugins/sniping/sniping.analyzer';
 import { GlossaryAnalyzer } from './plugins/glossary/glossary.analyzer';
+import { MapDeathsAnalyzer } from './plugins/map-deaths/map-deaths.analyzer';
+import { MapDeathsService } from './plugins/map-deaths/map-deaths.service';
+import { MapDeathsQueryService } from './plugins/map-deaths/map-deaths-query.service';
+import { MapDeathsController } from './plugins/map-deaths/map-deaths.controller';
 
 /**
  * 赛后分析模块。
@@ -35,17 +41,22 @@ import { GlossaryAnalyzer } from './plugins/glossary/glossary.analyzer';
     SnipingModule,
     KillEventModule,
     DiscoveryModule,
+    ReplayModule,
+    GameDataI18nModule,
     // roster 写入走 NicknameService（昵称/历史的唯一入口）
     HistoryModule,
   ],
   // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）
-  controllers: [PluginsController],
+  controllers: [PluginsController, MapDeathsController],
   providers: [
     KillEventAnalyzer,
     SnipingAnalyzer,
     RosterAnalyzer,
     RosterWriterService,
     GlossaryAnalyzer,
+    MapDeathsAnalyzer,
+    MapDeathsService,
+    MapDeathsQueryService,
     AnalysisRunnerService,
     StagePrefService,
     PluginOverviewService,

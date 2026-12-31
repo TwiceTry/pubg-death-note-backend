@@ -203,6 +203,22 @@ export class AnalysisRunnerService implements OnModuleInit {
   }
 
   /**
+   * 给定 stage 列表里是否至少有一个阶段需要遥测。
+   *
+   * 管线用它决定是否值得解压 30MB 遥测：只跑 `map_deaths` 这类
+   * `needsTelemetry: false` 的插件时可以跳过遥测读取，直接读 2D 回放，
+   * 把「重跑全部历史」从几十分钟降到可接受的水平。
+   */
+  needsTelemetryFor(stages: string[]): boolean {
+    if (!stages.length) return true;
+    return stages.some((name) => {
+      const analyzer = this.analyzers.find((a) => a.name === name);
+      // 找不到的（内部虚拟条目/旧别名）按"可能需要"保守处理
+      return !analyzer || analyzer.needsTelemetry !== false;
+    });
+  }
+
+  /**
    * 依次执行所有模块。
    *
    * 没有遥测的场次会跳过 `needsTelemetry !== false` 的模块

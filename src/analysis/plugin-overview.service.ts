@@ -130,6 +130,25 @@ export class PluginOverviewService {
     name: string,
     coverage: PluginOverview['coverage'],
   ): Promise<PluginMetric[]> {
+    if (name === 'map_deaths') {
+      const [deaths, matches, groups] = await Promise.all([
+        this.prisma.client.mapDeathEvent.count(),
+        this.prisma.client.match.count({
+          where: { mapDeaths: { some: {} } },
+        }),
+        this.prisma.client.mapDeathEvent.groupBy({
+          by: ['mapName'],
+          _count: { _all: true },
+        }),
+      ]);
+      return [
+        { key: 'analyzed', value: coverage.analyzedMatches },
+        { key: 'coverage', value: pct(coverage.ratio) },
+        { key: 'deaths', label: '死亡标注', value: deaths },
+        { key: 'matches', label: '覆盖场次', value: matches },
+        { key: 'maps', label: '覆盖地图', value: groups.length },
+      ];
+    }
     if (name === 'player_profile' || name === 'roster') {
       // 全部走 ORM：项目约定业务代码不写 raw SQL（docs/architecture.md §1.2）。
       // 「昵称数」= Σ(昵称种类) = Σ(nickname_changes + 1)

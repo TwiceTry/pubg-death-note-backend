@@ -123,6 +123,7 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `nickname_history` | ~17 万 | 2 | id × 昵称的历史（`roster` 插件维护）。**只是历史** —— 当前昵称在 `users.nickname` |
 | `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
 | `KillEvent` | ~8 千 | 3 | **只存与目标相关**的击杀（2026-11 起过滤；过滤前是全量，约 43 万行） |
+| `map_death_events` | ~50 万（全量时） | 3 | `map_deaths` 插件产出的全场死亡位置（遥测/2D 回放；含 `x_norm/y_norm` 归一化坐标），每场死 80~100 行 |
 | `Match` | ~4.5 千 | 1 | 对局元数据 + 三种原始数据状态（`*_status`）+ 2D 回放摘要（`replay_*`，2026-12-19 由 `match_replays` 并入）；文件在 `game-data/` 三目录 |
 | `sniper_ingested` | ~4 千 | 1 | 已处理场次的幂等集合 |
 | `user_matches` | ~3.9 千 | 3 | 玩家 × 对局 |
@@ -384,6 +385,34 @@ matches（Match）
 - `UNIQUE(match_id, victim_id, timestamp)` —— 同一场里同一时刻同一受害者只记一次（遥测重解析幂等）；
 - `INDEX(killer_id, timestamp)`、`INDEX(victim_id, timestamp)` —— 支持「谁杀了谁」「我的击杀/死亡」按时间排序；
 - 数据量 ~8 千行（只存**与目标相关**的击杀）。
+
+### 2.2.1 `map_death_events`（模型 `MapDeathEvent`，map_deaths 可选插件）
+
+全场死亡位置记录（不只与目标相关）：每场 × 每个死亡事件一行。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | INTEGER | **PK** 自增 | 行 id |
+| `match_id` | TEXT | **FK** → `matches.id` ON DELETE CASCADE, NOT NULL | 所属对局 |
+| `map_name` | TEXT | NOT NULL | 地图 id（如 `Tiger_Main`） |
+| `victim_id` / `victim_name` | TEXT | NOT NULL | 死者账号 / 当时昵称 |
+| `killer_id` / `killer_name` | TEXT | NULL | 击杀者；自杀/无击杀者为 NULL |
+| `victim_team_id` / `killer_team_id` | INTEGER | NULL | 单场临时队伍号，用于判定队友误伤 |
+| `weapon_id` | TEXT | NULL | 武器（回放来源为 NULL） |
+| `damage_reason` | TEXT | NULL | 伤害方式（如 `HeadShot` / `TorsoShot`；回放来源为 NULL） |
+| `distance` | REAL | NULL | 遥测原始击杀距离（**厘米**，前端 ÷100 显示米）；回放来源为 NULL |
+| `x` / `y` / `z` | REAL | x,y NOT NULL | 遥测原始坐标（厘米）；回放来源 ×100 转厘米，z 为 NULL |
+| `x_norm` / `y_norm` | REAL | NOT NULL | 按地图世界尺寸归一化到 `[0,1]`（x 右 / y 下；8km 档乘 0.99609375 与底图对齐） |
+| `is_suicide` / `is_team_kill` / `is_headshot` | BOOLEAN | NOT NULL, 默认 false | 标记 |
+| `timestamp` | DATETIME | NOT NULL | 死亡时间（UTC） |
+| `source` | TEXT | NOT NULL, 默认 `telemetry` | `telemetry` \| `replay` |
+| `created_at` | DATETIME | NOT NULL 默认当前时间 | 写入时间 |
+
+约束/索引：
+
+- `UNIQUE(match_id, victim_id, timestamp)` —— 同一场同一受害者同一时刻只记一次（重跑幂等；同一玩家同场多次死亡按不同 timestamp 保留多行）；
+- `INDEX(map_name, timestamp)`（地图/时间筛选）、`INDEX(victim_id, timestamp)`（按玩家查）；
+- 写入只经 `MapDeathsService`（map_deaths 插件），每场 `deleteMany + createMany` 交互式事务覆盖写。
 
 ### 2.3 三种原始数据的状态列（2026-12-19 并入 `matches`）
 

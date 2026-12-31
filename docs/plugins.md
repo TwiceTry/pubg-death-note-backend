@@ -337,6 +337,7 @@ scope: 'user'        → analyzeUser(ctx)
 ```
 kills       autoRun: true,  schedulable: true   每场跑，也能单独重算
 sniping     autoRun: true,  schedulable: true   同上
+map_deaths  autoRun: true,  schedulable: true   每场跑（可选），支持仅读 2D 回放的独立重跑
 团伙检测     autoRun: false, schedulable: true   只在定时任务里跑（跨玩家统计）
 一次性修复    autoRun: false, schedulable: false  只在手动触发时跑
 ```
@@ -766,6 +767,27 @@ src/analysis/plugins/sniping/
   core/                           判定算法（detector / telemetry-stream）
 frontend/src/plugins/sniping/     客户端 UI（view + components + routes）
 ```
+
+**map_deaths**（地图死亡记录，可选；2026-12-31）
+
+```text
+src/analysis/plugins/map-deaths/
+  map-deaths.analyzer.ts        插件本体：order 15 / needsTelemetry:false / schedulable / purge
+  map-deaths.service.ts         解析遥测 + 2D 回放（f.y=0 为死亡）+ 幂等落库 map_death_events
+  map-deaths-query.service.ts   管理端数据页查询（maps / matches / points）
+  map-deaths.controller.ts      GET /pubg/map-deaths/{maps,matches,points}（AdminAuthGuard）
+  map-meta.ts                   地图底图 / 世界尺寸 / 坐标归一化（8km 档 0.99609375 修正）
+frontend/src/views/admin/MapDeathsView.vue   管理端数据页（高清底图 + 死亡标记 + 详情）
+frontend/public/maps/*.webp                  4096×4096 地图底图（11 张，KRAFTON 美术）
+```
+
+- **数据来源**：正常每场管线用已在内存的遥测 `LogPlayerKillV2/LogPlayerKill` 的 `victim.location`；
+  遥测为空（插件独立重跑 / 缺遥测）时读 2D 回放：`f` 中 `y=0` 是死亡（`y=1` 击倒是击倒），
+  位置取受害者轨迹，坐标 ×100 转回厘米；回放 `p.l.e=2` 与 `f.y=0` 数量均与遥测击杀数一致。
+  同一玩家同场可能多次死亡，不能按受害者去重。
+- **不读遥测的独立重跑**：`needsTelemetry: false` 让管线只加载比赛元数据（~150KB）并直接读 ~150KB 回放，
+  30 场实测约 1.7s（~55ms/场）；无回放时服务再回退读遥测文件。
+- **可选**：非 core，可在「插件」页关闭；`purge()` 清空 `map_death_events`；`schedulable: true` 可做 `stage_run`。
 
 ### 10.3 目录约定
 

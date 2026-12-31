@@ -1,0 +1,828 @@
+<template>
+  <AdPage>
+    <AdPageHead eyebrow="Plugin" :title="t('mdata.title')" :sub="t('mdata.sub')">
+      <template #actions>
+        <AdButton
+          size="sm"
+          :loading="mapsLoading || loading || matchesLoading"
+          @click="refreshAll"
+        >
+          {{ t('common.refresh') }}
+        </AdButton>
+      </template>
+    </AdPageHead>
+
+    <AdBanner v-if="error" tone="error">{{ error }}</AdBanner>
+
+    <AdPluginOverview ref="overviewRef" name="map_deaths" />
+
+    <AdCard :title="mapLabel || t('mdata.title')" eyebrow="Map" :body-padding="false">
+      <template #actions>
+        <span v-if="points.length" class="ad-hint">
+          {{ t('mdata.markers', { n: points.length.toLocaleString() }) }}
+          <template v-if="truncated">
+            · {{ t('mdata.truncated', { n: points.length, total }) }}
+          </template>
+        </span>
+      </template>
+
+      <div class="md-toolbar">
+        <label class="md-field">
+          <span class="ad-eyebrow">{{ t('mdata.map') }}</span>
+          <select v-model="selectedMap" @change="onMapChange">
+            <option v-for="m in maps" :key="m.mapName" :value="m.mapName">
+              {{ m.label || i18n.translateMap(m.mapName) }} ·
+              {{ t('mdata.markers', { n: m.deaths.toLocaleString() }) }}
+            </option>
+          </select>
+        </label>
+
+        <label class="md-field">
+          <span class="ad-eyebrow">{{ t('mdata.match') }}</span>
+          <select v-model="selectedMatch" @change="onMatchChange">
+            <option value="__all__">{{ t('mdata.matchAll', { n: 1000 }) }}</option>
+            <option v-for="m in matches" :key="m.id" :value="m.id">
+              {{
+                t('mdata.matchOption', {
+                  id: shortenId(m.id),
+                  time: shortDateTime(m.playedAt || ''),
+                  n: m.deathCount,
+                })
+              }}
+            </option>
+          </select>
+        </label>
+
+        <label class="md-field md-field--search">
+          <span class="ad-eyebrow">{{ t('common.search') }}</span>
+          <input
+            v-model="searchInput"
+            type="search"
+            :placeholder="t('mdata.searchPlaceholder')"
+            :aria-label="t('mdata.searchPlaceholder')"
+            @keyup.enter="applyFilters"
+            @search="applyFilters"
+          />
+        </label>
+        <AdButton size="sm" @click="applyFilters">{{ t('common.search') }}</AdButton>
+        <AdButton size="sm" variant="ghost" @click="resetFilters">
+          {{ t('mdata.reset') }}
+        </AdButton>
+      </div>
+
+      <div class="md-layout">
+        <div class="md-map-wrap">
+          <div class="md-stage" :class="{ 'md-stage--noimg': !mapImageUrl }">
+            <img
+              v-if="mapImageUrl"
+              :src="mapImageUrl"
+              class="md-img"
+              :alt="mapLabel"
+              draggable="false"
+            />
+            <div v-else class="md-placeholder">
+              <span class="md-placeholder__grid" aria-hidden="true" />
+              <span class="md-placeholder__text">{{ t('mdata.noImage') }}</span>
+            </div>
+
+            <div v-if="points.length" class="md-markers">
+              <button
+                v-for="d in points"
+                :key="d.id"
+                type="button"
+                class="md-dot"
+                :class="dotClass(d)"
+                :style="dotStyle(d)"
+                :title="markerTitle(d)"
+                :aria-label="markerTitle(d)"
+                @click="selectedDeath = d"
+              />
+            </div>
+
+            <div v-if="loading" class="md-loading">{{ t('mdata.loading') }}</div>
+            <div v-else-if="!points.length" class="md-empty">
+              <AdEmpty :state="'empty'" :text="t('mdata.empty')" :hint="t('mdata.emptyHint')" />
+            </div>
+          </div>
+
+          <div class="md-legend">
+            <span class="md-legend__item">
+              <i class="md-swatch md-swatch--normal" />
+              {{ t('mdata.legend.normal') }}
+            </span>
+            <span class="md-legend__item">
+              <i class="md-swatch md-swatch--team" />
+              {{ t('mdata.legend.teamKill') }}
+            </span>
+            <span class="md-legend__item">
+              <i class="md-swatch md-swatch--suicide" />
+              {{ t('mdata.legend.suicide') }}
+            </span>
+            <span class="md-legend__item">
+              <i class="md-swatch md-swatch--headshot" />
+              {{ t('mdata.legend.headshot') }}
+            </span>
+            <span class="md-legend__spacer" />
+            <span class="ad-hint">
+              {{ t('mdata.source.telemetry') }} {{ sourceCounts.telemetry }} ·
+              {{ t('mdata.source.replay') }} {{ sourceCounts.replay }}
+            </span>
+          </div>
+        </div>
+
+        <aside class="md-side">
+          <div class="md-side__block">
+            <span class="ad-eyebrow">{{ t('mdata.detail.title') }}</span>
+            <template v-if="selectedDeath">
+              <div class="md-flags">
+                <AdTag v-if="selectedDeath.isSuicide" tone="muted">
+                  {{ t('mdata.detail.suicide') }}
+                </AdTag>
+                <AdTag v-if="selectedDeath.isTeamKill && !selectedDeath.isSuicide" tone="warn">
+                  {{ t('mdata.detail.teamKill') }}
+                </AdTag>
+                <AdTag v-if="selectedDeath.isHeadshot" tone="bad">
+                  {{ t('mdata.detail.headshot') }}
+                </AdTag>
+              </div>
+              <dl class="md-detail">
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.victim') }}</dt>
+                  <dd>
+                    <span class="md-strong">{{ selectedDeath.victimName }}</span>
+                    <AdCopy
+                      :text="selectedDeath.victimName"
+                      :title="t('common.copyNickname')"
+                    />
+                    <span class="mono md-dim">{{ shortenId(selectedDeath.victimId) }}</span>
+                    <AdCopy
+                      :text="selectedDeath.victimId"
+                      :title="t('common.copyUserId')"
+                    />
+                  </dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.killer') }}</dt>
+                  <dd>
+                    <template v-if="selectedDeath.killerName">
+                      <span class="md-strong">{{ selectedDeath.killerName }}</span>
+                      <AdCopy
+                        :text="selectedDeath.killerName"
+                        :title="t('common.copyNickname')"
+                      />
+                      <template v-if="selectedDeath.killerId">
+                        <span class="mono md-dim">{{ shortenId(selectedDeath.killerId) }}</span>
+                        <AdCopy
+                          :text="selectedDeath.killerId"
+                          :title="t('common.copyUserId')"
+                        />
+                      </template>
+                    </template>
+                    <span v-else class="ad-muted">
+                      {{ selectedDeath.isSuicide ? t('mdata.detail.suicide') : '—' }}
+                    </span>
+                  </dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.weapon') }}</dt>
+                  <dd>{{ weaponText(selectedDeath) }}</dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.distance') }}</dt>
+                  <dd>
+                    <template v-if="selectedDeath.distanceM != null">
+                      {{ t('mdata.detail.meters', { n: selectedDeath.distanceM }) }}
+                    </template>
+                    <template v-else>—</template>
+                  </dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.reason') }}</dt>
+                  <dd>{{ selectedDeath.damageReason || '—' }}</dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.time') }}</dt>
+                  <dd>{{ fullTime(selectedDeath.timestamp) }}</dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.match') }}</dt>
+                  <dd>
+                    <span class="mono">{{ shortenId(selectedDeath.matchId) }}</span>
+                    <AdCopy
+                      :text="selectedDeath.matchId"
+                      :title="t('common.copyMatchId')"
+                    />
+                  </dd>
+                </div>
+                <div class="md-detail__row">
+                  <dt>{{ t('mdata.detail.source') }}</dt>
+                  <dd>{{ sourceText(selectedDeath.source) }}</dd>
+                </div>
+              </dl>
+            </template>
+            <p v-else class="ad-hint md-side__hint">
+              {{ t('mdata.detail.noSelection') }}
+            </p>
+          </div>
+
+          <div class="md-side__block">
+            <span class="ad-eyebrow">{{ t('mdata.stat.types') }}</span>
+            <div class="md-stats">
+              <div class="md-stat">
+                <b>{{ counts.normal }}</b>
+                <span>{{ t('mdata.stat.normal') }}</span>
+              </div>
+              <div class="md-stat">
+                <b>{{ counts.teamKill }}</b>
+                <span>{{ t('mdata.stat.teamKill') }}</span>
+              </div>
+              <div class="md-stat">
+                <b>{{ counts.suicide }}</b>
+                <span>{{ t('mdata.stat.suicide') }}</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="ad-hint md-attribution">{{ t('mdata.attribution') }}</p>
+        </aside>
+      </div>
+    </AdCard>
+  </AdPage>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { t } from '@/i18n';
+import AdPage from '@/components/admin/ui/AdPage.vue';
+import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
+import AdCard from '@/components/admin/ui/AdCard.vue';
+import AdButton from '@/components/admin/ui/AdButton.vue';
+import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdBanner from '@/components/admin/ui/AdBanner.vue';
+import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
+import AdCopy from '@/components/admin/ui/AdCopy.vue';
+import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
+import { useI18nStore } from '@/stores/i18n';
+import { errorText } from '@/api/errors';
+import { shortDateTime, shortenId } from '@/utils/format';
+import {
+  fetchMapDeathMaps,
+  fetchMapDeathMatches,
+  fetchMapDeathPoints,
+  type MapDeathMapInfo,
+  type MapDeathMatchInfo,
+  type MapDeathPoint,
+  type MapDeathPointsResult,
+} from '@/api/admin';
+
+const i18n = useI18nStore();
+const overviewRef = ref<{ reload: () => Promise<void> } | null>(null);
+
+const maps = ref<MapDeathMapInfo[]>([]);
+const selectedMap = ref('');
+const matches = ref<MapDeathMatchInfo[]>([]);
+const selectedMatch = ref('__all__');
+const searchInput = ref('');
+const keyword = ref('');
+
+const points = ref<MapDeathPoint[]>([]);
+const selectedDeath = ref<MapDeathPoint | null>(null);
+const meta = ref<{
+  mapName: string;
+  mapLabel: string;
+  imageUrl: string | null;
+  worldSize: number;
+  hasImage: boolean;
+} | null>(null);
+const total = ref(0);
+const truncated = ref(false);
+
+const mapsLoading = ref(false);
+const matchesLoading = ref(false);
+const loading = ref(false);
+const error = ref('');
+
+/** 请求序号：快速切地图/场次时丢弃过期响应 */
+let pointsSeq = 0;
+let matchesSeq = 0;
+
+const mapLabel = computed(() => {
+  if (meta.value?.mapLabel) return meta.value.mapLabel;
+  return i18n.translateMap(selectedMap.value);
+});
+const mapImageUrl = computed(() => meta.value?.imageUrl ?? null);
+
+const counts = computed(() => {
+  let normal = 0;
+  let teamKill = 0;
+  let suicide = 0;
+  for (const d of points.value) {
+    if (d.isSuicide) suicide++;
+    else if (d.isTeamKill) teamKill++;
+    else normal++;
+  }
+  return { normal, teamKill, suicide };
+});
+
+const sourceCounts = computed(() => {
+  let telemetry = 0;
+  let replay = 0;
+  for (const d of points.value) {
+    if (d.source === 'replay') replay++;
+    else telemetry++;
+  }
+  return { telemetry, replay };
+});
+
+async function loadPoints(): Promise<void> {
+  const seq = ++pointsSeq;
+  loading.value = true;
+  error.value = '';
+  try {
+    const matchId = selectedMatch.value === '__all__' ? undefined : selectedMatch.value;
+    const res: MapDeathPointsResult = await fetchMapDeathPoints({
+      mapName: selectedMap.value || undefined,
+      matchId,
+      search: keyword.value || undefined,
+      limit: matchId ? 3000 : 1000,
+    });
+    if (seq !== pointsSeq) return;
+    meta.value = {
+      mapName: res.mapName,
+      mapLabel: res.mapLabel,
+      imageUrl: res.imageUrl,
+      worldSize: res.worldSize,
+      hasImage: res.hasImage,
+    };
+    points.value = res.deaths;
+    total.value = res.total;
+    truncated.value = res.truncated;
+    if (
+      selectedDeath.value &&
+      !res.deaths.some((d) => d.id === selectedDeath.value?.id)
+    ) {
+      selectedDeath.value = null;
+    }
+  } catch (e) {
+    if (seq !== pointsSeq) return;
+    error.value = errorText(e);
+  } finally {
+    if (seq === pointsSeq) loading.value = false;
+  }
+}
+
+async function loadMatches(mapName: string): Promise<void> {
+  const seq = ++matchesSeq;
+  matchesLoading.value = true;
+  try {
+    const res = await fetchMapDeathMatches({ mapName, limit: 200 });
+    if (seq !== matchesSeq) return;
+    matches.value = res.matches;
+    if (!res.matches.some((m) => m.id === selectedMatch.value)) {
+      selectedMatch.value = res.matches[0]?.id ?? '__all__';
+    }
+  } catch (e) {
+    if (seq !== matchesSeq) return;
+    error.value = errorText(e);
+    matches.value = [];
+  } finally {
+    if (seq === matchesSeq) matchesLoading.value = false;
+  }
+}
+
+async function loadMaps(): Promise<void> {
+  mapsLoading.value = true;
+  error.value = '';
+  try {
+    const res = await fetchMapDeathMaps();
+    maps.value = res.maps;
+    if (!maps.value.some((m) => m.mapName === selectedMap.value)) {
+      selectedMap.value =
+        maps.value.find((m) => m.deaths > 0)?.mapName ??
+        maps.value[0]?.mapName ??
+        '';
+    }
+  } catch (e) {
+    error.value = errorText(e);
+  } finally {
+    mapsLoading.value = false;
+  }
+}
+
+async function onMapChange(): Promise<void> {
+  selectedDeath.value = null;
+  searchInput.value = '';
+  keyword.value = '';
+  selectedMatch.value = '__all__';
+  await loadMatches(selectedMap.value);
+  await loadPoints();
+}
+
+async function onMatchChange(): Promise<void> {
+  selectedDeath.value = null;
+  await loadPoints();
+}
+
+async function applyFilters(): Promise<void> {
+  keyword.value = searchInput.value.trim();
+  selectedDeath.value = null;
+  await loadPoints();
+}
+
+async function resetFilters(): Promise<void> {
+  searchInput.value = '';
+  keyword.value = '';
+  selectedDeath.value = null;
+  await loadPoints();
+}
+
+async function refreshAll(): Promise<void> {
+  await loadMaps();
+  if (selectedMap.value) {
+    await loadMatches(selectedMap.value);
+    await loadPoints();
+  }
+  void overviewRef.value?.reload();
+}
+
+function dotClass(d: MapDeathPoint) {
+  return {
+    'is-teamkill': d.isTeamKill && !d.isSuicide,
+    'is-suicide': d.isSuicide,
+    'is-headshot': d.isHeadshot,
+    'is-selected': selectedDeath.value?.id === d.id,
+    'is-dense': points.value.length > 250,
+  };
+}
+
+function dotStyle(d: MapDeathPoint) {
+  return {
+    left: `${(d.xNorm * 100).toFixed(3)}%`,
+    top: `${(d.yNorm * 100).toFixed(3)}%`,
+  };
+}
+
+function markerTitle(d: MapDeathPoint): string {
+  const parts = [`${t('mdata.detail.victim')} ${d.victimName}`];
+  if (d.killerName) parts.push(`${t('mdata.detail.killer')} ${d.killerName}`);
+  else if (d.isSuicide) parts.push(t('mdata.detail.suicide'));
+  parts.push(shortDateTime(d.timestamp));
+  return parts.join(' · ');
+}
+
+function fullTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('sv-SE', { hour12: false });
+}
+
+function weaponText(d: MapDeathPoint): string {
+  if (!d.weaponId) return '—';
+  return i18n.translateWeapon(d.weaponId);
+}
+
+function sourceText(source: string): string {
+  if (source === 'replay') return t('mdata.source.replay');
+  if (source === 'telemetry') return t('mdata.source.telemetry');
+  return source;
+}
+
+onMounted(async () => {
+  void i18n.load();
+  await loadMaps();
+  if (selectedMap.value) {
+    await loadMatches(selectedMap.value);
+    await loadPoints();
+  }
+});
+</script>
+
+<style scoped>
+.md-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.md-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.md-field select,
+.md-field input {
+  height: var(--ctl-h-sm);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--hairline-cool);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+
+.md-field select {
+  max-width: 320px;
+}
+
+.md-field--search input {
+  width: 260px;
+}
+
+.md-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--s-4);
+  padding: var(--s-4);
+}
+
+@media (max-width: 1000px) {
+  .md-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.md-map-wrap {
+  min-width: 0;
+}
+
+.md-stage {
+  position: relative;
+  width: 100%;
+  max-width: 820px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: #1f1c2b;
+  user-select: none;
+}
+
+.md-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.md-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+  color: var(--ink-inverse-2);
+  background: #242030;
+}
+
+.md-placeholder__grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 10% 10%;
+}
+
+.md-placeholder__text {
+  position: relative;
+  z-index: 1;
+  padding: 0 var(--s-4);
+  text-align: center;
+  font-size: var(--t-sm);
+}
+
+.md-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.md-dot {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  background: var(--bad);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.md-dot.is-dense {
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-width: 1px;
+}
+
+.md-dot:hover {
+  transform: scale(1.35);
+  z-index: 3;
+}
+
+.md-dot.is-teamkill {
+  background: #e0902f;
+}
+
+.md-dot.is-suicide {
+  background: #8a8f9c;
+}
+
+.md-dot.is-headshot {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.28),
+    0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.md-dot.is-selected {
+  z-index: 4;
+  transform: scale(1.6);
+  box-shadow:
+    0 0 0 2px var(--violet),
+    0 0 0 4px rgba(255, 255, 255, 0.85),
+    0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.md-loading,
+.md-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+.md-empty :deep(.ad-empty) {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  max-width: 360px;
+  padding: var(--s-5) var(--s-4);
+}
+
+.md-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  max-width: 820px;
+  margin: var(--s-3) auto 0;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.md-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.md-legend__spacer {
+  flex: 1;
+}
+
+.md-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  background: var(--bad);
+  box-shadow: 0 0 0 1px var(--hairline-cool);
+}
+
+.md-swatch--team {
+  background: #e0902f;
+}
+
+.md-swatch--suicide {
+  background: #8a8f9c;
+}
+
+.md-swatch--headshot {
+  background: var(--bad);
+  box-shadow:
+    0 0 0 1px var(--hairline-cool),
+    0 0 0 2px rgba(204, 58, 84, 0.35);
+}
+
+.md-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.md-side__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+
+.md-side__hint {
+  margin: 0;
+}
+
+.md-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.md-detail {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.md-detail__row {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: start;
+  font-size: var(--t-sm);
+}
+
+.md-detail__row dt {
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+  padding-top: 2px;
+}
+
+.md-detail__row dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.md-strong {
+  font-weight: var(--w-medium);
+}
+
+.md-dim {
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.md-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.md-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.md-stat b {
+  font-size: 16px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-stat span {
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.md-attribution {
+  margin: 0;
+}
+</style>

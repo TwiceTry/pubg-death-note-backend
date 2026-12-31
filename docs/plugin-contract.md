@@ -576,6 +576,7 @@ readonly outputScope = 'target' as const;
 | 生命周期钩子 | ✅ 5 个（batchMode / flush / release / memory / reset），框架批量调用 |
 | 静态检查脚本 | ❌ 未做（靠 review） |
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
+| 可选插件 + `needsTelemetry: false`（独立重跑免读遥测） | ✅ `map_deaths`（地图死亡记录）：遥测/2D 回放双来源，`needsTelemetry:false` 时管线只读元数据+回放；带管理端数据页与自有查询 controller |
 | `kill_events` 的归属定性 | ✅ 公共表（读不限，写只经 kills 一个入口） |
 | 插件目录统一 | ✅ `analysis/plugins/<name>/`（2026-11 搬完） |
 | 公用的「基础采集」能力 | ✅ `player_profile`（昵称）/ `kills`（击杀），都标 `core` 不可关；另有内部虚拟条目 `match_ingest`（比赛拉取，`internal: true`，非 analyzer，`outputScope: 'target'`，出现在插件清单 / 按用户总览） |

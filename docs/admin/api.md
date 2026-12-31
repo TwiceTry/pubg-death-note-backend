@@ -1188,6 +1188,110 @@ POST /pubg/replay-backfill/run      { "retryUnavailable"?: boolean, "limit"?: nu
   **任务本身完成即 `success:true`**（部分场次失败体现在 `failed` 与文案里，不会把整条任务标 failed）；
 - 无本地遥测文件且无 `replay_canonical_id` 的场次会记录 `replay_status=error`、`replay_last_error=no_canonical_match_id`，计入 `failed`，下次可重试。
 
+### 1.31 地图死亡记录（map_deaths 插件）
+
+可选分析插件 `map_deaths` 的展示接口（需 admin token）。从遥测 `LogPlayerKillV2` /
+`LogPlayerKill` 的 `victim.location` 或 2D 回放 `f` 事件（`y=0` 为死亡）提取每场死亡位置，
+按地图世界尺寸归一化到 `[0,1]`，写 `map_death_events` 表；页面把点标记到 4096×4096 高清底图上。
+
+```
+GET /pubg/map-deaths/maps
+GET /pubg/map-deaths/matches?mapName=&search=&limit=
+GET /pubg/map-deaths/points?mapName=&matchId=&search=&from=&to=&limit=
+```
+
+**地图列表响应**（`maps`）
+
+```json
+{
+  "maps": [
+    {
+      "mapName": "Tiger_Main",
+      "label": "泰戈",
+      "imageUrl": "/maps/Tiger_Main.webp",
+      "worldSize": 816000,
+      "deaths": 2541,
+      "matches": 26
+    }
+  ],
+  "totalDeaths": 14921,
+  "totalMatches": 166
+}
+```
+
+- `imageUrl` 为高清俯视底图（`frontend/public/maps/<MapName>.webp`，4096×4096；无底图的地图返回 `null`）；
+- `worldSize` 为地图边长（厘米）：8×8km=816000、4×4km=408000、3×3km=306000、2×2km=204000；坐标归一化时 816000 档乘 0.99609375 与底图对齐。
+
+**对局列表响应**（`matches`）
+
+```json
+{
+  "total": 26,
+  "matches": [
+    {
+      "id": "d3f6…",
+      "mapName": "Tiger_Main",
+      "mapLabel": "泰戈",
+      "playedAt": "2026-12-30T07:29:23.382Z",
+      "gameMode": "squad",
+      "matchType": "official",
+      "deathCount": 85
+    }
+  ]
+}
+```
+
+按 `playedAt` 倒序返回有死亡记录的对局，最多 200 场；`search` 按比赛 ID 片段过滤。
+
+**死亡点响应**（`points`）
+
+```json
+{
+  "mapName": "Tiger_Main",
+  "mapLabel": "泰戈",
+  "imageUrl": "/maps/Tiger_Main.webp",
+  "worldSize": 816000,
+  "hasImage": true,
+  "total": 85,
+  "returned": 85,
+  "truncated": false,
+  "deaths": [
+    {
+      "id": 1,
+      "matchId": "d3f6…",
+      "mapName": "Tiger_Main",
+      "victimId": "account.…",
+      "victimName": "Ah_Valley",
+      "killerId": "account.…",
+      "killerName": "DHTFHFHFDH",
+      "weaponId": "WeapWinchester_C",
+      "damageReason": "TorsoShot",
+      "distance": 1938.65,
+      "distanceM": 19,
+      "x": 504456.125,
+      "y": 511816.625,
+      "z": 6566.28,
+      "xNorm": 0.61575,
+      "yNorm": 0.62486,
+      "isSuicide": false,
+      "isTeamKill": false,
+      "isHeadshot": false,
+      "timestamp": "2026-12-20T10:26:09.707Z",
+      "source": "telemetry"
+    }
+  ]
+}
+```
+
+- 必须提供 `mapName` 或 `matchId`，否则 400；
+- `matchId` 指定单场；不传时按地图返回最近死亡点（默认 `limit=1000`，上限 3000，`truncated` 表示是否被截断）；
+- `search` 按死者 / 击杀者昵称或账号 ID（不区分大小写）过滤；
+- `from` / `to` 为 ISO 时间，按死亡时间过滤；
+- `source`：`telemetry`（遥测精确坐标 + 武器/距离/爆头）或 `replay`（2D 回放兜底，坐标精度 <1m）；
+- 同一玩家同场多次死亡（复活后再死）会按时间保留多条记录。
+
+> 插件总览 `GET /pubg/plugins/map_deaths/overview` 额外返回指标：`deaths`（死亡标注）、`matches`（覆盖场次）、`maps`（覆盖地图）。
+
 ---
 
 ## 2. 数据同步与解析 🔒
@@ -1924,6 +2028,14 @@ GET /pubg/admin/logs/read
 |---|---|---|
 | GET | `/pubg/replay-backfill/preview` | 统计历史对局缺失/待补 2D 回放数量与运行中任务 |
 | POST | `/pubg/replay-backfill/run` | 创建「补充 2D 回放」后台任务 |
+
+### 地图死亡记录（3）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/pubg/map-deaths/maps` | 地图底图/死亡数/覆盖场次列表 |
+| GET | `/pubg/map-deaths/matches` | 某地图下有死亡记录的对局（最近 N 场） |
+| GET | `/pubg/map-deaths/points` | 按地图/对局/关键词返回死亡位置点（含归一化坐标） |
 
 ## 附录 · 枚举值
 
