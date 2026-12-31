@@ -200,10 +200,14 @@
             <!-- 玩家昵称水印：固定覆盖整个地图视口，缩放/平移/截图始终可见；在标记层下方，不挡操作 -->
             <div v-if="watermarkText" class="md-watermark" aria-hidden="true">
               <span
-                v-for="n in 40"
+                v-for="(n, idx) in 40"
                 :key="n"
                 class="md-watermark__item"
-                :class="{ 'is-long': watermarkText.length > 14 }"
+                :class="[
+                  watermarkToneClass(idx),
+                  { 'is-long': watermarkText.length > 14 },
+                ]"
+                :style="watermarkToneStyle(idx)"
               >
                 {{ watermarkText }}
               </span>
@@ -357,7 +361,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { t } from '@/i18n';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -371,6 +375,14 @@ import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import { useI18nStore } from '@/stores/i18n';
 import { errorText } from '@/api/errors';
 import { shortDateTime, shortenId } from '@/utils/format';
+import {
+  WATERMARK_COUNT,
+  buildWatermarkTones,
+  defaultWatermarkTone,
+  loadWatermarkLuma,
+  type WatermarkCellTone,
+  type WatermarkLuma,
+} from '@/utils/watermarkTone';
 import {
   fetchMapDeathMaps,
   fetchMapDeathMatches,
@@ -413,8 +425,11 @@ const mapsLoading = ref(false);
 const matchesLoading = ref(false);
 const loading = ref(false);
 
-/** 地图缩放/平移：标注图标按固定 CSS 像素渲染，放大只拉开点位间距 */
-const zoomLevels = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
+/** 地图缩放/平移：标注图标按固定 CSS 像素渲染，放大只拉开点位间距（最高 600%） */
+const zoomLevels = [
+  1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.5, 5, 5.5,
+  6,
+];
 const zoomIndex = ref(0);
 const zoom = computed(() => zoomLevels[zoomIndex.value]);
 const viewportRef = ref<HTMLElement | null>(null);
@@ -447,6 +462,103 @@ const mapLabel = computed(() => {
   return i18n.translateMap(selectedMap.value);
 });
 const mapImageUrl = computed(() => meta.value?.imageUrl ?? null);
+
+/** 地图缩略图地址（用于自适应水印取背景亮度；主图 8K 不参与采样） */
+const watermarkThumbUrl = computed(() => {
+  const img = mapImageUrl.value;
+  if (!img) return null;
+  const next = img.replace(
+    /\/maps\/([^/]+\.webp)(\?.*)?$/,
+    '/maps/thumbs/$1',
+  );
+  return next === img ? null : next;
+});
+
+// 水印自适应颜色：每次地图切换/缩放/平移后，按当前可视区域背景亮度重算 40 格颜色
+const watermarkTones = ref<WatermarkCellTone[]>(
+  Array.from({ length: WATERMARK_COUNT }, () => defaultWatermarkTone()),
+);
+let watermarkLuma: WatermarkLuma | null = null;
+let watermarkLumaUrl = '';
+let watermarkTimer: ReturnType<typeof setTimeout> | null = null;
+let watermarkRaf = 0;
+
+function watermarkToneClass(idx: number): string {
+  return watermarkTones.value[idx]?.light === false ? 'is-dark' : 'is-light';
+}
+
+function watermarkToneStyle(idx: number): Record<string, string> {
+  const color = watermarkTones.value[idx]?.color;
+  return color ? { color } : {};
+}
+
+function updateWatermarkTones(): void {
+  if (typeof document === 'undefined') return;
+  const el = scrollerRef.value;
+  const vw = el?.clientWidth || viewportRef.value?.clientWidth || mapBaseWidth.value || 0;
+  const vh = el?.clientHeight || vw;
+  if (!vw || !vh) return;
+  const sw = Math.max(1, el?.scrollWidth || vw * zoom.value);
+  const sh = Math.max(1, el?.scrollHeight || sw);
+  const sl = el?.scrollLeft || 0;
+  const st = el?.scrollTop || 0;
+  const next = buildWatermarkTones(watermarkLuma, {
+    x0: sl / sw,
+    x1: (sl + vw) / sw,
+    y0: st / sh,
+    y1: (st + vh) / sh,
+  });
+  let changed = false;
+  for (let i = 0; i < next.length; i++) {
+    const cur = watermarkTones.value[i];
+    if (!cur || cur.color !== next[i].color || cur.light !== next[i].light) {
+      changed = true;
+      break;
+    }
+  }
+  if (changed) watermarkTones.value = next;
+}
+
+function scheduleWatermarkTones(delay = 55): void {
+  if (typeof window === 'undefined') return;
+  if (watermarkTimer != null || watermarkRaf) return;
+  watermarkTimer = setTimeout(() => {
+    watermarkTimer = null;
+    if (typeof window.requestAnimationFrame === 'function') {
+      watermarkRaf = window.requestAnimationFrame(() => {
+        watermarkRaf = 0;
+        updateWatermarkTones();
+      });
+    } else {
+      updateWatermarkTones();
+    }
+  }, delay);
+}
+
+function onMapScrollForWatermark(): void {
+  scheduleWatermarkTones(45);
+}
+
+async function ensureWatermarkLuma(): Promise<void> {
+  const url = watermarkThumbUrl.value;
+  if (!url) {
+    watermarkLumaUrl = '';
+    watermarkLuma = null;
+    scheduleWatermarkTones(0);
+    return;
+  }
+  if (url === watermarkLumaUrl) {
+    scheduleWatermarkTones();
+    return;
+  }
+  watermarkLumaUrl = url;
+  watermarkLuma = null;
+  scheduleWatermarkTones(0);
+  const lum = await loadWatermarkLuma(url);
+  if (watermarkLumaUrl !== url) return;
+  watermarkLuma = lum;
+  scheduleWatermarkTones(0);
+}
 
 const counts = computed(() => {
   let normal = 0;
@@ -544,6 +656,7 @@ async function loadPoints(): Promise<void> {
   } finally {
     if (seq === pointsSeq) loading.value = false;
   }
+  void nextTick(() => scheduleWatermarkTones(90));
 }
 
 async function loadMatches(mapName: string): Promise<void> {
@@ -736,6 +849,7 @@ function focusMapAt(xnRaw: number, ynRaw: number): void {
   if (z <= 1) {
     el.scrollLeft = 0;
     el.scrollTop = 0;
+    scheduleWatermarkTones(80);
     return;
   }
   const w = viewportRef.value?.clientWidth || mapBaseWidth.value;
@@ -746,6 +860,7 @@ function focusMapAt(xnRaw: number, ynRaw: number): void {
   const max = Math.max(0, content - w);
   el.scrollLeft = Math.max(0, Math.min(max, xn * content - w / 2));
   el.scrollTop = Math.max(0, Math.min(max, yn * content - w / 2));
+  scheduleWatermarkTones(90);
 }
 
 function focusCurrentZoom(): void {
@@ -917,10 +1032,24 @@ function sourceText(source: string): string {
   return source;
 }
 
+function handleAdminResize(): void {
+  measureViewportWidth();
+  void ensureWatermarkLuma();
+  scheduleWatermarkTones(70);
+}
+
 onMounted(async () => {
   void i18n.load();
   void nextTick(measureViewportWidth);
-  window.addEventListener('resize', measureViewportWidth);
+  window.addEventListener('resize', handleAdminResize);
+  const scroller = scrollerRef.value;
+  if (scroller) {
+    scroller.addEventListener('scroll', onMapScrollForWatermark, {
+      passive: true,
+    });
+  }
+  void ensureWatermarkLuma();
+  scheduleWatermarkTones(0);
   await Promise.all([loadPlayers(), loadMaps()]);
   if (selectedMap.value) {
     await loadMatches(selectedMap.value);
@@ -928,8 +1057,27 @@ onMounted(async () => {
   }
 });
 
+// 地图切换 / 缩放 / 点位刷新时：重新加载缩略图亮度并更新水印配色
+watch(
+  [zoomIndex, mapImageUrl, () => points.value.length, mapBaseWidth],
+  () => {
+    void ensureWatermarkLuma();
+    void nextTick(() => scheduleWatermarkTones(70));
+  },
+);
+
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', measureViewportWidth);
+  window.removeEventListener('resize', handleAdminResize);
+  const scroller = scrollerRef.value;
+  if (scroller) {
+    scroller.removeEventListener('scroll', onMapScrollForWatermark);
+  }
+  if (watermarkTimer != null) clearTimeout(watermarkTimer);
+  if (watermarkRaf && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(watermarkRaf);
+  }
+  watermarkTimer = null;
+  watermarkRaf = 0;
   if (panState) {
     window.removeEventListener('mousemove', onMapPanMove);
     window.removeEventListener('mouseup', onMapPanEnd);
@@ -1134,13 +1282,17 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.15);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.5px;
   white-space: nowrap;
   transform: rotate(-28deg);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.24);
+}
+
+.md-watermark__item.is-dark {
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.22);
 }
 
 .md-watermark__item.is-long {

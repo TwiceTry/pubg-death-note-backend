@@ -226,10 +226,14 @@
               aria-hidden="true"
             >
               <text
-                v-for="n in 40"
+                v-for="(n, idx) in 40"
                 :key="n"
                 class="map-watermark__item"
-                :class="{ 'is-long': nickname.length > 14 }"
+                :class="[
+                  watermarkToneClass(idx),
+                  { 'is-long': nickname.length > 14 },
+                ]"
+                :style="watermarkToneStyle(idx)"
               >
                 {{ nickname }}
               </text>
@@ -371,6 +375,14 @@ import MpButton from '@/components/MpButton.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
 import MpDateBar from '@/components/MpDateBar.vue';
 import MpCalendar from '@/components/MpCalendar.vue';
+import {
+  WATERMARK_COUNT,
+  buildWatermarkTones,
+  defaultWatermarkTone,
+  loadWatermarkLuma,
+  type WatermarkCellTone,
+  type WatermarkLuma,
+} from '@/utils/watermarkTone';
 
 const session = useSessionStore();
 const i18n = useI18nStore();
@@ -396,8 +408,11 @@ const loading = ref(false);
 const overviewLoading = ref(false);
 const error = ref('');
 
-// 更细的缩放步径（25% 一档，高倍到 400% 便于查看 8K 底图局部）
-const zoomLevels = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
+// 更细的缩放步径（25% 一档，高倍到 600% 便于查看 8K 底图局部）
+const zoomLevels = [
+  1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.5, 5, 5.5,
+  6,
+];
 // 移动端屏幕窄，100% 时地图缩得太小、标记难以辨认：默认放大到 150%（index 2）
 const screenWidth = (() => {
   try {
@@ -413,6 +428,15 @@ const scrollLeft = ref(0);
 const scrollTop = ref(0);
 const mapBaseWidth = ref(0);
 let viewportWidth = 0;
+
+// 水印自适应颜色：每次地图切换/缩放/平移后，按当前可视区域背景亮度重算 40 格颜色
+const watermarkTones = ref<WatermarkCellTone[]>(
+  Array.from({ length: WATERMARK_COUNT }, () => defaultWatermarkTone()),
+);
+let watermarkLuma: WatermarkLuma | null = null;
+let watermarkLumaUrl = '';
+let watermarkTimer: ReturnType<typeof setTimeout> | null = null;
+let watermarkRaf: number | null = null;
 
 let overviewSeq = 0;
 let pointsSeq = 0;
@@ -434,6 +458,89 @@ const mapLabel = computed(
 
 function markerCountText(m: MapDeathMapSummary): string {
   return t('map.markers', { n: m.myDeaths });
+}
+
+function watermarkToneClass(idx: number): string {
+  return watermarkTones.value[idx]?.light === false ? 'is-dark' : 'is-light';
+}
+
+function watermarkToneStyle(idx: number): Record<string, string> {
+  const color = watermarkTones.value[idx]?.color;
+  return color ? { color } : {};
+}
+
+function updateWatermarkTones(): void {
+  if (!useSvgMarkers || typeof document === 'undefined') return;
+  const el = getMapScrollerEl();
+  const vw = el?.clientWidth || mapBaseWidth.value || viewportWidth || 0;
+  const vh = el?.clientHeight || vw;
+  if (!vw || !vh) return;
+  const sw = Math.max(1, el?.scrollWidth || vw * zoom.value);
+  const sh = Math.max(1, el?.scrollHeight || sw);
+  const sl = el?.scrollLeft || 0;
+  const st = el?.scrollTop || 0;
+  const next = buildWatermarkTones(watermarkLuma, {
+    x0: sl / sw,
+    x1: (sl + vw) / sw,
+    y0: st / sh,
+    y1: (st + vh) / sh,
+  });
+  let changed = false;
+  for (let i = 0; i < next.length; i++) {
+    const cur = watermarkTones.value[i];
+    if (!cur || cur.color !== next[i].color || cur.light !== next[i].light) {
+      changed = true;
+      break;
+    }
+  }
+  if (changed) watermarkTones.value = next;
+}
+
+function scheduleWatermarkTones(delay = 55): void {
+  if (!useSvgMarkers || typeof window === 'undefined') return;
+  if (watermarkTimer != null || watermarkRaf != null) return;
+  watermarkTimer = setTimeout(() => {
+    watermarkTimer = null;
+    if (typeof window.requestAnimationFrame === 'function') {
+      watermarkRaf = window.requestAnimationFrame(() => {
+        watermarkRaf = null;
+        updateWatermarkTones();
+      });
+    } else {
+      updateWatermarkTones();
+    }
+  }, delay);
+}
+
+async function ensureWatermarkLuma(): Promise<void> {
+  if (!useSvgMarkers) return;
+  const url = assetUrl(
+    selectedMapMeta.value?.thumbUrl ||
+      selectedMapMeta.value?.imageUrl ||
+      pointsMeta.value?.imageUrl ||
+      null,
+  );
+  if (!url) {
+    watermarkLumaUrl = '';
+    watermarkLuma = null;
+    scheduleWatermarkTones(0);
+    return;
+  }
+  if (url === watermarkLumaUrl) {
+    scheduleWatermarkTones();
+    return;
+  }
+  watermarkLumaUrl = url;
+  watermarkLuma = null;
+  scheduleWatermarkTones(0);
+  const lum = await loadWatermarkLuma(url);
+  if (watermarkLumaUrl !== url) return;
+  watermarkLuma = lum;
+  scheduleWatermarkTones(0);
+}
+
+function onMapScrollForWatermark(): void {
+  scheduleWatermarkTones(45);
 }
 
 /**
@@ -478,6 +585,7 @@ async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
   if (z <= 1) {
     scrollLeft.value = 0;
     scrollTop.value = 0;
+    scheduleWatermarkTones(80);
     return;
   }
   const w = viewportWidth > 0 ? viewportWidth : await measureViewportWidth();
@@ -488,6 +596,7 @@ async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
   const max = Math.max(0, content - w);
   scrollLeft.value = Math.max(0, Math.min(max, xn * content - w / 2));
   scrollTop.value = Math.max(0, Math.min(max, yn * content - w / 2));
+  scheduleWatermarkTones(90);
 }
 
 async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
@@ -627,7 +736,15 @@ function bindMapInteraction(): void {
   vp.addEventListener('wheel', handleNativeWheel, { passive: false });
   vp.addEventListener('dblclick', handleNativeDblClick);
   vp.addEventListener('mousedown', onMapMouseDown);
+  const scroller = getMapScrollerEl();
+  if (scroller) {
+    scroller.addEventListener('scroll', onMapScrollForWatermark, {
+      passive: true,
+    });
+  }
   mapInteractionBound = true;
+  void ensureWatermarkLuma();
+  scheduleWatermarkTones(0);
 }
 
 async function loadOverview(): Promise<void> {
@@ -726,6 +843,7 @@ async function loadPoints(): Promise<void> {
       void measureViewportWidth().then(() => {
         const target = selectedDeath.value ?? res.deaths[0] ?? null;
         void focusMapOn(target);
+        scheduleWatermarkTones(100);
       });
     });
   } catch (e) {
@@ -756,6 +874,16 @@ watch(rangeKey, () => {
   selectedId.value = null;
   void loadOverview();
 });
+
+// 地图切换 / 缩放 / 点位刷新时：重新加载缩略图亮度并更新水印配色
+watch(
+  [selectedMap, zoomIndex, () => points.value.length, mapBaseWidth],
+  () => {
+    if (!useSvgMarkers) return;
+    void ensureWatermarkLuma();
+    void nextTick(() => scheduleWatermarkTones(70));
+  },
+);
 
 function selectDeath(d: MapDeathPoint): void {
   selectedId.value = d.id;
@@ -1327,14 +1455,18 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.15);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.5px;
   line-height: 1.2;
   white-space: nowrap;
   transform: rotate(-28deg);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.24);
+}
+
+.map-watermark__item.is-dark {
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.22);
 }
 
 .map-watermark__item.is-long {
