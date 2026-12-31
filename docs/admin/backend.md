@@ -325,27 +325,42 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 
 **时区固定 `Asia/Shanghai`**，不跟随请求（定时任务没有请求上下文）。
 
-### 4.2 两种任务
+### 4.2 可调度的任务类型
 
 | type | 默认 cron | 作用 |
 |---|---|---|
-| `daily_incremental` | `0 * * * *`（每小时整点） | 拉新比赛、解析、跑分析 |
-| `nickname_refresh` | `30 3 * * *`（每天 03:30） | 按 accountId 反查昵称，更新历史 |
-| `stage_run` | 自定 | 定期补跑某个分析环节（只补没分析过的场次，不清空重算） |
+| `daily_incremental` | `0 * * * *`（每小时整点） | 拉新比赛、解析、跑分析（仅限已生成死亡笔记的玩家） |
+| `nickname_refresh` | `30 3 * * *`（每天 03:30） | 按 accountId 反查昵称，更新历史；可附带档案/战队/封禁 |
+| `clan_refresh` | `0 * * * *`（每小时） | 刷新到期战队资料（名称/tag/等级/人数）；与玩家范围无关 |
+| `stage_run` | `0 2 * * *`（默认） | 定期补跑某个分析插件（只补没分析过的场次，不清空重算） |
+
+默认配置只在**配置表为空时**首次播种（新库/首次初始化）；之后管理端的修改、启停、删除都会
+持久生效，不会每次启动或刷新列表又自动补回来。历史库里 `id=type` 的旧配置原样复用。
 
 **增量单个用户的超时**：默认 60 分钟，可用 `DAILY_INCREMENTAL_TIMEOUT_MIN` 覆盖。
 实测单场增量约 33 秒：遥测 CDN 下载平均 25.8 秒（约 26MB/场，受出网带宽限制，占 75%）、
 2D 回放约 3.8 秒、落盘/分析约 3 秒。积压 51 场约需 28 分钟；原 20 分钟上限会在 ~36 场时
 取消任务（子任务留 pending 只能等下一个整点），因此默认放宽到 60 分钟。
 
-`stage_run` 只能选「全局启用 + 声明了 `schedulable`」的插件 —— 没启用的跑了没意义，
-没声明 `schedulable` 的不能安全重复跑。**`type` 不再唯一**：主键是 `id`，
-同一类型可以配多条（例如两个不同时间窗的增量计划），配置里另有 `stage` 与 `recentDays`。
+`stage_run` 只能选「插件存在、自身未停用、声明了 `schedulable`」的插件 —— 没声明
+`schedulable` 的不能安全重复跑。全局插件开关只影响默认每场管线，**显式指定的
+`stage_run` 仍会执行**（定时补跑/手动重跑都属于显式指定，管理端会在插件选项上标注
+「全局已停用」）。**`type` 不再唯一**：主键是 `id`，同一类型可以配多条
+（例如两个不同时间窗的增量计划），配置里另有 `stage` 与 `recentDays`。
 
 **元信息只有一处**（2026-12-16，coexistence-audit H5）：`SCHEDULED_TYPE_META`
-声明每种配置类型的 `label` / 实际产生的 `taskType` / 可选范围 / 防重入标志 / 执行入口；
-`SCHEDULABLE_TYPES` 与 `TASK_SCOPES` 都从它派生。cron 触发与手动触发统一走
-`dispatchConfig()`，加类型只改这张表。
+声明每种配置类型的 `label` / `description` / 实际产生的 `taskType` / 可选范围 /
+作用域形态（`scopeMode: players | none | stage`）/ 是否支持 `stage` / `recentDays` /
+默认 cron 与默认范围 / 防重入标志 / 执行入口；`SCHEDULABLE_TYPES`、`TASK_SCOPES`
+与暴露给管理端的 `taskTypes` 都从它派生。cron 触发与手动触发统一走
+`dispatchConfig()`，加类型只改这张表；管理端表单也按 `taskTypes` 动态渲染，不再有
+第二份前端硬编码类型清单。
+
+**结构校验**（新建与更新共用 `normalizeScheduledFields`）：
+- `clan_refresh` 与按场执行的 `stage_run` 没有玩家范围 → `scopeType` 只能 `all`、`scopeCategories=null`、`recentDays=null`；
+- `stage_run` 必须指定插件；按人（`scope: 'user'`）插件可选 `all/category` 与 `recentDays`（1~3650），按场插件只能 `all`；
+- `daily_incremental` / `nickname_refresh` 按 `categories` 白名单校验；换类型时清空不适用字段
+  （特别是 `stage_run` → 其它类型会清空 `stage`/`recentDays`）。
 
 **寻址**：`POST admin/scheduled/tasks/:id/run` 的 `:id` 先按配置 id 查，
 查不到再当**旧 type**（`daily_incremental` 等）取该类型第一条配置 —— 统一在
@@ -372,8 +387,9 @@ category   当前属于 scopeCategories（可多选）的人 —— 取并集
 
 ```
 daily_incremental + ["death_note"]                  + 每小时       → 已生成笔记的玩家
-daily_incremental + ["sniper_leveled"]              + 每 6 小时    → 可疑玩家
-daily_incremental + ["death_note","sniper_leveled"] + 每小时       → 两者并集
+nickname_refresh  + ["sniper_leveled"]              + 每天 03:30   → 可疑玩家
+nickname_refresh  + ["sniper_leveled","death_note"] + 每 6 小时    → 两者并集
+stage_run(sniping) + all                             + 每天 02:00   → 补跑未分析场次
 ```
 
 | category | 含义 | 规模 |
@@ -384,7 +400,9 @@ daily_incremental + ["death_note","sniper_leveled"] + 每小时       → 两者
 
 **`roster_all` 全量一轮要几小时**，所以日常只跑 `sniper_leveled`。
 
-`daily_incremental` 只支持 `death_note` 类别；`nickname_refresh` 支持全部三种。
+`daily_incremental` **只支持 `death_note`** —— `incrementalUpdate` 要求目标已有
+`death_note_generations` 记录，对其它类别（没有生成记录）会直接失败；`nickname_refresh`
+支持全部三种；`clan_refresh` / 按场的 `stage_run` 没有玩家范围。
 
 ### 4.4 配置坏了怎么办
 

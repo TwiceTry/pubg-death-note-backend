@@ -984,6 +984,34 @@ export interface ScheduledUser {
   nickname: string
 }
 
+/** 定时任务类型元信息（后端 SCHEDULED_TYPE_META 下发，管理端表单/列表唯一来源） */
+export interface ScheduledTaskType {
+  type: string
+  label: string
+  description: string
+  taskType: string
+  categories: string[]
+  scopeMode: 'players' | 'none' | 'stage'
+  userSelectable: boolean
+  supportsStage: boolean
+  supportsRecentDays: boolean
+  defaultCron: string
+  defaultScopeType: 'all' | 'category'
+  defaultCategories: string[]
+}
+
+/** 管理端定时任务表单草稿（新建/编辑共用） */
+export interface ScheduledTaskDraft {
+  id: string
+  type: string
+  name: string
+  cron: string
+  scopeType: 'all' | 'category'
+  scopeCategories: string[]
+  stage: string
+  recentDays: string
+}
+
 const SCHEDULED_BASE = '/api/v1/admin/scheduled'
 
 /**
@@ -1021,6 +1049,9 @@ async function scheduledFetch(url: string, options: RequestInit = {}): Promise<R
 export async function fetchScheduledTasks(): Promise<{
   configs: ScheduledTaskConfig[]
   users: ScheduledUser[]
+  categories?: Record<string, number>
+  taskTypes?: ScheduledTaskType[]
+  taskScopes?: Record<string, { categories: string[]; userSelectable: boolean }>
 }> {
   const res = await scheduledFetch('/tasks')
   return pick(await res.json())
@@ -1035,7 +1066,7 @@ export interface ScheduledTaskInput {
   /** 多选：类别数组（scopeType=category 时至少一个） */
   scopeCategories?: string[] | null
   /** `type: 'stage_run'` 时必填；只接受声明了 schedulable 的插件 */
-  stage?: string
+  stage?: string | null
   /** 只分析最近 N 天（不填 = 全部） */
   recentDays?: number | null
 }

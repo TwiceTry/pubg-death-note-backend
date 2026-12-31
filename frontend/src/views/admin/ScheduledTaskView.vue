@@ -60,191 +60,22 @@
         <!--
           新建行（点「新建」后出现在表格顶部）。
 
-          和下面的编辑区字段基本一致，多一个「任务类型」—— 类型只在创建时定，
-          建好之后改类型等于换一件事，不如删了重建。
+          和下面编辑区共用 ScheduledTaskForm（类型/插件/时间窗/范围/名称/cron），
+          字段由后端 taskTypes 与插件元信息动态渲染。
         -->
         <tr v-if="editing === 'new'" class="edit-row">
           <td colspan="7">
             <div class="edit-form">
-              <div class="field">
-                <span class="ad-eyebrow">{{ t('sched.type') }}</span>
-                <div class="radios">
-                  <label class="radio">
-                    <input
-                      v-model="draft.type"
-                      type="radio"
-                      value="daily_incremental"
-                    />
-                    <span>
-                      {{ terms.taskLabel('death_note_incremental_update') }} —— {{ t('sched.type.incrDesc') }}
-                    </span>
-                  </label>
-                  <label class="radio">
-                    <input
-                      v-model="draft.type"
-                      type="radio"
-                      value="nickname_refresh"
-                    />
-                    <span>
-                      {{ terms.taskLabel('nickname_refresh') }} —— {{ t('sched.type.nickDesc') }}
-                    </span>
-                  </label>
-                  <label class="radio">
-                    <input
-                      v-model="draft.type"
-                      type="radio"
-                      value="stage_run"
-                    />
-                    <span>{{ t('sched.type.stageDesc') }}</span>
-                  </label>
-                </div>
-              </div>
-
-              <!--
-                阶段任务：选一个插件定期跑。
-                只列「全局启用 + 声明了 schedulable」的 —— 没启用的插件
-                跑它没意义，没声明 schedulable 的不能安全重复跑。
-              -->
-              <div v-if="draft.type === 'stage_run'" class="field">
-                <span class="ad-eyebrow">插件</span>
-                <div class="radios">
-                  <label
-                    v-for="st in schedulableStages"
-                    :key="st.name"
-                    class="radio"
-                  >
-                    <input
-                      v-model="draft.stage"
-                      type="radio"
-                      :value="st.name"
-                    />
-                    <span>
-                      {{ st.label }}
-                      <em v-if="st.scope === 'user'" class="stage-scope">
-                        （按人，每人跑一次）
-                      </em>
-                    </span>
-                  </label>
-                  <span v-if="!schedulableStages.length" class="ad-hint">
-                    {{ t('sched.emptyPlugins') }}
-                  </span>
-                </div>
-                <p class="ad-hint">
-                  只补跑<strong>没分析过</strong>的场次，已分析的会跳过 ——
-                  不会清空重算。
-                </p>
-              </div>
-
-              <!-- 时间窗：只对 user 级插件有意义（match 级按场跑） -->
-              <div
-                v-if="draft.type === 'stage_run' && isUserStage"
-                class="field"
-              >
-                <span class="ad-eyebrow">时间窗</span>
-                <div class="cron-line">
-                  <input
-                    v-model="draft.recentDays"
-                    class="input mono"
-                    inputmode="numeric"
-                    placeholder="留空 = 全部对局"
-                  />
-                  <span class="ad-hint">天</span>
-                </div>
-                <p class="ad-hint">
-                  一个 3000 场的玩家全量跑一遍要几分钟，限定 30
-                  天通常只要几十秒。
-                </p>
-              </div>
-
-              <div class="field">
-                <span class="ad-eyebrow">{{ t('sched.field.name') }}</span>
-                <input
-                  v-model="draft.name"
-                  class="input"
-                  :placeholder="t('sched.field.namePlaceholder')"
-                />
-              </div>
-
-              <div class="field">
-                <span class="ad-eyebrow">{{ t('sched.field.cron') }}</span>
-                <div class="cron-line">
-                  <input
-                    v-model="draft.cron"
-                    class="input mono"
-                    placeholder="0 * * * *"
-                  />
-                  <div class="presets">
-                    <AdButton
-                      v-for="p in presets"
-                      :key="p.cron"
-                      size="sm"
-                      :pressed="draft.cron === p.cron"
-                      @click="draft.cron = p.cron"
-                    >
-                      {{ p.label }}
-                    </AdButton>
-                  </div>
-                </div>
-                <p class="ad-hint">{{ describeCron(draft.cron) }}</p>
-              </div>
-
-              <div
-                v-if="draft.type !== 'stage_run' || isUserStage"
-                class="field"
-              >
-                <span class="ad-eyebrow">{{ t('sched.field.scope') }}</span>
-                <div class="radios">
-                  <label class="radio">
-                    <input v-model="draft.scopeType" type="radio" value="all" />
-                    <span>{{ t('sched.scope.allCount', { n: users.length }) }}</span>
-                  </label>
-                  <label class="radio">
-                    <input
-                      v-model="draft.scopeType"
-                      type="radio"
-                      value="category"
-                    />
-                    <span>{{ t('sched.scope.byCategory') }}</span>
-                  </label>
-                </div>
-
-                <div v-if="draft.scopeType === 'category'" class="cat-picker">
-                  <label
-                    v-for="cat in categoriesForType(draft.type)"
-                    :key="cat.key"
-                    class="cat-item"
-                    :class="{ on: draft.scopeCategories.includes(cat.key) }"
-                  >
-                    <input
-                      v-model="draft.scopeCategories"
-                      type="checkbox"
-                      :value="cat.key"
-                    />
-                    <span class="cat-name">
-                      <span class="cat-check">{{
-                        draft.scopeCategories.includes(cat.key) ? '✓' : ''
-                      }}</span>
-                      {{ cat.label }}
-                    </span>
-                    <span class="cat-size mono">
-                      {{ t('sched.scope.people', { n: (categories[cat.key] ?? 0).toLocaleString() }) }}
-                    </span>
-                    <span class="cat-hint">{{ cat.hint }}</span>
-                  </label>
-                </div>
-
-                <p v-if="draft.scopeType === 'category'" class="ad-hint scope-hint">
-                  可多选，目标玩家是所选类别成员的<strong>并集</strong>（每次执行时现查，玩家新增或移除都会自动适配）。
-                  <template v-if="draft.scopeCategories.length">
-                    当前并集约 <strong>{{ selectedCategoryCount }}</strong> 人。
-                  </template>
-                  <template v-else>至少选择一个类别。</template>
-                </p>
-                <p v-else class="ad-hint scope-hint">
-                  范围是整体定义：每次执行时现查当前成员，玩家新增或移除都会自动适配。
-                </p>
-              </div>
-
+              <ScheduledTaskForm
+                :draft="draft"
+                :task-types="taskTypes"
+                :stages="stages"
+                :enabled-stages="enabledStages"
+                :categories="categories"
+                :users="users"
+                :category-defs="CATEGORY_DEFS"
+                :presets="presets"
+              />
               <div class="edit-actions">
                 <AdButton variant="primary" :loading="saving" @click="save()">
                   {{ t('sched.action.create') }}
@@ -260,7 +91,7 @@
             <td>
               <div class="t-name">
                 {{ displayName(c) }}
-                <!-- 有自定义名时补一个类型 tag，否则「可疑玩家增量」是什么类型看不出来 -->
+                <!-- 有自定义名时补一个类型 tag，否则「自定义名称」是什么类型看不出来 -->
                 <AdTag v-if="c.name" tone="muted" class="t-type">
                   {{ typeLabel(c.type) }}
                 </AdTag>
@@ -276,10 +107,10 @@
             <td>
               <div class="t-scope">{{ scopeLabel(c) }}</div>
               <!-- 人数由后端现算：类别是动态集合，今天 530 明天可能 540 -->
-              <span v-if="c.scopeCount > 0" class="t-desc">
+              <span v-if="showsScopeCount(c)" class="t-desc">
                 {{ t('sched.scope.current', { n: c.scopeCount.toLocaleString() }) }}
               </span>
-              <span v-else class="t-desc">—</span>
+              <span v-else-if="c.type !== 'clan_refresh' && c.type !== 'stage_run'" class="t-desc">—</span>
             </td>
             <td class="mono dim">
               {{ c.lastRun ? shortDateTime(c.lastRun) : t('sched.never') }}
@@ -318,110 +149,21 @@
           <tr v-if="editing === c.id" class="edit-row">
             <td colspan="7">
               <div class="edit-form">
-                <div class="field">
-                  <span class="ad-eyebrow">{{ t('sched.field.name') }}</span>
-                  <input
-                    v-model="draft.name"
-                    class="input"
-                    :placeholder="t('sched.field.namePlaceholder')"
-                  />
-                </div>
-
-                <div class="field">
-                  <span class="ad-eyebrow">{{ t('sched.field.cron') }}</span>
-                  <div class="cron-line">
-                    <input
-                      v-model="draft.cron"
-                      class="input mono"
-                      placeholder="0 * * * *"
-                    />
-                    <div class="presets">
-                      <AdButton
-                        v-for="p in presets"
-                        :key="p.cron"
-                        size="sm"
-                        :pressed="draft.cron === p.cron"
-                        @click="draft.cron = p.cron"
-                      >
-                        {{ p.label }}
-                      </AdButton>
-                    </div>
-                  </div>
-                  <p class="ad-hint">{{ describeCron(draft.cron) }}</p>
-                </div>
-
-                <div class="field">
-                  <span class="ad-eyebrow">{{ t('sched.field.scope') }}</span>
-                  <div class="radios">
-                    <label class="radio">
-                      <input
-                        v-model="draft.scopeType"
-                        type="radio"
-                        value="all"
-                      />
-                      <span>{{ t('sched.scope.allCount', { n: users.length }) }}</span>
-                    </label>
-                    <label class="radio">
-                      <input
-                        v-model="draft.scopeType"
-                        type="radio"
-                        value="category"
-                      />
-                      <span>{{ t('sched.scope.byCategory') }}</span>
-                    </label>
-                  </div>
-
-                  <!--
-                    为什么没有「指定玩家」：
-                    名单一旦存下来就开始腐化 —— 新增的玩家不在里面，删掉的还在。
-                    「按类别」表达的是同一种意图，但成员每次执行时现查，自动跟数据走。
-                  -->
-                  <p v-if="draft.scopeType === 'category'" class="ad-hint scope-hint">
-                    可多选，目标玩家是所选类别成员的<strong>并集</strong>（每次执行时现查，玩家新增或移除都会自动适配）。
-                    <template v-if="draft.scopeCategories.length">
-                      当前并集约 <strong>{{ selectedCategoryCount }}</strong> 人。
-                    </template>
-                    <template v-else>至少选择一个类别。</template>
-                  </p>
-                  <p v-else class="ad-hint scope-hint">
-                    范围是<strong>整体定义</strong>：每次执行时现查当前成员，玩家新增或移除都会自动适配。
-                  </p>
-
-                  <!-- 按类别（可多选）：只列该任务支持的类别，并显示实际人数 -->
-                  <div v-if="draft.scopeType === 'category'" class="cat-picker">
-                    <label
-                      v-for="cat in allowedCategories(c)"
-                      :key="cat.key"
-                      class="cat-item"
-                      :class="{ on: draft.scopeCategories.includes(cat.key) }"
-                    >
-                      <input
-                        v-model="draft.scopeCategories"
-                        type="checkbox"
-                        :value="cat.key"
-                      />
-                      <span class="cat-name">
-                        <span class="cat-check">{{
-                          draft.scopeCategories.includes(cat.key) ? '✓' : ''
-                        }}</span>
-                        {{ cat.label }}
-                      </span>
-                      <span class="cat-size mono"
-                        >{{
-                          (categories[cat.key] ?? 0).toLocaleString()
-                        }}
-                        人</span
-                      >
-                      <span class="cat-hint">{{ cat.hint }}</span>
-                    </label>
-                  </div>
-                </div>
-
+                <ScheduledTaskForm
+                  :draft="draft"
+                  :task-types="taskTypes"
+                  :stages="stages"
+                  :enabled-stages="enabledStages"
+                  :categories="categories"
+                  :users="users"
+                  :category-defs="CATEGORY_DEFS"
+                  :presets="presets"
+                />
                 <div class="edit-actions">
                   <AdButton variant="primary" :loading="saving" @click="save()">
                     {{ t('sched.action.save') }}
                   </AdButton>
-                  <AdButton @click="editing = ''">取消</AdButton>
+                  <AdButton @click="editing = ''">{{ t('sched.action.cancel') }}</AdButton>
                   <!--
                     删除放在这里而不是行内：低频 + 不可逆，不该和「执行」并排。
                   -->
@@ -440,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useAsyncData } from '@/composables/useAsyncData';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -450,6 +192,7 @@ import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
+import ScheduledTaskForm from '@/components/admin/ScheduledTaskForm.vue';
 import { toast } from '@/composables/useAdminToast';
 import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
@@ -463,12 +206,77 @@ import {
   fetchScheduledTasks,
   runScheduledTask,
   updateScheduledTask,
-  type ScheduledTaskConfig,
-  type ScheduledUser,
   type PipelineStage,
+  type ScheduledTaskConfig,
+  type ScheduledTaskDraft,
+  type ScheduledTaskType,
+  type ScheduledUser,
 } from '@/api/admin';
 
+const SCOPE_KEYS = ['death_note', 'sniper_leveled', 'roster_all'];
+
+/** 表单兜底元信息：首屏数据未回来前也能点「新建」（后端 taskTypes 回来后会覆盖） */
+const DEFAULT_TASK_TYPES: ScheduledTaskType[] = [
+  {
+    type: 'daily_incremental',
+    label: t('sched.typeName.daily_incremental'),
+    description: t('sched.typeDesc.daily'),
+    taskType: 'daily_incremental_batch',
+    categories: ['death_note'],
+    scopeMode: 'players',
+    userSelectable: true,
+    supportsStage: false,
+    supportsRecentDays: false,
+    defaultCron: '0 * * * *',
+    defaultScopeType: 'all',
+    defaultCategories: ['death_note'],
+  },
+  {
+    type: 'nickname_refresh',
+    label: t('sched.typeName.nickname_refresh'),
+    description: t('sched.typeDesc.nick'),
+    taskType: 'nickname_refresh',
+    categories: [...SCOPE_KEYS],
+    scopeMode: 'players',
+    userSelectable: false,
+    supportsStage: false,
+    supportsRecentDays: false,
+    defaultCron: '30 3 * * *',
+    defaultScopeType: 'all',
+    defaultCategories: ['sniper_leveled'],
+  },
+  {
+    type: 'clan_refresh',
+    label: t('sched.typeName.clan_refresh'),
+    description: t('sched.typeDesc.clan'),
+    taskType: 'clan_refresh',
+    categories: [],
+    scopeMode: 'none',
+    userSelectable: false,
+    supportsStage: false,
+    supportsRecentDays: false,
+    defaultCron: '0 * * * *',
+    defaultScopeType: 'all',
+    defaultCategories: [],
+  },
+  {
+    type: 'stage_run',
+    label: t('sched.typeName.stage_run'),
+    description: t('sched.typeDesc.stage'),
+    taskType: 'pipeline_analyze',
+    categories: [...SCOPE_KEYS],
+    scopeMode: 'stage',
+    userSelectable: false,
+    supportsStage: true,
+    supportsRecentDays: true,
+    defaultCron: '0 2 * * *',
+    defaultScopeType: 'all',
+    defaultCategories: ['death_note'],
+  },
+];
+
 const configs = ref<ScheduledTaskConfig[]>([]);
+const taskTypes = ref<ScheduledTaskType[]>([...DEFAULT_TASK_TYPES]);
 
 /** 任务名走术语表（后端定义） */
 const terms = useTermsStore();
@@ -479,27 +287,19 @@ const rosterTotal = ref(0);
 const checkedTotal = ref(0);
 const refreshBatchSize = ref(800);
 const categories = ref<Record<string, number>>({});
-const taskScopes = ref<
-  Record<string, { categories: string[]; userSelectable: boolean }>
->({});
 
-/**
- * 编辑中的草稿。
- *
- * `id` 为空 = 新建；否则是正在编辑的配置 id。
- * 用 id 而不是 type 做标识 —— 同一类型可以有多条配置。
- */
-const draft = reactive({
+// ==================== 分析插件（全局开关） ====================
+const stages = ref<PipelineStage[]>([]);
+const enabledStages = ref<string[]>([]);
+
+const draft = reactive<ScheduledTaskDraft>({
   id: '',
   type: 'daily_incremental',
   name: '',
   cron: '',
-  scopeType: 'all' as 'all' | 'category',
-  /** 按类别范围（可多选）：类别 key 数组 */
-  scopeCategories: ['death_note'] as string[],
-  /** type=stage_run 时跑哪个插件 */
+  scopeType: 'all',
+  scopeCategories: ['death_note'],
   stage: '',
-  /** 时间窗（天），空字符串 = 全部；仅 user 级插件有意义 */
   recentDays: '',
 });
 
@@ -522,40 +322,21 @@ const CATEGORY_DEFS = [
   },
 ];
 
-function categoriesForType(type: string) {
-  const allowed = taskScopes.value[type]?.categories || ['death_note'];
-  return CATEGORY_DEFS.filter((x) => allowed.includes(x.key));
+function metaOf(type: string): ScheduledTaskType | undefined {
+  return (
+    taskTypes.value.find((tt) => tt.type === type) ||
+    DEFAULT_TASK_TYPES.find((tt) => tt.type === type)
+  );
 }
 
-function allowedCategories(c: ScheduledTaskConfig) {
-  return categoriesForType(c.type);
-}
-
-// 切换任务类型时修剪已勾选类别（如 nickname_refresh → daily_incremental 时去掉 sniper_leveled）
-watch(
-  () => draft.type,
-  (type) => {
-    const allowed = categoriesForType(type).map((x) => x.key);
-    const kept = draft.scopeCategories.filter((k) => allowed.includes(k));
-    draft.scopeCategories = kept.length ? kept : [allowed[0] ?? 'death_note'];
-  },
-);
-
-/**
- * 所选类别成员的并集人数（按当前各类别人数估算）。
- *
- * 与后端 `countNicknameScope` 的并集口径一致：选 roster_all 时就是全部账号
- * （其它类别的人基本都在里面）；否则按各类别人数直接相加（类别之间实际重叠
- * 很少，这里只用于表单里的提示）。
- */
-const selectedCategoryCount = computed(() => {
-  const picked = draft.scopeCategories;
-  if (!picked.length) return 0;
-  if (picked.includes('roster_all')) {
-    return categories.value.roster_all ?? 0;
+function categoryKeysFor(type: string, stageName: string): string[] {
+  if (type === 'stage_run') {
+    return stages.value.find((s) => s.name === stageName)?.scope === 'user'
+      ? [...SCOPE_KEYS]
+      : [];
   }
-  return picked.reduce((acc, k) => acc + (categories.value[k] ?? 0), 0);
-});
+  return metaOf(type)?.categories ?? [];
+}
 
 const presets = [
   { label: '每 30 分钟', cron: '*/30 * * * *' },
@@ -568,75 +349,64 @@ const presets = [
 /**
  * 定时配置的类型名。
  *
- * `nickname_refresh` 是**任务类型**（任务列表里那个），名字必须和术语表一致 ——
- * 否则「定时任务」页写「昵称巡检」、任务列表写别的，同一个东西两个名字。
- * 另外两个是定时配置独有的概念（`daily_incremental` 是一次批量、`stage_run` 是一次补跑），
- * 不属于任务类型，走界面文案。
+ * `nickname_refresh` / `clan_refresh` 是任务类型（任务列表里那个），名字必须和
+ * 术语表一致；`daily_incremental` 与 `stage_run` 是定时配置独有概念，走界面文案。
  */
 function typeLabel(type: string): string {
-  // sched 独有概念（增量总批 / 跑插件）走界面文案
   if (type === 'daily_incremental' || type === 'stage_run') {
     return t(`sched.typeName.${type}`);
   }
-  // 真正的任务类型 → 术语表（覆盖 clan_refresh / nickname_refresh 等全部）
   const label = terms.taskLabel(type);
   if (label && label !== type) return label;
-  // 术语表也没收录的，回退 sched 文案；再没有就显示 type 本身（不显示原始 key）
   const key = `sched.typeName.${type}`;
   const fromSched = t(key);
-  return fromSched === key ? type : fromSched;
+  if (fromSched !== key) return fromSched;
+  return metaOf(type)?.label ?? type;
 }
 
 /**
- * 可以做阶段任务的插件：全局启用 + 声明了 schedulable。
+ * 可以做阶段任务的插件：插件自身启用 + 声明了 schedulable。
  *
- * 两个条件缺一不可 —— 没启用的跑了没意义，没声明 schedulable 的
- * 不能安全重复跑（服务端也会拒）。
+ * 全局开关只影响「默认每场管线」，显式 stage_run 仍可补跑（后端显式 stages
+ * 会无视全局开关）；这里把全局停用的插件也列出来并标注，避免已有配置无法编辑。
  */
 const schedulableStages = computed(() =>
-  stages.value.filter(
-    (s) =>
-      s.enabled &&
-      s.schedulable &&
-      // autoRun: false 的插件不受全局开关管（它们本来就不进默认管线），
-      // 只受插件自身的 enabled 约束。否则它们永远「未启用」，
-      // 也就永远建不了定时任务 —— 而这个开关正是它们唯一的触发方式。
-      (s.autoRun === false || enabledStages.value.includes(s.name)),
-  ),
+  stages.value.filter((s) => s.enabled !== false && s.schedulable === true),
 );
 
-/** 当前选中的插件（决定「跑插件」要不要显示作用范围） */
-const selectedStageMeta = computed(() =>
-  stages.value.find((s) => s.name === draft.stage),
-);
-
-/**
- * 选中的是不是 user 级插件。
- *
- * user 级按玩家跑 → 要选「哪些玩家」（all / category）；
- * match 级按场跑 → 只有「全部场次」一种，不显示作用范围。
- */
-const isUserStage = computed(() => selectedStageMeta.value?.scope === 'user');
+function stageMetaOf(name: string | null | undefined) {
+  return stages.value.find((s) => s.name === name);
+}
 
 /** 插件 name → 中文名（阶段任务显示「跑插件：狙击分析」用） */
 function labelOf(name: string | null | undefined) {
   if (!name) return '';
-  return stages.value.find((s) => s.name === name)?.label ?? name;
+  return stageMetaOf(name)?.label ?? name;
 }
 
 /** 列表里这一行叫什么 */
 function displayName(c: ScheduledTaskConfig) {
   if (c.name) return c.name;
-  if (c.type === 'stage_run') return t('sched.typeName.stageRun', { stage: labelOf(c.stage) });
+  if (c.type === 'stage_run') {
+    return t('sched.typeName.stageRun', { stage: labelOf(c.stage) });
+  }
   return typeLabel(c.type);
 }
-const TYPE_DESC: Record<string, string> = {
-  daily_incremental: t('sched.typeDesc.daily'),
-  nickname_refresh: t('sched.typeDesc.nick'),
+
+const TYPE_DESC_KEYS: Record<string, string> = {
+  daily_incremental: 'sched.typeDesc.daily',
+  nickname_refresh: 'sched.typeDesc.nick',
+  clan_refresh: 'sched.typeDesc.clan',
+  stage_run: 'sched.typeDesc.stage',
 };
 
-function typeDesc(t: string) {
-  return TYPE_DESC[t] || '';
+function typeDesc(type: string) {
+  const key = TYPE_DESC_KEYS[type];
+  if (key) {
+    const v = t(key);
+    if (v && v !== key) return v;
+  }
+  return metaOf(type)?.description || '';
 }
 
 /** 把常见 cron 翻成人话，避免用户对着 5 个星号发呆 */
@@ -658,17 +428,44 @@ function describeCron(expr: string): string {
   return '自定义';
 }
 
+/** 列表范围列是否显示「当前 N 人」（clan_refresh / 按场插件没有人数概念） */
+function showsScopeCount(c: ScheduledTaskConfig) {
+  if (c.type === 'daily_incremental' || c.type === 'nickname_refresh') {
+    return true;
+  }
+  if (c.type === 'stage_run') {
+    return stageMetaOf(c.stage)?.scope === 'user';
+  }
+  return false;
+}
+
 function scopeLabel(c: ScheduledTaskConfig) {
+  if (c.type === 'clan_refresh') return t('sched.scope.clanAll');
+  const sm = c.type === 'stage_run' ? stageMetaOf(c.stage) : null;
+  if (c.type === 'stage_run' && sm?.scope !== 'user') {
+    return t('sched.scope.matchAll');
+  }
+  const recent =
+    c.type === 'stage_run' && c.recentDays
+      ? ` · ${t('sched.scope.recentDays', { n: c.recentDays })}`
+      : '';
   if (c.scopeType === 'category') {
     const cats = c.scopeCategories ?? [];
     const labels = cats
       .map((k) => CATEGORY_DEFS.find((x) => x.key === k)?.label ?? k)
       .filter(Boolean);
-    return labels.length ? labels.join(' + ') : '按类别';
+    return (
+      (labels.length ? labels.join(' + ') : t('sched.scope.byCategory')) + recent
+    );
   }
-  return c.type === 'nickname_refresh' ? '可疑 + 已生成玩家' : '全部玩家';
+  if (c.type === 'nickname_refresh') {
+    return t('sched.scope.nicknameDefault') + recent;
+  }
+  if (c.type === 'stage_run' || c.type === 'daily_incremental') {
+    return t('sched.scope.allGeneratedShort');
+  }
+  return t('sched.scope.all') + recent;
 }
-
 
 /** 定时任务配置（loading / error / 竞态保护见 useAsyncData） */
 const { loading, error, run: load } = useAsyncData(
@@ -681,7 +478,10 @@ const { loading, error, run: load } = useAsyncData(
       checkedTotal.value = data.checkedTotal || 0;
       refreshBatchSize.value = data.refreshBatchSize || 800;
       categories.value = data.categories || {};
-      taskScopes.value = data.taskScopes || {};
+      taskTypes.value =
+        Array.isArray(data.taskTypes) && data.taskTypes.length
+          ? data.taskTypes
+          : DEFAULT_TASK_TYPES;
     },
     toError: (e: any) => e?.message || '加载失败',
   },
@@ -693,16 +493,24 @@ function toggleEdit(c: ScheduledTaskConfig) {
     return;
   }
   editing.value = c.id;
+  const allowedKeys = categoryKeysFor(c.type, c.stage ?? '');
+  const picked = Array.isArray(c.scopeCategories)
+    ? c.scopeCategories.filter((k) => allowedKeys.includes(k))
+    : [];
+  const fallbackKey =
+    metaOf(c.type)?.defaultCategories?.find((k) => allowedKeys.includes(k)) ??
+    allowedKeys[0];
   Object.assign(draft, {
     id: c.id,
     type: c.type,
     name: c.name ?? '',
     cron: c.cron,
     scopeType: c.scopeType,
-    scopeCategories:
-      Array.isArray(c.scopeCategories) && c.scopeCategories.length
-        ? [...c.scopeCategories]
-        : ['death_note'],
+    scopeCategories: picked.length
+      ? picked
+      : fallbackKey
+        ? [fallbackKey]
+        : [],
     stage: c.stage ?? '',
     recentDays: c.recentDays == null ? '' : String(c.recentDays),
   });
@@ -711,14 +519,25 @@ function toggleEdit(c: ScheduledTaskConfig) {
 /** 新建：先填一套合理默认，用户改完点保存 */
 function startCreate() {
   editing.value = 'new';
+  const t0 = taskTypes.value[0] ?? DEFAULT_TASK_TYPES[0];
+  const stage =
+    t0.supportsStage || t0.scopeMode === 'stage'
+      ? schedulableStages.value[0]?.name || ''
+      : '';
+  const allowedKeys = categoryKeysFor(t0.type, stage);
   Object.assign(draft, {
     id: '',
-    type: 'daily_incremental',
+    type: t0.type,
     name: '',
-    cron: '0 * * * *',
-    scopeType: 'category',
-    scopeCategories: ['death_note'],
-    stage: '',
+    cron: t0.defaultCron || '0 * * * *',
+    scopeType: t0.defaultScopeType || 'all',
+    scopeCategories:
+      t0.defaultCategories?.length
+        ? [...t0.defaultCategories]
+        : allowedKeys.length
+          ? [allowedKeys[0]]
+          : [],
+    stage,
     recentDays: '',
   });
 }
@@ -733,11 +552,6 @@ function flash(msg: string, isError = false) {
   if (isError) toast.bad(msg);
   else toast.ok(msg);
 }
-
-// ==================== 分析插件（全局开关） ====================
-
-const stages = ref<PipelineStage[]>([]);
-const enabledStages = ref<string[]>([]);
 
 async function loadPlugins() {
   try {
@@ -755,29 +569,51 @@ async function save() {
     flash('请填写 cron 表达式', true);
     return;
   }
+  const meta = metaOf(draft.type);
+  const supportsStage =
+    meta?.supportsStage === true || meta?.scopeMode === 'stage';
+  const stage = supportsStage ? draft.stage.trim() : '';
+  if (supportsStage && !stage) {
+    flash(t('sched.error.stageRequired'), true);
+    return;
+  }
+  const isUser = supportsStage && stageMetaOf(stage)?.scope === 'user';
+  const playerScope =
+    meta?.scopeMode === 'players' || (meta?.scopeMode === 'stage' && isUser);
+  const scopeType = playerScope ? draft.scopeType : 'all';
+  const allowedKeys = categoryKeysFor(draft.type, stage);
+  const scopeCategories =
+    scopeType === 'category'
+      ? draft.scopeCategories.filter((k) => allowedKeys.includes(k))
+      : null;
+  if (scopeType === 'category' && !scopeCategories?.length) {
+    flash(t('sched.error.categoryRequired'), true);
+    return;
+  }
+  let recentDays: number | null = null;
+  if (
+    isUser &&
+    meta?.supportsRecentDays !== false &&
+    String(draft.recentDays).trim() !== ''
+  ) {
+    const n = Number(draft.recentDays);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) {
+      flash(t('sched.error.recentDays'), true);
+      return;
+    }
+    recentDays = n;
+  }
+
   saving.value = true;
   try {
-    // 按类别（多选）：数组；空数组时由后端返回 400「至少选择一个类别」
-    const scopeCategories =
-      draft.scopeType === 'category' ? [...draft.scopeCategories] : null;
-
-    const stage = draft.type === 'stage_run' ? draft.stage : null;
-    // match 级的阶段任务只有「全部场次」；user 级才需要选范围
-    const stageForcesAll = draft.type === 'stage_run' && !isUserStage.value;
-    // 时间窗只对 user 级有意义；空字符串 = 全部
-    const recentDays =
-      draft.type === 'stage_run' && isUserStage.value && draft.recentDays
-        ? Number(draft.recentDays)
-        : null;
-
     if (draft.id) {
       await updateScheduledTask(draft.id, {
+        type: draft.type,
         name: draft.name.trim() || null,
         cron: draft.cron.trim(),
-        // 阶段任务只能跑全部场次，作用范围不传
-        scopeType: stageForcesAll ? 'all' : draft.scopeType,
-        scopeCategories: stageForcesAll ? null : scopeCategories,
-        stage,
+        scopeType,
+        scopeCategories,
+        stage: supportsStage ? stage : null,
         recentDays,
       });
       flash('已保存，立即生效');
@@ -786,9 +622,9 @@ async function save() {
         type: draft.type,
         name: draft.name.trim() || undefined,
         cron: draft.cron.trim(),
-        scopeType: stageForcesAll ? 'all' : draft.scopeType,
-        scopeCategories: stageForcesAll ? null : scopeCategories,
-        stage: draft.type === 'stage_run' ? draft.stage : undefined,
+        scopeType,
+        scopeCategories,
+        stage: supportsStage ? stage : undefined,
         recentDays,
       });
       flash('已创建，立即生效');

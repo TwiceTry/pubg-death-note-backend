@@ -959,6 +959,19 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   业务资产（如人工标注）时才保留保历史档位。保留 `analysis` 作为 API 入参兼容别名并归一化为 `all`，
   避免旧客户端报错或继续产生两套结果。
 
+### 10.23 定时任务类型/字段元信息只维护后端一份，前端动态渲染；新建/更新共用校验
+
+- 管理端出现「想要的配置或插件生成的配置配不了」的根因通常是**后端能力与前端硬编码清单漂移**：
+  后端 `SCHEDULED_TYPE_META` 支持 `clan_refresh` / `stage_run` 及 `stage` / `recentDays`，
+  但前端只写死 3 个类型、编辑表单缺插件/时间窗字段、把无玩家范围的任务也渲染成玩家范围。
+  现在 `GET /admin/scheduled/tasks` 返回 `taskTypes`（label/description/scopeMode/类别/字段能力/默认值），
+  表单（`ScheduledTaskForm.vue`）按它 + 插件元信息动态渲染；新增类型/插件零前端改动。
+- 配置校验不能只放新建：新建与更新共用 `normalizeScheduledFields`，按类型强制清理/校验
+  不适用字段（`clan_refresh` 与按场 `stage_run` 恒 `scopeType=all`；`recentDays` 仅按人插件；
+  换类型清空 stage/recentDays），并在更新只传 name/cron/enabled 时跳过结构重写。
+- 默认配置只应在配置表为空时播种一次；列表接口每次 `ensureConfig` 会让用户删掉的默认配置刷新即复活，
+  也掩盖了「无法新建同类型配置」的问题。
+
 ### 10.22 数据页标识复制统一走 AdCopy；搜索必须下沉到服务端查询
 
 - 用户 / 比赛 / 战队标识（昵称、`accountId/pubgId`、`matchId`、`clanId`）散落各数据页时，各写一遍

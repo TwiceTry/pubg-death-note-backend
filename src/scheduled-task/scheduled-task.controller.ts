@@ -44,9 +44,12 @@ export class ScheduledTaskController {
    * 新建一条定时任务。
    *
    * **同一 type 可以建多条** —— 差异在作用范围和 cron：
-   *   { type:'daily_incremental', scopeCategories:['death_note'],    cron:'0 * * * *' }   每小时
-   *   { type:'daily_incremental', scopeCategories:['sniper_leveled'], cron:'0 *&#47;6 * * *' }   每 6 小时
-   *   { type:'daily_incremental', scopeCategories:['death_note','sniper_leveled'], cron:'0 * * * *' } 并集
+   *   { type:'daily_incremental', scopeCategories:['death_note'], cron:'0 * * * *' } 每小时
+   *   { type:'nickname_refresh',  scopeCategories:['sniper_leveled'], cron:'30 3 * * *' } 每天 03:30
+   *   { type:'clan_refresh',      scopeType:'all', cron:'0 * * * *' } 到期战队分批刷新
+   *   { type:'stage_run',         stage:'sniping', scopeType:'all', cron:'0 2 * * *' } 补跑插件
+   *
+   * 注意 daily_incremental 只支持 death_note（增量要求已有生成记录）。
    */
   @Post('tasks')
   async create(
@@ -61,6 +64,10 @@ export class ScheduledTaskController {
       scopeCategories?: string[] | null;
       /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
       scopeCategory?: string;
+      /** type=stage_run 时必须指定；只接受声明了 schedulable 的插件 */
+      stage?: string | null;
+      /** 只分析最近 N 天（null/不传 = 全部）；仅 user 级插件阶段任务有效 */
+      recentDays?: number | null;
     },
   ) {
     try {
@@ -86,6 +93,10 @@ export class ScheduledTaskController {
       scopeCategories?: string[] | null;
       /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
       scopeCategory?: string | null;
+      /** type=stage_run 时指定跑哪个插件；切回其它类型传 null（或不传） */
+      stage?: string | null;
+      /** 时间窗（天）；null = 全部对局，仅 user 级插件阶段任务有效 */
+      recentDays?: number | null;
     },
   ) {
     try {

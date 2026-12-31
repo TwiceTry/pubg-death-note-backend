@@ -21,16 +21,11 @@ import { PUBG_DEFAULT_SHARD_FALLBACK } from '../api-client/constants';
 /** 存量记录没写 shard 时按默认区服处理（P2 之前的用户） */
 const DEFAULT_SHARD = PUBG_DEFAULT_SHARD_FALLBACK;
 
+/** 作用范围可选的玩家类别（成员每次执行时现查，不存名单） */
+const SCOPE_CATEGORIES = ['death_note', 'sniper_leveled', 'roster_all'];
+
 /**
- * 每个定时任务支持的玩家范围。
- *
- * 不是所有任务都对所有类别有意义：
- *   增量更新只对「有死亡笔记的玩家」成立——其他人没有笔记可以增量
- *   昵称巡检对三类都成立，但 roster_all 一轮要 25 小时（见 README 里的额度账）
- *   重建狙击分析是全局操作，不需要选人
- */
-/**
- * 三种「可按 cron 调度」的配置类型 —— **唯一元信息表**。
+ * 「可按 cron 调度」的配置类型 —— **唯一元信息表**。
  *
  * 2026-12-16（coexistence-audit H5）之前同一套映射散在四处：
  *
@@ -43,18 +38,40 @@ const DEFAULT_SHARD = PUBG_DEFAULT_SHARD_FALLBACK;
  *
  * 加一种定时任务要改四处、漏一处就「能建不能跑」。现在上表是唯一声明，
  * 下面几个常量都从它派生；分发统一走 `dispatchConfig()`。
+ *
+ * 管理端通过 `listConfigs()` 返回的 `taskTypes` 动态渲染任务类型/范围/字段，
+ * 不再在前端硬编码一份类型清单（前端漏掉 `clan_refresh` / 阶段任务字段的历史
+ * 问题就是两处清单漂移导致的）。
  */
 const SCHEDULED_TYPE_META: Record<
   string,
   {
     /** 管理端展示名 */
     label: string;
+    /** 一句话说明（管理端类型单选/列表副标题用） */
+    description: string;
     /** 实际产生的任务记录类型（任务页看到的就是它） */
     taskType: string;
     /** 是否允许在管理端按玩家范围执行 */
     userSelectable: boolean;
     /** 允许的玩家类别（成员每次执行时现查，不存名单） */
     categories: string[];
+    /**
+     * 作用范围形态：
+     *   players  按玩家，可选 all / category
+     *   none     与玩家无关（如战队巡检），只能 all
+     *   stage    由所选插件的 scope 决定（user → 按玩家；match → 全部场次）
+     */
+    scopeMode: 'players' | 'none' | 'stage';
+    /** 是否需要/支持选择插件（type=stage_run） */
+    supportsStage?: boolean;
+    /** 是否支持时间窗 recentDays（仅 user 级 stage_run） */
+    supportsRecentDays?: boolean;
+    /** 新建时的默认 cron */
+    defaultCron?: string;
+    /** 新建时的默认范围 */
+    defaultScopeType?: 'all' | 'category';
+    defaultCategories?: string[];
     /**
      * 执行入口（ScheduledTaskService 的方法名）。
      * 用名字而不是函数引用，避免对象初始化顺序问题。
@@ -70,34 +87,60 @@ const SCHEDULED_TYPE_META: Record<
 > = {
   daily_incremental: {
     label: '定时增量',
+    description:
+      '拉取新比赛并解析分析（只对已生成死亡笔记的玩家成立：增量需要生成记录）',
     taskType: 'daily_incremental_batch',
     userSelectable: true,
     categories: ['death_note'],
+    scopeMode: 'players',
+    defaultCron: '0 * * * *',
+    defaultScopeType: 'all',
+    defaultCategories: ['death_note'],
     handler: 'executeDailyIncremental',
     runningKind: 'daily_incremental',
   },
   nickname_refresh: {
     label: '昵称巡检',
+    description:
+      '向官方接口核对昵称并写回当前名/历史（可顺带刷新档案、战队与封禁）',
     taskType: 'nickname_refresh',
     userSelectable: false,
-    categories: ['sniper_leveled', 'death_note', 'roster_all'],
+    categories: [...SCOPE_CATEGORIES],
+    scopeMode: 'players',
+    defaultCron: '30 3 * * *',
+    defaultScopeType: 'all',
+    defaultCategories: ['sniper_leveled'],
     handler: 'refreshNicknamesTask',
     runningKind: 'nickname_refresh',
   },
   clan_refresh: {
     label: '战队巡检',
+    description:
+      '刷新到期战队资料（名称/tag/等级/人数，每轮小批量）；与玩家范围无关',
     taskType: 'clan_refresh',
     userSelectable: false,
     categories: [],
+    scopeMode: 'none',
+    defaultCron: '0 * * * *',
+    defaultScopeType: 'all',
+    defaultCategories: [],
     handler: 'refreshClansTask',
     runningKind: 'clan_refresh',
   },
   // 跑某个分析插件（补漏）。插件必须声明 schedulable。
   stage_run: {
     label: '按插件补跑',
+    description:
+      '定期补跑某个分析插件（只补未分析/漏掉的场次，不清空重算；按插件 scope 决定按场还是按人）',
     taskType: 'pipeline_analyze',
     userSelectable: false,
-    categories: [],
+    categories: [...SCOPE_CATEGORIES],
+    scopeMode: 'stage',
+    supportsStage: true,
+    supportsRecentDays: true,
+    defaultCron: '0 2 * * *',
+    defaultScopeType: 'all',
+    defaultCategories: ['death_note'],
     handler: 'executeStageRun',
   },
 };
@@ -105,25 +148,40 @@ const SCHEDULED_TYPE_META: Record<
 /** 可以按 cron 调度的任务类型 */
 const SCHEDULABLE_TYPES = Object.keys(SCHEDULED_TYPE_META);
 
-/** 作用范围可选的玩家类别（成员每次执行时现查，不存名单） */
-const SCOPE_CATEGORIES = ['death_note', 'sniper_leveled', 'roster_all'];
-
 /**
- * 给管理端下拉用：type → 可选范围。
+ * 给旧客户端/文档兼容用：type → 可选范围。
  *
- * 只包含**有玩家范围概念**的类型（`stage_run` 按插件/全部场次跑，
- * 没有类别下拉；保持它不出现在这里，与 2026-12-16 之前的接口一致）。
+ * 新前端读 `taskTypes`（含 label/description/scopeMode/字段能力）；
+ * 这里保留「有玩家范围概念」的类型映射不变。
  */
 const TASK_SCOPES: Record<
   string,
   { categories: string[]; userSelectable: boolean }
 > = Object.fromEntries(
   Object.entries(SCHEDULED_TYPE_META)
-    .filter(([, meta]) => meta.categories.length > 0)
+    .filter(([, meta]) => meta.scopeMode === 'players')
     .map(([type, meta]) => [
       type,
       { categories: meta.categories, userSelectable: meta.userSelectable },
     ]),
+);
+
+/** 给管理端渲染任务类型元信息（不暴露 handler/runningKind 等执行细节） */
+const TASK_TYPES_META = Object.entries(SCHEDULED_TYPE_META).map(
+  ([type, meta]) => ({
+    type,
+    label: meta.label,
+    description: meta.description,
+    taskType: meta.taskType,
+    categories: meta.categories,
+    scopeMode: meta.scopeMode,
+    userSelectable: meta.userSelectable,
+    supportsStage: meta.supportsStage === true,
+    supportsRecentDays: meta.supportsRecentDays === true,
+    defaultCron: meta.defaultCron ?? '0 * * * *',
+    defaultScopeType: meta.defaultScopeType ?? 'all',
+    defaultCategories: meta.defaultCategories ?? [],
+  }),
 );
 
 /**
@@ -178,13 +236,18 @@ export class ScheduledTaskService implements OnModuleInit {
   }
 
   private async initializeScheduledTasks() {
-    // 保证两条内置配置存在（历史 data 的 id 就是 type，ensureConfig 会复用）
-    await this.ensureConfig('daily_incremental', '0 * * * *');
-    await this.ensureConfig('nickname_refresh', '30 3 * * *');
-    // 战队巡检：每小时一小批（新战队优先、7 天复查）
-    await this.ensureConfig('clan_refresh', '0 * * * *');
+    // 只在配置表为空时播种默认配置（全新部署 / 首次初始化）。
+    // 不再每次启动/列表请求都把被删掉的默认配置补回来 —— 管理端应能真正删除/替换
+    // 内置计划；已有的历史配置（id=type）原样复用。
+    const existingCount = await this.prisma.client.scheduledTaskConfig.count();
+    if (existingCount === 0) {
+      await this.ensureConfig('daily_incremental', '0 * * * *');
+      await this.ensureConfig('nickname_refresh', '30 3 * * *');
+      // 战队巡检：每小时一小批（新战队优先、7 天复查）
+      await this.ensureConfig('clan_refresh', '0 * * * *');
+    }
 
-    // 按配置注册 cron —— **不再硬编码两个类型**。
+    // 按配置注册 cron —— **不再硬编码类型**。
     // 新建的配置（POST /admin/scheduled/tasks）也会在下次启动或保存时被注册。
     const configs = await this.prisma.client.scheduledTaskConfig.findMany();
     for (const cfg of configs) {
@@ -248,21 +311,123 @@ export class ScheduledTaskService implements OnModuleInit {
   /**
    * 校验「跑哪个插件」。
    *
-   * 只有声明了 `schedulable` 的插件能建阶段任务 —— 能不能安全重复跑
+   * 只有声明了 `schedulable` 且插件自身未停用的阶段能建阶段任务 —— 能不能安全重复跑
    * 是插件自己的判断（同一场跑两次结果是否一样），这里不猜。
    */
-  private resolveStageForSchedule(stage: string | null | undefined): string {
+  private resolveStageMeta(stage: string | null | undefined) {
     const name = (stage ?? '').trim();
     if (!name) throw new Error('type=stage_run 时必须指定 stage');
 
     const meta = this.stagePref.all().find((s) => s.name === name);
     if (!meta) throw new Error(`未知的插件：「${name}」`);
+    if (meta.enabled === false) {
+      throw new Error(`插件「${meta.label}」自身已停用，不能建阶段任务`);
+    }
     if (!meta.schedulable) {
       throw new Error(
         `「${meta.label}」没有声明可定时执行（schedulable），不能建阶段任务`,
       );
     }
-    return name;
+    return meta;
+  }
+
+  /** 校验 cron 语法（非法表达式不该落库/注册成永不触发） */
+  private validateCronExpr(expr: string): void {
+    if (!expr) throw new Error('必须提供 cron 表达式');
+    try {
+      new CronJob(expr, () => undefined, null, false, 'Asia/Shanghai');
+    } catch {
+      throw new Error(`cron 表达式无效：${expr}`);
+    }
+  }
+
+  /**
+   * 按任务类型把结构字段（范围 / stage / recentDays）规范化为同一种形状。
+   *
+   * 新建与更新共用同一套校验，避免两边规则漂移：
+   *   - `clan_refresh` 与按场执行的 `stage_run` 没有玩家范围 → 只能 all/null
+   *   - `stage_run` 必须指定插件；按人插件可选 all/category + recentDays
+   *   - 其余类型按 `SCHEDULED_TYPE_META[type].categories` 限制类别
+   *   - `recentDays` 仅对按人插件有效，1~3650 整数
+   */
+  private normalizeScheduledFields(params: {
+    type: string;
+    scopeType?: string;
+    scopeCategoriesInput?: string[] | string | null;
+    stage?: string | null;
+    recentDays?: number | null;
+    /** true = 显式传入不合法组合时报错；false = 仅做规范化（兼容旧配置字段清理） */
+    strict: boolean;
+  }): {
+    scopeType: 'all' | 'category';
+    scopeCategories: string | null;
+    stage: string | null;
+    recentDays: number | null;
+  } {
+    const meta = SCHEDULED_TYPE_META[params.type];
+    if (!meta) {
+      throw new Error(
+        `任务类型只能是 ${SCHEDULABLE_TYPES.join(' / ')}，收到「${params.type}」`,
+      );
+    }
+
+    const rawScopeType = params.scopeType || 'all';
+    if (!['all', 'category'].includes(rawScopeType)) {
+      throw new Error('scopeType 只能是 all / category');
+    }
+    let scopeType: 'all' | 'category' = rawScopeType as 'all' | 'category';
+
+    let stage: string | null = null;
+    let stageScope: string | undefined;
+    if (meta.supportsStage) {
+      const stageMeta = this.resolveStageMeta(params.stage);
+      stage = stageMeta.name;
+      stageScope = stageMeta.scope;
+    }
+    const userStage = stageScope === 'user';
+
+    // 没有玩家范围的任务类型：强制 all（显式传 category 给明确错误）
+    if (
+      meta.scopeMode === 'none' ||
+      (meta.scopeMode === 'stage' && !userStage)
+    ) {
+      if (scopeType === 'category' && params.strict) {
+        throw new Error(
+          meta.scopeMode === 'none'
+            ? `任务类型 ${params.type} 与玩家无关，scopeType 只能是 all`
+            : '按场执行的插件任务只能跑全部场次（scopeType=all）—— 插件按场分析，没有「某个类别」的概念',
+        );
+      }
+      scopeType = 'all';
+    }
+
+    let scopeCategories: string | null = null;
+    if (scopeType === 'category') {
+      scopeCategories = this.normalizeScopeCategories(
+        params.scopeCategoriesInput,
+        scopeType,
+        params.type,
+      );
+    }
+
+    let recentDays: number | null = null;
+    if (params.recentDays != null) {
+      if (!userStage) {
+        if (params.strict) {
+          throw new Error('recentDays 仅适用于按人执行的插件阶段任务');
+        }
+      } else if (
+        !Number.isInteger(params.recentDays) ||
+        params.recentDays < 1 ||
+        params.recentDays > 3650
+      ) {
+        throw new Error('recentDays 必须是 1~3650 的整数（不填 = 全部对局）');
+      } else {
+        recentDays = params.recentDays;
+      }
+    }
+
+    return { scopeType, scopeCategories, stage, recentDays };
   }
 
   /**
@@ -1200,10 +1365,6 @@ export class ScheduledTaskService implements OnModuleInit {
 
   /** 管理端：列出所有定时任务配置（附带可选用户） */
   async listConfigs() {
-    await Promise.all([
-      this.ensureConfig('daily_incremental', '0 * * * *'),
-      this.ensureConfig('nickname_refresh', '30 3 * * *'),
-    ]);
     const configs = await this.prisma.client.scheduledTaskConfig.findMany({
       orderBy: { type: 'asc' },
     });
@@ -1253,8 +1414,10 @@ export class ScheduledTaskService implements OnModuleInit {
       checkedTotal,
       refreshBatchSize: 800,
       categories: await this.categorySizes(),
-      // 每个任务支持的类别（前端据此过滤下拉选项）
+      // 每个任务支持的类别（旧前端兼容；新前端用 taskTypes）
       taskScopes: TASK_SCOPES,
+      // 全部可调度类型及字段能力（类型/作用域/插件/时间窗），前端渲染唯一来源
+      taskTypes: TASK_TYPES_META,
       configs: await Promise.all(
         configs.map(async (c) => ({
           id: c.id,
@@ -1352,63 +1515,89 @@ export class ScheduledTaskService implements OnModuleInit {
       where: { id },
     });
     if (!before) throw new Error(`配置 ${id} 不存在`);
-    if (patch.cron) {
-      try {
-        new CronJob(patch.cron, () => undefined, null, false, 'Asia/Shanghai');
-      } catch {
-        throw new Error(`cron 表达式无效：${patch.cron}`);
-      }
+    if (patch.cron !== undefined) {
+      if (!patch.cron) throw new Error('cron 不能为空');
+      this.validateCronExpr(patch.cron);
     }
-    if (patch.type !== undefined && !SCHEDULABLE_TYPES.includes(patch.type)) {
+    const type = patch.type ?? before.type;
+    if (!SCHEDULABLE_TYPES.includes(type)) {
       throw new Error(
-        `任务类型只能是 ${SCHEDULABLE_TYPES.join(' / ')}，收到「${patch.type}」`,
+        `任务类型只能是 ${SCHEDULABLE_TYPES.join(' / ')}，收到「${type}」`,
       );
     }
-    if (patch.scopeType && !['all', 'category'].includes(patch.scopeType)) {
+    if (
+      patch.scopeType !== undefined &&
+      !['all', 'category'].includes(patch.scopeType)
+    ) {
       throw new Error('scopeType 只能是 all / category');
     }
 
-    const data: Record<string, any> = {};
-    if (patch.name !== undefined) data.name = patch.name || null;
-    if (patch.type !== undefined) data.type = patch.type;
-    if (patch.cron !== undefined) data.cron = patch.cron;
-    if (patch.enabled !== undefined) data.enabled = patch.enabled;
-    if (patch.scopeType !== undefined) data.scopeType = patch.scopeType;
-    if (
+    const structuralTouched =
+      patch.type !== undefined ||
+      patch.stage !== undefined ||
       patch.scopeType !== undefined ||
       patch.scopeCategories !== undefined ||
-      patch.scopeCategory !== undefined
-    ) {
-      const effType = patch.scopeType ?? before.scopeType;
-      const catsInput =
-        patch.scopeCategories !== undefined
-          ? patch.scopeCategories
-          : patch.scopeCategory !== undefined
-            ? patch.scopeCategory
-            : this.parseScopeCategories(before.scopeCategories, 'death_note');
-      data.scopeCategories = this.normalizeScopeCategories(
-        catsInput,
-        effType,
-        patch.type ?? before.type,
-      );
-    }
-    if (patch.recentDays !== undefined) {
-      if (
-        patch.recentDays != null &&
-        (!Number.isInteger(patch.recentDays) ||
-          patch.recentDays < 1 ||
-          patch.recentDays > 3650)
-      ) {
-        throw new Error('recentDays 必须是 1~3650 的整数（null = 全部对局）');
+      patch.scopeCategory !== undefined ||
+      patch.recentDays !== undefined;
+
+    const data: Record<string, any> = {};
+    if (patch.name !== undefined) data.name = patch.name || null;
+    if (patch.cron !== undefined) data.cron = patch.cron;
+    if (patch.enabled !== undefined) data.enabled = patch.enabled;
+
+    if (structuralTouched) {
+      const typeChanged =
+        patch.type !== undefined && patch.type !== before.type;
+      let scopeTypeInput = patch.scopeType;
+      let catsInput: string[] | string | null | undefined;
+      if (patch.scopeCategories !== undefined) {
+        catsInput = patch.scopeCategories;
+      } else if (patch.scopeCategory !== undefined) {
+        catsInput = patch.scopeCategory;
+      } else {
+        catsInput = this.parseScopeCategories(before.scopeCategories);
       }
-      data.recentDays = patch.recentDays ?? null;
-    }
-    if (patch.stage !== undefined) {
-      // 换回非 stage_run 类型时清空；否则校验插件
-      data.stage =
-        patch.type === undefined || patch.type === 'stage_run'
-          ? this.resolveStageForSchedule(patch.stage)
-          : null;
+      // 换类型但没显式给范围：回到 all，避免旧类型类别与新类型不兼容
+      if (
+        typeChanged &&
+        patch.scopeType === undefined &&
+        patch.scopeCategories === undefined &&
+        patch.scopeCategory === undefined
+      ) {
+        scopeTypeInput = 'all';
+        catsInput = null;
+      } else if (scopeTypeInput === undefined) {
+        scopeTypeInput = before.scopeType;
+      }
+
+      const sameTypeStage =
+        (patch.type === undefined || patch.type === before.type) &&
+        (patch.stage === undefined || patch.stage === before.stage);
+      const recentInput =
+        patch.recentDays !== undefined
+          ? patch.recentDays
+          : sameTypeStage
+            ? before.recentDays
+            : null;
+
+      const normalized = this.normalizeScheduledFields({
+        type,
+        scopeType: scopeTypeInput,
+        scopeCategoriesInput: catsInput,
+        stage:
+          type === 'stage_run'
+            ? patch.stage !== undefined
+              ? patch.stage
+              : before.stage
+            : null,
+        recentDays: recentInput,
+        strict: true,
+      });
+      data.type = type;
+      data.stage = normalized.stage;
+      data.scopeType = normalized.scopeType;
+      data.scopeCategories = normalized.scopeCategories;
+      data.recentDays = normalized.recentDays;
     }
 
     const cfg = await this.prisma.client.scheduledTaskConfig.update({
@@ -1431,8 +1620,12 @@ export class ScheduledTaskService implements OnModuleInit {
    * 管理端：新建一条定时任务。
    *
    * 同一 type 允许多条 —— 差异在作用范围和 cron。典型：
-   *   daily_incremental + category=death_note     + 每小时
-   *   daily_incremental + category=sniper_leveled + 每 6 小时
+   *   daily_incremental + category=death_note + 每小时
+   *   nickname_refresh  + category=sniper_leveled + 每天 03:30
+   *   clan_refresh      + all + 每小时
+   *   stage_run(sniping) + all + 每天 02:00
+   *
+   * daily_incremental 只支持 death_note（增量要求已有 DeathNoteGeneration 记录）。
    */
   async createConfig(input: {
     type: string;
@@ -1445,7 +1638,7 @@ export class ScheduledTaskService implements OnModuleInit {
     /** @deprecated 旧的单选字段，等价于 scopeCategories: [x] */
     scopeCategory?: string;
     /** type=stage_run 时跑哪个插件 */
-    stage?: string;
+    stage?: string | null;
     /** 只分析最近 N 天（null/不传 = 全部）；仅 user 级插件有意义 */
     recentDays?: number | null;
   }) {
@@ -1455,50 +1648,24 @@ export class ScheduledTaskService implements OnModuleInit {
       );
     }
     if (!input.cron) throw new Error('必须提供 cron 表达式');
-    try {
-      new CronJob(input.cron, () => undefined, null, false, 'Asia/Shanghai');
-    } catch {
-      throw new Error(`cron 表达式无效：${input.cron}`);
-    }
+    this.validateCronExpr(input.cron);
 
-    const scopeType = input.scopeType || 'all';
-    if (!['all', 'category'].includes(scopeType)) {
+    const scopeTypeRaw = input.scopeType || 'all';
+    if (!['all', 'category'].includes(scopeTypeRaw)) {
       throw new Error('scopeType 只能是 all / category');
     }
     const catsInput =
       input.scopeCategories !== undefined
         ? input.scopeCategories
         : input.scopeCategory;
-    const scopeCategories = this.normalizeScopeCategories(
-      catsInput,
-      scopeType,
-      input.type,
-    );
-
-    // 阶段任务：插件必须存在、必须声明 schedulable，且只能跑全部场次
-    let stage: string | null = null;
-    if (input.type === 'stage_run') {
-      stage = this.resolveStageForSchedule(input.stage);
-      const stageMeta = this.stagePref.all().find((s) => s.name === stage);
-      if (stageMeta?.scope === 'user') {
-        // user 级：按玩家跑，天然支持 all / category
-        if (scopeType === 'category' && !scopeCategories) {
-          throw new Error('scopeType=category 时至少选择一个玩家类别');
-        }
-      } else if (scopeType !== 'all') {
-        throw new Error(
-          '阶段任务只能跑「全部场次」（scopeType=all）—— 插件按场分析，没有「某个类别」的概念',
-        );
-      }
-    }
-
-    // 时间窗：只对 user 级有意义（match 级按场跑，无所谓「最近几天」）
-    const rd = input.recentDays;
-    if (rd != null) {
-      if (!Number.isInteger(rd) || rd < 1 || rd > 3650) {
-        throw new Error('recentDays 必须是 1~3650 的整数（不填 = 全部对局）');
-      }
-    }
+    const normalized = this.normalizeScheduledFields({
+      type: input.type,
+      scopeType: scopeTypeRaw,
+      scopeCategoriesInput: catsInput,
+      stage: input.type === 'stage_run' ? input.stage : null,
+      recentDays: input.recentDays,
+      strict: true,
+    });
 
     const cfg = await this.prisma.client.scheduledTaskConfig.create({
       data: {
@@ -1506,10 +1673,7 @@ export class ScheduledTaskService implements OnModuleInit {
         name: input.name?.trim() || null,
         cron: input.cron,
         enabled: input.enabled ?? true,
-        scopeType,
-        scopeCategories,
-        stage,
-        recentDays: input.recentDays ?? null,
+        ...normalized,
       },
     });
 
@@ -1656,6 +1820,7 @@ export class ScheduledTaskService implements OnModuleInit {
       type: string;
       scopeType: string;
       scopeCategories: string | null;
+      stage?: string | null;
     },
     disabledUsers: Set<string> = new Set(),
   ): Promise<number> {
@@ -1682,6 +1847,16 @@ export class ScheduledTaskService implements OnModuleInit {
         //
         // 所以单独算一遍「所选类别并集当前有多少人」，口径和执行端一致。
         return this.countNicknameScope(cats);
+      }
+      if (cfg.type === 'stage_run') {
+        // user 级插件按玩家跑：覆盖人数 = resolveTargetUsers；match 级按场跑，
+        // 没有人数概念（前端显示「全部场次」）。
+        const meta = cfg.stage
+          ? this.stagePref.all().find((s) => s.name === cfg.stage)
+          : null;
+        if (meta?.scope === 'user' && cfg.id) {
+          return (await this.resolveTargetUsers(cfg.id)).length;
+        }
       }
       return 0;
     } catch {

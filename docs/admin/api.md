@@ -1226,8 +1226,42 @@ GET /admin/scheduled/tasks
   "categories": { "death_note": 3, "sniper_leveled": 550, "roster_all": 148191 },
   "taskScopes": {
     "daily_incremental": { "categories": ["death_note"] },
-    "nickname_refresh": { "categories": ["sniper_leveled", "death_note", "roster_all"] }
+    "nickname_refresh": { "categories": ["death_note", "sniper_leveled", "roster_all"] }
   },
+  "taskTypes": [
+    {
+      "type": "daily_incremental",
+      "label": "定时增量",
+      "description": "拉取新比赛并解析分析（只对已生成死亡笔记的玩家成立：增量需要生成记录）",
+      "taskType": "daily_incremental_batch",
+      "categories": ["death_note"],
+      "scopeMode": "players",
+      "userSelectable": true,
+      "supportsStage": false,
+      "supportsRecentDays": false,
+      "defaultCron": "0 * * * *",
+      "defaultScopeType": "all",
+      "defaultCategories": ["death_note"]
+    },
+    {
+      "type": "clan_refresh",
+      "label": "战队巡检",
+      "description": "刷新到期战队资料（名称/tag/等级/人数，每轮小批量）；与玩家范围无关",
+      "scopeMode": "none",
+      "categories": [],
+      "supportsStage": false,
+      "supportsRecentDays": false
+    },
+    {
+      "type": "stage_run",
+      "label": "按插件补跑",
+      "scopeMode": "stage",
+      "categories": ["death_note", "sniper_leveled", "roster_all"],
+      "supportsStage": true,
+      "supportsRecentDays": true,
+      "defaultCron": "0 2 * * *"
+    }
+  ],
   "configs": [
     {
       "id": "daily_incremental",
@@ -1237,6 +1271,8 @@ GET /admin/scheduled/tasks
       "enabled": true,
       "scopeType": "category",
       "scopeCategories": ["death_note"],
+      "stage": null,
+      "recentDays": null,
       "lastRun": "2026-11-26T04:00:00.000Z",
       "nextRun": "2026-11-26T05:00:00.000Z",
       "running": false,
@@ -1244,12 +1280,14 @@ GET /admin/scheduled/tasks
     },
     {
       "id": "cmwx14flx0005vbh06badeod4",
-      "type": "daily_incremental",
-      "name": "可疑玩家增量",
+      "type": "nickname_refresh",
+      "name": "可疑玩家巡检",
       "cron": "0 0 1 1 *",
       "enabled": true,
       "scopeType": "category",
       "scopeCategories": ["sniper_leveled"],
+      "stage": null,
+      "recentDays": null,
       "lastRun": null,
       "nextRun": "2027-01-01T00:00:00.000Z",
       "running": false,
@@ -1264,17 +1302,26 @@ GET /admin/scheduled/tasks
 | `id` | **主键**。同一 `type` 可以有多条配置，靠它区分 |
 | `type` | 任务类型（不再唯一） |
 | `name` | 自定义名称，为空时前端显示「类型 + 作用范围」 |
-| `scopeCategories` | 按类别范围时选中的类别数组（可多选；非 `category` 时为 `null`） |
-| `scopeCount` | 这次实际会覆盖多少人（后端现算，多类别取并集） |
+| `scopeType` / `scopeCategories` | 按玩家范围（`all` / `category`，多选取并集）；无玩家范围类型恒为 `all` / `null` |
+| `stage` | `stage_run` 跑的插件名；其它类型为 `null` |
+| `recentDays` | user 级 `stage_run` 的时间窗（天）；`null` = 全部 |
+| `scopeCount` | 这次实际会覆盖多少人（后端现算，多类别取并集；无玩家范围/按场插件为 0） |
 | `nextRun` | 现算的，不落库 |
 | `running` | 该 `type` 是否有任务在跑（防重入是按类型的） |
+| `taskTypes` | 可调度类型元信息（类型/说明/作用域形态/类别/是否支持 stage/recentDays/默认值）；管理端表单唯一来源 |
+| `taskScopes` | 旧字段兼容（仅按玩家范围的类型） |
 
 支持的 `type`：
 
-| type | 说明 |
-|---|---|
-| `daily_incremental` | 增量更新（拉新比赛并解析） |
-| `nickname_refresh` | 昵称巡检（反查当前昵称） |
+| type | 说明 | 作用域 |
+|---|---|---|
+| `daily_incremental` | 增量更新（拉新比赛并解析；仅已生成死亡笔记玩家） | 玩家（类别仅 `death_note`） |
+| `nickname_refresh` | 昵称巡检（反查当前昵称/历史，可顺带档案/战队/封禁） | 玩家（三类类别） |
+| `clan_refresh` | 战队巡检（刷新到期战队资料） | 无玩家范围（固定 `all`） |
+| `stage_run` | 按插件补跑（只补未分析/漏掉的场次，不清空重算） | 由插件 `scope` 决定：按场固定 `all`；按人可选玩家范围/类别与时间窗 |
+
+> 默认配置只在配置表为空时启动播种（如 `daily_incremental` / `nickname_refresh` / `clan_refresh`）；
+> 之后管理端的修改/启停/删除会持久生效。
 
 ### 3.2 新建
 
@@ -1286,22 +1333,24 @@ POST /admin/scheduled/tasks
 
 ```json
 {
-  "type": "daily_incremental",
-  "cron": "0 0 */6 * * *",
-  "name": "可疑玩家增量",
-  "scopeType": "category",
-  "scopeCategories": ["sniper_leveled"]
+  "type": "stage_run",
+  "cron": "0 2 * * *",
+  "name": "狙击分析补跑",
+  "stage": "sniping",
+  "scopeType": "all"
 }
 ```
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `type` | `daily_incremental` \| `nickname_refresh` | 必填 |
+| `type` | `daily_incremental` \| `nickname_refresh` \| `clan_refresh` \| `stage_run` | 必填 |
 | `cron` | string | 必填，标准 5 段 |
 | `name` | string? | 可选，留空则显示「类型 + 作用范围」 |
 | `enabled` | boolean | 默认 `true` |
-| `scopeType` | `all` \| `category` | 默认 `all` |
-| `scopeCategories` | string[] | `scopeType=category` 时必填，至少一个；可选 `death_note` / `sniper_leveled` / `roster_all`（**可多选**，取并集） |
+| `scopeType` | `all` \| `category` | 默认 `all`；`clan_refresh` / 按场 `stage_run` 只能传 `all` |
+| `scopeCategories` | string[] | `scopeType=category` 时必填，至少一个；可选类别由类型决定：`daily_incremental` 仅 `death_note`；`nickname_refresh` 与按人 `stage_run` 可选三类（**可多选**，取并集） |
+| `stage` | string? | `type=stage_run` 时**必填**；须为存在、启用且声明 `schedulable` 的插件（如 `kills` / `sniping`）；其它类型置 `null` |
+| `recentDays` | number? | 仅**按人**（`scope: 'user'`）的 `stage_run` 可用，1~3650 整数；`null` = 全部；其它类型/按场插件传非空会 400 |
 
 > 兼容旧字段：只传 `scopeCategory: "death_note"` 等价于 `scopeCategories: ["death_note"]`。
 
@@ -1309,8 +1358,9 @@ POST /admin/scheduled/tasks
 
 ```
 daily_incremental + ["death_note"]                   + 每小时     → 已生成笔记的玩家
-daily_incremental + ["sniper_leveled"]               + 每 6 小时  → 可疑玩家
-daily_incremental + ["death_note","sniper_leveled"]  + 每小时     → 两者并集
+nickname_refresh  + ["sniper_leveled"]             + 每天 03:30   → 可疑玩家
+clan_refresh      + all                            + 每小时       → 到期战队分批刷新
+stage_run(kills)  + all                            + 每天 02:00   → 补跑未分析场次
 ```
 
 **作用范围是整体定义，不是名单**：
@@ -1328,7 +1378,7 @@ daily_incremental + ["death_note","sniper_leveled"]  + 每小时     → 两者�
 
 | 状态 | code | 触发 |
 |---|---|---|
-| 400 | `INVALID_CONFIG` | 类型不在枚举内 / cron 语法不对 / `category` 缺类别或类别不在枚举内 |
+| 400 | `INVALID_CONFIG` | 类型不在枚举内 / cron 语法不对 / 无玩家范围类型传 `category` / `stage_run` 缺 `stage` 或插件不可调度 / `recentDays` 用在不支持的插件上 / `category` 缺类别或类别不在允许范围 |
 
 ### 3.3 更新
 
@@ -1340,30 +1390,37 @@ PUT /admin/scheduled/tasks/:id
 
 ```json
 {
+  "type": "stage_run",
   "name": "改个名字",
   "cron": "0 */2 * * *",
   "enabled": true,
-  "scopeType": "category",
-  "scopeCategories": ["death_note", "sniper_leveled"]
+  "stage": "sniping",
+  "scopeType": "all",
+  "scopeCategories": null,
+  "recentDays": null
 }
 ```
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `name` | string?\|null | 传 `null` 清空（回退到自动描述） |
-| `type` | string | 换类型（少见，通常删了重建更清楚） |
+| `type` | string | 换类型（同时会清空新类型不适用的字段：stage/recentDays/范围按新类型校验） |
 | `cron` | string | 标准 5 段 |
 | `enabled` | boolean | 启停 |
 | `scopeType` | `all` \| `category` | 作用范围 |
 | `scopeCategories` | string[]\|null | 可多选；`scopeType=category` 时至少一个，切回 `all` 自动清空 |
+| `stage` | string?\|null | `stage_run` 必填；切回其它类型时传 `null`（服务端也会清空） |
+| `recentDays` | number?\|null | 仅按人 `stage_run` 有效；`null` = 全部 |
 
+只改 `name` / `cron` / `enabled` 时不会重写其它字段；携带结构字段（`type` / `stage` /
+`scopeType` / `scopeCategories` / `recentDays`）时会按新类型统一走一遍结构校验与清理。
 保存后**立即重建 cron**，不需要重启服务。
 
 **错误**
 
 | 状态 | code | 触发 |
 |---|---|---|
-| 400 | `INVALID_CONFIG` | cron 语法不对 / scopeType 不在枚举内 / 类别为空或不在枚举内 |
+| 400 | `INVALID_CONFIG` | cron 语法不对 / scopeType 不在枚举内 / 无玩家范围类型传 category / stage_run 缺 stage 或插件不可调度 / recentDays 不支持 / 类别为空或不在允许范围 |
 
 > 原来是 **HTTP 200 + `success:false`**。前端必须同时判 `res.ok` 和 `body.success`，
 > 漏一处就会出现「提示已保存、但数据没变」。现在失败就是失败的状态码。
@@ -1831,13 +1888,15 @@ GET /pubg/admin/logs/read
 | GET | `/pubg/tasks/death-note/list` | 死亡笔记列表 |
 | GET | `/pubg/tasks/player/:nickname/matches` | 玩家对局列表 |
 
-### 定时任务（4）
+### 定时任务（6）
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/admin/scheduled/tasks` | 定时配置 |
-| PUT | `/admin/scheduled/tasks/:type` | 更新配置 |
-| POST | `/admin/scheduled/tasks/:type/run` | 立即执行 |
+| GET | `/admin/scheduled/tasks` | 定时配置 + taskTypes 元信息 |
+| POST | `/admin/scheduled/tasks` | 新建定时配置 |
+| PUT | `/admin/scheduled/tasks/:id` | 更新定时配置 |
+| DELETE | `/admin/scheduled/tasks/:id` | 删除定时配置 |
+| POST | `/admin/scheduled/tasks/:id/run` | 立即执行 |
 | POST | `/admin/scheduled/daily-incremental/run` | 执行日增量（**已废弃**，带 `Deprecation` 头） |
 
 ### API 监控（7）
