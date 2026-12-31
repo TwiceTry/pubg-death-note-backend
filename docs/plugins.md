@@ -772,12 +772,15 @@ frontend/src/plugins/sniping/     客户端 UI（view + components + routes）
 
 ```text
 src/analysis/plugins/map-deaths/
-  map-deaths.analyzer.ts        插件本体：order 15 / needsTelemetry:false / schedulable / purge
+  map-deaths.analyzer.ts        插件本体：order 15 / needsTelemetry:false / schedulable / purge / clientTab(map_deaths)
   map-deaths.service.ts         解析遥测 + 2D 回放（f.y=0 为死亡）+ 幂等落库 map_death_events
-  map-deaths-query.service.ts   管理端数据页查询（maps / matches / points）
+  map-deaths-query.service.ts   查询（管理端 maps/matches/points + 客户端 overview/points）
   map-deaths.controller.ts      GET /pubg/map-deaths/{maps,matches,points}（AdminAuthGuard）
+  map-deaths-client.controller.ts GET /map-deaths/id/:pubgId/{overview,points}（公开只读）
   map-meta.ts                   地图底图 / 世界尺寸 / 坐标归一化（8km 档 0.99609375 修正）
 frontend/src/views/admin/MapDeathsView.vue   管理端数据页（高清底图 + 死亡标记 + 详情）
+client-core/src/api/map-deaths.ts            客户端 API（fetchMapDeathOverview / fetchMapDeathPoints）
+client-uni/src/pages/map/map.vue             客户端页面 /n/:nickname/map（死亡地图 tab）
 frontend/public/maps/*.webp                  4096×4096 地图底图（11 张，KRAFTON 美术）
 ```
 
@@ -787,6 +790,10 @@ frontend/public/maps/*.webp                  4096×4096 地图底图（11 张，
   同一玩家同场可能多次死亡，不能按受害者去重。
 - **不读遥测的独立重跑**：`needsTelemetry: false` 让管线只加载比赛元数据（~150KB）并直接读 ~150KB 回放，
   30 场实测约 1.7s（~55ms/场）；无回放时服务再回退读遥测文件。
+- **客户端**：插件声明 `clientTab = { key:'map_deaths', label:'死亡地图', order:15 }`；用户端 tab
+  与页面 `/n/:nickname/map` 消费 `GET /map-deaths/id/:pubgId/overview|points`（公开只读）。
+  `scope=me` 为「我的死亡」，`scope=all` 只统计该玩家参与过的对局（后端按 `user_matches` 关系过滤），
+  不暴露全库死亡数据；客户端页面默认 scope=me，支持地图选择、全部/近7/近30天、缩放、选点详情与最近列表。
 - **可选**：非 core，可在「插件」页关闭；`purge()` 清空 `map_death_events`；`schedulable: true` 可做 `stage_run`。
 
 ### 10.3 目录约定

@@ -39,6 +39,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // 地图底图由后端 `/maps/*` 提供（H5 生产环境同源；dev 代理到后端）
+      '/maps': {
+        target: process.env.VITE_API_PROXY || 'http://localhost:3000',
+        changeOrigin: true,
+        secure: false,
+      },
     },
     fs: {
       // 允许 dev server 读取工程目录之外的 client-core

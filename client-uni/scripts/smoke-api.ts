@@ -16,6 +16,8 @@
 import { installClientRuntime, resetClientRuntime } from '../../client-core/src/runtime';
 import { createMemoryStorage, DEFAULT_TIMEZONE, type ClientPlatform } from '../../client-core/src/platform';
 import { fetchAvailableDates, fetchGameDataI18n } from '../../client-core/src/api/death-note';
+import { fetchMapDeathOverview, fetchMapDeathPoints } from '../../client-core/src/api/map-deaths';
+import { getApi } from '../../client-core/src/runtime';
 import { fetchClientTabs } from '../../client-core/src/api/plugins';
 import { createFallbackTransport } from '../../client-core/src/transport/fallback';
 import { createCloudTransport } from '../../client-core/src/transport/cloud';
@@ -76,6 +78,44 @@ async function main() {
   await check('GET /plugins/client-tabs', async () => {
     const tabs = await fetchClientTabs();
     assert(Array.isArray(tabs), '应返回数组');
+  });
+
+  await check('GET /map-deaths/id/:pubgId/overview 解包成功', async () => {
+    const overview = await fetchMapDeathOverview('andySOSOS');
+    assert(overview.success === true, '解包后必须保留 success:true');
+    assert(typeof overview.ready === 'boolean', 'ready 应为布尔值');
+    assert(Array.isArray(overview.maps), 'maps 应为数组');
+    if (overview.maps.length > 0) {
+      const map = overview.maps.find((m) => m.myDeaths > 0);
+      if (map) {
+        const points = await fetchMapDeathPoints('andySOSOS', {
+          mapName: map.mapName,
+          scope: 'me',
+          limit: 5,
+        });
+        assert(points.success === true, 'points 应保留 success:true');
+        assert(Array.isArray(points.deaths), 'deaths 应为数组');
+        assert(
+          points.deaths.every((d) => d.isMine === true),
+          'scope=me 时所有点都应是当前玩家',
+        );
+        assert(
+          points.deaths.every(
+            (d) => d.xNorm >= 0 && d.xNorm <= 1 && d.yNorm >= 0 && d.yNorm <= 1,
+          ),
+          '归一化坐标应在 [0,1]',
+        );
+      }
+    }
+  });
+
+  await check('GET /map-deaths/id/:pubgId/overview 未知玩家返回空态', async () => {
+    // 未知 pubgId 不能走 resolvePubgId（会先 404），直接打接口验证空态
+    const overview = await getApi().get<{ ready?: boolean; maps?: unknown[] }>(
+      '/map-deaths/id/account.does_not_exist/overview',
+    );
+    assert(overview.ready === false, '未知玩家 ready 应为 false');
+    assert(Array.isArray(overview.maps) && overview.maps.length === 0, '未知玩家不应有地图数据');
   });
 
   await check('X-Timezone 头已注入', async () => {

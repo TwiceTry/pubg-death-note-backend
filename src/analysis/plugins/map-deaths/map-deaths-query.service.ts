@@ -29,8 +29,78 @@ export interface MapDeathPointRow {
   source: string;
 }
 
+export interface ClientMapDeathMapSummary {
+  mapName: string;
+  label: string;
+  imageUrl: string | null;
+  worldSize: number;
+  hasImage: boolean;
+  /** 我在这张地图的死亡次数（victimId = 用户） */
+  myDeaths: number;
+  /** 我参与过的对局里，这张地图上所有人的死亡次数 */
+  allDeaths: number;
+  /** 我在这张地图参与的对局数 */
+  matches: number;
+}
+
+export interface ClientMapDeathsOverview {
+  /** 是否有可展示的对局（没有生成记录 / 未参与对局为 false） */
+  ready: boolean;
+  pubgId: string;
+  maps: ClientMapDeathMapSummary[];
+  totalMyDeaths: number;
+  totalMyDeathMatches: number;
+  totalAllDeaths: number;
+  totalMatches: number;
+  totalMaps: number;
+}
+
+export interface ClientMapDeathPointRow extends MapDeathPointRow {
+  isMine: boolean;
+}
+
+export interface ClientMapDeathPoints {
+  mapName: string;
+  mapLabel: string;
+  imageUrl: string | null;
+  worldSize: number;
+  hasImage: boolean;
+  scope: 'me' | 'all';
+  total: number;
+  returned: number;
+  truncated: boolean;
+  deaths: ClientMapDeathPointRow[];
+}
+
+const POINT_SELECT = {
+  id: true,
+  matchId: true,
+  mapName: true,
+  victimId: true,
+  victimName: true,
+  killerId: true,
+  killerName: true,
+  weaponId: true,
+  damageReason: true,
+  distance: true,
+  x: true,
+  y: true,
+  z: true,
+  xNorm: true,
+  yNorm: true,
+  isSuicide: true,
+  isTeamKill: true,
+  isHeadshot: true,
+  timestamp: true,
+  source: true,
+} satisfies Prisma.MapDeathEventSelect;
+
+type PointRecord = Prisma.MapDeathEventGetPayload<{
+  select: typeof POINT_SELECT;
+}>;
+
 /**
- * 地图死亡记录的展示查询（管理端数据页用）。
+ * 地图死亡记录的展示查询（管理端数据页 + 客户端公开接口）。
  *
  * 所有接口都只读 `map_death_events`；地图底图 / 世界尺寸来自 map-meta，
  * 中文名走 GameDataI18nService（可在「数据 → 词表」里改）。
@@ -222,28 +292,7 @@ export class MapDeathsQueryService {
         where,
         orderBy: { timestamp: 'desc' },
         take: take + 1,
-        select: {
-          id: true,
-          matchId: true,
-          mapName: true,
-          victimId: true,
-          victimName: true,
-          killerId: true,
-          killerName: true,
-          weaponId: true,
-          damageReason: true,
-          distance: true,
-          x: true,
-          y: true,
-          z: true,
-          xNorm: true,
-          yNorm: true,
-          isSuicide: true,
-          isTeamKill: true,
-          isHeadshot: true,
-          timestamp: true,
-          source: true,
-        },
+        select: POINT_SELECT,
       }),
     ]);
 
@@ -261,30 +310,210 @@ export class MapDeathsQueryService {
       total,
       returned: list.length,
       truncated,
+      deaths: list.map((r) => this.toPointRow(r)),
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // 客户端公开接口（按 pubgId，只读，无需鉴权）
+  // ------------------------------------------------------------------
+
+  /**
+   * 客户端「死亡地图」概览：按当前玩家（pubgId）汇总地图与死亡数。
+   *
+   * - 我的死亡：victimId = pubgId
+   * - 同场死亡：只统计该玩家参与的对局（通过 user_matches 关系过滤），
+   *   避免把全库其他玩家的死亡暴露给任意访客
+   * - 两个数字都按地图聚合，且不依赖分析插件是否开启（关闭后历史标注仍可看）
+   */
+  async overviewForUser(pubgId: string): Promise<ClientMapDeathsOverview> {
+    const uid = pubgId.trim();
+    if (!uid) {
+      return {
+        ready: false,
+        pubgId: '',
+        maps: [],
+        totalMyDeaths: 0,
+        totalMyDeathMatches: 0,
+        totalAllDeaths: 0,
+        totalMatches: 0,
+        totalMaps: 0,
+      };
+    }
+
+    const [myByMap, allByMap, myDeathMatches, matchMaps] = await Promise.all([
+      this.prisma.client.mapDeathEvent.groupBy({
+        by: ['mapName'],
+        where: { victimId: uid },
+        _count: { _all: true },
+      }),
+      this.prisma.client.mapDeathEvent.groupBy({
+        by: ['mapName'],
+        where: {
+          match: { userMatches: { some: { userId: uid } } },
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.client.mapDeathEvent.findMany({
+        where: { victimId: uid },
+        distinct: ['matchId'],
+        select: { matchId: true },
+      }),
+      this.prisma.client.match.groupBy({
+        by: ['mapName'],
+        where: { userMatches: { some: { userId: uid } } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const myDeathByMap = new Map(
+      myByMap.map((g) => [g.mapName, g._count._all]),
+    );
+    const allDeathByMap = new Map(
+      allByMap.map((g) => [g.mapName, g._count._all]),
+    );
+    const matchByMap = new Map<string, number>();
+    for (const g of matchMaps) {
+      const name = g.mapName || 'Unknown';
+      matchByMap.set(name, (matchByMap.get(name) ?? 0) + g._count._all);
+    }
+
+    const names = new Set<string>([
+      ...myDeathByMap.keys(),
+      ...allDeathByMap.keys(),
+      ...matchByMap.keys(),
+    ]);
+
+    const maps: ClientMapDeathMapSummary[] = [...names]
+      .map((name) => {
+        const meta = resolveMapMeta(name);
+        return {
+          mapName: name,
+          label: this.labelOf(name),
+          imageUrl: mapImageUrl(name),
+          worldSize: meta.worldSize,
+          hasImage: !!meta.image,
+          myDeaths: myDeathByMap.get(name) ?? 0,
+          allDeaths: allDeathByMap.get(name) ?? 0,
+          matches: matchByMap.get(name) ?? 0,
+        };
+      })
+      .filter((m) => m.myDeaths > 0 || m.allDeaths > 0)
+      .sort((a, b) => {
+        if (b.myDeaths !== a.myDeaths) return b.myDeaths - a.myDeaths;
+        if (b.matches !== a.matches) return b.matches - a.matches;
+        return a.mapName.localeCompare(b.mapName);
+      });
+
+    const totalMyDeaths = myByMap.reduce((s, g) => s + g._count._all, 0);
+    const totalAllDeaths = allByMap.reduce((s, g) => s + g._count._all, 0);
+    const totalMatches = [...matchByMap.values()].reduce((s, n) => s + n, 0);
+
+    return {
+      ready: maps.length > 0,
+      pubgId: uid,
+      maps,
+      totalMyDeaths,
+      totalMyDeathMatches: myDeathMatches.length,
+      totalAllDeaths,
+      totalMatches,
+      totalMaps: maps.length,
+    };
+  }
+
+  /**
+   * 客户端死亡点查询。
+   *
+   * - scope = 'me'：只返回该玩家的死亡标注；
+   * - scope = 'all'：返回该玩家参与过的对局里所有玩家的死亡标注（按 user_matches 关系过滤）；
+   * - 通过 mapName + 时间范围筛选；上限 2000（客户端默认 1000）。
+   */
+  async pointsForUser(
+    pubgId: string,
+    params: {
+      mapName: string;
+      scope?: 'me' | 'all';
+      from?: string;
+      to?: string;
+      limit?: number;
+    },
+  ): Promise<ClientMapDeathPoints> {
+    const uid = pubgId.trim();
+    const scope: 'me' | 'all' = params.scope === 'all' ? 'all' : 'me';
+    const mapName = params.mapName.trim();
+    const take = Math.min(2000, Math.max(1, params.limit ?? 1000));
+
+    const where: Prisma.MapDeathEventWhereInput = {
+      mapName,
+      ...(scope === 'all'
+        ? { match: { userMatches: { some: { userId: uid } } } }
+        : { victimId: uid }),
+      ...(params.from || params.to
+        ? {
+            timestamp: {
+              ...(params.from ? { gte: new Date(params.from) } : {}),
+              ...(params.to ? { lte: new Date(params.to) } : {}),
+            },
+          }
+        : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.client.mapDeathEvent.count({ where }),
+      this.prisma.client.mapDeathEvent.findMany({
+        where,
+        orderBy: { timestamp: 'desc' },
+        take: take + 1,
+        select: POINT_SELECT,
+      }),
+    ]);
+
+    const truncated = rows.length > take;
+    const list = truncated ? rows.slice(0, take) : rows;
+    const meta = resolveMapMeta(mapName);
+    const label = this.labelOf(mapName);
+
+    return {
+      mapName,
+      mapLabel: label,
+      imageUrl: mapImageUrl(mapName),
+      worldSize: meta.worldSize,
+      hasImage: !!meta.image,
+      scope,
+      total,
+      returned: list.length,
+      truncated,
       deaths: list.map((r) => ({
-        id: r.id,
-        matchId: r.matchId,
-        mapName: r.mapName,
-        mapLabel: this.labelOf(r.mapName),
-        victimId: r.victimId,
-        victimName: r.victimName,
-        killerId: r.killerId,
-        killerName: r.killerName,
-        weaponId: r.weaponId,
-        damageReason: r.damageReason,
-        distance: r.distance,
-        distanceM: r.distance != null ? Math.round(r.distance / 100) : null,
-        x: r.x,
-        y: r.y,
-        z: r.z,
-        xNorm: r.xNorm,
-        yNorm: r.yNorm,
-        isSuicide: r.isSuicide,
-        isTeamKill: r.isTeamKill,
-        isHeadshot: r.isHeadshot,
-        timestamp: r.timestamp.toISOString(),
-        source: r.source,
+        ...this.toPointRow(r),
+        isMine: r.victimId === uid,
       })),
+    };
+  }
+
+  private toPointRow(r: PointRecord): MapDeathPointRow {
+    return {
+      id: r.id,
+      matchId: r.matchId,
+      mapName: r.mapName,
+      mapLabel: this.labelOf(r.mapName),
+      victimId: r.victimId,
+      victimName: r.victimName,
+      killerId: r.killerId,
+      killerName: r.killerName,
+      weaponId: r.weaponId,
+      damageReason: r.damageReason,
+      distance: r.distance,
+      distanceM: r.distance != null ? Math.round(r.distance / 100) : null,
+      x: r.x,
+      y: r.y,
+      z: r.z,
+      xNorm: r.xNorm,
+      yNorm: r.yNorm,
+      isSuicide: r.isSuicide,
+      isTeamKill: r.isTeamKill,
+      isHeadshot: r.isHeadshot,
+      timestamp: r.timestamp.toISOString(),
+      source: r.source,
     };
   }
 }

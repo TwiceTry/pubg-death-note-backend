@@ -100,6 +100,18 @@ const store = useSessionStore();
   ok('internalFromPath：/n/昵称/sniping → 狙击页', b.path === '/pages/sniping/sniping', b.path);
   const c = parseInternal(urlSync.internalFromPath('/n/andySOSOS/sniping/ranking', ''));
   ok('internalFromPath：/n/昵称/sniping/ranking → 榜单', c.path === '/pages/sniping/ranking', c.path);
+  const mapRoute = parseInternal(urlSync.internalFromPath('/n/andySOSOS/map', ''));
+  ok(
+    'internalFromPath：/n/昵称/map → 地图页',
+    mapRoute.path === '/pages/map/map' && mapRoute.q.n === 'andySOSOS',
+    mapRoute.path,
+  );
+  const mapAlias = parseInternal(urlSync.internalFromPath('/n/andySOSOS/map-deaths', ''));
+  ok(
+    'internalFromPath：/n/昵称/map-deaths 兼容 → 地图页',
+    mapAlias.path === '/pages/map/map',
+    mapAlias.path,
+  );
 }
 ok(
   'internalFromPath：非老链接 → null',
@@ -116,6 +128,11 @@ ok(
   'prettyUrlFor：狙击页',
   urlSync.prettyUrlFor('/pages/sniping/sniping', {}) ===
     '/n/andySOSOS/sniping?shard=steam',
+);
+ok(
+  'prettyUrlFor：地图页',
+  urlSync.prettyUrlFor('/pages/map/map', {}) === '/n/andySOSOS/map?shard=steam',
+  String(urlSync.prettyUrlFor('/pages/map/map', {})),
 );
 
 // ── 1.1 嫌疑人页：URL 用昵称，不是 accountId

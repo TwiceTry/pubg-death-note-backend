@@ -20,6 +20,12 @@
       }
     },
     {
+      "path": "pages/map/map",
+      "style": {
+        "navigationBarTitleText": "对局地图"
+      }
+    },
+    {
       "path": "pages/sniping/sniping",
       "style": {
         "navigationBarTitleText": "同场统计"

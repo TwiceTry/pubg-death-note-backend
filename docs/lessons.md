@@ -959,6 +959,27 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   业务资产（如人工标注）时才保留保历史档位。保留 `analysis` 作为 API 入参兼容别名并归一化为 `all`，
   避免旧客户端报错或继续产生两套结果。
 
+### 10.25 客户端加地图页：H5 base=/n/ 下 `/maps/...` 会变 `/n/maps/...`；公开接口必须按对局关系收口
+
+- **静态底图 URL**：后端返回根路径 `/maps/<name>.webp`。客户端 H5 history base 是 `/n/`，uni-app
+  `<image :src="'/maps/x.webp'">` 会请求 `/n/maps/x.webp`，服务端 `/n/*` 回 `index.html`（HTTP 200、
+  页面不报错，但底图全黑）；小程序端又必须完整域名。修法：页面用 `getPlatform().baseUrl` 拼绝对
+  资源地址（`client-uni/src/pages/map/map.vue` 的 `assetUrl()`），dev 代理在
+  `client-uni/vite.config.ts` 同步加 `/maps`。判断底图是否真的加载成功要看 `<uni-image>` 内层
+  div 的 `background-image`（`<uni-image>` 自身没有 `.complete`）。
+- **客户端公开接口的权限边界**：`/map-deaths/id/:pubgId/overview` 与 `/points` 无鉴权；`scope=me`
+  按 `victimId=pubgId` 过滤，`scope=all` 必须用 `match: { userMatches: { some: { userId: pubgId } } }`
+  关系过滤（Prisma 固定形状 EXISTS，避免把 4000+ matchId 塞进 `in` 也避免全库泄露）；无生成记录/未知
+  id 返回 `ready:false` 空态而不是 404。
+- **客户端新增页面要同时改**：`pages.json` + `url-sync.ts`（H5 `/n/<昵称>/map` 双向映射，兼容
+  `/map-deaths`）+ `MpShell.vue` tab + `client-core/src/api/*` 并 barrel 导出 + `zh-CN.ts`/`en.ts` +
+  `npm run i18n:mp`（CSV 加地图页过审替换，如 死亡地图→对局地图）+ `check-runtime.mjs` URL 用例 +
+  `smoke-api.ts` 接口用例。地图页不靠 `clientTab` 元信息决定是否显示 tab（当前 MpShell tab 是静态的，
+  与 sniping 一致），但后端插件仍声明 `clientTab` 供 `/plugins/client-tabs` 契约一致。
+- 页面交互用请求序号防竞态；缩放用「外层固定视口 + 内层百分比宽度 + overflow scroll」实现，
+  H5 与小程序一致且不与页面滚动/自定义手势冲突；死亡时间跳当日对局用本地日期
+  `/pages/index/index?date=YYYY-MM-DD`（与死亡笔记按用户时区分组口径一致）。
+
 ### 10.24 2D 回放死亡事件：f.y===0 才是死亡；同场可多次死亡；地图坐标有 0.99609375 修正
 
 - 回放 `f` 数组同时含**击倒（y=1）和击杀（y=0）**（还可能是同一玩家反复被扶起/复活后再死亡），

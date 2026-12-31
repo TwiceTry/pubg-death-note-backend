@@ -1,0 +1,1552 @@
+<template>
+  <MpShell :nickname="nickname" current="map" @share="copyShare">
+    <view v-if="loading || overviewLoading" class="top-progress"></view>
+
+    <!-- 首屏骨架 -->
+    <view v-if="(overviewLoading && !overview) || (!overview && !error && !nickname)" class="page-sk">
+      <view class="sk sk-line" style="width: 44%; height: 22px; margin-bottom: 8px"></view>
+      <view class="sk sk-line w60"></view>
+      <view class="sk-stats">
+        <view v-for="i in 3" :key="i" class="sk-stat">
+          <view class="sk sk-line" style="width: 44px; height: 20px; margin: 0 auto 6px"></view>
+          <view class="sk sk-line" style="width: 52px; margin: 0 auto"></view>
+        </view>
+      </view>
+      <view class="sk sk-map"></view>
+    </view>
+
+    <!-- 概览 / 接口加载失败 -->
+    <view v-else-if="error && !overview" class="state-card">
+      <text class="state-title">{{ t('common.error') }}</text>
+      <text class="state-sub">{{ error }}</text>
+      <view class="state-action">
+        <MpButton variant="outline" size="sm" @click="reloadAll">{{ t('map.retry') }}</MpButton>
+      </view>
+    </view>
+
+    <template v-else-if="overview">
+      <!-- 顶部概览 -->
+      <view class="map-hero">
+        <view class="hero-main">
+          <text class="hero-title">{{ t('map.title') }}</text>
+          <text class="hero-sub">{{ t('map.sub') }}</text>
+        </view>
+        <view class="hero-stats">
+          <view class="hs">
+            <text class="hs-value">{{ overview.totalMyDeaths }}</text>
+            <text class="hs-label">{{ t('map.stat.myDeaths') }}</text>
+          </view>
+          <view class="hs">
+            <text class="hs-value">{{ overview.totalMyDeathMatches }}</text>
+            <text class="hs-label">{{ t('map.stat.matches') }}</text>
+          </view>
+          <view class="hs">
+            <text class="hs-value">{{ overview.totalMaps }}</text>
+            <text class="hs-label">{{ t('map.stat.maps') }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 无对局 / 插件还没产出 -->
+      <view v-if="!overview.ready" class="state-card">
+        <text class="state-title">{{ t('map.noDataTitle') }}</text>
+        <text class="state-sub">{{ t('map.noDataSub') }}</text>
+      </view>
+
+      <template v-else>
+        <!-- 地图选择（横向滚动卡片，带底图缩略图与数量） -->
+        <scroll-view scroll-x class="map-tabs" :show-scrollbar="false">
+          <view class="map-tabs__inner">
+            <view
+              v-for="m in visibleMaps"
+              :key="m.mapName"
+              class="map-tab"
+              :class="{ on: m.mapName === selectedMap }"
+              @click="pickMap(m.mapName)"
+            >
+              <image
+                v-if="m.imageUrl"
+                class="map-tab__thumb"
+                :src="assetUrl(m.imageUrl) || ''"
+                mode="aspectFill"
+              />
+              <view v-else class="map-tab__thumb map-tab__thumb--noimg">MAP</view>
+              <view class="map-tab__meta">
+                <text class="map-tab__name">{{ m.label || i18n.translateMap(m.mapName) }}</text>
+                <text class="map-tab__count">{{ markerCountText(m) }}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+
+        <!-- 筛选：我的死亡 / 同场全部 + 时间范围 -->
+        <view class="map-filters">
+          <MpSegmented
+            :model-value="scope"
+            :options="scopeOptions"
+            size="sm"
+            @update:model-value="onScopeChange"
+          />
+          <view class="range-chips">
+            <view
+              v-for="r in rangeOptions"
+              :key="r.value"
+              class="range-chip"
+              :class="{ on: rangeKey === r.value }"
+              @click="setRange(r.value)"
+            >
+              {{ r.label }}
+            </view>
+          </view>
+        </view>
+        <text class="scope-hint">{{ scopeHint }}</text>
+
+        <!-- 地图主体 -->
+        <view id="death-map" class="map-panel">
+          <view class="map-panel__head">
+            <view class="mp-title-wrap">
+              <text class="mp-label">{{ mapLabel || i18n.translateMap(selectedMap) }}</text>
+              <text class="mp-count">{{ t('map.markers', { n: points.length }) }}</text>
+            </view>
+            <view class="map-zoom">
+              <view class="zoom-btn" :class="{ disabled: zoomIndex === 0 }" @click="zoomOut">−</view>
+              <text class="zoom-val">{{ Math.round(zoom * 100) }}%</text>
+              <view
+                class="zoom-btn"
+                :class="{ disabled: zoomIndex === zoomLevels.length - 1 }"
+                @click="zoomIn"
+              >
+                ＋
+              </view>
+              <view class="zoom-reset" :class="{ disabled: zoomIndex === 0 }" @click="resetZoom">
+                {{ t('map.zoomReset') }}
+              </view>
+            </view>
+          </view>
+
+          <view class="map-viewport" :class="{ 'is-zoomed': zoom > 1 }">
+            <view class="map-scroller">
+              <view class="map-canvas" :style="{ width: `${zoom * 100}%` }">
+                <view class="map-surface">
+                  <image
+                    v-if="mapImageUrl"
+                    class="map-img"
+                    :src="mapImageUrl"
+                    mode="scaleToFill"
+                  />
+                  <view v-else class="map-placeholder">
+                    <view class="mp-grid"></view>
+                    <text class="map-placeholder__text">{{ t('map.noImage') }}</text>
+                  </view>
+
+                  <view v-if="points.length" class="map-markers">
+                    <view
+                      v-for="d in points"
+                      :key="d.id"
+                      class="marker"
+                      :class="[
+                        markerTone(d),
+                        {
+                          selected: selectedId === d.id,
+                          headshot: d.isHeadshot,
+                          dense: points.length > 220,
+                        },
+                      ]"
+                      :style="markerStyle(d)"
+                      @click.stop="selectDeath(d)"
+                    >
+                      <view class="marker-dot"></view>
+                    </view>
+                  </view>
+
+                  <view v-if="loading" class="map-overlay">
+                    <view class="map-spinner"></view>
+                  </view>
+                  <view v-else-if="!points.length" class="map-overlay map-overlay--empty">
+                    <text class="mo-title">{{ t('map.emptyTitle') }}</text>
+                    <text class="mo-sub">{{ t('map.emptyHint') }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <view class="map-legend">
+            <view class="legend-item">
+              <view class="swatch swatch--normal"></view>
+              <text>{{ t('map.legend.normal') }}</text>
+            </view>
+            <view class="legend-item">
+              <view class="swatch swatch--team"></view>
+              <text>{{ t('map.legend.teamKill') }}</text>
+            </view>
+            <view class="legend-item">
+              <view class="swatch swatch--suicide"></view>
+              <text>{{ t('map.legend.suicide') }}</text>
+            </view>
+            <view class="legend-item">
+              <view class="swatch swatch--headshot"></view>
+              <text>{{ t('map.legend.headshot') }}</text>
+            </view>
+            <text v-if="pointsMeta?.truncated" class="legend-trunc">
+              {{ t('map.markersTruncated', { n: points.length, total: pointsMeta.total }) }}
+            </text>
+          </view>
+          <text v-if="zoom > 1" class="map-hint">{{ t('map.zoomHint') }}</text>
+        </view>
+
+        <!-- 选中死亡详情 -->
+        <view id="death-detail" class="detail-card" :class="{ 'is-empty': !selectedDeath }">
+          <template v-if="selectedDeath">
+            <view class="detail-head">
+              <view class="detail-head__main">
+                <text class="detail-eyebrow">{{ t('map.detail.title') }}</text>
+                <text class="detail-sub">
+                  {{ mapLabel }} · {{ shortDateTime(selectedDeath.timestamp) }}
+                </text>
+              </view>
+              <view class="detail-tags">
+                <MpTag v-if="selectedDeath.isMine" tone="brand">
+                  {{ t('map.detail.myDeath') }}
+                </MpTag>
+                <MpTag v-if="selectedDeath.isHeadshot" tone="alarm">
+                  {{ t('map.detail.headshot') }}
+                </MpTag>
+                <MpTag
+                  v-if="selectedDeath.isTeamKill && !selectedDeath.isSuicide"
+                  tone="watch"
+                >
+                  {{ t('map.detail.teamKill') }}
+                </MpTag>
+              </view>
+            </view>
+
+            <view class="detail-kill">
+              <text class="dk-victim">{{ victimLabel(selectedDeath) }}</text>
+              <template v-if="selectedDeath.isSuicide">
+                <text class="dk-word">{{ t('map.detail.suicide') }}</text>
+              </template>
+              <template v-else>
+                <text class="dk-word">{{ t('map.detail.killedBy') }}</text>
+                <text class="dk-killer">{{ killerLabel(selectedDeath) }}</text>
+              </template>
+            </view>
+
+            <view class="detail-grid">
+              <view class="dg">
+                <text class="dg-k">{{ t('map.detail.weapon') }}</text>
+                <text class="dg-v">{{ weaponLabel(selectedDeath) }}</text>
+              </view>
+              <view class="dg">
+                <text class="dg-k">{{ t('map.detail.distance') }}</text>
+                <text class="dg-v">{{ distanceLabel(selectedDeath) }}</text>
+              </view>
+              <view class="dg">
+                <text class="dg-k">{{ t('map.detail.time') }}</text>
+                <text class="dg-v">{{ shortDateTime(selectedDeath.timestamp) }}</text>
+              </view>
+              <view v-if="selectedDeath.damageReason" class="dg">
+                <text class="dg-k">{{ t('map.detail.reason') }}</text>
+                <text class="dg-v">{{ selectedDeath.damageReason }}</text>
+              </view>
+              <view class="dg">
+                <text class="dg-k">{{ t('map.detail.match') }}</text>
+                <text class="dg-v">#{{ shortenId(selectedDeath.matchId) }}</text>
+              </view>
+            </view>
+
+            <view class="detail-actions">
+              <view class="detail-link" @click="goMatchDate(selectedDeath)">
+                {{ t('map.detail.viewMatch') }}
+              </view>
+            </view>
+          </template>
+          <text v-else class="detail-empty">{{ t('map.detail.noSelection') }}</text>
+        </view>
+
+        <!-- 最近死亡列表 -->
+        <view v-if="points.length" class="death-list">
+          <view class="list-head">
+            <text class="list-title">{{ t('map.list.title') }}</text>
+            <text class="list-count">
+              {{
+                points.length > visibleDeaths.length
+                  ? t('map.list.showing', {
+                      shown: visibleDeaths.length,
+                      total: points.length,
+                    })
+                  : t('map.list.count', { n: points.length })
+              }}
+            </text>
+          </view>
+
+          <view
+            v-for="d in visibleDeaths"
+            :key="d.id"
+            class="death-row"
+            :class="{ selected: selectedId === d.id }"
+            @click="selectFromList(d)"
+          >
+            <view class="row-dot" :class="markerTone(d)"></view>
+            <view class="row-main">
+              <view class="row-line1">
+                <text class="row-victim">{{ victimLabel(d) }}</text>
+                <text v-if="!d.isSuicide" class="row-sep">·</text>
+                <text v-if="!d.isSuicide" class="row-killer">
+                  {{ t('map.detail.killedByShort', { killer: killerLabel(d) }) }}
+                </text>
+                <text v-else class="row-killer">{{ t('map.detail.suicide') }}</text>
+              </view>
+              <view class="row-line2">
+                <text>{{ rowMeta(d) }}</text>
+              </view>
+            </view>
+            <MpTag v-if="d.isHeadshot" tone="alarm" size="sm">
+              {{ t('map.detail.headshot') }}
+            </MpTag>
+          </view>
+
+          <view
+            v-if="visibleDeaths.length < points.length"
+            class="load-more"
+            @click="listLimit += 20"
+          >
+            {{ t('map.list.loadMore') }}
+          </view>
+        </view>
+
+        <text class="map-attribution">{{ t('map.attribution') }}</text>
+      </template>
+
+      <view v-if="error" class="inline-error">
+        <text>{{ error }}</text>
+        <MpButton variant="ghost" size="sm" @click="reloadAll">{{ t('map.retry') }}</MpButton>
+      </view>
+    </template>
+
+    <MpShareButton />
+  </MpShell>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
+import {
+  errorText,
+  fetchMapDeathOverview,
+  fetchMapDeathPoints,
+  getPlatform,
+  shortDateTime,
+  t,
+  useI18nStore,
+  useSessionStore,
+  type MapDeathMapSummary,
+  type MapDeathOverview,
+  type MapDeathPoint,
+  type MapDeathPoints,
+  type MapDeathScope,
+} from '@core';
+import { syncPrettyUrl, withNickQuery } from '@/url-sync';
+import { usePageTitle } from '@/composables/usePageTitle';
+import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
+import { useShareClipboard } from '@/composables/useShareClipboard';
+import MpShell from '@/components/MpShell.vue';
+import MpSegmented, { type SegmentedOption } from '@/components/MpSegmented.vue';
+import MpTag from '@/components/MpTag.vue';
+import MpButton from '@/components/MpButton.vue';
+import MpShareButton from '@/components/MpShareButton.vue';
+
+type RangeKey = 'all' | '7' | '30';
+
+const session = useSessionStore();
+const i18n = useI18nStore();
+const nickname = computed(() => session.nickname);
+
+const overview = ref<MapDeathOverview | null>(null);
+const selectedMap = ref('');
+const scope = ref<MapDeathScope>('me');
+const rangeKey = ref<RangeKey>('all');
+
+const points = ref<MapDeathPoint[]>([]);
+const pointsMeta = ref<Pick<
+  MapDeathPoints,
+  'mapName' | 'mapLabel' | 'imageUrl' | 'hasImage' | 'total' | 'returned' | 'truncated' | 'scope'
+> | null>(null);
+const selectedId = ref<number | null>(null);
+const selectedDeath = computed(
+  () => points.value.find((d) => d.id === selectedId.value) ?? null,
+);
+
+const loading = ref(false);
+const overviewLoading = ref(false);
+const error = ref('');
+const listLimit = ref(20);
+
+const zoomLevels = [1, 1.5, 2.2, 3.2];
+const zoomIndex = ref(0);
+const zoom = computed(() => zoomLevels[zoomIndex.value]);
+
+let overviewSeq = 0;
+let pointsSeq = 0;
+
+const visibleMaps = computed<MapDeathMapSummary[]>(() =>
+  (overview.value?.maps ?? []).filter((m) =>
+    scope.value === 'all' ? m.allDeaths > 0 : m.myDeaths > 0,
+  ),
+);
+
+const selectedMapMeta = computed<MapDeathMapSummary | null>(
+  () => overview.value?.maps.find((m) => m.mapName === selectedMap.value) ?? null,
+);
+const mapImageUrl = computed(() =>
+  assetUrl(pointsMeta.value?.imageUrl ?? selectedMapMeta.value?.imageUrl ?? null),
+);
+const mapLabel = computed(
+  () =>
+    pointsMeta.value?.mapLabel ||
+    selectedMapMeta.value?.label ||
+    i18n.translateMap(selectedMap.value),
+);
+
+const scopeOptions = computed<SegmentedOption[]>(() => [
+  {
+    value: 'me',
+    label: t('map.scope.me'),
+    count: overview.value?.totalMyDeaths ?? 0,
+  },
+  {
+    value: 'all',
+    label: t('map.scope.all'),
+    count: overview.value?.totalAllDeaths ?? 0,
+  },
+]);
+
+const rangeOptions = computed<Array<{ value: RangeKey; label: string }>>(() => [
+  { value: 'all', label: t('map.range.all') },
+  { value: '7', label: t('map.range.7d') },
+  { value: '30', label: t('map.range.30d') },
+]);
+
+const scopeHint = computed(() =>
+  scope.value === 'all' ? t('map.scope.allHint') : t('map.scope.meHint'),
+);
+
+const visibleDeaths = computed(() => points.value.slice(0, listLimit.value));
+
+function markerCountText(m: MapDeathMapSummary): string {
+  const n = scope.value === 'all' ? m.allDeaths : m.myDeaths;
+  return t('map.markers', { n });
+}
+
+/**
+ * 后端返回的地图底图是根路径 `/maps/<name>.webp`。
+ * H5 的 history base 是 `/n/`，直接当相对路径用会请求 `/n/maps/...` 落回 index.html；
+ * 小程序则要求完整域名，所以统一用运行时 baseUrl 拼成绝对地址。
+ */
+function assetUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  const base = (getPlatform().baseUrl || '').replace(/\/+$/, '');
+  if (!base) return url.startsWith('/') ? url : `/${url}`;
+  return `${base}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
+async function loadOverview(): Promise<void> {
+  const name = nickname.value;
+  if (!name) return;
+  const seq = ++overviewSeq;
+  overviewLoading.value = true;
+  error.value = '';
+  try {
+    const res = await fetchMapDeathOverview(name);
+    if (seq !== overviewSeq || name !== nickname.value) return;
+    overview.value = res;
+    if (!res.maps.some((m) => m.mapName === selectedMap.value)) {
+      selectedMap.value = res.maps[0]?.mapName ?? '';
+      selectedId.value = null;
+      points.value = [];
+      pointsMeta.value = null;
+      zoomIndex.value = 0;
+    }
+    if (res.ready && selectedMap.value) {
+      await loadPoints();
+    } else {
+      points.value = [];
+      pointsMeta.value = null;
+      loading.value = false;
+    }
+  } catch (e) {
+    if (seq !== overviewSeq) return;
+    error.value = errorText(e);
+    overview.value = null;
+    points.value = [];
+    pointsMeta.value = null;
+  } finally {
+    if (seq === overviewSeq) overviewLoading.value = false;
+  }
+}
+
+async function loadPoints(): Promise<void> {
+  const name = nickname.value;
+  const map = selectedMap.value;
+  if (!name || !map) {
+    points.value = [];
+    pointsMeta.value = null;
+    return;
+  }
+  const seq = ++pointsSeq;
+  loading.value = true;
+  error.value = '';
+  try {
+    let from: string | undefined;
+    if (rangeKey.value !== 'all') {
+      const days = rangeKey.value === '7' ? 7 : 30;
+      from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    }
+    const res = await fetchMapDeathPoints(name, {
+      mapName: map,
+      scope: scope.value,
+      from,
+      limit: 1000,
+    });
+    if (seq !== pointsSeq || map !== selectedMap.value || name !== nickname.value) {
+      return;
+    }
+    points.value = res.deaths;
+    pointsMeta.value = {
+      mapName: res.mapName,
+      mapLabel: res.mapLabel,
+      imageUrl: res.imageUrl,
+      hasImage: res.hasImage,
+      total: res.total,
+      returned: res.returned,
+      truncated: res.truncated,
+      scope: res.scope,
+    };
+    listLimit.value = 20;
+    zoomIndex.value = 0;
+    if (res.deaths.length) {
+      const keep =
+        selectedId.value != null
+          ? res.deaths.find((d) => d.id === selectedId.value)
+          : null;
+      selectedId.value = keep?.id ?? res.deaths[0].id;
+    } else {
+      selectedId.value = null;
+    }
+  } catch (e) {
+    if (seq !== pointsSeq) return;
+    error.value = errorText(e);
+    points.value = [];
+    pointsMeta.value = null;
+    selectedId.value = null;
+  } finally {
+    if (seq === pointsSeq) loading.value = false;
+  }
+}
+
+function pickMap(mapName: string): void {
+  if (!mapName || mapName === selectedMap.value) return;
+  selectedMap.value = mapName;
+  selectedId.value = null;
+  points.value = [];
+  pointsMeta.value = null;
+  zoomIndex.value = 0;
+  void loadPoints();
+}
+
+function onScopeChange(value: string): void {
+  const next: MapDeathScope = value === 'all' ? 'all' : 'me';
+  if (next === scope.value) return;
+  scope.value = next;
+  const nextMaps = (overview.value?.maps ?? []).filter((m) =>
+    next === 'all' ? m.allDeaths > 0 : m.myDeaths > 0,
+  );
+  if (nextMaps.length && !nextMaps.some((m) => m.mapName === selectedMap.value)) {
+    selectedMap.value = nextMaps[0].mapName;
+    points.value = [];
+    pointsMeta.value = null;
+  }
+  selectedId.value = null;
+  zoomIndex.value = 0;
+  void loadPoints();
+}
+
+function setRange(value: RangeKey): void {
+  if (value === rangeKey.value) return;
+  rangeKey.value = value;
+  selectedId.value = null;
+  void loadPoints();
+}
+
+function selectDeath(d: MapDeathPoint): void {
+  selectedId.value = d.id;
+}
+
+function selectFromList(d: MapDeathPoint): void {
+  selectedId.value = d.id;
+  try {
+    uni.pageScrollTo({ selector: '#death-detail', duration: 160 });
+  } catch {
+    /* 不支持 selector 的平台忽略 */
+  }
+}
+
+function zoomIn(): void {
+  if (zoomIndex.value < zoomLevels.length - 1) zoomIndex.value += 1;
+}
+
+function zoomOut(): void {
+  if (zoomIndex.value > 0) zoomIndex.value -= 1;
+}
+
+function resetZoom(): void {
+  zoomIndex.value = 0;
+}
+
+function markerTone(d: MapDeathPoint): string {
+  if (d.isSuicide) return 'is-suicide';
+  if (d.isTeamKill) return 'is-team';
+  return 'is-normal';
+}
+
+function markerStyle(d: MapDeathPoint): { left: string; top: string } {
+  const xn = Math.min(1, Math.max(0, Number(d.xNorm) || 0));
+  const yn = Math.min(1, Math.max(0, Number(d.yNorm) || 0));
+  return {
+    left: `${(xn * 100).toFixed(3)}%`,
+    top: `${(yn * 100).toFixed(3)}%`,
+  };
+}
+
+function victimLabel(d: MapDeathPoint): string {
+  if (d.isMine) return t('map.detail.you');
+  return d.victimName || t('common.unknown');
+}
+
+function killerLabel(d: MapDeathPoint): string {
+  if (d.isSuicide) return t('map.detail.suicide');
+  return d.killerName || t('map.detail.unknownKiller');
+}
+
+function weaponLabel(d: MapDeathPoint): string {
+  if (!d.weaponId) return '—';
+  return i18n.translateWeapon(d.weaponId);
+}
+
+function distanceLabel(d: MapDeathPoint): string {
+  if (d.distanceM != null) return t('map.detail.meters', { n: d.distanceM });
+  return '—';
+}
+
+function rowMeta(d: MapDeathPoint): string {
+  const parts: string[] = [];
+  if (d.weaponId) parts.push(i18n.translateWeapon(d.weaponId));
+  if (d.distanceM != null) parts.push(t('map.detail.meters', { n: d.distanceM }));
+  parts.push(shortDateTime(d.timestamp));
+  return parts.join(' · ');
+}
+
+function shortenId(id: string | null | undefined): string {
+  return (id || '').slice(0, 8) || '—';
+}
+
+/** 跳到死亡笔记页面并定位到这条死亡发生的本地日期 */
+function goMatchDate(d: MapDeathPoint): void {
+  const dt = new Date(d.timestamp);
+  if (Number.isNaN(dt.getTime())) return;
+  const date = dt.toLocaleString('sv-SE', { hour12: false }).slice(0, 10);
+  uni.redirectTo({
+    url: withNickQuery(`/pages/index/index?date=${encodeURIComponent(date)}`),
+  });
+}
+
+function reloadAll(): void {
+  void loadOverview();
+}
+
+const { copyShare } = useShareClipboard();
+
+onLoad((query) => {
+  readNickFromQuery(query);
+});
+
+onShareAppMessage(() =>
+  shareCard({
+    title: nickname.value
+      ? t('title.mapDeaths', { nick: nickname.value })
+      : t('title.mapDeathsPlain'),
+    path: '/pages/map/map',
+  }),
+);
+
+usePageTitle(() =>
+  nickname.value
+    ? t('title.mapDeaths', { nick: nickname.value })
+    : t('title.mapDeathsPlain'),
+);
+
+onShow(() => {
+  const saved = session.restore();
+  enableShareMenu();
+  syncPrettyUrl('/pages/map/map');
+  void i18n.load();
+
+  if (!saved) {
+    uni.redirectTo({ url: '/pages/landing/landing' });
+    return;
+  }
+  void loadOverview();
+});
+</script>
+
+<style lang="scss" scoped>
+/* ---------- 通用状态 ---------- */
+.page-sk {
+  padding: 14px 2px;
+}
+
+.sk-stats {
+  display: flex;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.sk-stat {
+  flex: 1;
+  text-align: center;
+}
+
+.sk-map {
+  margin-top: 14px;
+  width: 100%;
+  padding-top: 100%;
+  border-radius: $r-md;
+}
+
+.state-card {
+  @include card($c-line-2);
+  margin-top: 12px;
+  padding: 36px 20px;
+  text-align: center;
+}
+
+.state-title {
+  display: block;
+  color: $c-text-1;
+  font-size: $fs-title;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.state-sub {
+  display: block;
+  color: $c-text-3;
+  font-size: $fs-caption;
+  line-height: 1.6;
+}
+
+.state-action {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+}
+
+.inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 92, 92, 0.35);
+  border-radius: $r-sm;
+  background: $c-alarm-bg;
+  color: $c-alarm;
+  font-size: $fs-caption;
+}
+
+/* ---------- 顶部概览 ---------- */
+.map-hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 12px;
+  padding: 14px;
+  border-radius: $r-md;
+  border: 1px solid $c-brand-border;
+  border-left: 3px solid $c-brand;
+  background:
+    radial-gradient(circle at 92% 12%, rgba(255, 165, 0, 0.2), transparent 42%),
+    linear-gradient(135deg, rgba(255, 165, 0, 0.1) 0%, rgba(0, 0, 0, 0.42) 55%);
+  box-sizing: border-box;
+}
+
+.hero-main {
+  min-width: 0;
+}
+
+.hero-title {
+  display: block;
+  color: $c-brand;
+  font-size: $fs-headline;
+  font-weight: 700;
+  letter-spacing: 2px;
+  line-height: 1.2;
+}
+
+.hero-sub {
+  display: block;
+  margin-top: 4px;
+  color: $c-text-2;
+  font-size: $fs-caption;
+  line-height: 1.45;
+}
+
+.hero-stats {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.hs {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 4px;
+  border: 1px solid $c-line-2;
+  border-radius: $r-sm;
+  background: rgba(0, 0, 0, 0.32);
+  text-align: center;
+}
+
+.hs-value {
+  display: block;
+  color: $c-text-1;
+  font-size: $fs-title-lg;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.hs:first-child .hs-value {
+  color: $c-brand;
+}
+
+.hs-label {
+  display: block;
+  margin-top: 2px;
+  color: $c-text-3;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* ---------- 地图选择 ---------- */
+.map-tabs {
+  width: 100%;
+  white-space: nowrap;
+  margin-bottom: 10px;
+}
+
+.map-tabs__inner {
+  display: inline-flex;
+  padding: 2px 0 4px;
+}
+
+.map-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-right: 8px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid $c-line-2;
+  border-radius: $r-md;
+  background: rgba(0, 0, 0, 0.32);
+  vertical-align: top;
+  box-sizing: border-box;
+}
+
+.map-tab.on {
+  border-color: $c-brand;
+  background: $c-brand-bg;
+  box-shadow: 0 0 0 1px rgba(255, 165, 0, 0.25);
+}
+
+.map-tab__thumb {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: $r-sm;
+  background: $c-bg-3;
+  flex-shrink: 0;
+}
+
+.map-tab__thumb--noimg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: $c-text-3;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.map-tab__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.map-tab__name {
+  color: $c-text-1;
+  font-size: $fs-body-sm;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.map-tab.on .map-tab__name {
+  color: $c-brand;
+}
+
+.map-tab__count {
+  color: $c-text-3;
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ---------- 筛选 ---------- */
+.map-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.range-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.range-chip {
+  height: 26px;
+  line-height: 26px;
+  padding: 0 10px;
+  border: 1px solid $c-line-2;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  color: $c-text-2;
+  font-size: $fs-caption;
+  white-space: nowrap;
+}
+
+.range-chip.on {
+  border-color: $c-brand-border;
+  background: $c-brand-bg;
+  color: $c-brand;
+  font-weight: 600;
+}
+
+.scope-hint {
+  display: block;
+  margin: 0 0 10px 2px;
+  color: $c-text-3;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ---------- 地图面板 ---------- */
+.map-panel {
+  border: 1px solid $c-line-2;
+  border-radius: $r-md;
+  background: rgba(0, 0, 0, 0.34);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.map-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid $c-line-1;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.mp-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mp-label {
+  color: $c-brand;
+  font-size: $fs-body;
+  font-weight: 700;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-count {
+  color: $c-text-3;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.map-zoom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.zoom-btn {
+  width: 26px;
+  height: 26px;
+  line-height: 25px;
+  text-align: center;
+  border: 1px solid $c-line-3;
+  border-radius: $r-sm;
+  background: $c-bg-2;
+  color: $c-text-1;
+  font-size: 16px;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.zoom-val {
+  min-width: 34px;
+  text-align: center;
+  color: $c-text-3;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-reset {
+  margin-left: 2px;
+  padding: 4px 6px;
+  border: 1px solid $c-line-2;
+  border-radius: $r-sm;
+  color: $c-text-2;
+  font-size: 10px;
+  line-height: 1.3;
+  user-select: none;
+}
+
+.zoom-btn.disabled,
+.zoom-reset.disabled {
+  opacity: 0.35;
+}
+
+.map-viewport {
+  position: relative;
+  width: 100%;
+  height: 0;
+  padding-top: 100%;
+  background: #0b0b0b;
+  overflow: hidden;
+}
+
+.map-scroller {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+.map-viewport.is-zoomed .map-scroller {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.map-canvas {
+  position: relative;
+  width: 100%;
+  height: 0;
+  padding-top: 100%;
+  transition: width 0.18s ease;
+}
+
+.map-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.map-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-placeholder {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  background: #151515;
+  color: $c-text-3;
+  font-size: $fs-caption;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.mp-grid {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.map-placeholder__text {
+  position: relative;
+  z-index: 1;
+}
+
+.map-markers {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.marker {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.marker-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: $c-negative;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-sizing: border-box;
+  transition: transform 0.15s ease;
+}
+
+.marker.is-team .marker-dot {
+  background: $c-watch;
+}
+
+.marker.is-suicide .marker-dot {
+  background: #8a8f9c;
+}
+
+.marker.headshot .marker-dot {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.3),
+    0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.marker.dense .marker-dot {
+  width: 7px;
+  height: 7px;
+  border-width: 1px;
+}
+
+.marker.selected {
+  z-index: 5;
+}
+
+.marker.selected .marker-dot {
+  transform: scale(1.6);
+  box-shadow:
+    0 0 0 2px $c-brand,
+    0 0 0 4px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.7);
+}
+
+.marker.selected.dense .marker-dot {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+.map-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.map-overlay--empty {
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.58);
+  text-align: center;
+}
+
+.mo-title {
+  color: $c-text-1;
+  font-size: $fs-body;
+  font-weight: 700;
+}
+
+.mo-sub {
+  color: $c-text-3;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.map-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: $c-brand;
+  border-radius: 50%;
+  animation: map-spin 0.8s linear infinite;
+}
+
+@keyframes map-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+  padding: 8px 10px;
+  border-top: 1px solid $c-line-1;
+  color: $c-text-2;
+  font-size: 11px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  background: $c-negative;
+  box-sizing: border-box;
+}
+
+.swatch--team {
+  background: $c-watch;
+}
+
+.swatch--suicide {
+  background: #8a8f9c;
+}
+
+.swatch--headshot {
+  background: $c-negative;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.35);
+}
+
+.legend-trunc {
+  width: 100%;
+  color: $c-text-3;
+  font-size: 10px;
+}
+
+.map-hint {
+  display: block;
+  padding: 0 10px 8px;
+  color: $c-text-3;
+  font-size: 10px;
+}
+
+/* ---------- 详情卡 ---------- */
+.detail-card {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid $c-line-2;
+  border-left: 3px solid $c-brand;
+  border-radius: $r-md;
+  background:
+    linear-gradient(180deg, rgba(255, 165, 0, 0.06) 0%, rgba(0, 0, 0, 0.34) 42%);
+  box-sizing: border-box;
+}
+
+.detail-card.is-empty {
+  border-left-color: $c-line-3;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-head__main {
+  min-width: 0;
+}
+
+.detail-eyebrow {
+  display: block;
+  color: $c-brand;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.detail-sub {
+  display: block;
+  margin-top: 2px;
+  color: $c-text-3;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.detail-kill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 10px 0 8px;
+}
+
+.dk-victim {
+  color: $c-text-1;
+  font-size: $fs-title;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.dk-word {
+  color: $c-text-2;
+  font-size: $fs-caption;
+}
+
+.dk-killer {
+  color: $c-alarm;
+  font-size: $fs-title;
+  font-weight: 700;
+  line-height: 1.25;
+  word-break: break-all;
+}
+
+.detail-grid {
+  display: flex;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid $c-line-1;
+}
+
+.dg {
+  width: 50%;
+  padding: 4px 8px 4px 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (min-width: 601px) {
+  .dg {
+    width: 33.3333%;
+  }
+}
+
+.dg-k {
+  color: $c-text-3;
+  font-size: 10px;
+}
+
+.dg-v {
+  color: $c-text-1;
+  font-size: $fs-body-sm;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.detail-link {
+  color: $c-link;
+  font-size: $fs-body-sm;
+  font-weight: 600;
+  padding: 4px 0;
+}
+
+.detail-empty {
+  display: block;
+  color: $c-text-3;
+  font-size: $fs-caption;
+}
+
+/* ---------- 最近死亡列表 ---------- */
+.death-list {
+  margin-bottom: 12px;
+  border: 1px solid $c-line-1;
+  border-radius: $r-md;
+  background: rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-bottom: 1px solid $c-line-1;
+}
+
+.list-title {
+  color: $c-text-1;
+  font-size: $fs-body-sm;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.list-count {
+  color: $c-text-3;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.death-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid $c-line-1;
+  box-sizing: border-box;
+}
+
+.death-row:last-child {
+  border-bottom: none;
+}
+
+.death-row.selected {
+  background: $c-brand-bg;
+}
+
+.row-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  background: $c-negative;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.row-dot.is-team {
+  background: $c-watch;
+}
+
+.row-dot.is-suicide {
+  background: #8a8f9c;
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-line1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  line-height: 1.3;
+}
+
+.row-victim {
+  color: $c-text-1;
+  font-size: $fs-body-sm;
+  font-weight: 600;
+}
+
+.row-sep {
+  color: $c-text-3;
+  font-size: $fs-caption;
+}
+
+.row-killer {
+  color: $c-text-2;
+  font-size: $fs-body-sm;
+  word-break: break-all;
+}
+
+.row-line2 {
+  margin-top: 2px;
+  color: $c-text-3;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.load-more {
+  padding: 10px 12px;
+  border-top: 1px solid $c-line-1;
+  text-align: center;
+  color: $c-link;
+  font-size: $fs-caption;
+}
+
+.map-attribution {
+  display: block;
+  margin: 2px 0 8px;
+  text-align: center;
+  color: $c-text-3;
+  font-size: 10px;
+}
+</style>

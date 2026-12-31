@@ -83,6 +83,8 @@ export function prettyUrlFor(
     }
     case '/pages/victim/victim':
       return tail(`${base}/victim`);
+    case '/pages/map/map':
+      return tail(`${base}/map`);
     case '/pages/sniping/sniping': {
       // focus = 要展开的那一场（嫌疑人页点证据跳过来）
       const focus = query.focus ? `focus=${enc(String(query.focus))}` : '';
@@ -262,6 +264,7 @@ export function internalFromPath(pathname: string, search = ''): string | null {
     );
   }
   if (rest === '/victim') return finish('/pages/victim/victim');
+  if (rest === '/map' || rest === '/map-deaths') return finish('/pages/map/map');
   if (rest === '/sniping' || rest === '/sniping/matches') {
     const focus = new URLSearchParams(search).get('focus') || '';
     return finish(

@@ -47,3 +47,12 @@
 46,P1,品牌IP,REPLACE,Death Note,对局记录簿,全站,英文残留
 47,P2,品牌IP,REPLACE,狙击,同场,全站,兜底词
 48,P0,品牌IP,MANUAL,DeathNote,,全站,组件名与路由名是代码标识符禁止批量替换
+49,P0,术语,REPLACE,死亡地图,对局地图,ClientMapView,地图页标题（避免过审词）
+50,P1,术语,REPLACE,死亡详情,地图详情,ClientMapView,地图页详情标题
+51,P1,术语,REPLACE,我的死亡,我的记录,ClientMapView,地图页筛选与详情标签
+52,P1,术语,REPLACE,最近死亡,最近记录,ClientMapView,地图页列表标题
+53,P1,术语,REPLACE,死亡位置,位置,ClientMapView,地图页说明
+54,P1,术语,REPLACE,死亡标注,位置标注,ClientMapView,地图页空态与计数
+55,P1,术语,REPLACE,死亡记录,对局记录,ClientMapView,地图页空态
+56,P1,术语,REPLACE,无击杀者,无对手,ClientMapView,自杀标签
+57,P1,术语,REPLACE,死者,玩家,ClientMapView,详情字段名

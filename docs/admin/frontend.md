@@ -857,7 +857,8 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
 
 - **可选插件**：后端 `map_deaths`（order 15，`needsTelemetry: false`，`schedulable: true`，
   `outputScope: 'global'`，`summary: 'none'`）；在「插件」页可全局关闭/重跑/清空，也可作为
-  `stage_run` 定时补跑（幂等，每场先删后写）。不声明 `clientTab`（暂只提供管理端数据页）。
+  `stage_run` 定时补跑（幂等，每场先删后写）。声明了 `clientTab`（`key: 'map_deaths'`，
+  用户端有独立 tab 与 `/n/:nickname/map` 页面）；管理端保留本数据页。
 - **双来源提取**：
   - 遥测优先：`LogPlayerKillV2` / `LogPlayerKill` 的 `victim.location`（精确坐标 + 武器/距离/爆头/队伍）；
     正常每场管线遥测已在内存，零额外 IO；

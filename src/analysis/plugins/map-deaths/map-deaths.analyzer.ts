@@ -23,6 +23,12 @@ export class MapDeathsAnalyzer implements MatchAnalyzer {
   readonly label = '地图死亡记录';
   readonly description =
     '提取每场死亡位置（遥测 / 2D 回放），在高清地图上标出所有死亡点';
+  // 用户端也有独立 tab：/n/:nickname/map
+  readonly clientTab = {
+    key: 'map_deaths',
+    label: '死亡地图',
+    order: 15,
+  } as const;
   readonly order = 15;
   readonly needsTelemetry = false;
   readonly summary = 'none' as const;

@@ -11,14 +11,15 @@
 >
 > | 本文提到（已删除） | 现役（client-uni） |
 > |---|---|
-> | `views/client/ClientLayout.vue` | `components/MpShell.vue`（2 个 tab，无 tabBar） |
+> | `views/client/ClientLayout.vue` | `components/MpShell.vue`（3 个 tab：死亡笔记/狙击分析/死亡地图，无 tabBar） |
 > | `views/client/DeathNoteView.vue` | `pages/index/index.vue` |
 > | `views/client/VictimQueryView.vue` | `pages/victim/victim.vue` |
+> | （新增）死亡地图 | `pages/map/map.vue`（`/n/<昵称>/map`，2026-12-31） |
 > | `plugins/sniping/SnipingView.vue`（按场 + 榜单两种视图） | `pages/sniping/sniping.vue`（按场）+ `pages/sniping/ranking.vue`（榜单），**两个独立页面** |
 > | `plugins/sniping/SnipingSuspectView.vue` | `pages/sniping/suspect.vue` |
 > | `components/{DayCard,MatchCard,KillItem,StatsPanel}.vue` | `components/MpMatchCard.vue` / `MpMatchAnalysis.vue` / `MpSignalBadges.vue` … |
 > | `components/ui/App*`（9 个） | `components/Mp*`（小程序优先，样式内联为 scss） |
-> | vue-router 路由表 | `pages.json`（6 个页面）+ `url-sync.ts`（H5 地址 ↔ 页面） |
+> | vue-router 路由表 | `pages.json`（7 个页面）+ `url-sync.ts`（H5 地址 ↔ 页面） |
 > | `composables/*` | `client-uni/src/composables/`（`useShareClipboard` / `useSnipingDateRange`）；其余逻辑在 `url-sync.ts` / `page-title.ts` / `share.ts` / `fonts.ts` / `entry-path.ts` |
 > | `stores/{calendar,death-note}`（`frontend/src/stores`） | `client-core/src/stores/{calendar,death-note,session,i18n}`（calendar 两个实例：日历页与狙击页各一份） |
 >
@@ -856,3 +857,59 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 现在组件在导航后统一发 `select-date`，交给页面走它自己的 `onSelectDate`（记日期 + 拉数据）。
 
 验证脚本：`tools/probe-calendar.mjs`（逐键记录 地址栏 / KPI / 请求）。
+
+---
+
+## 5. 现役客户端补充：MapView — 死亡地图（`/n/<昵称>/map`，2026-12-31）
+
+> 本节描述 `client-uni/src/pages/map/map.vue`（现役实现），不是老 web 的已删除代码。
+
+**数据**：`fetchMapDeathOverview`（`/map-deaths/id/:pubgId/overview`）+ `fetchMapDeathPoints`
+（`/map-deaths/id/:pubgId/points?mapName=&scope=&from=&limit=`）；接口细节见 `api.md §3`。
+页面 tab 高亮 `current="map"`；H5 地址 `/n/<昵称>/map`（兼容 `/n/<昵称>/map-deaths`），由
+`url-sync.ts` 的 `prettyUrlFor('/pages/map/map')` / `internalFromPath` 双向翻译；小程序通过
+`readNickFromQuery` / `withNickQuery` 传昵称与区服。
+
+**布局**
+
+```
+┌ 顶部外壳：品牌 + 昵称 + [死亡笔记][狙击分析][死亡地图] ┐
+│ 死亡地图（英雄卡：109 死亡次数 / 108 涉及场次 / 8 涉及地图）│
+│ [泰戈 26] [艾伦格 26] [萨诺 23] …  ← 横向地图卡（缩略图+数量）│
+│ [我的死亡 109] [同场全部 9533]   [全部][近7天][近30天]     │
+│ 作用域说明                                                │
+│ ┌ 地图面板 [泰戈 26 个标注]              [- 100% + 复位] ┐│
+│ │   高清底图 + 死亡点（普通/队友误伤/自杀/爆头描边）       ││
+│ │   放大后可滚动平移；空态/加载遮罩                       ││
+│ └ 图例 + 截断提示 + 缩放提示                             ┘│
+│ 死亡详情卡（我的死亡/爆头/队友误伤标签；死者/击杀者/武器/  │
+│ 距离/时间/伤害/对局；「查看当日对局 →」跳死亡笔记对应日期）  │
+│ 最近死亡列表（按当前筛选，每次加载 20 条，可加载更多；点击  │
+│ 行选中对应标记并滚回详情卡）                                │
+└───────────────────────────────────────────────────────────┘
+```
+
+**交互与设计要点**
+
+- **个人视角优先**：默认 scope=`me`（只标我死亡的位置）；切换「同场全部」后显示我在这些
+  对局里看到的全部玩家死亡（后端按 `user_matches` 关系过滤，非全库数据）；地图卡数量随
+  scope 在 `myDeaths` / `allDeaths` 间切换，且只展示当前口径下有标注的地图。
+- **时间范围**：`全部 / 近 7 天 / 近 30 天` 前端计算 `from`（ISO）传给接口；切换筛选/地图
+  用请求序号丢弃过期响应（慢网竞态保护），并保留当前详情选中（若仍存在）。
+- **地图交互**：点标记选中并高亮（品牌橙描边 + 放大）；点击最近列表行同样选中并
+  `uni.pageScrollTo('#death-detail')`；缩放 100%→150%→220%→320% 用可滚动容器实现平移
+  （H5 与小程序行为一致，无自定义手势冲突）；点「查看当日对局」按死亡时间本地日期跳
+  `/pages/index/index?date=YYYY-MM-DD`（保留 n/shard）。
+- **详情展示**：`isMine` → 死者显示「我」+「我的死亡」标签；自杀/队友误伤/爆头用 `MpTag`
+  标注；武器名走 `i18n.translateWeapon()`；`distanceM` 为后端四舍五入的米；列表副信息按
+  可用字段拼接（回放来源可能无武器/距离，不显示空占位）。
+- **底图 URL 的坑（务必保留）**：后端返回根路径 `/maps/<name>.webp`；H5 history base 是
+  `/n/`，直接 `<image :src="'/maps/...'">` 会请求 `/n/maps/...` 落回 `index.html`（页面
+  看着正常但底图全黑）；且小程序需要完整域名。页面统一用 `getPlatform().baseUrl` 拼绝对
+  地址（`assetUrl()`）；dev 代理也在 `client-uni/vite.config.ts` 增加 `/maps`。
+- **i18n**：新文案全部走 `client-core/src/i18n/locales/zh-CN.ts` + `en.ts`；
+  `zh-CN-mp.ts` 由 `npm run i18n:mp` 生成，CSV 新增「死亡地图→对局地图」等地图页过审替换
+  （见 `client-core/i18n/文案替换对照表.csv`）；`pages.json` 标题用保守口径「对局地图」。
+- **测试**：`client-uni/scripts/check-runtime.mjs` 覆盖 `/n/<昵称>/map` 与 `/map-deaths`
+  的双向 URL 映射；`smoke-api.ts` 覆盖 overview/points 解包、`isMine`、归一化坐标范围与
+  未知玩家空态。

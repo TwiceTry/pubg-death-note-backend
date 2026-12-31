@@ -680,7 +680,131 @@ GET /sniping/nickname/:nickname/find
 
 ---
 
-## 3. 系统
+## 3. 地图死亡记录 🔓
+
+前缀 `/map-deaths`（`map_deaths` 插件，可选）。供 `/n/:nickname/map` 页面使用；客户端仍用
+`resolvePubgId(nickname, 'death-note')` 把昵称翻译成 `pubgId`，路径按 id 访问：
+
+```
+GET /map-deaths/id/:pubgId/overview
+GET /map-deaths/id/:pubgId/points
+```
+
+权限边界：公开只读，但 `scope=all` **只统计该 `pubgId` 参与过的对局**（后端用
+`map_death_events.match → user_matches` 关系过滤），不是全库所有玩家的死亡数据；
+没有生成记录/未参与对局的未知 id 返回 `ready:false` 空态。
+
+### 3.1 地图死亡概览
+
+```
+GET /map-deaths/id/:pubgId/overview
+```
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "ready": true,
+    "pubgId": "account.0593fc...",
+    "totalMyDeaths": 109,
+    "totalMyDeathMatches": 108,
+    "totalAllDeaths": 9533,
+    "totalMatches": 4318,
+    "totalMaps": 8,
+    "maps": [
+      {
+        "mapName": "Tiger_Main",
+        "label": "泰戈",
+        "imageUrl": "/maps/Tiger_Main.webp",
+        "worldSize": 816000,
+        "hasImage": true,
+        "myDeaths": 26,
+        "allDeaths": 2541,
+        "matches": 3877
+      }
+    ]
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `ready` | 是否有可展示的地图死亡数据（无对局/插件尚未解析为 false） |
+| `maps` | 只包含 `myDeaths > 0` 或 `allDeaths > 0` 的地图，按 `myDeaths` / `matches` 降序 |
+| `myDeaths` | 当前玩家的死亡标注数（`victimId = pubgId`） |
+| `allDeaths` | 当前玩家参与过的对局里，该地图上所有玩家的死亡标注数 |
+| `matches` | 当前玩家在该地图参与过的对局数 |
+| `imageUrl` | 根路径 `/maps/<地图>.webp`；客户端用 `getPlatform().baseUrl` 拼绝对地址后给 `<image>` 使用（H5 base 是 `/n/`，直接相对路径会变成 `/n/maps/...`） |
+
+### 3.2 地图死亡点
+
+```
+GET /map-deaths/id/:pubgId/points?mapName=&scope=me|all&from=&to=&limit=
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `pubgId` | path | string | 是 | 玩家稳定账号 id |
+| `mapName` | query | string | 是 | 地图 id（如 `Tiger_Main`），缺省 400 |
+| `scope` | query | `me` \| `all` | 否 | 默认 `me`：只看我死亡的位置；`all`：我看过的对局里所有玩家的死亡位置（按 `user_matches` 关系过滤）；非法值 400 |
+| `from` / `to` | query | ISO 时间 | 否 | 按死亡时间范围过滤（客户端「近 7 天 / 近 30 天」传 `from`）；非法时间 400 |
+| `limit` | query | number | 否 | 默认 1000，上限 2000；超限截断并由 `truncated` 标记 |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "mapName": "Tiger_Main",
+    "mapLabel": "泰戈",
+    "imageUrl": "/maps/Tiger_Main.webp",
+    "worldSize": 816000,
+    "hasImage": true,
+    "scope": "me",
+    "total": 26,
+    "returned": 26,
+    "truncated": false,
+    "deaths": [
+      {
+        "id": 1,
+        "matchId": "678bc720-...",
+        "mapName": "Tiger_Main",
+        "mapLabel": "泰戈",
+        "victimId": "account.0593fc...",
+        "victimName": "andySOSOS",
+        "killerId": "account....",
+        "killerName": "Onsu_Ace",
+        "weaponId": "WeapWinchester_C",
+        "damageReason": "HeadShot",
+        "distance": 1938.65,
+        "distanceM": 19,
+        "x": 504456.1,
+        "y": 511816.6,
+        "z": 6566.3,
+        "xNorm": 0.61575,
+        "yNorm": 0.62486,
+        "isSuicide": false,
+        "isTeamKill": false,
+        "isHeadshot": true,
+        "timestamp": "2026-12-30T08:06:09.707Z",
+        "source": "telemetry",
+        "isMine": true
+      }
+    ]
+  }
+}
+```
+
+- 坐标 `xNorm/yNorm` 已按地图世界尺寸归一化到 `[0,1]`（x 向右、y 向下），客户端直接用于百分比定位；
+- `isMine` 表示死者是否为当前玩家；`source` 为 `telemetry`（遥测）或 `replay`（2D 回放兜底，武器/距离等可能为 null）；
+- 同一玩家同场多次死亡（复活后再死）会按时间返回多条。
+
+---
+
+## 4. 系统
 
 ### 9.1 根路径
 
@@ -694,11 +818,12 @@ GET /
 
 ## 附录 A · 接口索引
 
-共 **21 个**，全部公开（🔓）。
+共 **23 个**，全部公开（🔓）。
 
 > 2026-12 补齐：`GET /death-note/nickname/:nickname/opponents`（交手记录页的
 > 昵称/曾用名联想就靠它）、`GET /plugins/client-tabs`（客户端插件 tab）、
-> `GET /sniping/nickname/:nickname/find`（昵称搜索）。
+> `GET /sniping/nickname/:nickname/find`（昵称搜索）、
+> `GET /map-deaths/id/:pubgId/{overview,points}`（死亡地图页）。
 
 > 管理端的 42 个接口见 `admin/api.md` 的附录。
 
@@ -721,6 +846,8 @@ GET /
 | GET | `/sniping/nickname/:nickname/daily-ratio` | 每日可疑比例 |
 | GET | `/sniping/nickname/:nickname/transitions` | 档位变化 |
 | GET | `/sniping/nickname/:nickname/find` | 昵称搜索 |
+| GET | `/map-deaths/id/:pubgId/overview` | 死亡地图概览（地图/我的死亡/同场死亡） |
+| GET | `/map-deaths/id/:pubgId/points` | 死亡地图点位（`scope=me\|all`、地图、时间范围） |
 | GET | `/` | 存活探测 |
 
 ## 附录 B · 枚举值

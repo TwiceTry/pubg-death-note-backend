@@ -19,6 +19,7 @@ import { MapDeathsAnalyzer } from './plugins/map-deaths/map-deaths.analyzer';
 import { MapDeathsService } from './plugins/map-deaths/map-deaths.service';
 import { MapDeathsQueryService } from './plugins/map-deaths/map-deaths-query.service';
 import { MapDeathsController } from './plugins/map-deaths/map-deaths.controller';
+import { MapDeathsClientController } from './plugins/map-deaths/map-deaths-client.controller';
 
 /**
  * 赛后分析模块。
@@ -47,7 +48,11 @@ import { MapDeathsController } from './plugins/map-deaths/map-deaths.controller'
     HistoryModule,
   ],
   // 公开接口：用户端拉「有哪些插件 tab」（不带鉴权）
-  controllers: [PluginsController, MapDeathsController],
+  controllers: [
+    PluginsController,
+    MapDeathsController,
+    MapDeathsClientController,
+  ],
   providers: [
     KillEventAnalyzer,
     SnipingAnalyzer,
