@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { GameDataI18nService } from '../../../game-data-i18n/game-data-i18n.service';
+import { TimeUtil } from '../../../common/time.util';
 import { chunkIdsIn } from '../../../common/query-shape.util';
 import { mapImageUrl, resolveMapMeta } from './map-meta';
 
@@ -115,7 +116,24 @@ export class MapDeathsQueryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gameI18n: GameDataI18nService,
+    private readonly time: TimeUtil,
   ) {}
+
+  /**
+   * 日期范围（`YYYY-MM-DD`，按请求时区的自然日）→ 死亡时间过滤条件。
+   * `from` 取当天 00:00:00.000，`to` 取当天 23:59:59.999；
+   * 与死亡笔记按用户时区分组的口径一致（X-Timezone 由中间件写入请求上下文）。
+   */
+  private rangeWhere(
+    from?: string,
+    to?: string,
+  ): Pick<Prisma.MapDeathEventWhereInput, 'timestamp'> {
+    if (!from && !to) return {};
+    const timestamp: Prisma.DateTimeFilter = {};
+    if (from) timestamp.gte = this.time.dayBounds(from).start;
+    if (to) timestamp.lte = this.time.dayBounds(to).end;
+    return { timestamp };
+  }
 
   private labelOf(mapName: string | null | undefined): string {
     if (!mapName) return '';
@@ -499,7 +517,10 @@ export class MapDeathsQueryService {
    * 客户端「死亡地图」概览：只汇总当前玩家（pubgId）自己的死亡位置。
    * 不再提供「同场全部」——客户端不展示其他玩家的死亡。
    */
-  async overviewForUser(pubgId: string): Promise<ClientMapDeathsOverview> {
+  async overviewForUser(
+    pubgId: string,
+    params: { from?: string; to?: string } = {},
+  ): Promise<ClientMapDeathsOverview> {
     const uid = pubgId.trim();
     if (!uid) {
       return {
@@ -512,14 +533,18 @@ export class MapDeathsQueryService {
       };
     }
 
+    const victimWhere: Prisma.MapDeathEventWhereInput = {
+      victimId: uid,
+      ...this.rangeWhere(params.from, params.to),
+    };
     const [myByMap, myDeathMatches] = await Promise.all([
       this.prisma.client.mapDeathEvent.groupBy({
         by: ['mapName'],
-        where: { victimId: uid },
+        where: victimWhere,
         _count: { _all: true },
       }),
       this.prisma.client.mapDeathEvent.findMany({
-        where: { victimId: uid },
+        where: victimWhere,
         distinct: ['matchId'],
         select: { matchId: true },
       }),
@@ -556,13 +581,15 @@ export class MapDeathsQueryService {
 
   /**
    * 客户端死亡点查询：固定返回当前玩家自己的死亡标注（victimId = pubgId）。
-   * 地图页不做时间范围筛选，直接返回该地图下全部历史数据；
+   * 支持按地图 + 可选日期范围（`from/to` 为 YYYY-MM-DD，缺省全部历史）；
    * 上限 10000（客户端默认 5000），保证全量历史不被截断。
    */
   async pointsForUser(
     pubgId: string,
     params: {
       mapName: string;
+      from?: string;
+      to?: string;
       limit?: number;
     },
   ): Promise<ClientMapDeathPoints> {
@@ -573,6 +600,7 @@ export class MapDeathsQueryService {
     const where: Prisma.MapDeathEventWhereInput = {
       mapName,
       victimId: uid,
+      ...this.rangeWhere(params.from, params.to),
     };
 
     const [total, rows] = await Promise.all([

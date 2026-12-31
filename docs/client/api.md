@@ -686,20 +686,28 @@ GET /sniping/nickname/:nickname/find
 `resolvePubgId(nickname, 'death-note')` 把昵称翻译成 `pubgId`，路径按 id 访问：
 
 ```
-GET /map-deaths/id/:pubgId/overview
-GET /map-deaths/id/:pubgId/points
+GET /map-deaths/id/:pubgId/overview?from=&to=
+GET /map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
 ```
 
 权限边界（2026-12-31 收紧）：公开只读，**只返回当前 `pubgId` 玩家自己的死亡位置**
 （`victimId = pubgId`），不再提供「同场全部」，不展示同场其他玩家的死亡；
 显式传 `scope=all` 返回 400。没有死亡记录/未知 id 返回 `ready:false` 空态。
-**地图页固定取全部历史数据，不做时间范围筛选**（近期 30 天场次少会导致地图上点数过少）。
+**时间范围可选**：`from/to` 为 `YYYY-MM-DD`（按请求头 `X-Timezone` 的用户时区自然日），
+两者都可省略（默认全部历史）；非法日期或 `from > to` 返回 400。
+地图页用「全部 / 近 7 天 / 近 30 天 / 近 1 年」与日历选单日/区间筛选，概览统计、地图卡数量与点位同步过滤。
 
 ### 3.1 地图死亡概览
 
 ```
-GET /map-deaths/id/:pubgId/overview
+GET /map-deaths/id/:pubgId/overview?from=&to=
 ```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `pubgId` | path | string | 是 | 玩家稳定账号 id |
+| `from` | query | `YYYY-MM-DD` | 否 | 起始日期（含当天，用户时区） |
+| `to` | query | `YYYY-MM-DD` | 否 | 结束日期（含当天，用户时区） |
 
 **响应**
 
@@ -728,15 +736,15 @@ GET /map-deaths/id/:pubgId/overview
 
 | 字段 | 说明 |
 |---|---|
-| `ready` | 是否有可展示的地图死亡数据（无死亡记录/插件未解析为 false） |
-| `maps` | 只包含我有死亡标注的地图，按 `myDeaths` 降序、地图名兜底排序 |
-| `myDeaths` | 当前玩家在这张地图上的死亡标注数（`victimId = pubgId`） |
+| `ready` | 当前时间范围内是否有可展示的地图死亡数据（无死亡记录/插件未解析为 false） |
+| `maps` | 只包含当前时间范围内我有死亡标注的地图，按 `myDeaths` 降序、地图名兜底排序 |
+| `myDeaths` | 当前玩家在这张地图、当前时间范围内的死亡标注数（`victimId = pubgId`） |
 | `imageUrl` | 根路径 `/maps/<地图>.webp`；客户端用 `getPlatform().baseUrl` 拼绝对地址后给 `<image>` 使用（H5 base 是 `/n/`，直接相对路径会变成 `/n/maps/...`） |
 
 ### 3.2 地图死亡点
 
 ```
-GET /map-deaths/id/:pubgId/points?mapName=&limit=
+GET /map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
 ```
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
@@ -744,10 +752,12 @@ GET /map-deaths/id/:pubgId/points?mapName=&limit=
 | `pubgId` | path | string | 是 | 玩家稳定账号 id |
 | `mapName` | query | string | 是 | 地图 id（如 `Tiger_Main`），缺省 400 |
 | `scope` | query | — | 否 | 已取消；仅接受省略或 `scope=me`，传 `scope=all` 返回 400（不展示其他玩家） |
+| `from` | query | `YYYY-MM-DD` | 否 | 起始日期（含当天，用户时区；可只传一端） |
+| `to` | query | `YYYY-MM-DD` | 否 | 结束日期（含当天，用户时区；非法日期/`from > to` 返回 400） |
 | `limit` | query | number | 否 | 默认 5000，上限 10000；超限截断并由 `truncated` 标记 |
 
-- **不再接收 `from` / `to` 时间范围**：始终返回该玩家在该地图下的全部历史死亡标注（按时间倒序），
-  避免「近 7 天 / 近 30 天」场次少导致地图上散布的点过少。
+- 支持可选 `from/to` 日期范围：返回该玩家在该地图、该时间范围内的死亡标注（按时间倒序）；
+  不传时返回全部历史。客户端用 `X-Timezone` 按用户本地自然日切分（与死亡笔记分组口径一致）。
 
 **响应**
 

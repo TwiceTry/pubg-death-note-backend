@@ -64,6 +64,7 @@ export const en: Record<MessageKey, string> = {
   'date.last7': 'Last 7d',
   'date.last30': 'Last 30d',
   'date.last90': 'Last 90d',
+  'date.last365': 'Last year',
   'date.today': 'that day',
   'date.range': '{from} ~ {to}',
   'week.mon': 'Mon',
@@ -336,15 +337,17 @@ export const en: Record<MessageKey, string> = {
   'map.stat.myDeaths': 'My deaths',
   'map.stat.matches': 'Death matches',
   'map.stat.maps': 'Maps',
-  'map.onlyMineHint': 'Only all of your own death positions are shown',
+  'map.onlyMineHint': 'Only your own death positions are shown',
   'map.markers': '{n} markers',
   'map.markersTruncated': 'Showing latest {n} of {total}',
   'map.emptyTitle': 'No death markers on this map yet',
   'map.emptyHint':
-    'Try another map; historical matches can be backfilled in admin',
+    'Try another time range or map; historical matches can be backfilled in admin',
   'map.noDataTitle': 'No death positions to show yet',
   'map.noDataSub':
     'This player has no death records yet, or the plugin has not parsed matches',
+  'map.rangeEmptyTitle': 'No death positions in this time range',
+  'map.rangeEmptySub': 'Try another time range, or tap All to view all history',
   'map.noImage':
     'No high-res map image for this map yet (positions still plotted in normalized coordinates)',
   'map.zoomIn': 'Zoom in',

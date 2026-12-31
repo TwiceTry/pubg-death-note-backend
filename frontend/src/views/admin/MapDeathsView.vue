@@ -200,7 +200,7 @@
             <!-- 玩家昵称水印：固定覆盖整个地图视口，缩放/平移/截图始终可见；在标记层下方，不挡操作 -->
             <div v-if="watermarkText" class="md-watermark" aria-hidden="true">
               <span
-                v-for="n in 24"
+                v-for="n in 40"
                 :key="n"
                 class="md-watermark__item"
                 :class="{ 'is-long': watermarkText.length > 14 }"
@@ -1123,8 +1123,8 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(8, 1fr);
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(10, 1fr);
   overflow: hidden;
   pointer-events: none;
   user-select: none;
@@ -1134,17 +1134,17 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.14);
-  font-size: 17px;
+  color: rgba(255, 255, 255, 0.09);
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
   white-space: nowrap;
   transform: rotate(-28deg);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
 }
 
 .md-watermark__item.is-long {
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0;
 }
 

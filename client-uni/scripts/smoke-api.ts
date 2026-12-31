@@ -127,6 +127,44 @@ async function main() {
     assert(Array.isArray(overview.maps) && overview.maps.length === 0, '未知玩家不应有地图数据');
   });
 
+  await check('GET /map-deaths/id/:pubgId/overview 支持 from/to 时间范围', async () => {
+    const all = await fetchMapDeathOverview('andySOSOS');
+    const ranged = await fetchMapDeathOverview('andySOSOS', {
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    assert(ranged.success === true, '带时间范围 overview 应解包成功');
+    assert(
+      ranged.totalMyDeaths <= all.totalMyDeaths,
+      '时间范围过滤后的死亡数不能大于全量',
+    );
+    if (ranged.maps.length > 0) {
+      const map = ranged.maps[0];
+      const points = await fetchMapDeathPoints('andySOSOS', {
+        mapName: map.mapName,
+        from: '2026-12-01',
+        to: '2026-12-31',
+        limit: 500,
+      });
+      assert(points.success === true, '带时间范围 points 应解包成功');
+      assert(
+        points.total === map.myDeaths,
+        '时间范围内该地图点位 total 应与概览 myDeaths 一致',
+      );
+      assert(points.returned <= 500, 'limit 应生效');
+    }
+    // 非法日期 400
+    let badDateRejected = false;
+    try {
+      await getApi().get(
+        `/map-deaths/id/${encodeURIComponent(all.pubgId)}/overview?from=2026-13-99`,
+      );
+    } catch {
+      badDateRejected = true;
+    }
+    assert(badDateRejected, '非法 from 日期应被拒绝（400）');
+  });
+
   await check('X-Timezone 头已注入', async () => {
     const seen: string[] = [];
     const transport = createHttpTransport({ getBaseUrl: () => BASE });

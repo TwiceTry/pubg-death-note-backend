@@ -72,7 +72,7 @@
 <script setup lang="ts">
 import { t } from '@core';
 import { computed } from 'vue';
-import { useCalendarStore, useSnipingCalendarStore } from '@core';
+import { useCalendarStore, useMapCalendarStore, useSnipingCalendarStore } from '@core';
 
 /**
  * 月历 / 周历 —— `frontend/src/views/client/DeathNoteCalendar.vue` 的移植。
@@ -95,7 +95,7 @@ const props = withDefaults(
     winDates: string[];
     dailyRatios?: Record<string, number>;
     dailyTotals?: Record<string, number>;
-    scope?: 'deathnote' | 'sniping';
+    scope?: 'deathnote' | 'sniping' | 'map';
     heatBy?: 'count' | 'ratio';
   }>(),
   { scope: 'deathnote', heatBy: 'count', dailyRatios: () => ({}), dailyTotals: () => ({}) },
@@ -106,7 +106,12 @@ const emit = defineEmits<{
   (e: 'select-range', start: string, end: string): void;
 }>();
 
-const cal = props.scope === 'sniping' ? useSnipingCalendarStore() : useCalendarStore();
+const cal =
+  props.scope === 'sniping'
+    ? useSnipingCalendarStore()
+    : props.scope === 'map'
+      ? useMapCalendarStore()
+      : useCalendarStore();
 
 const weekdays = computed(() => [
   t('week.short.sun'),
@@ -213,8 +218,10 @@ function dayClass(dateStr: string, isToday: boolean) {
     'range-end': cal.selectedRange.end === dateStr,
     'has-kills': props.availableDates.includes(dateStr),
     ['load-' + lv]: lv > 0,
-    // 吃鸡点只在死亡笔记页出现（狙击页看的是占比，不需要第二个含义）
-    'win-day': props.scope === 'deathnote' && props.winDates.includes(dateStr),
+    // 吃鸡点在死亡笔记/死亡地图页出现（狙击页看的是占比，不需要第二个含义）
+    'win-day':
+      (props.scope === 'deathnote' || props.scope === 'map') &&
+      props.winDates.includes(dateStr),
   };
 }
 

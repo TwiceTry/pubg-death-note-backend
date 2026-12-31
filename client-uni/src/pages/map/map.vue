@@ -47,10 +47,34 @@
         </view>
       </view>
 
-      <!-- 无对局 / 插件还没产出 -->
+      <!-- 时间范围：快捷（全部/近7天/近30天/近1年）+ 借用死亡笔记日历选单日/区间 -->
+      <view v-if="nickname" class="map-date-wrap">
+        <MpDateBar
+          :from="range.from"
+          :to="range.to"
+          :quicks="['all', 7, 30, 365]"
+          @pick="onPickQuickRange"
+        >
+          <MpCalendar
+            scope="map"
+            :available-dates="dnStore.availableDates"
+            :win-dates="dnStore.winDates"
+            :daily-totals="dnStore.dailyTotals"
+            heat-by="count"
+            @select-date="onPickDate"
+            @select-range="onPickRange"
+          />
+        </MpDateBar>
+      </view>
+
+      <!-- 无对局 / 插件还没产出 / 当前时间范围无数据 -->
       <view v-if="!overview.ready" class="state-card">
-        <text class="state-title">{{ t('map.noDataTitle') }}</text>
-        <text class="state-sub">{{ t('map.noDataSub') }}</text>
+        <text class="state-title">{{
+          range.from ? t('map.rangeEmptyTitle') : t('map.noDataTitle')
+        }}</text>
+        <text class="state-sub">{{
+          range.from ? t('map.rangeEmptySub') : t('map.noDataSub')
+        }}</text>
       </view>
 
       <template v-else>
@@ -202,7 +226,7 @@
               aria-hidden="true"
             >
               <text
-                v-for="n in 24"
+                v-for="n in 40"
                 :key="n"
                 class="map-watermark__item"
                 :class="{ 'is-long': nickname.length > 14 }"
@@ -319,7 +343,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   errorText,
@@ -328,6 +352,7 @@ import {
   getPlatform,
   shortDateTime,
   t,
+  useDeathNoteStore,
   useI18nStore,
   useSessionStore,
   type MapDeathMapSummary,
@@ -337,16 +362,22 @@ import {
 } from '@core';
 import { syncPrettyUrl, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
+import { useMapDateRange } from '@/composables/useMapDateRange';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useShareClipboard } from '@/composables/useShareClipboard';
 import MpShell from '@/components/MpShell.vue';
 import MpTag from '@/components/MpTag.vue';
 import MpButton from '@/components/MpButton.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
+import MpDateBar from '@/components/MpDateBar.vue';
+import MpCalendar from '@/components/MpCalendar.vue';
 
 const session = useSessionStore();
 const i18n = useI18nStore();
 const nickname = computed(() => session.nickname);
+const dnStore = useDeathNoteStore();
+const { range, rangeKey, onPickDate, onPickRange, onPickQuickRange } =
+  useMapDateRange();
 
 const overview = ref<MapDeathOverview | null>(null);
 const selectedMap = ref('');
@@ -602,10 +633,15 @@ async function loadOverview(): Promise<void> {
   const name = nickname.value;
   if (!name) return;
   const seq = ++overviewSeq;
+  // 切时间范围/地图时作废尚未返回的旧点位请求
+  pointsSeq += 1;
   overviewLoading.value = true;
   error.value = '';
   try {
-    const res = await fetchMapDeathOverview(name);
+    const res = await fetchMapDeathOverview(name, {
+      from: range.value.from,
+      to: range.value.to,
+    });
     if (seq !== overviewSeq || name !== nickname.value) return;
     overview.value = res;
     void nextTick(bindMapInteraction);
@@ -651,9 +687,11 @@ async function loadPoints(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    // 地图页不按时间筛选：直接取该地图下全部历史的死亡标注
+    // 地图页支持时间范围（缺省全部历史）：直接取该地图下对应的死亡标注
     const res = await fetchMapDeathPoints(name, {
       mapName: map,
+      from: range.value.from,
+      to: range.value.to,
       limit: 5000,
     });
     if (seq !== pointsSeq || map !== selectedMap.value || name !== nickname.value) {
@@ -711,6 +749,12 @@ function pickMap(mapName: string): void {
   scrollTop.value = 0;
   void loadPoints();
 }
+
+/** 时间范围变化：重新拉概览（地图卡数量/统计随区间变）与当前地图点位 */
+watch(rangeKey, () => {
+  selectedId.value = null;
+  void loadOverview();
+});
 
 function selectDeath(d: MapDeathPoint): void {
   selectedId.value = d.id;
@@ -931,6 +975,8 @@ onShow(() => {
     uni.redirectTo({ url: '/pages/landing/landing' });
     return;
   }
+  // 借死亡笔记的可用日期/每日场次/吃鸡日给日历上色（失败不影响地图主体）
+  if (nickname.value) void dnStore.ensureAvailableDates(nickname.value);
   void loadOverview();
 });
 </script>
@@ -1002,10 +1048,14 @@ onShow(() => {
 }
 
 /* ---------- 顶部概览 ---------- */
+.map-date-wrap {
+  margin-bottom: 12px;
+}
+
 .map-hero {
   position: relative;
   overflow: hidden;
-  margin-bottom: 12px;
+  margin-bottom: 0;
   padding: 14px;
   border-radius: $r-md;
   border: 1px solid $c-brand-border;
@@ -1263,8 +1313,8 @@ onShow(() => {
   bottom: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(8, 1fr);
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(10, 1fr);
   overflow: hidden;
   pointer-events: none;
   user-select: none;
@@ -1274,18 +1324,18 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.14);
-  font-size: 15px;
+  color: rgba(255, 255, 255, 0.09);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
   line-height: 1.2;
   white-space: nowrap;
   transform: rotate(-28deg);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
 }
 
 .map-watermark__item.is-long {
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0;
 }
 

@@ -28,16 +28,24 @@ import { computed } from 'vue';
 import { t } from '@core';
 import MpButton from './MpButton.vue';
 
+type QuickKey = 'all' | 7 | 30 | 90 | 365;
+
 /**
  * 日期筛选条 —— `frontend/src/components/ui/AppDateBar.vue` 的 1:1 移植。
  *
  * 只收 `from` / `to` 两个值、发出 `pick` 事件：两个页面用的是两份独立的
  * 日历 store 实例，写哪个由页面决定。
+ *
+ * `quicks` 可按页面定制（默认全部/近7/近30/近90；死亡地图用全部/近7/近30/近1年）。
  */
-const props = defineProps<{
-  from?: string | null;
-  to?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    from?: string | null;
+    to?: string | null;
+    quicks?: QuickKey[];
+  }>(),
+  { quicks: () => ['all', 7, 30, 90] as QuickKey[] },
+);
 
 const emit = defineEmits<{
   (e: 'pick', range: { start: string; end: string } | null): void;
@@ -58,12 +66,21 @@ const dayCount = computed(() => {
   return Math.round((b - a) / 86400000) + 1;
 });
 
-const quicks = computed(() => [
-  { key: 'all' as const, label: t('date.all'), active: !props.from },
-  { key: 7 as const, label: t('date.last7'), active: dayCount.value === 7 },
-  { key: 30 as const, label: t('date.last30'), active: dayCount.value === 30 },
-  { key: 90 as const, label: t('date.last90'), active: dayCount.value === 90 },
-]);
+const QUICK_LABELS: Record<QuickKey, string> = {
+  all: 'date.all',
+  7: 'date.last7',
+  30: 'date.last30',
+  90: 'date.last90',
+  365: 'date.last365',
+};
+
+const quicks = computed(() =>
+  props.quicks.map((key) => ({
+    key,
+    label: t(QUICK_LABELS[key]),
+    active: key === 'all' ? !props.from : dayCount.value === key,
+  })),
+);
 
 const label = computed(() => {
   if (!props.from) return t('date.allHistory');
@@ -74,7 +91,7 @@ const label = computed(() => {
   return t('date.range', { from: md(props.from), to: md(props.to) });
 });
 
-function pick(key: 'all' | 7 | 30 | 90): void {
+function pick(key: QuickKey): void {
   if (key === 'all') {
     emit('pick', null);
     return;

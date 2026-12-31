@@ -164,3 +164,5 @@ function calendarSetup() {
 
 export const useCalendarStore = defineStore('calendar', calendarSetup);
 export const useSnipingCalendarStore = defineStore('calendar-sniping', calendarSetup);
+/** 死亡地图页独立日历实例（与死亡笔记、狙击分析互不串状态） */
+export const useMapCalendarStore = defineStore('calendar-map', calendarSetup);
