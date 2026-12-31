@@ -1431,6 +1431,8 @@ onBeforeUnmount(() => {
   height: 100%;
   pointer-events: none;
   user-select: none;
+  /* 标记半透明：底图细节（地形/建筑）仍然可见，点位本身仍清晰可点 */
+  opacity: 0.72;
 }
 
 .md-marker {
@@ -1449,6 +1451,8 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transform-origin: 50% 100%;
   transition: transform 0.12s ease;
+  /* 与 SVG 点位同程度半透明，选中标记除外 */
+  opacity: 0.72;
 }
 
 .md-marker.is-teamkill {
@@ -1479,6 +1483,8 @@ onBeforeUnmount(() => {
 }
 
 .md-marker.is-selected {
+  /* 选中标记保持完全可见，便于查看单点详情 */
+  opacity: 1;
   z-index: 5;
   transform: scale(1.24);
 }

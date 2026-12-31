@@ -808,7 +808,7 @@ httpAdapter.get('/m/*',     (q, r) => r.sendFile(publicPath + '/m/index.html'));
 
 后执行 `npm install`，npm 只提示 `up to date`，`node_modules/@prisma/adapter-better-sqlite3/node_modules/better-sqlite3` 仍是 12.11.1，`package-lock.json` 里嵌套条目也原样保留。Bun 启动时依然报 `'better-sqlite3' is not yet supported in Bun`。
 
-**原因**：npm 11（实测 11.16.0）不会因为新增 `overrides` 自动重算已有 lockfile 中的旧解析结果；它认为现有安装仍“满足” lockfile。
+**原因**：npm 11（实测 11.16.0）不会因为新增 `overrides` 自动重算已有 lockfile 中的旧解析结果；它认为现有安装仍"满足" lockfile。
 
 **解决**：删除锁文件里嵌套包对应条目（或删除整个 lockfile 重建），再清掉对应 `node_modules` 子目录后 `npm install`：
 
@@ -988,6 +988,9 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 - **死亡标记**：10px 小圆点不明显，改成白边彩底圆牌 + 白色骷髅 + 底部尖角的死亡图钉（底部尖端对准坐标）；
   客户端用纯 CSS 骷髅（`.skull-*`）保证 H5/小程序一致，管理端用内联 SVG；按普通/队友误伤/自杀配色，
   爆头加白圈、选中品牌橙/紫色高亮放大，密集时整体缩放。
+- **标记半透明**：圆牌是实底，地图较密时完全遮住下方地形/建筑细节。点位整体加 `opacity: 0.72`
+  （客户端 `.map-markers__svg-img` / `.marker`，管理端 `.md-markers__img` / `.md-marker`），
+  底图细节透出来但点位仍清晰可点；选中标记单独 `opacity: 1` 保证查看单点详情时完全可见。
 - **客户端新增页面要同时改**：`pages.json` + `url-sync.ts`（H5 `/n/<昵称>/map` 双向映射，兼容
   `/map-deaths`）+ `MpShell.vue` tab + `client-core/src/api/*` 并 barrel 导出 + `zh-CN.ts`/`en.ts` +
   `npm run i18n:mp`（CSV 加地图页过审替换，如 死亡地图→对局地图）+ `check-runtime.mjs` URL 用例 +

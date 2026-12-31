@@ -1833,6 +1833,8 @@ onShow(() => {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  /* 标记半透明：底图细节（地形/建筑）仍然可见，点位本身仍清晰可点 */
+  opacity: 0.72;
 }
 
 /* 死亡图钉：底部尖端对准死亡坐标；圆牌里是白色骷髅 + 类型配色 */
@@ -1847,6 +1849,8 @@ onShow(() => {
   z-index: 2;
   transform-origin: 50% 100%;
   transition: transform 0.12s ease;
+  /* 与 SVG 点位同程度半透明，选中标记除外 */
+  opacity: 0.72;
 }
 
 .marker-pin {
@@ -1908,6 +1912,8 @@ onShow(() => {
 }
 
 .marker.selected {
+  /* 选中标记保持完全可见，便于查看单点详情 */
+  opacity: 1;
   z-index: 6;
   transform: scale(1.24);
 }
