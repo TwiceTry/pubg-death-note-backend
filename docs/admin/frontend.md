@@ -888,6 +888,10 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   位置缩放，鼠标按住拖动平移（拖拽后时间窗抑制 click 误选点）。SVG 标记 `scale` 同样按
   `targetDiameterPx*1000/(44*baseWidth*zoom)` 反向缩放，放大后标注图标像素大小固定（实测 11.76px
   不变），只拉开点位间距，方便看局部详情；管理端下方显示操作提示。
+- **玩家昵称水印（2026-12-31）**：`.md-watermark` 固定覆盖整个地图视口（不随缩放/平移），3×8=24 个
+  斜向昵称，`rgba(255,255,255,0.14)` + 轻微阴影、`pointer-events:none`、`z-index:1`（底图之上、
+  标记层 z2 之下）；水印文案取当前玩家页签的昵称，「全部已生成玩家」时展示昵称（≤3 个用 `·` 连接，
+  更多显示前 3 个 + 等 N 人）。截图地图可见区域始终带玩家昵称，不影响标记与点击。
 - **底图版权**：KRAFTON 所有（来源 pubgsh/client 的 4096 地图资源，转 WebP 以减小体积）；页脚标注。
 
 ### 1.12 PluginsView — 插件管理（`/admin/plugins`）

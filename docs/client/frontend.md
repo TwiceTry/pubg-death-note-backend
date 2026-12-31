@@ -915,6 +915,10 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
   避免误选点。点击地图按固定 22px 半径命中最近死亡点更新详情；选中标记用单 DOM 高亮并保持可见。
   H5 事件在 `overview` 渲染后通过 `bindMapInteraction()` 原生绑定（uni-app H5 的 view 模板不保证
   透传 wheel/dblclick/mousedown）。
+- **玩家昵称水印（2026-12-31）**：地图截图时可能看不出是谁的死亡地图。`.map-watermark` 固定覆盖整个
+  地图视口（不随缩放/平移滚动，3×8=24 个斜向 `nickname`），`rgba(255,255,255,0.14)` + 轻微深色阴影，
+  非常透明；`pointer-events:none` 且 `z-index:1` 位于底图之上、标记层（z2）与选中标记（z6）之下，
+  因此不挡点击/拖动，也不影响骷髅图钉的显示。无论截取地图可见区域的哪一块都能看到玩家昵称。
 - **等比缩放（修复）**：旧实现把 `padding-top: 100%` 放在 `.map-canvas` 上，而百分比 padding
   相对的是**父容器**宽度，导致宽度变 X 倍时高度不变、底图被拉宽。现改为
   `.map-canvas { width: zoom*100% } > .map-ratio { height:0; padding-top:100% }`（相对自身

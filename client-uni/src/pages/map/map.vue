@@ -195,6 +195,21 @@
                 </view>
               </view>
             </scroll-view>
+            <!-- 玩家昵称水印：固定覆盖整个地图视口，缩放/平移/截图始终可见；在标记层下方，不挡操作 -->
+            <view
+              v-if="overview && nickname"
+              class="map-watermark"
+              aria-hidden="true"
+            >
+              <text
+                v-for="n in 24"
+                :key="n"
+                class="map-watermark__item"
+                :class="{ 'is-long': nickname.length > 14 }"
+              >
+                {{ nickname }}
+              </text>
+            </view>
           </view>
 
           <view class="map-legend">
@@ -1237,6 +1252,41 @@ onShow(() => {
   padding-top: 100%;
   background: #0b0b0b;
   overflow: hidden;
+}
+
+/* 玩家昵称水印：铺满地图视口且固定不随缩放/平移；z-index 在底图之上、标记层(z2)之下 */
+.map-watermark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.map-watermark__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.14);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: rotate(-28deg);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.map-watermark__item.is-long {
+  font-size: 11px;
+  letter-spacing: 0;
 }
 
 .map-scroller {

@@ -197,6 +197,17 @@
                 </div>
               </div>
             </div>
+            <!-- 玩家昵称水印：固定覆盖整个地图视口，缩放/平移/截图始终可见；在标记层下方，不挡操作 -->
+            <div v-if="watermarkText" class="md-watermark" aria-hidden="true">
+              <span
+                v-for="n in 24"
+                :key="n"
+                class="md-watermark__item"
+                :class="{ 'is-long': watermarkText.length > 14 }"
+              >
+                {{ watermarkText }}
+              </span>
+            </div>
           </div>
 
           <div class="md-legend">
@@ -414,6 +425,17 @@ const mapBaseWidth = ref(0);
 const selectedPlayerId = computed(() =>
   selectedPlayer.value === '__all__' ? undefined : selectedPlayer.value,
 );
+
+/** 水印文案：当前选中的已生成玩家昵称；「全部已生成玩家」时展示对应昵称（多人用 · 连接） */
+const watermarkText = computed(() => {
+  const names = players.value.map((p) => p.nickname).filter(Boolean);
+  if (selectedPlayer.value === '__all__') {
+    if (names.length <= 3) return names.join(' · ');
+    return `${names.slice(0, 3).join(' · ')} 等 ${names.length} 人`;
+  }
+  const picked = players.value.find((p) => p.userId === selectedPlayer.value);
+  return picked?.nickname ?? names[0] ?? '';
+});
 const error = ref('');
 
 /** 请求序号：快速切地图/场次时丢弃过期响应 */
@@ -1093,6 +1115,37 @@ onBeforeUnmount(() => {
 
 .md-viewport.is-zoomed {
   cursor: grab;
+}
+
+/* 玩家昵称水印：固定覆盖视口，不随缩放/平移；位于底图之上、标记层(z2)之下 */
+.md-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.md-watermark__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.14);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  transform: rotate(-28deg);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.md-watermark__item.is-long {
+  font-size: 12px;
+  letter-spacing: 0;
 }
 
 .md-scroller {

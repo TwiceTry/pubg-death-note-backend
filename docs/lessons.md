@@ -1012,6 +1012,10 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   事件不保证透传（实测 `@wheel` 无效），要在渲染后用原生 `addEventListener` 绑定；拖拽滚动的是
   scroll-view 内层 `.uni-scroll-view-scrollbar-hidden` 而不是外层 `.uni-scroll-view`，拖拽结束用
   `Date.now() < until` 时间窗抑制合成 click，避免松手误选点。
+- **地图水印**：截图识别玩家用固定覆盖地图视口的重复斜向昵称（3×8 cell、`rgba(255,255,255,.14)`），
+  必须挂在地图 viewport 外层而非会随缩放/平移滚动的 map surface；`z-index:1` 放底图之上、标记层
+  （z2）之下且 `pointer-events:none`，这样截图任意局部都能看到昵称，又不遮挡骷髅标记/不挡拖拽与点击。
+  管理端「全部已生成玩家」时水印显示昵称并集（前 3 个 + 等 N 人）。
 
 ### 10.24 2D 回放死亡事件：f.y===0 才是死亡；同场可多次死亡；地图坐标有 0.99609375 修正
 
