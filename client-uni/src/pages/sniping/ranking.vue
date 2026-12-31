@@ -206,7 +206,11 @@ import {
   type SnipingStatus,
   type SnipingSuspect,
 } from '@core';
-import { syncPrettyUrl } from '@/url-sync';
+import {
+  dateQueryOf,
+  syncPrettyUrl,
+  takeEntryQuery,
+} from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useSnipingDateRange } from '@/composables/useSnipingDateRange';
@@ -363,6 +367,11 @@ const emptySub = computed(() =>
 watch(
   () => !!range.value.from,
   (has) => {
+    // 当前排序不在该口径的合法选项里（如深链带 sort=matches 但选了区间）→ 回退默认
+    if (!sortOptions.value.some((o) => o.key === sort.value)) {
+      sort.value = has ? 'rangeLlr' : 'llr';
+      return;
+    }
     if (has && sort.value === 'llr') sort.value = 'rangeLlr';
     else if (!has && sort.value === 'rangeLlr') sort.value = 'llr';
   },
@@ -436,17 +445,49 @@ function goMatch() {
   uni.navigateBack();
 }
 
+/** 当前页的分享参数：档位 + 排序 + 日期范围，复制链接/分享卡片能回到同一屏 */
+function currentShareQuery(): Record<string, string> {
+  return {
+    ...(level.value && level.value !== 'alarm' ? { level: level.value } : {}),
+    ...(sort.value && sort.value !== 'llr' ? { sort: sort.value } : {}),
+    ...dateQueryOf(range.value),
+  };
+}
 
+watch([level, sort, () => `${range.value.from || ''}~${range.value.to || ''}`], () => {
+  if (!nickname.value) return;
+  syncPrettyUrl('/pages/sniping/ranking', currentShareQuery());
+});
+
+/** 深链日期已应用到日历：由区间监听触发加载，onShow 不再重复请求 */
+let deepRangeHandled = false;
 
 onLoad((query) => {
   readNickFromQuery(query);
+  const fallback = takeEntryQuery();
+  const pick = (k: string) => String(query?.[k] || fallback[k] || '');
+  const lv = pick('level');
+  if (lv) level.value = lv;
+  const st = pick('sort');
+  if (st) sort.value = st;
+  const date = pick('date');
+  const from = pick('from');
+  const to = pick('to');
+  if (date || from || to) {
+    const before = `${range.value.from || ''}~${range.value.to || ''}`;
+    if (date) cal.setDate(date);
+    else cal.setRange(from || to, to || from);
+    deepRangeHandled =
+      before !== `${range.value.from || ''}~${range.value.to || ''}`;
+  }
 });
 
-/** 分享卡片：落到「谁总和你遇上」这一页 */
+/** 分享卡片：带上昵称 + 当前档位/排序/日期范围，点开就是同一屏 */
 onShareAppMessage(() =>
   shareCard({
     title: t('title.ranking'),
     path: '/pages/sniping/ranking',
+    query: currentShareQuery(),
   }),
 );
 
@@ -455,7 +496,7 @@ usePageTitle(() => t('title.ranking'));
 onShow(() => {
   session.restore();
   enableShareMenu();
-  syncPrettyUrl('/pages/sniping/ranking');
+  syncPrettyUrl('/pages/sniping/ranking', currentShareQuery());
   void i18n.load();
   const name = nickname.value;
   if (!name) {
@@ -464,6 +505,11 @@ onShow(() => {
   }
   void dnStore.ensureAvailableDates(name);
   void dnStore.loadDailyRatios(name);
+  if (deepRangeHandled) {
+    // 深链日期已由区间监听触发 loadStatus
+    deepRangeHandled = false;
+    return;
+  }
   void loadStatus();
 });
 </script>

@@ -33,6 +33,9 @@ MpShell 顶部 tab：死亡笔记 / 狙击分析 / 死亡地图（`shell.tab.map
 
 > 小程序没有 URL：页面间靠 `uni.navigateTo` + `storage` 传昵称；
 > 标题用「保守口径」（对局记录 / 同场统计 / 同场排行 / 同场对象），见 `i18n.md`。
+>
+> **H5 状态进 URL**：地图/日期范围/对手/榜单档位与排序都写进地址栏 query（见 `frontend.md §6`），
+> 顶栏「分享链接」复制的是当前地址栏（含参数），复制即可精准回到同一页同一筛选。
 
 详见 `frontend.md`（现役部分）与 `miniapp.md`。
 

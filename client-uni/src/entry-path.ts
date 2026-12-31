@@ -46,8 +46,21 @@ export function applyEntryFromPath(): boolean {
 
   // 入口参数先存一份，页面 onLoad 读不到时兜底（见 url-sync 的 takeEntryQuery）
   const params = new URLSearchParams(search);
-  const date = params.get('date');
-  if (date) setEntryQuery({ date });
+  const entry: Record<string, string> = {};
+  for (const key of [
+    'date',
+    'from',
+    'to',
+    'map',
+    'focus',
+    'opponent',
+    'level',
+    'sort',
+  ]) {
+    const value = params.get(key);
+    if (value) entry[key] = value;
+  }
+  if (Object.keys(entry).length) setEntryQuery(entry);
 
   const internal = fromQuery
     ? '/pages/index/index'

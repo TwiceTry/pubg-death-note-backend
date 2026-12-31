@@ -697,6 +697,13 @@ new Database(src, { readonly: true }).backup(dst)   // better-sqlite3
 
 > 同类问题：`onShow` 里 `syncPrettyUrl(...)` 传入的还是**旧状态**，
 > 会把地址栏刚带上的参数抹掉 —— 状态没就绪时宁可不写地址栏。
+>
+> 2026-12-31 状态进 URL 时的具体补丁：`onLoad` 从 query 恢复后，`onShow` 立即
+> `syncPrettyUrl` 会用「恢复前」的状态覆盖地址栏（如交手记录对手还没查完、地图日期
+> 还没写入日历）；要保存一份 `initialOpponent` / 直接基于当前 store 生成 query，
+> 并在深链日期已由 `rangeKey` 监听触发加载时用 `deepRangeHandled` 闸门跳过 `onShow`
+> 的重复请求。H5 顶栏「分享链接」应复制 `window.location.href`，否则只复制到
+> `/n/<昵称>`，地图/日期参数全丢。
 
 ### 8.1 一个仓库里两份 Vue = 响应式**静默**失效
 

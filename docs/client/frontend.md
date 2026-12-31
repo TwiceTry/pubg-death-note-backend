@@ -872,6 +872,10 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
 页面 tab 高亮 `current="map"`；H5 地址 `/n/<昵称>/map`（兼容 `/n/<昵称>/map-deaths`），由
 `url-sync.ts` 的 `prettyUrlFor('/pages/map/map')` / `internalFromPath` 双向翻译；小程序通过
 `readNickFromQuery` / `withNickQuery` 传昵称与区服。
+**状态进 URL（复制链接精准回到这一页）**：当前地图 `map=<MapName>`、单日 `date=YYYY-MM-DD`
+（区间用 `from=&to=`）实时写入地址栏，例如 `/n/andySOSOS/map?map=Tiger_Main&from=2026-12-01&to=2026-12-31`；
+`onLoad` 读取并恢复（`takeEntryQuery()` 兜底入口 query），`onShareAppMessage` 卡片 query 同步带上；
+H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），不再是只带昵称的根链接。
 
 **布局**
 
@@ -967,6 +971,30 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
   （见 `client-core/i18n/文案替换对照表.csv`）；`pages.json` 标题用保守口径「对局地图」。
   同场全部相关文案 `map.scope.*` 已移除，改为 `map.onlyMineHint`。
 - **测试**：`client-uni/scripts/check-runtime.mjs` 覆盖 `/n/<昵称>/map` 与 `/map-deaths`
-  的双向 URL 映射；`smoke-api.ts` 覆盖 overview/points 解包、`isMine` 恒真、归一化坐标范围、
-  未知玩家空态、`scope=all` 被拒绝（400），以及 `from/to` 时间范围过滤（概览与点位 total 一致）
-  与非法日期 400。
+  的双向 URL 映射，以及地图 `map`/`date`/`from`+`to`、交手记录 `opponent`、排行榜
+  `level`/`sort`/`date` 等分享参数的双向翻译与 `dateQueryOf`；`smoke-api.ts` 覆盖 overview/points 解包、
+  `isMine` 恒真、归一化坐标范围、未知玩家空态、`scope=all` 被拒绝（400），以及 `from/to`
+  时间范围过滤（概览与点位 total 一致）与非法日期 400。
+
+## 6. 客户端状态进 URL（2026-12-31）
+
+所有客户端页面的可分享上下文都写入 H5 地址栏（`url-sync.ts`）：
+
+| 页面 | 地址 | 进 URL 的参数 |
+|---|---|---|
+| 死亡笔记 `/n/<昵称>` | `date=` 单日；`from=`+`to=` 区间（单日自动归一成 `date`） | 选中日期/区间 |
+| 交手记录 `/n/<昵称>/victim` | `opponent=<对手昵称>` | 已查询的对手（深链进入自动查询） |
+| 死亡地图 `/n/<昵称>/map` | `map=<地图 id>` + `date`/`from`+`to` | 当前地图 + 日期范围 |
+| 狙击按场 `/n/<昵称>/sniping` | `focus=<matchId>` + `date`/`from`+`to` | 展开的场次 + 日期范围 |
+| 狙击排行 `/n/<昵称>/sniping/ranking` | `level=<档位>` + `sort=<排序>` + `date`/`from`+`to` | 档位/排序/日期范围 |
+
+- 实现：`prettyUrlFor` 统一拼接 query（`dateQueryOf` 把单日归一成 `date`、区间写 `from/to`）；
+  `internalFromPath` 把参数原样带回内部路由；`entry-path.ts` 的 `setEntryQuery` 兜底扩展为
+  `date/from/to/map/focus/opponent/level/sort`（入口 query 偶发丢失时页面仍能恢复）。
+- 页面 `onLoad` 读参数并写入对应 store；`onShow` 用当前状态 `syncPrettyUrl`，避免旧状态覆盖深链；
+  状态变化（切地图/选日期/切档位/选排序/查询对手）立即 `syncPrettyUrl` 写回地址栏。
+- `onShareAppMessage` 卡片 query 与地址栏同源（`currentShareQuery` / `rangeQuery` / `opponent`）。
+- H5 顶栏「分享链接」`copyShare` 改为复制 `window.location.href`（含全部参数），
+  非 H5 仍回退 `session.shareUrl`。
+- 深链防重复请求：地图/狙击/排行榜在 `onLoad` 把深链日期写入日历后，由 `rangeKey` 监听触发
+  首次加载，`onShow` 用 `deepRangeHandled` 闸门跳过重复请求（避免两次拉 overview/status）。

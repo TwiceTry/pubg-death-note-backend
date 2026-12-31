@@ -516,7 +516,7 @@
  * 运维经常是「先看全库最可疑的几个」，再决定下钻到某个玩家。
  * 只给按用户看，等于每次都要先把每个玩家点一遍。
  */
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { t } from '@/i18n';
 import { useTermsStore } from '@/stores/terms';
 import AdPage from '@/components/admin/ui/AdPage.vue';
@@ -541,6 +541,7 @@ import {
   type SuspectRow,
 } from '@/api/admin';
 import { useAsyncData } from '@/composables/useAsyncData';
+import { useQueryFilters } from '@/composables/useQueryFilters';
 
 const terms = useTermsStore();
 
@@ -565,6 +566,17 @@ const keyword = ref('');
 const targetKey = ref('');
 /** 总览组件的 reload（页头「刷新」要连它一起刷） */
 const ovRef = ref<{ reload: () => Promise<void> } | null>(null);
+
+/** 档位 / 分析对象 / 关键词 / 页码进 URL —— 刷新、复制链接能回到同一屏 */
+const LEVELS = ['all', 'alarm', 'watch', 'prelim'];
+const q = useQueryFilters({ level: 'all', target: '', search: '', page: '' });
+if (q.level && LEVELS.includes(q.level)) level.value = q.level;
+if (q.target) targetKey.value = q.target;
+if (q.search) {
+  keyword.value = q.search;
+  searchInput.value = q.search;
+}
+if (q.page) page.value = Math.max(Number(q.page) || 1, 1);
 
 const subText = computed(() => t('sdata.subSimple'));
 
@@ -596,6 +608,8 @@ const emptyHint = computed(() =>
 function applySearch(): void {
   keyword.value = searchInput.value.trim();
   page.value = 1;
+  q.search = keyword.value;
+  q.page = '';
   void reload();
 }
 
@@ -828,15 +842,55 @@ function go(p: number): void {
   void reload();
 }
 
-// 切档位 / 切用户都回第 1 页 —— 否则会停在「第 3 页」但新的筛选只有 1 页
+// 筛选/页码 ↔ URL 双向同步（刷新/复制链接能回到同一屏）
+let syncingUrl = false;
 watch(level, () => {
+  if (syncingUrl) return;
   page.value = 1;
+  q.level = level.value;
+  q.page = '';
   void reload();
 });
 watch(targetKey, () => {
+  if (syncingUrl) return;
   page.value = 1;
+  q.target = targetKey.value;
+  q.page = '';
   void reload();
 });
+watch(page, (p) => {
+  if (syncingUrl) return;
+  q.page = p > 1 ? String(p) : '';
+});
+
+watch(
+  () => [q.level, q.target, q.search, q.page].join('|'),
+  () => {
+    const lv =
+      q.level && LEVELS.includes(q.level) ? q.level : 'all';
+    const tg = q.target || '';
+    const kw = q.search || '';
+    const pg = Math.max(Number(q.page) || 1, 1);
+    if (
+      lv === level.value &&
+      tg === targetKey.value &&
+      kw === keyword.value &&
+      pg === page.value
+    ) {
+      return;
+    }
+    syncingUrl = true;
+    level.value = lv;
+    targetKey.value = tg;
+    keyword.value = kw;
+    searchInput.value = kw;
+    page.value = pg;
+    void nextTick(() => {
+      syncingUrl = false;
+      void reload();
+    });
+  },
+);
 
 onMounted(() => {
   void reload();

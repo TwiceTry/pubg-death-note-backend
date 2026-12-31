@@ -108,7 +108,7 @@
  * 赛季更新后地图 id / 模式串会变（`TDM_Savage`、`mordor-fpp`），界面就会显示原始 id。
  * 这页直接把「库里出现过但字典里没有」的值列出来，点一下就能补 —— 不用肉眼翻几千场。
  */
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { t } from '@/i18n';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -120,6 +120,7 @@ import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
 import { toast } from '@/composables/useAdminToast';
+import { useQueryFilters } from '@/composables/useQueryFilters';
 import { errorText } from '@/api/errors';
 import {
   fetchGameGlossary,
@@ -139,6 +140,27 @@ const CATEGORIES: GlossaryCategory[] = [
 
 const category = ref<GlossaryCategory>('maps');
 const q = ref('');
+/** 类目 + 搜索词进 URL —— 刷新、复制链接能回到同一屏 */
+const query = useQueryFilters({ cat: '', search: '' });
+if (query.cat && CATEGORIES.includes(query.cat as GlossaryCategory)) {
+  category.value = query.cat as GlossaryCategory;
+}
+if (query.search) q.value = query.search;
+watch([category, q], () => {
+  query.cat = category.value === 'maps' ? '' : category.value;
+  query.search = q.value.trim();
+});
+watch(
+  () => [query.cat, query.search].join('|'),
+  () => {
+    const cat = CATEGORIES.includes(query.cat as GlossaryCategory)
+      ? (query.cat as GlossaryCategory)
+      : 'maps';
+    const kw = query.search || '';
+    if (cat !== category.value) category.value = cat;
+    if (kw !== q.value.trim()) q.value = kw;
+  },
+);
 const error = ref('');
 const saving = ref(false);
 const loading = ref(false);

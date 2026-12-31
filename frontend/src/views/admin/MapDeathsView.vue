@@ -373,6 +373,7 @@ import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdCopy from '@/components/admin/ui/AdCopy.vue';
 import AdPluginOverview from '@/components/admin/AdPluginOverview.vue';
 import { useI18nStore } from '@/stores/i18n';
+import { useQueryFilters } from '@/composables/useQueryFilters';
 import { errorText } from '@/api/errors';
 import { shortDateTime, shortenId } from '@/utils/format';
 import {
@@ -408,6 +409,16 @@ const matches = ref<MapDeathMatchInfo[]>([]);
 const selectedMatch = ref('__all__');
 const searchInput = ref('');
 const keyword = ref('');
+
+/** 当前玩家/地图/场次/关键词都进 URL —— 刷新/复制链接能回到同一张图同一场 */
+const q = useQueryFilters({ player: '', map: '', match: '', q: '' });
+if (q.player) selectedPlayer.value = q.player;
+if (q.map) selectedMap.value = q.map;
+if (q.match) selectedMatch.value = q.match;
+if (q.q) {
+  searchInput.value = q.q;
+  keyword.value = q.q;
+}
 
 const points = ref<MapDeathPoint[]>([]);
 const selectedDeath = ref<MapDeathPoint | null>(null);
@@ -1038,6 +1049,45 @@ function handleAdminResize(): void {
   scheduleWatermarkTones(70);
 }
 
+// 状态变化 → 写入 URL；浏览器后退/前进改了 URL → 同步状态并重新加载
+watch([selectedPlayer, selectedMap, selectedMatch, keyword], () => {
+  q.player = selectedPlayer.value === '__all__' ? '' : selectedPlayer.value;
+  q.map = selectedMap.value;
+  q.match = selectedMatch.value === '__all__' ? '' : selectedMatch.value;
+  q.q = keyword.value;
+});
+watch(
+  () => [q.player, q.map, q.match, q.q].join('|'),
+  () => {
+    const player = q.player || '__all__';
+    const map = q.map || '';
+    const match = q.match || '__all__';
+    const kw = q.q || '';
+    if (
+      player === selectedPlayer.value &&
+      map === selectedMap.value &&
+      match === selectedMatch.value &&
+      kw === keyword.value
+    ) {
+      return;
+    }
+    selectedPlayer.value = player;
+    selectedMap.value = map;
+    selectedMatch.value = match;
+    keyword.value = kw;
+    searchInput.value = kw;
+    void (async () => {
+      await loadMaps();
+      if (selectedMap.value) {
+        await loadMatches(selectedMap.value);
+        await loadPoints();
+      } else {
+        clearMapData();
+      }
+    })();
+  },
+);
+
 onMounted(async () => {
   void i18n.load();
   void nextTick(measureViewportWidth);
@@ -1050,7 +1100,9 @@ onMounted(async () => {
   }
   void ensureWatermarkLuma();
   scheduleWatermarkTones(0);
-  await Promise.all([loadPlayers(), loadMaps()]);
+  // 先校验 URL 里的玩家（无效会被重置为全部），再按最终玩家加载地图
+  await loadPlayers();
+  await loadMaps();
   if (selectedMap.value) {
     await loadMatches(selectedMap.value);
     await loadPoints();

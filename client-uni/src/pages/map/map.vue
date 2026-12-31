@@ -395,7 +395,12 @@ import {
   type MapDeathPoint,
   type MapDeathPoints,
 } from '@core';
-import { syncPrettyUrl, withNickQuery } from '@/url-sync';
+import {
+  dateQueryOf,
+  syncPrettyUrl,
+  takeEntryQuery,
+  withNickQuery,
+} from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { useMapDateRange } from '@/composables/useMapDateRange';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
@@ -419,7 +424,7 @@ const session = useSessionStore();
 const i18n = useI18nStore();
 const nickname = computed(() => session.nickname);
 const dnStore = useDeathNoteStore();
-const { range, rangeKey, onPickDate, onPickRange, onPickQuickRange } =
+const { cal, range, rangeKey, onPickDate, onPickRange, onPickQuickRange } =
   useMapDateRange();
 
 const overview = ref<MapDeathOverview | null>(null);
@@ -1073,6 +1078,23 @@ watch(
   },
 );
 
+// 当前地图 + 日期范围写进地址栏/分享卡片 —— 复制链接即可精准回到这张图、这个时间段
+function currentShareQuery(): Record<string, string> {
+  return {
+    ...(selectedMap.value ? { map: selectedMap.value } : {}),
+    ...dateQueryOf(range.value),
+  };
+}
+
+function syncMapUrl(): void {
+  syncPrettyUrl('/pages/map/map', currentShareQuery());
+}
+
+watch([selectedMap, rangeKey], () => {
+  if (!nickname.value) return;
+  syncMapUrl();
+});
+
 function selectDeath(d: MapDeathPoint): void {
   selectedId.value = d.id;
 }
@@ -1263,8 +1285,27 @@ function reloadAll(): void {
 
 const { copyShare } = useShareClipboard();
 
+/** 深链日期已应用到日历：由 rangeKey 监听触发加载，onShow 不再重复请求 */
+let deepRangeHandled = false;
+
 onLoad((query) => {
   readNickFromQuery(query);
+  const fallback = takeEntryQuery();
+  const pick = (k: string) => String(query?.[k] || fallback[k] || '');
+  const map = pick('map');
+  if (map) selectedMap.value = map;
+  const date = pick('date');
+  const from = pick('from');
+  const to = pick('to');
+  if (date || from || to) {
+    const before = rangeKey.value;
+    if (date) {
+      cal.setDate(date);
+    } else {
+      cal.setRange(from || to, to || from);
+    }
+    deepRangeHandled = before !== rangeKey.value;
+  }
 });
 
 onShareAppMessage(() =>
@@ -1273,6 +1314,7 @@ onShareAppMessage(() =>
       ? t('title.mapDeaths', { nick: nickname.value })
       : t('title.mapDeathsPlain'),
     path: '/pages/map/map',
+    query: currentShareQuery(),
   }),
 );
 
@@ -1285,7 +1327,7 @@ usePageTitle(() =>
 onShow(() => {
   const saved = session.restore();
   enableShareMenu();
-  syncPrettyUrl('/pages/map/map');
+  syncMapUrl();
   void i18n.load();
 
   if (!saved) {
@@ -1294,6 +1336,11 @@ onShow(() => {
   }
   // 借死亡笔记的可用日期/每日场次/吃鸡日给日历上色（失败不影响地图主体）
   if (nickname.value) void dnStore.ensureAvailableDates(nickname.value);
+  if (deepRangeHandled) {
+    // 深链日期已由 rangeKey 监听触发 loadOverview，这里不重复请求
+    deepRangeHandled = false;
+    return;
+  }
   void loadOverview();
 });
 </script>

@@ -258,7 +258,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n';
 import { fmtBytes } from '@/utils/format';
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   addApiKey,
   deleteApiKey,
@@ -278,6 +278,7 @@ import AdTag from '@/components/admin/ui/AdTag.vue'
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue'
 import AdDrawer from '@/components/admin/ui/AdDrawer.vue'
 import { confirmDialog } from '@/composables/useConfirm'
+import { useQueryFilters } from '@/composables/useQueryFilters'
 import { toast } from '@/composables/useAdminToast'
 import { errorText } from '@/api/errors'
 
@@ -376,7 +377,20 @@ const loading = ref(false)
 /** 是否至少完成过一次加载（区分「首次加载中」与「真的没有数据」，F1） */
 const loaded = ref(false)
 
-const reqFilter = ref('all')
+const q = useQueryFilters({ filter: 'all' })
+const reqFilter = ref(q.filter || 'all')
+watch(reqFilter, (v) => {
+  q.filter = v === 'all' ? '' : v
+})
+watch(
+  () => q.filter,
+  (v) => {
+    const next = v || 'all'
+    if (next === reqFilter.value) return
+    reqFilter.value = next
+    void loadRequests()
+  },
+)
 const reqFilters = [
   { key: 'all', label: t('api.filter.all') },
   { key: 'failed', label: t('api.filter.failed') },

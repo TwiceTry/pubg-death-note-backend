@@ -144,7 +144,7 @@ import {
   type KillDetail,
   type OpponentRow,
 } from '@core';
-import { syncPrettyUrl, withNickQuery } from '@/url-sync';
+import { syncPrettyUrl, takeEntryQuery, withNickQuery } from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import MpShell from '@/components/MpShell.vue';
@@ -280,6 +280,7 @@ async function query() {
     mine.value = a.killDetails || [];
     theirs.value = b.killDetails || [];
     queried.value = other;
+    syncPrettyUrl('/pages/victim/victim', { opponent: other });
   } catch (e) {
     error.value = errorText(e);
     queried.value = '';
@@ -304,8 +305,18 @@ function goHome() {
 }
 
 
-onLoad((query) => {
-  readNickFromQuery(query);
+/** 深链带来的对手：查询完成前 onShow 写地址栏时不能把它抹掉 */
+let initialOpponent = '';
+
+onLoad((q) => {
+  readNickFromQuery(q);
+  const fallback = takeEntryQuery();
+  const opponent = String(q?.opponent || fallback.opponent || '');
+  if (opponent) {
+    initialOpponent = decodeURIComponent(opponent);
+    target.value = initialOpponent;
+    void query();
+  }
 });
 
 onUnload(() => {
@@ -314,13 +325,14 @@ onUnload(() => {
   suggestSeq += 1;
 });
 
-/** 分享卡片：落到交手记录页（对手昵称不带上 —— 那是查询结果，不是位置） */
+/** 分享卡片：带上昵称 + 已查询的对手，点开就是同一份交手记录 */
 onShareAppMessage(() =>
   shareCard({
     title: myNick.value
       ? t('title.victimWith', { nick: myNick.value })
       : t('title.victim'),
     path: '/pages/victim/victim',
+    query: queried.value ? { opponent: queried.value } : undefined,
   }),
 );
 
@@ -331,7 +343,9 @@ usePageTitle(() =>
 onShow(() => {
   session.restore();
   enableShareMenu();
-  syncPrettyUrl('/pages/victim/victim');
+  syncPrettyUrl('/pages/victim/victim', {
+    opponent: queried.value || initialOpponent || undefined,
+  });
   void i18n.load();
 });
 </script>

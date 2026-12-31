@@ -71,7 +71,12 @@ import {
   useSessionStore,
   type SnipingStatus,
 } from '@core';
-import { syncPrettyUrl, withNickQuery } from '@/url-sync';
+import {
+  dateQueryOf,
+  syncPrettyUrl,
+  takeEntryQuery,
+  withNickQuery,
+} from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useShareClipboard } from '@/composables/useShareClipboard';
@@ -138,13 +143,27 @@ async function loadStatus() {
 
 /** 日历回调（onPickDate / onPickRange / onPickQuickRange）来自 useSnipingDateRange */
 
+/** 当前页的分享参数：focus（场次）+ 日期范围，复制链接/分享卡片能回到同一页 */
+function currentShareQuery(): Record<string, string> {
+  return {
+    ...(focusMatchId.value ? { focus: focusMatchId.value } : {}),
+    ...dateQueryOf(range.value),
+  };
+}
+
 // 区间变了：状态要按区间重算（档位计数是「这段时间内」独立算的）
 watch(rangeKey, () => {
   void loadStatus();
+  if (nickname.value) {
+    syncPrettyUrl('/pages/sniping/sniping', currentShareQuery());
+  }
 });
 
 function goRanking() {
-  uni.navigateTo({ url: withNickQuery('/pages/sniping/ranking') });
+  const qs = new URLSearchParams(dateQueryOf(range.value)).toString();
+  uni.navigateTo({
+    url: withNickQuery(`/pages/sniping/ranking${qs ? `?${qs}` : ''}`),
+  });
 }
 
 
@@ -154,24 +173,39 @@ function openSuspect(suspectId: string, name: string) {
   });
 }
 
-/** 分享卡片：直接落到「按场看」这一页，昵称带上 */
+/** 分享卡片：带上昵称 + 当前场次/日期范围，点开就是同一页 */
 onShareAppMessage(() =>
   shareCard({
     title: nickname.value
       ? t('title.sniping', { nick: nickname.value })
       : t('title.snipingPlain'),
     path: '/pages/sniping/sniping',
+    query: currentShareQuery(),
   }),
 );
 
 /** 复制分享链接（组合式函数） */
 const { copyShare } = useShareClipboard();
 
-/** 从嫌疑人详情页「点某一场证据」跳过来：`?focus=<matchId>` */
+/** 深链日期已应用到日历：由 rangeKey 监听触发加载，onShow 不再重复请求 */
+let deepRangeHandled = false;
+
+/** 从嫌疑人详情页「点某一场证据」跳过来：`?focus=<matchId>`；也支持 `date` / `from`+`to` 深链 */
 onLoad((query) => {
   readNickFromQuery(query);
-  const focus = query?.focus;
-  if (focus) focusMatchId.value = decodeURIComponent(String(focus));
+  const fallback = takeEntryQuery();
+  const pick = (k: string) => String(query?.[k] || fallback[k] || '');
+  const focus = pick('focus');
+  if (focus) focusMatchId.value = decodeURIComponent(focus);
+  const date = pick('date');
+  const from = pick('from');
+  const to = pick('to');
+  if (date || from || to) {
+    const before = rangeKey.value;
+    if (date) cal.setDate(date);
+    else cal.setRange(from || to, to || from);
+    deepRangeHandled = before !== rangeKey.value;
+  }
 });
 
 usePageTitle(() =>
@@ -183,9 +217,7 @@ usePageTitle(() =>
 onShow(() => {
   session.restore();
   enableShareMenu();
-  syncPrettyUrl('/pages/sniping/sniping', {
-    focus: focusMatchId.value || undefined,
-  });
+  syncPrettyUrl('/pages/sniping/sniping', currentShareQuery());
   void i18n.load();
 
   const name = nickname.value;
@@ -196,6 +228,11 @@ onShow(() => {
   // 日历底色（每日同场占比）—— 只有狙击/排行榜需要
   void dnStore.ensureAvailableDates(name);
   void dnStore.loadDailyRatios(name);
+  if (deepRangeHandled) {
+    // 深链日期已由 rangeKey 监听触发 loadStatus
+    deepRangeHandled = false;
+    return;
+  }
   void loadStatus();
 });
 </script>

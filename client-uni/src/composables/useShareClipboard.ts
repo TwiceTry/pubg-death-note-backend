@@ -10,9 +10,17 @@ export function useShareClipboard() {
   const session = useSessionStore();
 
   function copyShare() {
-    if (!session.shareUrl) return;
+    const fallback = session.shareUrl;
+    if (!fallback) return;
+    // H5 地址栏就是当前页面状态（地图/日期/筛选都在 query 里），直接复制它最准确
+    let url = fallback;
+    // #ifdef H5
+    if (typeof window !== 'undefined' && window.location?.href) {
+      url = window.location.href;
+    }
+    // #endif
     uni.setClipboardData({
-      data: session.shareUrl,
+      data: url,
       success: () =>
         uni.showToast({ title: t('shell.shareCopied'), icon: 'none' }),
     });

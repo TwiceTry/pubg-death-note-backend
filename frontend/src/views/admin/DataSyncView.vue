@@ -517,7 +517,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -532,6 +532,7 @@ import { useI18nStore } from '@/stores/i18n';
 import { t } from '@/i18n';
 import { errorText } from '@/api/errors';
 import { useTaskPolling, formatTaskResult } from '@/composables/useTaskPolling';
+import { useQueryFilters } from '@/composables/useQueryFilters';
 import { confirmDialog } from '@/composables/useConfirm';
 import { toast } from '@/composables/useAdminToast';
 import {
@@ -605,6 +606,27 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null;
  */
 const pickedUser = ref('');
 const userIdByNick = ref<Record<string, string>>({});
+
+/** 用户/选中日期/日期与比赛筛选进 URL —— 刷新、复制链接能回到同一屏 */
+const q = useQueryFilters({
+  user: '',
+  date: '',
+  from: '',
+  to: '',
+  kw: '',
+  issue: '',
+  mf: '',
+  mkw: '',
+});
+if (q.user) pickedUser.value = q.user;
+if (q.from) dayFrom.value = q.from;
+if (q.to) dayTo.value = q.to;
+if (q.kw) dayKeyword.value = q.kw;
+if (q.issue) issueFilter.value = q.issue as IssueFilter;
+if (q.mf) matchFilter.value = q.mf as MatchFilter;
+if (q.mkw) matchKeyword.value = q.mkw;
+/** URL 反向同步状态期间跳过写回，避免把深链参数（date/mf/mkw）冲掉 */
+let syncingUrl = false;
 
 /** 昵称 → pubgId 映射（死亡笔记用户列表，用于过滤本地数据） */
 async function ensureUserMap() {
@@ -822,7 +844,12 @@ function resetMatchFilter(): void {
 }
 
 // ---------- 数据加载 ----------
-watch(pickedUser, () => {
+watch(pickedUser, (v) => {
+  if (syncingUrl) {
+    // 来自 URL（浏览器前进/后退或深链）：保留 URL 里的日期与筛选，只重新拉本地数据
+    void loadLocal();
+    return;
+  }
   selectedDate.value = '';
   dayFiles.value = [];
   dayError.value = '';
@@ -831,6 +858,10 @@ watch(pickedUser, () => {
   matchFilter.value = 'all';
   matchKeyword.value = '';
   copiedId.value = '';
+  q.user = v || '';
+  q.date = '';
+  q.mf = '';
+  q.mkw = '';
   void loadLocal();
 });
 
@@ -845,15 +876,17 @@ watch(
       dayLoading.value = false;
       return;
     }
-    if (
-      !selectedDate.value ||
-      !rows.some((d) => d.date === selectedDate.value)
-    ) {
+    const want = selectedDate.value || q.date || '';
+    if (!want || !rows.some((d) => d.date === want)) {
       selectedDate.value = rows[0].date;
       matchFilter.value = 'all';
       matchKeyword.value = '';
       copiedId.value = '';
       void loadDay(rows[0].date);
+    } else if (selectedDate.value !== want) {
+      selectedDate.value = want;
+      copiedId.value = '';
+      void loadDay(want);
     }
   },
   { immediate: true },
@@ -1084,6 +1117,46 @@ async function copyMatchId(id: string): Promise<void> {
     if (copiedId.value === id) copiedId.value = '';
   }, 1600);
 }
+
+// 筛选状态 ↔ URL 双向同步（浏览器后退/前进也生效）
+watch(selectedDate, (d) => {
+  if (syncingUrl) return;
+  // 只在真正选中某天时写 URL；切用户时清空 selectedDate 不能把深链里的 date 抹掉
+  if (d) q.date = d;
+});
+watch([dayFrom, dayTo, dayKeyword, issueFilter, matchFilter, matchKeyword], () => {
+  if (syncingUrl) return;
+  q.from = dayFrom.value;
+  q.to = dayTo.value;
+  q.kw = dayKeyword.value;
+  q.issue = issueFilter.value === 'all' ? '' : issueFilter.value;
+  q.mf = matchFilter.value === 'all' ? '' : matchFilter.value;
+  q.mkw = matchKeyword.value;
+});
+watch(
+  () => [q.user, q.date, q.from, q.to, q.kw, q.issue, q.mf, q.mkw].join('|'),
+  () => {
+    syncingUrl = true;
+    const user = q.user || '';
+    if (user !== pickedUser.value) pickedUser.value = user;
+    const date = q.date || '';
+    if (date && date !== selectedDate.value) {
+      selectedDate.value = date;
+      resetMatchFilter();
+      copiedId.value = '';
+      void loadDay(date);
+    }
+    dayFrom.value = q.from || '';
+    dayTo.value = q.to || '';
+    dayKeyword.value = q.kw || '';
+    issueFilter.value = (q.issue || 'all') as IssueFilter;
+    matchFilter.value = (q.mf || 'all') as MatchFilter;
+    matchKeyword.value = q.mkw || '';
+    void nextTick(() => {
+      syncingUrl = false;
+    });
+  },
+);
 
 onMounted(() => {
   void ensureUserMap();

@@ -34,6 +34,34 @@ function enc(s: string): string {
   return encodeURIComponent(s);
 }
 
+/** from/to → 分享/URL 用的参数：单日用 date，区间用 from+to */
+export function dateQueryOf(range: {
+  from?: string | null;
+  to?: string | null;
+}): Record<string, string> {
+  const from = range.from || '';
+  const to = range.to || '';
+  if (!from && !to) return {};
+  if (from && to && from === to) return { date: from };
+  const out: Record<string, string> = {};
+  if (from) out.from = from;
+  if (to) out.to = to;
+  return out;
+}
+
+/** 日期范围 → 地址栏片段：单日用 `date=`，区间用 `from=&to=` */
+function rangeQueryParts(query: Record<string, unknown>): string[] {
+  const date = query.date ? String(query.date) : '';
+  const from = query.from ? String(query.from) : '';
+  const to = query.to ? String(query.to) : '';
+  if (date) return [`date=${enc(date)}`];
+  if (from && to && from === to) return [`date=${enc(from)}`];
+  const out: string[] = [];
+  if (from) out.push(`from=${enc(from)}`);
+  if (to) out.push(`to=${enc(to)}`);
+  return out;
+}
+
 let currentInternal = '';
 let bridgeInstalled = false;
 
@@ -69,30 +97,45 @@ export function prettyUrlFor(
   // 区服跟着链接走：分享出去才能落到同一个区服的同名玩家
   const shardQ = store.shard ? `shard=${enc(store.shard)}` : '';
   const q = (...parts: string[]) => parts.filter(Boolean).join('&');
-  const tail = (path: string) => (shardQ ? `${path}?${shardQ}` : path);
+  const tail = (path: string, extra: string[] = []) => {
+    const qs = q(...extra, shardQ);
+    return qs ? `${path}?${qs}` : path;
+  };
 
   switch (internalPath) {
     // 落地页就是根路由本身，不挂昵称
     case '/pages/landing/landing':
       return '/n/';
     case '/pages/index/index': {
-      // 选中某一天时把日期带进地址栏 —— 分享出去就能精准到那一天
-      const date = query.date ? `date=${enc(String(query.date))}` : '';
-      const qs = q(date, shardQ);
+      // 选中某一天/区间时把日期带进地址栏 —— 分享出去就能精准到那一天
+      const qs = q(...rangeQueryParts(query), shardQ);
       return qs ? `${base}?${qs}` : base;
     }
-    case '/pages/victim/victim':
-      return tail(`${base}/victim`);
-    case '/pages/map/map':
-      return tail(`${base}/map`);
+    case '/pages/victim/victim': {
+      const opponent = query.opponent
+        ? `opponent=${enc(String(query.opponent))}`
+        : '';
+      return tail(`${base}/victim`, [opponent]);
+    }
+    case '/pages/map/map': {
+      // 地图 + 日期范围都进地址栏 —— 复制链接就是当前这张图、这个时间段
+      const map = query.map ? `map=${enc(String(query.map))}` : '';
+      return tail(`${base}/map`, [map, ...rangeQueryParts(query)]);
+    }
     case '/pages/sniping/sniping': {
       // focus = 要展开的那一场（嫌疑人页点证据跳过来）
       const focus = query.focus ? `focus=${enc(String(query.focus))}` : '';
-      const qs = q(focus, shardQ);
-      return `${base}/sniping${qs ? `?${qs}` : ''}`;
+      return tail(`${base}/sniping`, [focus, ...rangeQueryParts(query)]);
     }
-    case '/pages/sniping/ranking':
-      return tail(`${base}/sniping/ranking`);
+    case '/pages/sniping/ranking': {
+      const level = query.level ? `level=${enc(String(query.level))}` : '';
+      const sort = query.sort ? `sort=${enc(String(query.sort))}` : '';
+      return tail(`${base}/sniping/ranking`, [
+        level,
+        sort,
+        ...rangeQueryParts(query),
+      ]);
+    }
     case '/pages/sniping/suspect': {
       // URL 用**昵称**（人看得懂）；内部仍是 accountId。
       // 真值以 query.suspect 为准，展示名优先 query.name，其次缓存反查。
@@ -232,8 +275,16 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   const m = path.match(/^\/n\/([^/]+)(\/.*)?$/);
   if (!m) return null;
 
-  // `/n/<昵称>?date=` —— 首页带上要打开的日期
-  const date = new URLSearchParams(search).get('date') || '';
+  const sp = new URLSearchParams(search);
+
+  // 日期：单日 `date=`，区间 `from=`/`to=`（页面自己决定怎么用）
+  const date = sp.get('date') || '';
+  const from = sp.get('from') || '';
+  const to = sp.get('to') || '';
+  const rangeParams: Record<string, string> = {};
+  if (date) rangeParams.date = date;
+  if (from) rangeParams.from = from;
+  if (to) rangeParams.to = to;
 
   const nick = decodeURIComponent(m[1]);
   const INTERNAL = ['pages', 'assets', 'static', 'favicon.ico'];
@@ -243,7 +294,7 @@ export function internalFromPath(pathname: string, search = ''): string | null {
 
   // 记下昵称 + 区服，供各页面直接用（路径里带昵称时以路径为准）
   const store = useSessionStore();
-  const shard = new URLSearchParams(search).get('shard') ?? undefined;
+  const shard = sp.get('shard') ?? undefined;
   // 换人且新链接没带 shard → 清空（不能沿用上一个人的区服）
   const nextShard =
     shard ?? (nick && store.nickname && store.nickname !== nick ? '' : undefined);
@@ -256,24 +307,53 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   // 内部路由都带上 n=<玩家> + shard（见 withOwner 的说明）
   const ownerShard = store.shard || shard || '';
   const finish = (internal: string) => withOwner(internal, nick, ownerShard);
+  const withParams = (
+    internal: string,
+    params: Record<string, string>,
+  ): string => {
+    const [p, qs] = internal.split('?');
+    const q = new URLSearchParams(qs || '');
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+    const s = q.toString();
+    return s ? `${p}?${s}` : p;
+  };
 
   // `/n/<昵称>` —— 有昵称就是笔记页（落地页只属于裸的 `/n/`，上面那条已经处理）
   if (!rest) {
+    return finish(withParams('/pages/index/index', rangeParams));
+  }
+  if (rest === '/victim') {
+    const opponent = sp.get('opponent') || '';
     return finish(
-      date ? `/pages/index/index?date=${enc(date)}` : '/pages/index/index',
+      withParams('/pages/victim/victim', opponent ? { opponent } : {}),
     );
   }
-  if (rest === '/victim') return finish('/pages/victim/victim');
-  if (rest === '/map' || rest === '/map-deaths') return finish('/pages/map/map');
+  if (rest === '/map' || rest === '/map-deaths') {
+    const map = sp.get('map') || '';
+    return finish(
+      withParams('/pages/map/map', { ...(map ? { map } : {}), ...rangeParams }),
+    );
+  }
   if (rest === '/sniping' || rest === '/sniping/matches') {
-    const focus = new URLSearchParams(search).get('focus') || '';
+    const focus = sp.get('focus') || '';
     return finish(
-      focus
-        ? `/pages/sniping/sniping?focus=${enc(focus)}`
-        : '/pages/sniping/sniping',
+      withParams('/pages/sniping/sniping', {
+        ...(focus ? { focus } : {}),
+        ...rangeParams,
+      }),
     );
   }
-  if (rest === '/sniping/ranking') return finish('/pages/sniping/ranking');
+  if (rest === '/sniping/ranking') {
+    const level = sp.get('level') || '';
+    const sort = sp.get('sort') || '';
+    return finish(
+      withParams('/pages/sniping/ranking', {
+        ...(level ? { level } : {}),
+        ...(sort ? { sort } : {}),
+        ...rangeParams,
+      }),
+    );
+  }
   if (rest.startsWith('/sniping/')) {
     // 路径里可能是**昵称**（新链接）或 accountId（老链接）。
     // 都原样作为 suspect 传下去：后端 findSuspect 两种都认。

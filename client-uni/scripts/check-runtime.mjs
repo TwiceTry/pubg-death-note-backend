@@ -236,6 +236,116 @@ ok(
   );
 }
 
+// ── 1.3.1 分享状态进 URL：地图/日期范围/对手/榜单筛选
+{
+  store.setNickname('andySOSOS', 'steam');
+  // 地图 + 区间
+  const mu = urlSync.prettyUrlFor('/pages/map/map', {
+    map: 'Tiger_Main',
+    from: '2026-12-01',
+    to: '2026-12-31',
+  });
+  ok(
+    'prettyUrlFor：地图页带 map + from/to',
+    mu ===
+      '/n/andySOSOS/map?map=Tiger_Main&from=2026-12-01&to=2026-12-31&shard=steam',
+    String(mu),
+  );
+  const mi = parseInternal(
+    urlSync.internalFromPath(
+      '/n/andySOSOS/map',
+      'map=Tiger_Main&from=2026-12-01&to=2026-12-31',
+    ),
+  );
+  ok(
+    'internalFromPath：地图页 map + 区间进内部路由',
+    mi.path === '/pages/map/map' &&
+      mi.q.map === 'Tiger_Main' &&
+      mi.q.from === '2026-12-01' &&
+      mi.q.to === '2026-12-31',
+    JSON.stringify(mi.q),
+  );
+  // 单日 → date=（不写 from/to）
+  const ms = urlSync.prettyUrlFor('/pages/map/map', {
+    map: 'Baltic_Main',
+    from: '2026-12-27',
+    to: '2026-12-27',
+  });
+  ok(
+    'prettyUrlFor：地图页单日用 date=',
+    ms === '/n/andySOSOS/map?map=Baltic_Main&date=2026-12-27&shard=steam',
+    String(ms),
+  );
+  // 首页区间
+  const iu = urlSync.prettyUrlFor('/pages/index/index', {
+    from: '2026-12-01',
+    to: '2026-12-31',
+  });
+  ok(
+    'prettyUrlFor：首页带 from/to',
+    iu === '/n/andySOSOS?from=2026-12-01&to=2026-12-31&shard=steam',
+    String(iu),
+  );
+  // 交手记录对手
+  const vu = urlSync.prettyUrlFor('/pages/victim/victim', { opponent: 'BadGuy' });
+  ok(
+    'prettyUrlFor：交手记录带 opponent',
+    vu === '/n/andySOSOS/victim?opponent=BadGuy&shard=steam',
+    String(vu),
+  );
+  const vi = parseInternal(
+    urlSync.internalFromPath('/n/andySOSOS/victim', 'opponent=BadGuy'),
+  );
+  ok(
+    'internalFromPath：交手记录 opponent 进内部路由',
+    vi.path === '/pages/victim/victim' && vi.q.opponent === 'BadGuy',
+    JSON.stringify(vi.q),
+  );
+  // 排行榜 level/sort + 日期
+  const ru = urlSync.prettyUrlFor('/pages/sniping/ranking', {
+    level: 'watch',
+    sort: 'rangeMatches',
+    from: '2026-12-01',
+    to: '2026-12-31',
+  });
+  ok(
+    'prettyUrlFor：排行榜带 level/sort/from/to',
+    ru ===
+      '/n/andySOSOS/sniping/ranking?level=watch&sort=rangeMatches&from=2026-12-01&to=2026-12-31&shard=steam',
+    String(ru),
+  );
+  const ri = parseInternal(
+    urlSync.internalFromPath(
+      '/n/andySOSOS/sniping/ranking',
+      'level=watch&sort=rangeMatches&date=2026-12-27',
+    ),
+  );
+  ok(
+    'internalFromPath：排行榜 level/sort/date 进内部路由',
+    ri.path === '/pages/sniping/ranking' &&
+      ri.q.level === 'watch' &&
+      ri.q.sort === 'rangeMatches' &&
+      ri.q.date === '2026-12-27',
+    JSON.stringify(ri.q),
+  );
+  // dateQueryOf：单日/区间/空
+  ok(
+    'dateQueryOf：单日 → date',
+    JSON.stringify(urlSync.dateQueryOf({ from: '2026-12-27', to: '2026-12-27' })) ===
+      '{"date":"2026-12-27"}',
+    JSON.stringify(urlSync.dateQueryOf({ from: '2026-12-27', to: '2026-12-27' })),
+  );
+  ok(
+    'dateQueryOf：区间 → from/to',
+    JSON.stringify(urlSync.dateQueryOf({ from: '2026-12-01', to: '2026-12-31' })) ===
+      '{"from":"2026-12-01","to":"2026-12-31"}',
+  );
+  ok(
+    'dateQueryOf：空 → {}',
+    JSON.stringify(urlSync.dateQueryOf({})) === '{}',
+  );
+}
+
 // ── 1.4 内部路由没有 n 且 session 为空 → 回落地页（不再是「无主页面」）
 {
   const { withNickQuery } = urlSync;

@@ -93,7 +93,12 @@ import {
   useSessionStore,
   t,
 } from '@core';
-import { syncPrettyUrl, takeEntryQuery, withNickQuery } from '@/url-sync';
+import {
+  dateQueryOf,
+  syncPrettyUrl,
+  takeEntryQuery,
+  withNickQuery,
+} from '@/url-sync';
 import { usePageTitle } from '@/composables/usePageTitle';
 import { enableShareMenu, readNickFromQuery, shareCard } from '@/share';
 import { useShareClipboard } from '@/composables/useShareClipboard';
@@ -129,8 +134,8 @@ const barRange = computed<{ from: string | null; to: string | null }>(() => {
   return { from: d, to: d };
 });
 
-/** 打开某个昵称：先拿日期列表（定位最新一天），再只查那一天 */
-async function open(nick: string, date = '') {
+/** 打开某个昵称：先拿日期列表（定位最新一天），再只查那一天/区间 */
+async function open(nick: string, date = '', from = '', to = '') {
   const name = (nick || '').trim();
   if (!name) return;
   booting = true;
@@ -141,6 +146,18 @@ async function open(nick: string, date = '') {
     await Promise.all([i18n.load(), store.ensureAvailableDates(name)]);
   } catch {
     booting = false;
+    return;
+  }
+  // 深链带了区间（from/to）：按区间查询（不要求日期在 availableDates 里）
+  if (from || to) {
+    const start = from || to;
+    const end = to || from;
+    cal.setRange(start, end);
+    try {
+      await store.queryByDateRange(name, start, end);
+    } finally {
+      booting = false;
+    }
     return;
   }
   // 深链/分享卡片带了日期就打开那一天（不存在就退到最新一天）
@@ -201,26 +218,34 @@ const { copyShare } = useShareClipboard();
 onLoad((query) => {
   const deep = readNickFromQuery(query);
   const fallback = takeEntryQuery();
-  const date = String(query?.date || fallback.date || '');
-  if (deep) void open(deep, date);
+  const pick = (k: string) => String(query?.[k] || fallback[k] || '');
+  const date = pick('date');
+  const from = pick('from');
+  const to = pick('to');
+  if (deep) void open(deep, date, from, to);
 });
 
-// 选中的日期一变就写进地址栏 —— 这样「复制链接」/分享出去就是同一天
+// 选中的日期/区间一变就写进地址栏 —— 这样「复制链接」/分享出去就是同一天或同一段
+const rangeQuery = computed<Record<string, string>>(() =>
+  dateQueryOf({ from: barRange.value.from, to: barRange.value.to }),
+);
 watch(
-  () => cal.selectedDate,
-  (d) => {
-    if (d) syncPrettyUrl('/pages/index/index', { date: d });
+  () => `${barRange.value.from || ''}~${barRange.value.to || ''}`,
+  () => {
+    // 用 session.nickname（open() 一开始就写入）：store.nickname 要等接口返回才有，
+    // 深链首次打开时用它会把首帧 URL 同步跳过，地址栏停留在内部路由 /n/pages/index/index
+    if (session.nickname) syncPrettyUrl('/pages/index/index', rangeQuery.value);
   },
 );
 
-/** 分享卡片：带上昵称 + 当前选中的日期，点开就是同一页 */
+/** 分享卡片：带上昵称 + 当前选中的日期/区间，点开就是同一页 */
 onShareAppMessage(() =>
   shareCard({
     title: store.nickname
       ? t('title.deathnote', { nick: store.nickname })
       : t('title.brand'),
     path: '/pages/index/index',
-    query: { date: cal.selectedDate || undefined },
+    query: rangeQuery.value,
   }),
 );
 
@@ -241,13 +266,13 @@ onShow(() => {
   // onLoad 已经在开了：别用「本地存储」再开一遍（会把深链指定的日期冲掉）
   if (booting) return;
   if (store.nickname) {
-    syncPrettyUrl('/pages/index/index', { date: cal.selectedDate });
+    syncPrettyUrl('/pages/index/index', rangeQuery.value);
     void i18n.load();
     return;
   }
   const saved = session.restore();
   if (saved) {
-    syncPrettyUrl('/pages/index/index', { date: cal.selectedDate });
+    syncPrettyUrl('/pages/index/index', rangeQuery.value);
     void open(saved);
     void i18n.load();
     return;
