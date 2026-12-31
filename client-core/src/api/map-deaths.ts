@@ -16,6 +16,8 @@ export interface MapDeathMapSummary {
   mapName: string;
   label: string;
   imageUrl: string | null;
+  /** 地图卡缩略图（256×256 WebP）；老接口可能没有该字段，前端回退 imageUrl */
+  thumbUrl?: string | null;
   worldSize: number;
   hasImage: boolean;
   myDeaths: number;

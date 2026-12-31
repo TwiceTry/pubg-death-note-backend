@@ -89,9 +89,9 @@
               @click="pickMap(m.mapName)"
             >
               <image
-                v-if="m.imageUrl"
+                v-if="m.thumbUrl || m.imageUrl"
                 class="map-tab__thumb"
-                :src="assetUrl(m.imageUrl) || ''"
+                :src="assetUrl(m.thumbUrl || m.imageUrl) || ''"
                 mode="aspectFill"
               />
               <view v-else class="map-tab__thumb map-tab__thumb--noimg">MAP</view>
@@ -396,8 +396,9 @@ const loading = ref(false);
 const overviewLoading = ref(false);
 const error = ref('');
 
-const zoomLevels = [1, 1.5, 2.2, 3.2];
-// 移动端屏幕窄，100% 时整张 4096 地图缩得太小、标记难以辨认：默认放大到 150%
+// 更细的缩放步径（25% 一档，高倍到 400% 便于查看 8K 底图局部）
+const zoomLevels = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
+// 移动端屏幕窄，100% 时地图缩得太小、标记难以辨认：默认放大到 150%（index 2）
 const screenWidth = (() => {
   try {
     return uni.getSystemInfoSync().windowWidth || 0;
@@ -405,7 +406,7 @@ const screenWidth = (() => {
     return 0;
   }
 })();
-const defaultZoomIndex = screenWidth > 0 && screenWidth <= 768 ? 1 : 0;
+const defaultZoomIndex = screenWidth > 0 && screenWidth <= 768 ? 2 : 0;
 const zoomIndex = ref(defaultZoomIndex);
 const zoom = computed(() => zoomLevels[zoomIndex.value]);
 const scrollLeft = ref(0);
@@ -1210,11 +1211,13 @@ onShow(() => {
 
 /* ---------- 地图面板 ---------- */
 .map-panel {
+  width: 92%;
+  margin: 0 auto 12px;
   border: 1px solid $c-line-2;
   border-radius: $r-md;
   background: rgba(0, 0, 0, 0.34);
   overflow: hidden;
-  margin-bottom: 12px;
+  box-sizing: border-box;
 }
 
 .map-panel__head {

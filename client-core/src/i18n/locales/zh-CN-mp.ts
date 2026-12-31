@@ -328,5 +328,5 @@ export const zhCNMp: Record<MessageKey, string> = {
   'map.detail.meters': "{n} 米",
   'map.detail.match': "对局",
   'map.retry': "重新加载",
-  'map.attribution': "底图 4096×4096 · 版权归 KRAFTON 所有",
+  'map.attribution': "底图 8192×8192（8K） · 版权归 KRAFTON 所有",
 };

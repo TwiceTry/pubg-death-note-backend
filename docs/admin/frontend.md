@@ -846,7 +846,7 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
 │ 搜索 [死者/击杀者昵称或账号 ID] [查询] [重置]            │
 ├─────────────────────────────────────┬──────────────┤
 │ ┌─────────────────────────────────┐ │ 死亡详情      │
-│ │  4096×4096 高清地图底图 + 骷髅图钉 │ │ 死者/击杀者/  │
+│ │  8192×8192 8K 高清底图 + 骷髅图钉  │ │ 死者/击杀者/  │
 │ │  （红=普通 橙=队友误伤 灰=自杀）   │ │ 武器/距离/时间 │
 │ │  白边圆牌 + 白色骷髅 + 底部尖角    │ │ 比赛/来源     │
 │ └─────────────────────────────────┘ │ 死亡类型统计   │
@@ -868,8 +868,10 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   - 独立重跑（`needsTelemetry:false`）时管线跳过 30MB 遥测解压，优先读 ~150KB 回放；无回放再读遥测文件。
 - **坐标归一化**：按地图世界尺寸归一化到 `[0,1]`（`xNorm/yNorm` 写入数据库）；8×8km 地图
   （世界 816000cm，底图 8192 基准）乘 `0.99609375` 对齐底图；前端只按百分比定位标记，不关心地图档位。
-- **高清底图**：`frontend/public/maps/<MapName>.webp`（4096×4096，11 张：Tiger/Baltic/Erangel/Desert/
-  Neon/DihorOtok/Kiki/Savage/Chimera/Summerland/Heaven）；构建后由后端在 `/maps/*.webp` 提供。
+- **高清底图**：`frontend/public/maps/<MapName>.webp`（8192×8192 8K，官方 `pubg/api-assets` 的
+  `*_No_Text_High_Res.png` 转 WebP；Tiger/Baltic/Erangel/Desert/Neon/DihorOtok/Kiki/Savage/Heaven 共 9 张；
+  Chimera/Summerland 无官方 8K 保留 4096×4096；另有 `/maps/thumbs/*.webp` 256px 缩略图供客户端地图卡用）；
+  构建后由后端在 `/maps/*.webp` 提供。
   地图中文名来自 `GameDataI18nService`（词表可改）；冷门无底图地图（TDM/训练场等）显示网格占位并照常标注点。
 - **展示口径（2026-12-31）**：管理端只展示「已生成死亡笔记的玩家」自己的死亡位置，不展示同场其他玩家；
   顶部新增玩家页签（`全部已生成玩家` + 每个已生成玩家，带死亡数），点击即筛 `playerId`，不用搜玩家/场次 ID。
@@ -881,10 +883,11 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   选中紫色高亮放大；超过 250 点时自动缩小）；图例按普通/队友误伤/自杀意外/爆头区分颜色与描边。
 - **性能**：聚合模式默认最多 5000 点（上限 10000）、单场同样；超密集（>1200 点）标记整体缩到 0.42 倍减少遮挡；
   全部点位合成**一张 SVG data URI**（`md-markers__img`，3910 点约 411KB），DOM 里只保留 1 个选中标记
-  （不再创建 3900+ 个 button）；点击地图按坐标 18px 内找最近死亡点显示右侧详情；实测 3910 点首屏 ~1.3s；
-  快速切换地图/场次用请求序号丢弃过期响应。
-- **缩放/操作（2026-12-31）**：卡片操作区新增 `− / 100% / ＋ / 复位`，缩放档 100/150/200/300；
-  `.md-viewport` 方形视口 + `.md-scroller` 滚动容器 + `.md-canvas/.md-ratio` 等比缩放；滚轮/双击按光标
+  （不再创建 3900+ 个 button）；点击地图按坐标 18px 内找最近死亡点显示右侧详情；3910 点标记渲染 ~1.3s，
+  叠加 8K 底图解码后首屏约 3s；快速切换地图/场次用请求序号丢弃过期响应。
+- **缩放/操作（2026-12-31）**：卡片操作区新增 `− / 百分比 / ＋ / 复位`，缩放档 100%~400%（25% 一档：
+  100/125/150/…/400，更细步径配合 8K 底图看局部）；`.md-viewport` 方形视口 max-width 760（略缩小）+
+  `.md-scroller` 滚动容器 + `.md-canvas/.md-ratio` 等比缩放；滚轮/双击按光标
   位置缩放，鼠标按住拖动平移（拖拽后时间窗抑制 click 误选点）。SVG 标记 `scale` 同样按
   `targetDiameterPx*1000/(44*baseWidth*zoom)` 反向缩放，放大后标注图标像素大小固定（实测 11.76px
   不变），只拉开点位间距，方便看局部详情；管理端下方显示操作提示。
@@ -892,7 +895,8 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   斜向昵称，`rgba(255,255,255,0.09)` + 很轻阴影（更轻更密）、`pointer-events:none`、`z-index:1`（底图之上、
   标记层 z2 之下）；水印文案取当前玩家页签的昵称，「全部已生成玩家」时展示昵称（≤3 个用 `·` 连接，
   更多显示前 3 个 + 等 N 人）。截图地图可见区域始终带玩家昵称，不影响标记与点击。
-- **底图版权**：KRAFTON 所有（来源 pubgsh/client 的 4096 地图资源，转 WebP 以减小体积）；页脚标注。
+- **底图版权**：KRAFTON 所有（8K 来源官方 `pubg/api-assets` 的 `*_No_Text_High_Res.png`，转 WebP 以减小体积；
+  Chimera/Summerland 沿用 pubgsh/client 4K）；页脚标注。
 
 ### 1.12 PluginsView — 插件管理（`/admin/plugins`）
 

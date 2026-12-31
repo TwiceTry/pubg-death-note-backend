@@ -88,6 +88,11 @@ async function main() {
     if (overview.maps.length > 0) {
       const map = overview.maps.find((m) => m.myDeaths > 0);
       if (map) {
+        assert(
+          typeof map.thumbUrl === 'string' &&
+            map.thumbUrl.includes('/maps/thumbs/'),
+          '概览地图卡应返回 256px 缩略图地址（避免列表加载 8K 大图）',
+        );
         const points = await fetchMapDeathPoints('andySOSOS', {
           mapName: map.mapName,
           limit: 5,

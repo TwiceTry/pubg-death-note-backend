@@ -377,5 +377,5 @@ export const en: Record<MessageKey, string> = {
   'map.detail.meters': '{n} m',
   'map.detail.match': 'Match',
   'map.retry': 'Reload',
-  'map.attribution': 'Map art 4096×4096 · © KRAFTON',
+  'map.attribution': 'Map art 8192×8192 (8K) · © KRAFTON',
 };

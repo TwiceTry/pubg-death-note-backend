@@ -976,7 +976,8 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   正确结构是 `.map-canvas { width: zoom*100% } > .map-ratio { height:0; padding-top:100% }`（padding 相对
   `.map-canvas` 自身宽度），地图和标记坐标才严格等比。需要拖动平移用 `scroll-view`，并通过
   `createSelectorQuery` 量视口宽度 + `scroll-left/top` 把视野居中到选中的死亡点；移动端（`windowWidth<=768`）
-  默认 150%（100% 时 4096 底图在手机上太小看不清标记），桌面默认 100%，「复位」回到端默认值。
+  默认 150%（index=2；100% 时底图在手机上太小看不清标记），桌面默认 100%，「复位」回到端默认值；
+  缩放档位用 25% 一档（100/125/150/…/400，高倍看 8K 局部），图标仍保持固定像素。
 - **死亡标记**：10px 小圆点不明显，改成白边彩底圆牌 + 白色骷髅 + 底部尖角的死亡图钉（底部尖端对准坐标）；
   客户端用纯 CSS 骷髅（`.skull-*`）保证 H5/小程序一致，管理端用内联 SVG；按普通/队友误伤/自杀配色，
   爆头加白圈、选中品牌橙/紫色高亮放大，密集时整体缩放。
@@ -1010,7 +1011,7 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
 - **点位放大时图标要固定像素**：SVG 覆盖层会随地图等比放大，图标也会跟着变大；需要按
   `scale = targetDiameterPx * 1000 / (44 * baseWidth * zoom)`（1/zoom 反向抵消）重算 SVG，并用
-  实测视口基础宽度 `baseWidth`，这样 150%→320% 图标屏幕像素恒定（实测 11.76px），只拉开点位间距。
+  实测视口基础宽度 `baseWidth`，这样 100%→400% 各档位图标屏幕像素恒定（实测 11.76px），只拉开点位间距。
   选中标记用单个固定像素 DOM 高亮即可。滚轮/双击/鼠标拖拽/点击在 uni-app H5 的 `view` 上模板
   事件不保证透传（实测 `@wheel` 无效），要在渲染后用原生 `addEventListener` 绑定；拖拽滚动的是
   scroll-view 内层 `.uni-scroll-view-scrollbar-hidden` 而不是外层 `.uni-scroll-view`，拖拽结束用
@@ -1027,8 +1028,12 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   （`p.l.e===2` 同），同一玩家可能同场死多次，唯一键必须是 `(matchId, victimId, timestamp)`。
 - 回放坐标单位是米（×100 = 遥测厘米），世界边长取 `t.w`（816000/408000/306000/204000/102000）；
   8×8km 地图图片对应 8192×8192，归一化坐标要乘 `0.99609375`（8160/8192 折算）才能和底图重合。
-- 地图底图来源：pubgsh/client 的 4096×4096 资源（与回放 mapName 一一对应）转 WebP 放在
-  `frontend/public/maps/`；`/public` 在 .gitignore 里，所以源文件必须放 **frontend/public**，
+- 地图底图来源：官方 `pubg/api-assets` 的 8192×8192 `*_No_Text_High_Res.png`（Taego→Tiger、Erangel→Baltic/Erangel、
+  Miramar→Desert、Sanhok→Savage、Vikendi→DihorOtok、Deston→Kiki、Rondo→Neon、Haven→Heaven）转 WebP 放在
+  `frontend/public/maps/`；Chimera/Summerland 官方无 8K 保留 4K。8K 单图解码内存大，客户端地图卡不要复用
+  8K 图，必须用 `frontend/public/maps/thumbs/*.webp` 256px 缩略图（`thumbUrl`）。另外这些官方 8K 图与旧
+  pubgsh 4K 图逐像素对齐（缩到 128×128 平均差 ~1.2），8km 的 0.99609375 修正保持不变；
+  `/public` 在 .gitignore 里，所以源文件必须放 **frontend/public**，
   由 Vite 构建复制到 `public/maps`。
 - 独立重跑重插件要避免被迫解压 30MB 遥测：管线根据 `AnalysisRunnerService.needsTelemetryFor(effectiveStages)`
   决定是否调用 `getMatchOriginalData({ withTelemetry:false })`（只读 150KB 元数据），

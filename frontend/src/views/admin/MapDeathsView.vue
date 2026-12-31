@@ -414,7 +414,7 @@ const matchesLoading = ref(false);
 const loading = ref(false);
 
 /** 地图缩放/平移：标注图标按固定 CSS 像素渲染，放大只拉开点位间距 */
-const zoomLevels = [1, 1.5, 2, 3];
+const zoomLevels = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4];
 const zoomIndex = ref(0);
 const zoom = computed(() => zoomLevels[zoomIndex.value]);
 const viewportRef = ref<HTMLElement | null>(null);
@@ -1008,7 +1008,7 @@ onBeforeUnmount(() => {
 }
 
 .md-zoom-hint {
-  max-width: 820px;
+  max-width: 760px;
   margin: var(--s-2) auto 0;
 }
 
@@ -1103,7 +1103,7 @@ onBeforeUnmount(() => {
 .md-viewport {
   position: relative;
   width: 100%;
-  max-width: 820px;
+  max-width: 760px;
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   border: 1px solid var(--hairline);

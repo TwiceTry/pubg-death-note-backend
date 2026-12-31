@@ -6,9 +6,12 @@
  * 816000 档（8×8km）的地图图片对应 8192×8192，而遥测世界是 8160×8160m，
  * 需要乘 0.99609375 才能和底图重合；其它档位按 1:1 映射。
  *
- * 底图是 PUBG 官方地图美术（版权归 KRAFTON 所有），取自开源回放客户端
- * pubgsh/client 的 4096×4096 图片并转为 WebP 放在 `frontend/public/maps/`
- * （构建后由后端在 `/maps/<name>.webp` 提供）。
+ * 底图是 PUBG 官方地图美术（版权归 KRAFTON 所有），取自官方
+ * `github.com/pubg/api-assets` 的 8192×8192（8K）`*_No_Text_High_Res.png`
+ * 转 WebP 放在 `frontend/public/maps/`（构建后由后端在 `/maps/<name>.webp` 提供）；
+ * 两个已下线的活动地图（Chimera/Summerland）官方库没有 8K，保留 pubgsh/client 的 4K 图。
+ * 地图卡缩略图放 `frontend/public/maps/thumbs/<name>.webp`（256×256），
+ * 避免列表一次解码多张 8K 大图。
  */
 export interface MapMeta {
   /** 遥测 / 回放中的地图 id（如 Tiger_Main） */
@@ -107,4 +110,10 @@ export function normalizeMapCoord(rawCm: number, worldSizeCm: number): number {
 export function mapImageUrl(mapName: string | null | undefined): string | null {
   const meta = resolveMapMeta(mapName);
   return meta.image ? `/maps/${meta.image}` : null;
+}
+
+/** 地图卡缩略图（256×256 WebP）；无底图的地图返回 null */
+export function mapThumbUrl(mapName: string | null | undefined): string | null {
+  const meta = resolveMapMeta(mapName);
+  return meta.image ? `/maps/thumbs/${meta.image}` : null;
 }

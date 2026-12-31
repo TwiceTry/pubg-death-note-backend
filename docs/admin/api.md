@@ -1192,7 +1192,7 @@ POST /pubg/replay-backfill/run      { "retryUnavailable"?: boolean, "limit"?: nu
 
 可选分析插件 `map_deaths` 的展示接口（需 admin token）。从遥测 `LogPlayerKillV2` /
 `LogPlayerKill` 的 `victim.location` 或 2D 回放 `f` 事件（`y=0` 为死亡）提取每场死亡位置，
-按地图世界尺寸归一化到 `[0,1]`，写 `map_death_events` 表；页面把点标记到 4096×4096 高清底图上。
+按地图世界尺寸归一化到 `[0,1]`，写 `map_death_events` 表；页面把点标记到 8192×8192（8K）高清底图上（Chimera/Summerland 无官方 8K 保留 4K）。
 
 **展示口径（2026-12-31 收紧）**：管理端只展示「已生成死亡笔记的玩家」
 （`death_note_generations.is_generated = 1`）自己的死亡位置，不展示同场其他玩家的死亡；
@@ -1236,7 +1236,7 @@ GET /pubg/map-deaths/points?mapName=&matchId=&playerId=&search=&from=&to=&limit=
 }
 ```
 
-- `imageUrl` 为高清俯视底图（`frontend/public/maps/<MapName>.webp`，4096×4096；无底图的地图返回 `null`）；
+- `imageUrl` 为高清俯视底图（`frontend/public/maps/<MapName>.webp`，8192×8192 8K；Chimera/Summerland 无官方 8K 保留 4096；无底图的地图返回 `null`）；
 - `worldSize` 为地图边长（厘米）：8×8km=816000、4×4km=408000、3×3km=306000、2×2km=204000；坐标归一化时 816000 档乘 0.99609375 与底图对齐；
 - `deaths` 只统计已生成玩家（或 `playerId` 指定的已生成玩家）的死亡标注；只返回有死亡标注的地图。
 

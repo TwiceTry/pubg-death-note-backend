@@ -725,6 +725,7 @@ GET /map-deaths/id/:pubgId/overview?from=&to=
         "mapName": "Baltic_Main",
         "label": "艾伦格",
         "imageUrl": "/maps/Baltic_Main.webp",
+        "thumbUrl": "/maps/thumbs/Baltic_Main.webp",
         "worldSize": 816000,
         "hasImage": true,
         "myDeaths": 26
@@ -739,7 +740,8 @@ GET /map-deaths/id/:pubgId/overview?from=&to=
 | `ready` | 当前时间范围内是否有可展示的地图死亡数据（无死亡记录/插件未解析为 false） |
 | `maps` | 只包含当前时间范围内我有死亡标注的地图，按 `myDeaths` 降序、地图名兜底排序 |
 | `myDeaths` | 当前玩家在这张地图、当前时间范围内的死亡标注数（`victimId = pubgId`） |
-| `imageUrl` | 根路径 `/maps/<地图>.webp`；客户端用 `getPlatform().baseUrl` 拼绝对地址后给 `<image>` 使用（H5 base 是 `/n/`，直接相对路径会变成 `/n/maps/...`） |
+| `imageUrl` | 根路径 `/maps/<地图>.webp`（8K 8192×8192 高清底图；Chimera/Summerland 无官方 8K 保留 4K）；客户端用 `getPlatform().baseUrl` 拼绝对地址后给主地图 `<image>` 使用（H5 base 是 `/n/`，直接相对路径会变成 `/n/maps/...`） |
+| `thumbUrl` | 根路径 `/maps/thumbs/<地图>.webp`（256×256 WebP 缩略图）；客户端地图卡只加载缩略图，避免一次解码多张 8K 大图 |
 
 ### 3.2 地图死亡点
 

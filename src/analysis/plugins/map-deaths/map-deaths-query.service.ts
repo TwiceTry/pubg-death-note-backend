@@ -4,7 +4,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { GameDataI18nService } from '../../../game-data-i18n/game-data-i18n.service';
 import { TimeUtil } from '../../../common/time.util';
 import { chunkIdsIn } from '../../../common/query-shape.util';
-import { mapImageUrl, resolveMapMeta } from './map-meta';
+import { mapImageUrl, mapThumbUrl, resolveMapMeta } from './map-meta';
 
 export interface MapDeathPointRow {
   id: number;
@@ -41,6 +41,8 @@ export interface ClientMapDeathMapSummary {
   mapName: string;
   label: string;
   imageUrl: string | null;
+  /** 地图卡缩略图（256×256），避免列表加载 8K 大图 */
+  thumbUrl: string | null;
   worldSize: number;
   hasImage: boolean;
   /** 我在这张地图的死亡次数（victimId = 用户） */
@@ -557,6 +559,7 @@ export class MapDeathsQueryService {
           mapName: g.mapName,
           label: this.labelOf(g.mapName),
           imageUrl: mapImageUrl(g.mapName),
+          thumbUrl: mapThumbUrl(g.mapName),
           worldSize: meta.worldSize,
           hasImage: !!meta.image,
           myDeaths: g._count._all,

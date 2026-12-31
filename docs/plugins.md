@@ -781,7 +781,8 @@ src/analysis/plugins/map-deaths/
 frontend/src/views/admin/MapDeathsView.vue   管理端数据页（高清底图 + 死亡标记 + 详情）
 client-core/src/api/map-deaths.ts            客户端 API（fetchMapDeathOverview / fetchMapDeathPoints）
 client-uni/src/pages/map/map.vue             客户端页面 /n/:nickname/map（死亡地图 tab）
-frontend/public/maps/*.webp                  4096×4096 地图底图（11 张，KRAFTON 美术）
+frontend/public/maps/*.webp                  8192×8192（8K）地图底图（9 张官方无字 High_Res；Chimera/Summerland 保留 4K，KRAFTON 美术）
+frontend/public/maps/thumbs/*.webp           256×256 地图卡缩略图（客户端用，避免加载 8K 大图）
 ```
 
 - **数据来源**：正常每场管线用已在内存的遥测 `LogPlayerKillV2/LogPlayerKill` 的 `victim.location`；
