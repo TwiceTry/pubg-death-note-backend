@@ -79,20 +79,6 @@
           </view>
         </scroll-view>
 
-        <!-- 时间范围（客户端只展示当前玩家自己的死亡位置） -->
-        <view class="map-filters">
-          <view class="range-chips">
-            <view
-              v-for="r in rangeOptions"
-              :key="r.value"
-              class="range-chip"
-              :class="{ on: rangeKey === r.value }"
-              @click="setRange(r.value)"
-            >
-              {{ r.label }}
-            </view>
-          </view>
-        </view>
         <text class="only-mine-hint">{{ t('map.onlyMineHint') }}</text>
 
         <!-- 地图主体 -->
@@ -282,57 +268,6 @@
           <text v-else class="detail-empty">{{ t('map.detail.noSelection') }}</text>
         </view>
 
-        <!-- 最近死亡列表 -->
-        <view v-if="points.length" class="death-list">
-          <view class="list-head">
-            <text class="list-title">{{ t('map.list.title') }}</text>
-            <text class="list-count">
-              {{
-                points.length > visibleDeaths.length
-                  ? t('map.list.showing', {
-                      shown: visibleDeaths.length,
-                      total: points.length,
-                    })
-                  : t('map.list.count', { n: points.length })
-              }}
-            </text>
-          </view>
-
-          <view
-            v-for="d in visibleDeaths"
-            :key="d.id"
-            class="death-row"
-            :class="{ selected: selectedId === d.id }"
-            @click="selectFromList(d)"
-          >
-            <view class="row-dot" :class="markerTone(d)"></view>
-            <view class="row-main">
-              <view class="row-line1">
-                <text class="row-victim">{{ victimLabel(d) }}</text>
-                <text v-if="!d.isSuicide" class="row-sep">·</text>
-                <text v-if="!d.isSuicide" class="row-killer">
-                  {{ t('map.detail.killedByShort', { killer: killerLabel(d) }) }}
-                </text>
-                <text v-else class="row-killer">{{ t('map.detail.suicide') }}</text>
-              </view>
-              <view class="row-line2">
-                <text>{{ rowMeta(d) }}</text>
-              </view>
-            </view>
-            <MpTag v-if="d.isHeadshot" tone="alarm" size="sm">
-              {{ t('map.detail.headshot') }}
-            </MpTag>
-          </view>
-
-          <view
-            v-if="visibleDeaths.length < points.length"
-            class="load-more"
-            @click="listLimit += 20"
-          >
-            {{ t('map.list.loadMore') }}
-          </view>
-        </view>
-
         <text class="map-attribution">{{ t('map.attribution') }}</text>
       </template>
 
@@ -372,15 +307,12 @@ import MpTag from '@/components/MpTag.vue';
 import MpButton from '@/components/MpButton.vue';
 import MpShareButton from '@/components/MpShareButton.vue';
 
-type RangeKey = 'all' | '7' | '30';
-
 const session = useSessionStore();
 const i18n = useI18nStore();
 const nickname = computed(() => session.nickname);
 
 const overview = ref<MapDeathOverview | null>(null);
 const selectedMap = ref('');
-const rangeKey = ref<RangeKey>('all');
 
 const points = ref<MapDeathPoint[]>([]);
 const pointsMeta = ref<Pick<
@@ -395,7 +327,6 @@ const selectedDeath = computed(
 const loading = ref(false);
 const overviewLoading = ref(false);
 const error = ref('');
-const listLimit = ref(20);
 
 const zoomLevels = [1, 1.5, 2.2, 3.2];
 // 移动端屏幕窄，100% 时整张 4096 地图缩得太小、标记难以辨认：默认放大到 150%
@@ -430,14 +361,6 @@ const mapLabel = computed(
     selectedMapMeta.value?.label ||
     i18n.translateMap(selectedMap.value),
 );
-
-const rangeOptions = computed<Array<{ value: RangeKey; label: string }>>(() => [
-  { value: 'all', label: t('map.range.all') },
-  { value: '7', label: t('map.range.7d') },
-  { value: '30', label: t('map.range.30d') },
-]);
-
-const visibleDeaths = computed(() => points.value.slice(0, listLimit.value));
 
 function markerCountText(m: MapDeathMapSummary): string {
   return t('map.markers', { n: m.myDeaths });
@@ -553,14 +476,9 @@ async function loadPoints(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    let from: string | undefined;
-    if (rangeKey.value !== 'all') {
-      const days = rangeKey.value === '7' ? 7 : 30;
-      from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    }
+    // 地图页不按时间筛选：直接取该地图下全部历史的死亡标注
     const res = await fetchMapDeathPoints(name, {
       mapName: map,
-      from,
       limit: 1000,
     });
     if (seq !== pointsSeq || map !== selectedMap.value || name !== nickname.value) {
@@ -576,7 +494,6 @@ async function loadPoints(): Promise<void> {
       returned: res.returned,
       truncated: res.truncated,
     };
-    listLimit.value = 20;
     if (res.deaths.length) {
       const keep =
         selectedId.value != null
@@ -618,29 +535,8 @@ function pickMap(mapName: string): void {
   void loadPoints();
 }
 
-function setRange(value: RangeKey): void {
-  if (value === rangeKey.value) return;
-  rangeKey.value = value;
-  selectedId.value = null;
-  void loadPoints();
-}
-
 function selectDeath(d: MapDeathPoint): void {
   selectedId.value = d.id;
-}
-
-function selectFromList(d: MapDeathPoint): void {
-  selectedId.value = d.id;
-  if (zoom.value > 1) {
-    void nextTick(() => {
-      void focusMapOn(d);
-    });
-  }
-  try {
-    uni.pageScrollTo({ selector: '#death-detail', duration: 160 });
-  } catch {
-    /* 不支持 selector 的平台忽略 */
-  }
 }
 
 function zoomIn(): void {
@@ -691,14 +587,6 @@ function weaponLabel(d: MapDeathPoint): string {
 function distanceLabel(d: MapDeathPoint): string {
   if (d.distanceM != null) return t('map.detail.meters', { n: d.distanceM });
   return '—';
-}
-
-function rowMeta(d: MapDeathPoint): string {
-  const parts: string[] = [];
-  if (d.weaponId) parts.push(i18n.translateWeapon(d.weaponId));
-  if (d.distanceM != null) parts.push(t('map.detail.meters', { n: d.distanceM }));
-  parts.push(shortDateTime(d.timestamp));
-  return parts.join(' · ');
 }
 
 function shortenId(id: string | null | undefined): string {
@@ -968,41 +856,7 @@ onShow(() => {
   white-space: nowrap;
 }
 
-/* ---------- 筛选 ---------- */
-.map-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.range-chips {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.range-chip {
-  height: 26px;
-  line-height: 26px;
-  padding: 0 10px;
-  border: 1px solid $c-line-2;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.28);
-  color: $c-text-2;
-  font-size: $fs-caption;
-  white-space: nowrap;
-}
-
-.range-chip.on {
-  border-color: $c-brand-border;
-  background: $c-brand-bg;
-  color: $c-brand;
-  font-weight: 600;
-}
-
+/* ---------- 全量数据说明 ---------- */
 .only-mine-hint {
   display: block;
   margin: 0 0 10px 2px;
@@ -1571,119 +1425,6 @@ onShow(() => {
 .detail-empty {
   display: block;
   color: $c-text-3;
-  font-size: $fs-caption;
-}
-
-/* ---------- 最近死亡列表 ---------- */
-.death-list {
-  margin-bottom: 12px;
-  border: 1px solid $c-line-1;
-  border-radius: $r-md;
-  background: rgba(0, 0, 0, 0.3);
-  overflow: hidden;
-}
-
-.list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 9px 12px;
-  border-bottom: 1px solid $c-line-1;
-}
-
-.list-title {
-  color: $c-text-1;
-  font-size: $fs-body-sm;
-  font-weight: 700;
-  letter-spacing: 1px;
-}
-
-.list-count {
-  color: $c-text-3;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.death-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  border-bottom: 1px solid $c-line-1;
-  box-sizing: border-box;
-}
-
-.death-row:last-child {
-  border-bottom: none;
-}
-
-.death-row.selected {
-  background: $c-brand-bg;
-}
-
-.row-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1px solid #fff;
-  background: $c-negative;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-.row-dot.is-team {
-  background: $c-watch;
-}
-
-.row-dot.is-suicide {
-  background: #8a8f9c;
-}
-
-.row-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.row-line1 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px;
-  line-height: 1.3;
-}
-
-.row-victim {
-  color: $c-text-1;
-  font-size: $fs-body-sm;
-  font-weight: 600;
-}
-
-.row-sep {
-  color: $c-text-3;
-  font-size: $fs-caption;
-}
-
-.row-killer {
-  color: $c-text-2;
-  font-size: $fs-body-sm;
-  word-break: break-all;
-}
-
-.row-line2 {
-  margin-top: 2px;
-  color: $c-text-3;
-  font-size: 11px;
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.load-more {
-  padding: 10px 12px;
-  border-top: 1px solid $c-line-1;
-  text-align: center;
-  color: $c-link;
   font-size: $fs-caption;
 }
 

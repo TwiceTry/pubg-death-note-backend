@@ -556,14 +556,13 @@ export class MapDeathsQueryService {
 
   /**
    * 客户端死亡点查询：固定返回当前玩家自己的死亡标注（victimId = pubgId）。
-   * 支持按地图 + 时间范围筛选，上限 2000（客户端默认 1000）。
+   * 地图页不做时间范围筛选，直接返回该地图下全部历史数据；
+   * 上限 2000（客户端默认 1000）。
    */
   async pointsForUser(
     pubgId: string,
     params: {
       mapName: string;
-      from?: string;
-      to?: string;
       limit?: number;
     },
   ): Promise<ClientMapDeathPoints> {
@@ -574,14 +573,6 @@ export class MapDeathsQueryService {
     const where: Prisma.MapDeathEventWhereInput = {
       mapName,
       victimId: uid,
-      ...(params.from || params.to
-        ? {
-            timestamp: {
-              ...(params.from ? { gte: new Date(params.from) } : {}),
-              ...(params.to ? { lte: new Date(params.to) } : {}),
-            },
-          }
-        : {}),
     };
 
     const [total, rows] = await Promise.all([

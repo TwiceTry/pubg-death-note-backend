@@ -693,6 +693,7 @@ GET /map-deaths/id/:pubgId/points
 权限边界（2026-12-31 收紧）：公开只读，**只返回当前 `pubgId` 玩家自己的死亡位置**
 （`victimId = pubgId`），不再提供「同场全部」，不展示同场其他玩家的死亡；
 显式传 `scope=all` 返回 400。没有死亡记录/未知 id 返回 `ready:false` 空态。
+**地图页固定取全部历史数据，不做时间范围筛选**（近期 30 天场次少会导致地图上点数过少）。
 
 ### 3.1 地图死亡概览
 
@@ -735,7 +736,7 @@ GET /map-deaths/id/:pubgId/overview
 ### 3.2 地图死亡点
 
 ```
-GET /map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
+GET /map-deaths/id/:pubgId/points?mapName=&limit=
 ```
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
@@ -743,8 +744,10 @@ GET /map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
 | `pubgId` | path | string | 是 | 玩家稳定账号 id |
 | `mapName` | query | string | 是 | 地图 id（如 `Tiger_Main`），缺省 400 |
 | `scope` | query | — | 否 | 已取消；仅接受省略或 `scope=me`，传 `scope=all` 返回 400（不展示其他玩家） |
-| `from` / `to` | query | ISO 时间 | 否 | 按死亡时间范围过滤（客户端「近 7 天 / 近 30 天」传 `from`）；非法时间 400 |
 | `limit` | query | number | 否 | 默认 1000，上限 2000；超限截断并由 `truncated` 标记 |
+
+- **不再接收 `from` / `to` 时间范围**：始终返回该玩家在该地图下的全部历史死亡标注（按时间倒序），
+  避免「近 7 天 / 近 30 天」场次少导致地图上散布的点过少。
 
 **响应**
 

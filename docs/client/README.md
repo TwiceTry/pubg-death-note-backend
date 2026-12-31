@@ -26,7 +26,7 @@ MpShell 顶部 tab：死亡笔记 / 狙击分析 / 死亡地图（`shell.tab.map
 | `pages/landing/landing` | `/n/` | 落地页：站点介绍 + 推荐玩家 |
 | `pages/index/index` | `/n/<昵称>` | 死亡笔记：日历 + 按天分组的对局 |
 | `pages/victim/victim` | `/n/<昵称>/victim` | 交手记录：我杀他 / 他杀我 |
-| `pages/map/map` | `/n/<昵称>/map`（兼容 `/map-deaths`） | 死亡地图：只标本人死亡位置（骷髅死亡图钉）、等比缩放（移动端默认 150%）、详情与最近列表 |
+| `pages/map/map` | `/n/<昵称>/map`（兼容 `/map-deaths`） | 死亡地图：只标本人全部历史死亡位置（骷髅死亡图钉）、等比缩放（移动端默认 150%）、选点详情 |
 | `pages/sniping/sniping` | `/n/<昵称>/sniping` | 同场统计（按场逐局展开） |
 | `pages/sniping/ranking` | `/n/<昵称>/sniping/ranking` | 排行榜（档位页签 + 排序） |
 | `pages/sniping/suspect` | `/n/<昵称>/sniping/<嫌疑人昵称>` | 单个嫌疑人的逐场证据（老链接仍可带 accountId，页面会自动换名） |
@@ -54,7 +54,7 @@ MpShell 顶部 tab：死亡笔记 / 狙击分析 / 死亡地图（`shell.tab.map
 |---|---:|---|
 | 死亡笔记 | 7 | 对局主数据、可用日期、狙击名单、双向击杀、**交手记录名单（`opponents`）**、游戏字典 |
 | 狙击分析 | 13 | 状态、榜单、嫌疑人详情、逐场证据、按场列表、单场分析、轻量 id、徽章、每日占比、档位变化、昵称搜索、客户端 tab |
-| 地图死亡记录 | 2 | 概览（按玩家汇总地图/本人死亡）、死亡点（仅本人 + 地图 + 时间范围 + 上限，不支持同场全部） |
+| 地图死亡记录 | 2 | 概览（按玩家汇总地图/本人死亡）、死亡点（仅本人 + 地图 + 上限，固定全部历史，不支持同场全部） |
 | 系统 | 1 | 存活探测 |
 
 详见 `api.md`；地图页实现见 `frontend.md §5`，客户端接口封装在 `client-core/src/api/map-deaths.ts`。

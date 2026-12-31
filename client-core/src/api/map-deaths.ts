@@ -8,7 +8,7 @@ import { resolvePubgId } from './identity';
  * resolvePubgId 翻译一次并缓存。
  *
  * 权限边界：只返回当前玩家自己的死亡位置，不提供「同场全部」，
- * 也不会展示同场其他玩家的死亡。
+ * 也不会展示同场其他玩家的死亡；地图页固定取全部历史数据，不做时间范围筛选。
  */
 
 export interface MapDeathMapSummary {
@@ -85,15 +85,11 @@ export async function fetchMapDeathPoints(
   nickname: string,
   params: {
     mapName: string;
-    from?: string;
-    to?: string;
     limit?: number;
   },
 ): Promise<MapDeathPoints> {
   return getApi().get<MapDeathPoints>(`${await base(nickname)}/points`, {
     mapName: params.mapName,
-    from: params.from,
-    to: params.to,
     limit: params.limit,
   });
 }
