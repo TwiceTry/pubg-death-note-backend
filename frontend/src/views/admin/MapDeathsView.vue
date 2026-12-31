@@ -123,22 +123,31 @@
               <span class="md-placeholder__text">{{ t('mdata.noImage') }}</span>
             </div>
 
-            <div v-if="points.length" class="md-markers">
-              <button
-                v-for="d in points"
-                :key="d.id"
-                type="button"
-                class="md-marker"
-                :class="dotClass(d)"
-                :style="dotStyle(d)"
-                :title="markerTitle(d)"
-                :aria-label="markerTitle(d)"
-                @click="selectedDeath = d"
-              >
-                <span class="md-pin" aria-hidden="true"></span>
-                <span class="md-pin-tail" aria-hidden="true"></span>
-              </button>
+            <!-- 全部点位合成一张 SVG，3900+ 点也只有 1 个 DOM 节点 -->
+            <div
+              v-if="points.length"
+              class="md-markers md-markers--svg"
+              @click="onMapClick"
+            >
+              <img
+                class="md-markers__img"
+                :src="markersSvgUrl"
+                alt=""
+                draggable="false"
+              />
             </div>
+            <button
+              v-if="selectedDeath"
+              type="button"
+              class="md-marker"
+              :class="dotClass(selectedDeath)"
+              :style="dotStyle(selectedDeath)"
+              :title="markerTitle(selectedDeath)"
+              :aria-label="markerTitle(selectedDeath)"
+            >
+              <span class="md-pin" aria-hidden="true"></span>
+              <span class="md-pin-tail" aria-hidden="true"></span>
+            </button>
 
             <div v-if="loading" class="md-loading">{{ t('mdata.loading') }}</div>
             <div v-else-if="!points.length" class="md-empty">
@@ -595,6 +604,70 @@ function dotClass(d: MapDeathPoint) {
   };
 }
 
+/** 全部死亡点合成一张 SVG（data URI），避免 3900+ 个 DOM 标记导致卡顿 */
+const markersSvgUrl = computed(() => {
+  const list = points.value;
+  if (!list.length) return '';
+  const scale = list.length > 1200 ? 0.42 : list.length > 250 ? 0.78 : 1;
+  const parts: string[] = [];
+  parts.push(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">',
+  );
+  parts.push('<defs>');
+  parts.push(
+    '<g id="sk"><circle cx="0" cy="-31" r="11" fill="#fff"/><rect x="-6" y="-24" width="12" height="9" rx="3" fill="#fff"/><circle cx="-4.2" cy="-32" r="2.6" fill="#151515"/><circle cx="4.2" cy="-32" r="2.6" fill="#151515"/><path d="M-1.6 -27.5H1.6L0 -23.5Z" fill="#151515"/></g>',
+  );
+  const tones: Array<[string, string]> = [
+    ['p0', '#cc3a54'],
+    ['p1', '#e0902f'],
+    ['p2', '#8a8f9c'],
+  ];
+  for (const [id, color] of tones) {
+    parts.push(
+      `<g id="${id}"><circle cx="0" cy="-30" r="22" fill="${color}" stroke="#fff" stroke-width="2.5"/><path d="M-9 -13H9L0 0Z" fill="${color}"/><use href="#sk"/></g>`,
+    );
+  }
+  parts.push(
+    '<g id="hr"><circle cx="0" cy="-30" r="25" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2"/></g>',
+  );
+  parts.push('</defs>');
+  for (const d of list) {
+    const xn = Math.min(1, Math.max(0, Number(d.xNorm) || 0));
+    const yn = Math.min(1, Math.max(0, Number(d.yNorm) || 0));
+    const idx = d.isSuicide ? 2 : d.isTeamKill ? 1 : 0;
+    const tf = `translate(${(xn * 1000).toFixed(1)} ${(yn * 1000).toFixed(1)}) scale(${scale})`;
+    parts.push(`<use href="#p${idx}" transform="${tf}"/>`);
+    if (d.isHeadshot) parts.push(`<use href="#hr" transform="${tf}"/>`);
+  }
+  parts.push('</svg>');
+  return `data:image/svg+xml;base64,${btoa(parts.join(''))}`;
+});
+
+/** 点击地图找最近死亡点（18px 内），显示右侧详情 */
+function onMapClick(e: MouseEvent): void {
+  if (!points.value.length) return;
+  const el = e.currentTarget as HTMLElement | null;
+  const rect = el?.getBoundingClientRect();
+  if (!rect || !rect.width || !rect.height) return;
+  const x = (e.clientX - rect.left) / rect.width;
+  const y = (e.clientY - rect.top) / rect.height;
+  const threshold = Math.max(0.012, 18 / Math.max(rect.width, rect.height));
+  let best: MapDeathPoint | null = null;
+  let bestDist = Infinity;
+  for (const d of points.value) {
+    const dx = (Number(d.xNorm) || 0) - x;
+    const dy = (Number(d.yNorm) || 0) - y;
+    const dist = dx * dx + dy * dy;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = d;
+    }
+  }
+  if (best && bestDist <= threshold * threshold) {
+    selectedDeath.value = best;
+  }
+}
+
 function dotStyle(d: MapDeathPoint) {
   return {
     left: `${(d.xNorm * 100).toFixed(3)}%`,
@@ -813,6 +886,19 @@ onMounted(async () => {
   position: absolute;
   inset: 0;
   z-index: 2;
+}
+
+.md-markers--svg {
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.md-markers__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
 }
 
 .md-marker {

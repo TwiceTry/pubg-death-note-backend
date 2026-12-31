@@ -132,7 +132,37 @@
                       <text class="map-placeholder__text">{{ t('map.noImage') }}</text>
                     </view>
 
-                    <view v-if="points.length" class="map-markers">
+                    <!-- H5：全部点位画在一张 SVG 图里，只保留 1 个 DOM 节点，几千点也不卡 -->
+                    <view
+                      v-if="points.length && useSvgMarkers"
+                      class="map-markers map-markers--svg"
+                      @click="onMapSurfaceClick"
+                    >
+                      <image
+                        class="map-markers__svg-img"
+                        :src="markersSvgUrl"
+                        mode="scaleToFill"
+                      />
+                    </view>
+                    <view
+                      v-if="useSvgMarkers && selectedDeath"
+                      class="marker selected"
+                      :class="[
+                        markerTone(selectedDeath),
+                        {
+                          headshot: selectedDeath.isHeadshot,
+                          dense: points.length > 220,
+                          dense2: points.length > 1200,
+                        },
+                      ]"
+                      :style="markerStyle(selectedDeath)"
+                      @click.stop="selectDeath(selectedDeath)"
+                    >
+                      <view class="marker-pin"></view>
+                      <view class="marker-tail"></view>
+                    </view>
+                    <!-- 小程序端保留 DOM 标记（SVG data URI 在小程序 image 兼容性不稳定） -->
+                    <view v-if="!useSvgMarkers && points.length" class="map-markers">
                       <view
                         v-for="d in points"
                         :key="d.id"
@@ -144,7 +174,7 @@
                             headshot: d.isHeadshot,
                             dense: points.length > 220,
                             dense2: points.length > 1200,
-                            },
+                          },
                         ]"
                         :style="markerStyle(d)"
                         @click.stop="selectDeath(d)"
@@ -559,6 +589,109 @@ function markerStyle(d: MapDeathPoint): { left: string; top: string } {
     left: `${(xn * 100).toFixed(3)}%`,
     top: `${(yn * 100).toFixed(3)}%`,
   };
+}
+
+/** H5 用单张 SVG 渲染全部点位；小程序无 window/btoa，退回 DOM 标记 */
+const useSvgMarkers =
+  typeof window !== 'undefined' && typeof btoa === 'function';
+
+/**
+ * 把当前地图的全部死亡点合成一张 SVG（data URI）。
+ * 3910 个点也只是一个 <image>，不再创建数千个 DOM 节点，滚动/缩放不卡。
+ * 每个点仍是完整数据：按类型配色、爆头加白圈、底部尖角指向精确坐标。
+ */
+const markersSvgUrl = computed(() => {
+  if (!useSvgMarkers) return '';
+  const list = points.value;
+  if (!list.length) return '';
+  const scale = list.length > 1200 ? 0.42 : list.length > 220 ? 0.78 : 1;
+  const parts: string[] = [];
+  parts.push(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">',
+  );
+  parts.push('<defs>');
+  parts.push(
+    '<g id="sk"><circle cx="0" cy="-31" r="11" fill="#fff"/><rect x="-6" y="-24" width="12" height="9" rx="3" fill="#fff"/><circle cx="-4.2" cy="-32" r="2.6" fill="#151515"/><circle cx="4.2" cy="-32" r="2.6" fill="#151515"/><path d="M-1.6 -27.5H1.6L0 -23.5Z" fill="#151515"/></g>',
+  );
+  const tones: Array<[string, string]> = [
+    ['p0', '#ff4757'],
+    ['p1', '#f5b942'],
+    ['p2', '#8a8f9c'],
+  ];
+  for (const [id, color] of tones) {
+    parts.push(
+      `<g id="${id}"><circle cx="0" cy="-30" r="22" fill="${color}" stroke="#fff" stroke-width="2.5"/><path d="M-9 -13H9L0 0Z" fill="${color}"/><use href="#sk"/></g>`,
+    );
+  }
+  parts.push(
+    '<g id="hr"><circle cx="0" cy="-30" r="25" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2"/></g>',
+  );
+  parts.push('</defs>');
+  for (const d of list) {
+    const xn = Math.min(1, Math.max(0, Number(d.xNorm) || 0));
+    const yn = Math.min(1, Math.max(0, Number(d.yNorm) || 0));
+    const idx = d.isSuicide ? 2 : d.isTeamKill ? 1 : 0;
+    const tf = `translate(${(xn * 1000).toFixed(1)} ${(yn * 1000).toFixed(1)}) scale(${scale})`;
+    parts.push(`<use href="#p${idx}" transform="${tf}"/>`);
+    if (d.isHeadshot) parts.push(`<use href="#hr" transform="${tf}"/>`);
+  }
+  parts.push('</svg>');
+  return `data:image/svg+xml;base64,${btoa(parts.join(''))}`;
+});
+
+/** H5 点图：按点击位置找最近的死亡点（22px 内） */
+function onMapSurfaceClick(e: unknown): void {
+  if (!points.value.length) return;
+  const anyE = e as {
+    clientX?: number;
+    clientY?: number;
+    pageX?: number;
+    pageY?: number;
+    x?: number;
+    y?: number;
+    currentTarget?: { getBoundingClientRect?: () => DOMRect };
+    changedTouches?: Array<{ clientX?: number; clientY?: number; pageX?: number; pageY?: number }>;
+    detail?: { x?: number; y?: number };
+  };
+  // uni-app H5 的事件对象不保证带 currentTarget，用 DOM 查同尺寸的 SVG 覆盖层
+  let rect = anyE.currentTarget?.getBoundingClientRect?.();
+  if (!rect && typeof document !== 'undefined') {
+    rect =
+      document.querySelector('.map-markers--svg')?.getBoundingClientRect() ??
+      undefined;
+  }
+  if (!rect || !rect.width || !rect.height) return;
+  const t = anyE.changedTouches?.[0];
+  let clientX: number | undefined =
+    anyE.clientX ?? t?.clientX ?? anyE.pageX ?? t?.pageX;
+  let clientY: number | undefined =
+    anyE.clientY ?? t?.clientY ?? anyE.pageY ?? t?.pageY;
+  if (clientX == null || clientY == null) {
+    const dx = anyE.detail?.x ?? anyE.x;
+    const dy = anyE.detail?.y ?? anyE.y;
+    if (dx != null && dy != null) {
+      clientX = dx - (typeof window !== 'undefined' ? window.scrollX || 0 : 0);
+      clientY = dy - (typeof window !== 'undefined' ? window.scrollY || 0 : 0);
+    }
+  }
+  if (clientX == null || clientY == null) return;
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  const threshold = Math.max(0.018, 22 / Math.max(rect.width, rect.height));
+  let best: MapDeathPoint | null = null;
+  let bestDist = Infinity;
+  for (const d of points.value) {
+    const dx = (Number(d.xNorm) || 0) - x;
+    const dy = (Number(d.yNorm) || 0) - y;
+    const dist = dx * dx + dy * dy;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = d;
+    }
+  }
+  if (best && bestDist <= threshold * threshold) {
+    selectedId.value = best.id;
+  }
 }
 
 function victimLabel(d: MapDeathPoint): string {
@@ -1031,6 +1164,18 @@ onShow(() => {
   top: 0;
   right: 0;
   bottom: 0;
+}
+
+.map-markers--svg {
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.map-markers__svg-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* 死亡图钉：底部尖端对准死亡坐标；圆牌里是白色骷髅 + 类型配色 */

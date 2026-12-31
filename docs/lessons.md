@@ -998,6 +998,13 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   `YYYY-MM-DD/uuid.json`，旧代码只替换 `/match-data/`，遇相对路径直接返回空数组，静默写成 0 死亡点。
   正确做法：识别绝对/相对路径，取出相对 `match-data` 的部分再拼 `{GAME_DATA_DIR}/telemetry-data/`，
   用 `resolveTelemetryFile` 的 `.zst/.gz/.json` 兜底读取。
+- **几千个地图点不能逐点建 DOM**：全量后泰戈单图 3910 个点，即使每点只有 2 个 DOM 节点也要
+  3 万+ 节点/CSS 背景图，首屏 ~7.5s、滚动卡；改成把全部点位合成**一张 SVG data URI**
+  （defs 复用骷髅符号，每个点一个 `<use>`，3910 点约 411KB）+ 1 个选中标记 DOM，点击用坐标
+  命中最近点（22px/18px），首屏降到 ~1.5s。注意：SVG 覆盖层用 `use href` 在 Chrome 正常；
+  小程序 `image` 对 SVG data URI 兼容性不稳定，保留 `useSvgMarkers=false` 的 DOM 分支。
+  uni-app H5 事件对象的 `currentTarget` 不可靠，命中测试取 rect 要用 DOM 兜底并兼容
+  `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
 
 ### 10.24 2D 回放死亡事件：f.y===0 才是死亡；同场可多次死亡；地图坐标有 0.99609375 修正
 
