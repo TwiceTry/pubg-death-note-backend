@@ -419,7 +419,7 @@ export class MapDeathsQueryService {
     let mapName = params.mapName?.trim() || '';
     const matchId = params.matchId?.trim() || undefined;
     const search = params.search?.trim() || undefined;
-    const take = Math.min(3000, Math.max(1, params.limit ?? 1000));
+    const take = Math.min(10000, Math.max(1, params.limit ?? 5000));
 
     if (!mapName && matchId) {
       const match = await this.prisma.client.match.findUnique({
@@ -557,7 +557,7 @@ export class MapDeathsQueryService {
   /**
    * 客户端死亡点查询：固定返回当前玩家自己的死亡标注（victimId = pubgId）。
    * 地图页不做时间范围筛选，直接返回该地图下全部历史数据；
-   * 上限 2000（客户端默认 1000）。
+   * 上限 10000（客户端默认 5000），保证全量历史不被截断。
    */
   async pointsForUser(
     pubgId: string,
@@ -568,7 +568,7 @@ export class MapDeathsQueryService {
   ): Promise<ClientMapDeathPoints> {
     const uid = pubgId.trim();
     const mapName = params.mapName.trim();
-    const take = Math.min(2000, Math.max(1, params.limit ?? 1000));
+    const take = Math.min(10000, Math.max(1, params.limit ?? 5000));
 
     const where: Prisma.MapDeathEventWhereInput = {
       mapName,

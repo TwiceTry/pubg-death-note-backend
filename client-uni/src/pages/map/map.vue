@@ -143,21 +143,13 @@
                             selected: selectedId === d.id,
                             headshot: d.isHeadshot,
                             dense: points.length > 220,
-                          },
+                            dense2: points.length > 1200,
+                            },
                         ]"
                         :style="markerStyle(d)"
                         @click.stop="selectDeath(d)"
                       >
-                        <view class="marker-pin">
-                          <view class="skull">
-                            <view class="skull-cranium"></view>
-                            <view class="skull-jaw"></view>
-                            <view class="skull-eye skull-eye--l"></view>
-                            <view class="skull-eye skull-eye--r"></view>
-                            <view class="skull-nose"></view>
-                            <view class="skull-tooth"></view>
-                          </view>
-                        </view>
+                        <view class="marker-pin"></view>
                         <view class="marker-tail"></view>
                       </view>
                     </view>
@@ -479,7 +471,7 @@ async function loadPoints(): Promise<void> {
     // 地图页不按时间筛选：直接取该地图下全部历史的死亡标注
     const res = await fetchMapDeathPoints(name, {
       mapName: map,
-      limit: 1000,
+      limit: 5000,
     });
     if (seq !== pointsSeq || map !== selectedMap.value || name !== nickname.value) {
       return;
@@ -1061,7 +1053,11 @@ onShow(() => {
   height: 28px;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: $c-negative;
+  background-color: $c-negative;
+  background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB+klEQVR42u2aTa6CMBDHuYEb9yRcwHgDTwAnIF6AxL0b1648Aju27wjdsG/CBYwnwBvM6ygm5PFAhA6dxvklE8NHxvbfls60DQJBEARBECgBgNDY3tjFmDJ2hS7X5tmleTf0vdIrYwdjGqajGx8r31o7B/vk7HuFKeDJWA10oO8T1+6uYTk0m2FhCrIhbvWh3rD51sq7F6H52LmsfFuE0IUAGvigXXztuXFasutzJVxCgJyxAPkS833NWICaND4wzhPgT+K0+9/vd8iyDLbbLazX68cvXuP9scz0kVMKoIb+uaoqiKLoUei/hvfx+Tss+FCUAgy2Wl/B2xUYakUbPhAnApzP58GCvwzfo/ThTIDdbjeq8PgepQ9nAowp+MsofVALoDwQQDmZBhkNgdxJIMToI5g4CYWZTIO0ofC7YcAgEKJNhsakw2PD2DRNe7v0jFB4mZUhGwsi7VZGMbxZELGxJHa73Tpd26slsbmLokVRdMY3iuLVouicZfHj8dgRAEX5mr2B/wIeFMW7yk/dGpuS4LDdGvt0c7Qsy0kJDuvN0U/ihKFwF8VhMc9Tps1z8OmQRO/Yj+N49LUIIAKIACKAlwK0hKgtCFAHviICPE98zhVgH/hMkyypCQIoNsmOxRAZj73+9CROunl28P6csCAIgiAIgiAI7PkFboS6XXFRnbAAAAAASUVORK5CYII=");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 18px 18px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
   box-sizing: border-box;
   display: flex;
@@ -1080,7 +1076,7 @@ onShow(() => {
 }
 
 .marker.is-team .marker-pin {
-  background: $c-watch;
+  background-color: $c-watch;
 }
 
 .marker.is-team .marker-tail {
@@ -1088,7 +1084,7 @@ onShow(() => {
 }
 
 .marker.is-suicide .marker-pin {
-  background: #8a8f9c;
+  background-color: #8a8f9c;
 }
 
 .marker.is-suicide .marker-tail {
@@ -1105,6 +1101,10 @@ onShow(() => {
   transform: scale(0.78);
 }
 
+.marker.dense2 {
+  transform: scale(0.42);
+}
+
 .marker.selected {
   z-index: 6;
   transform: scale(1.24);
@@ -1114,81 +1114,16 @@ onShow(() => {
   transform: scale(1.05);
 }
 
+.marker.dense2.selected {
+  transform: scale(0.95);
+}
+
 .marker.selected .marker-pin,
 .marker.headshot.selected .marker-pin {
   box-shadow:
     0 0 0 3px $c-brand,
     0 0 0 5px rgba(0, 0, 0, 0.55),
     0 3px 10px rgba(0, 0, 0, 0.7);
-}
-
-/* 纯 CSS 骷髅：白色头骨 + 深色眼窝/鼻孔/牙缝，H5 与小程序表现一致 */
-.skull {
-  position: relative;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-
-.skull-cranium {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 14px;
-  height: 10.5px;
-  border-radius: 50% 50% 42% 42%;
-  background: #fff;
-}
-
-.skull-jaw {
-  position: absolute;
-  left: 3px;
-  bottom: 0;
-  width: 8px;
-  height: 5.5px;
-  border-radius: 0 0 2.5px 2.5px;
-  background: #fff;
-}
-
-.skull-eye {
-  position: absolute;
-  top: 3px;
-  width: 3.2px;
-  height: 3.6px;
-  border-radius: 50%;
-  background: rgba(18, 18, 18, 0.92);
-  z-index: 1;
-}
-
-.skull-eye--l {
-  left: 2.4px;
-}
-
-.skull-eye--r {
-  right: 2.4px;
-}
-
-.skull-nose {
-  position: absolute;
-  top: 6.1px;
-  left: 50%;
-  width: 2.2px;
-  height: 2.2px;
-  border-radius: 0.5px;
-  background: rgba(18, 18, 18, 0.92);
-  transform: translateX(-50%) rotate(45deg);
-  z-index: 1;
-}
-
-.skull-tooth {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 1.2px;
-  height: 3.4px;
-  background: rgba(18, 18, 18, 0.6);
-  transform: translateX(-50%);
-  z-index: 1;
 }
 
 .map-overlay {

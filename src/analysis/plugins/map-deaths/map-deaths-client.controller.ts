@@ -46,10 +46,10 @@ export class MapDeathsClientController {
     if (scope && scope !== 'me') {
       throw new BadRequestException('客户端只能查看当前玩家自己的死亡位置');
     }
-    let take = 1000;
+    let take = 5000;
     if (limit != null && limit !== '') {
       const n = Number(limit);
-      if (Number.isFinite(n) && n > 0) take = Math.min(2000, Math.floor(n));
+      if (Number.isFinite(n) && n > 0) take = Math.min(10000, Math.floor(n));
     }
     return successResponse(
       await this.query.pointsForUser(uid, {

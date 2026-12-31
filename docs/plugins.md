@@ -799,6 +799,12 @@ frontend/public/maps/*.webp                  4096×4096 地图底图（11 张，
 - **管理端展示口径**：管理端数据页与插件总览也只统计「已生成死亡笔记的玩家」自己的死亡位置，
   不展示同场其他玩家；`GET /pubg/map-deaths/players` 返回已生成玩家页签数据，
   `maps/matches/points` 支持 `playerId` 指定某个已生成玩家；表里仍保留全场死亡事件（仅查询侧收口）。
+- **历史回填**：插件新增后必须对历史对局跑一遍 `map_deaths`（`scope=all` 覆盖所有生成玩家的对局，
+  其余对局用 `scope=match` 补跑）；否则地图只显示新插件接入后的场次。全量 5120 场约 423k 条死亡事件
+  （目标玩家 andySOSOS 4351 个死亡点/4220 场；Tiger_Main 单图 3910 个点）。
+- **无回放场次兜底**：`replay_status=unavailable` 的场次（如 Tutorial/Range/Zulu）走遥测回退；
+  `ctx.dataPath` 可能是绝对路径或相对 `matches.data_path`（`YYYY-MM-DD/uuid.json`），
+  `readTelemetryFromDisk` 必须统一换算成 `{GAME_DATA_DIR}/telemetry-data/<rel>` 再读，否则静默 0 死亡点。
 - **测试**：`smoke-api.ts` 覆盖客户端仅本人 + `scope=all` 400；契约测试覆盖 `players` 与 `playerId` 过滤。
 - **可选**：非 core，可在「插件」页关闭；`purge()` 清空 `map_death_events`；`schedulable: true` 可做 `stage_run`。
 

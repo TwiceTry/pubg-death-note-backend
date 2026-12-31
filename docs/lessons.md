@@ -989,6 +989,15 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   （与死亡笔记按用户时区分组口径一致）。客户端地图页最终定稿为**全量历史 + 只标本人**：
   时间范围筛选（近 7/30 天）会让近期场次少的玩家地图上点太少，已移除；「最近死亡」列表与死亡笔记页
   大量重复，也已移除；页面只保留地图、缩放/平移与选点详情。
+- **历史回填不能漏**：新插件上线后只回填 165/5120 场时，地图上只有几十个点（用户看到 26 个点会以为坏了）；
+  `map_deaths` 上线后必须 `scope=all`（4318 场，覆盖生成玩家全部场次）+ 其余 `scope=match` 补跑，
+  全量后 andySOSOS 有 4351 个死亡点/4220 场（Tiger_Main 单图 3910 点）。同时点位接口默认 limit 要足够大
+  （客户端/管理端统一 5000，上限 10000），否则全量后仍被截断成 1000 个点。
+- **无回放场次的磁盘遥测回退**：`replay_status=unavailable` 的场次（Tutorial/Range/Zulu 等）会走
+  `readTelemetryFromDisk`。`ctx.dataPath` 传进来可能是相对 `matches.data_path` 的
+  `YYYY-MM-DD/uuid.json`，旧代码只替换 `/match-data/`，遇相对路径直接返回空数组，静默写成 0 死亡点。
+  正确做法：识别绝对/相对路径，取出相对 `match-data` 的部分再拼 `{GAME_DATA_DIR}/telemetry-data/`，
+  用 `resolveTelemetryFile` 的 `.zst/.gz/.json` 兜底读取。
 
 ### 10.24 2D 回放死亡事件：f.y===0 才是死亡；同场可多次死亡；地图坐标有 0.99609375 修正
 

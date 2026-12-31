@@ -1304,7 +1304,7 @@ GET /pubg/map-deaths/points?mapName=&matchId=&playerId=&search=&from=&to=&limit=
 
 - 必须提供 `mapName` 或 `matchId`，否则 400；
 - `playerId` 可选：只返回该已生成死亡笔记玩家的死亡点；不传时返回全部已生成玩家的死亡点（仍不包含同场未生成玩家）；
-- `matchId` 指定单场；不传时按地图返回最近死亡点（默认 `limit=1000`，上限 3000，`truncated` 表示是否被截断）；
+- `matchId` 指定单场；不传时按地图返回最近死亡点（默认 `limit=5000`，上限 10000，`truncated` 表示是否被截断）；
 - `search` 按死者 / 击杀者昵称或账号 ID（不区分大小写）过滤；
 - `from` / `to` 为 ISO 时间，按死亡时间过滤；
 - `source`：`telemetry`（遥测精确坐标 + 武器/距离/爆头）或 `replay`（2D 回放兜底，坐标精度 <1m）；

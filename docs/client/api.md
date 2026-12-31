@@ -744,7 +744,7 @@ GET /map-deaths/id/:pubgId/points?mapName=&limit=
 | `pubgId` | path | string | 是 | 玩家稳定账号 id |
 | `mapName` | query | string | 是 | 地图 id（如 `Tiger_Main`），缺省 400 |
 | `scope` | query | — | 否 | 已取消；仅接受省略或 `scope=me`，传 `scope=all` 返回 400（不展示其他玩家） |
-| `limit` | query | number | 否 | 默认 1000，上限 2000；超限截断并由 `truncated` 标记 |
+| `limit` | query | number | 否 | 默认 5000，上限 10000；超限截断并由 `truncated` 标记 |
 
 - **不再接收 `from` / `to` 时间范围**：始终返回该玩家在该地图下的全部历史死亡标注（按时间倒序），
   避免「近 7 天 / 近 30 天」场次少导致地图上散布的点过少。

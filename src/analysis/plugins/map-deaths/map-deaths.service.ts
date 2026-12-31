@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { readFile } from 'fs/promises';
+import * as path from 'path';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ReplayPathService } from '../../../replay/replay-path.service';
 import { decompressSync } from '../../../telemetry/codec';
@@ -60,11 +62,19 @@ interface ParseResult {
 @Injectable()
 export class MapDeathsService {
   private readonly logger = new Logger(MapDeathsService.name);
+  private readonly telemetryBaseDir: string;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly replayPaths: ReplayPathService,
-  ) {}
+    configService: ConfigService,
+  ) {
+    const gameDataDir = configService.get<string>(
+      'GAME_DATA_DIR',
+      './game-data',
+    );
+    this.telemetryBaseDir = path.join(gameDataDir, 'telemetry-data');
+  }
 
   async analyzeMatch(ctx: MatchAnalysisContext): Promise<{
     deaths: number;
@@ -271,18 +281,39 @@ export class MapDeathsService {
     }
   }
 
+  /**
+   * 没有 2D 回放时，从磁盘读取遥测补算死亡位置（如训练场 / Zulu / Range 等
+   * 无回放的场次）。
+   *
+   * `ctx.dataPath` 可能是：
+   *   - 绝对路径 `/.../game-data/match-data/2026-12-27/uuid.json`
+   *   - 相对路径 `2026-12-27/uuid.json`（matches.data_path 的口径）
+   * 旧实现只做 `/match-data/` 字符串替换，遇到相对路径时原样返回 → `readTelemetryFileAsync`
+   * 找不到文件、静默返回 []，导致这些场次被记成 0 个死亡点。这里统一换算成
+   * `{GAME_DATA_DIR}/telemetry-data/<相对 match-data 的路径>`。
+   */
   private async readTelemetryFromDisk(
     dataPath: string | null | undefined,
   ): Promise<any[]> {
     if (!dataPath) return [];
-    const teleBase = dataPath.replace(
-      /([\\/])match-data([\\/])/,
-      '$1telemetry-data$2',
-    );
-    if (teleBase === dataPath) return [];
+    let rel = dataPath.trim().replace(/\\/g, '/');
+    if (!rel) return [];
+    const marker = '/match-data/';
+    const idx = rel.lastIndexOf(marker);
+    if (idx >= 0) {
+      rel = rel.slice(idx + marker.length);
+    } else if (rel.startsWith('match-data/')) {
+      rel = rel.slice('match-data/'.length);
+    }
+    rel = rel.replace(/^\/+/, '');
+    if (!rel) return [];
+    const teleBase = path.join(this.telemetryBaseDir, rel);
     try {
       return (await readTelemetryFileAsync(teleBase)) as any[];
-    } catch {
+    } catch (e) {
+      this.logger.warn(
+        `[map_deaths] 读取磁盘遥测失败 ${teleBase}: ${(e as Error)?.message ?? e}`,
+      );
       return [];
     }
   }

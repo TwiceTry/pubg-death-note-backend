@@ -77,7 +77,7 @@ export class MapDeathsController {
       const t = Date.parse(to);
       if (!Number.isFinite(t)) throw new BadRequestException('to 不是合法时间');
     }
-    const parsedLimit = this.parseLimit(limit, 1000, 3000);
+    const parsedLimit = this.parseLimit(limit, 5000, 10000);
     return successResponse(
       await this.query.listPoints({
         mapName,

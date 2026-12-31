@@ -78,7 +78,7 @@
         <label class="md-field">
           <span class="ad-eyebrow">{{ t('mdata.match') }}</span>
           <select v-model="selectedMatch" @change="onMatchChange">
-            <option value="__all__">{{ t('mdata.matchAll', { n: 1000 }) }}</option>
+            <option value="__all__">{{ t('mdata.matchAll', { n: 5000 }) }}</option>
             <option v-for="m in matches" :key="m.id" :value="m.id">
               {{
                 t('mdata.matchOption', {
@@ -135,23 +135,7 @@
                 :aria-label="markerTitle(d)"
                 @click="selectedDeath = d"
               >
-                <span class="md-pin" aria-hidden="true">
-                  <svg class="md-skull" viewBox="0 0 24 24">
-                    <path
-                      d="M12 2.5c-4.4 0-7.8 3.1-7.8 7.1 0 2.4 1.1 4.4 3 5.7v2.9c0 .8.6 1.4 1.4 1.4h1v2.1c0 .4.3.7.7.7h3.4c.4 0 .7-.3.7-.7v-2.1h1c.8 0 1.4-.6 1.4-1.4v-2.9c1.9-1.3 3-3.3 3-5.7 0-4-3.4-7.1-7.8-7.1Z"
-                      fill="currentColor"
-                    />
-                    <circle cx="8.8" cy="10.2" r="2.05" fill="#151515" />
-                    <circle cx="15.2" cy="10.2" r="2.05" fill="#151515" />
-                    <path d="M12 12.3 10.7 15h2.6L12 12.3Z" fill="#151515" />
-                    <path
-                      d="M10.1 17v2.7M12 17v2.7M13.9 17v2.7"
-                      stroke="#151515"
-                      stroke-width="1.1"
-                      stroke-linecap="round"
-                    />
-                  </svg>
-                </span>
+                <span class="md-pin" aria-hidden="true"></span>
                 <span class="md-pin-tail" aria-hidden="true"></span>
               </button>
             </div>
@@ -451,7 +435,7 @@ async function loadPoints(): Promise<void> {
       matchId,
       playerId: selectedPlayerId.value,
       search: keyword.value || undefined,
-      limit: matchId ? 3000 : 1000,
+      limit: 5000,
     });
     if (seq !== pointsSeq) return;
     meta.value = {
@@ -607,6 +591,7 @@ function dotClass(d: MapDeathPoint) {
     'is-headshot': d.isHeadshot,
     'is-selected': selectedDeath.value?.id === d.id,
     'is-dense': points.value.length > 250,
+    'is-dense2': points.value.length > 1200,
   };
 }
 
@@ -860,6 +845,10 @@ onMounted(async () => {
   transform: scale(0.78);
 }
 
+.md-marker.is-dense2 {
+  transform: scale(0.42);
+}
+
 .md-marker:hover {
   transform: scale(1.16);
   z-index: 4;
@@ -880,6 +869,10 @@ onMounted(async () => {
   transform: scale(1.05);
 }
 
+.md-marker.is-dense2.is-selected {
+  transform: scale(0.95);
+}
+
 .md-marker.is-selected .md-pin,
 .md-marker.is-headshot.is-selected .md-pin {
   box-shadow:
@@ -893,19 +886,16 @@ onMounted(async () => {
   height: 28px;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: var(--md-tone);
-  color: #fff;
+  background-color: var(--md-tone);
+  background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB+klEQVR42u2aTa6CMBDHuYEb9yRcwHgDTwAnIF6AxL0b1648Aju27wjdsG/CBYwnwBvM6ygm5PFAhA6dxvklE8NHxvbfls60DQJBEARBECgBgNDY3tjFmDJ2hS7X5tmleTf0vdIrYwdjGqajGx8r31o7B/vk7HuFKeDJWA10oO8T1+6uYTk0m2FhCrIhbvWh3rD51sq7F6H52LmsfFuE0IUAGvigXXztuXFasutzJVxCgJyxAPkS833NWICaND4wzhPgT+K0+9/vd8iyDLbbLazX68cvXuP9scz0kVMKoIb+uaoqiKLoUei/hvfx+Tss+FCUAgy2Wl/B2xUYakUbPhAnApzP58GCvwzfo/ThTIDdbjeq8PgepQ9nAowp+MsofVALoDwQQDmZBhkNgdxJIMToI5g4CYWZTIO0ofC7YcAgEKJNhsakw2PD2DRNe7v0jFB4mZUhGwsi7VZGMbxZELGxJHa73Tpd26slsbmLokVRdMY3iuLVouicZfHj8dgRAEX5mr2B/wIeFMW7yk/dGpuS4LDdGvt0c7Qsy0kJDuvN0U/ihKFwF8VhMc9Tps1z8OmQRO/Yj+N49LUIIAKIACKAlwK0hKgtCFAHviICPE98zhVgH/hMkyypCQIoNsmOxRAZj73+9CROunl28P6csCAIgiAIgiAI7PkFboS6XXFRnbAAAAAASUVORK5CYII=");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 18px 18px;
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-}
-
-.md-skull {
-  display: block;
-  width: 18px;
-  height: 18px;
 }
 
 .md-pin-tail {
