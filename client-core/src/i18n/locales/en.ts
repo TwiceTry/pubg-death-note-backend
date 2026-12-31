@@ -350,7 +350,7 @@ export const en: Record<MessageKey, string> = {
   'map.zoomIn': 'Zoom in',
   'map.zoomOut': 'Zoom out',
   'map.zoomReset': 'Reset',
-  'map.zoomHint': 'Zoom in and drag to pan',
+  'map.zoomHint': 'Scroll or double-click to zoom · drag to pan',
   'map.legend.normal': 'Normal death',
   'map.legend.teamKill': 'Team kill',
   'map.legend.suicide': 'Suicide / no killer',

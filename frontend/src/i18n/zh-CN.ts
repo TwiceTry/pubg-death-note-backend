@@ -999,6 +999,7 @@ export const zhCN = {
   'mdata.truncated': '仅显示最近 {n} 个（共 {total} 个）—— 可切换玩家/场次或输入关键词缩小范围',
   'mdata.noImage': '该地图暂无高清底图（坐标已按世界尺寸归一化）',
   'mdata.attribution': '底图 4096×4096 · 版权归 KRAFTON 所有',
+  'mdata.zoomHint': '滚轮/双击缩放 · 按住拖动平移 · 点击标记查看详情',
   'mdata.legend.normal': '普通死亡',
   'mdata.legend.teamKill': '队友误伤',
   'mdata.legend.suicide': '自杀 / 无击杀者',

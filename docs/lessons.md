@@ -1005,6 +1005,13 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   小程序 `image` 对 SVG data URI 兼容性不稳定，保留 `useSvgMarkers=false` 的 DOM 分支。
   uni-app H5 事件对象的 `currentTarget` 不可靠，命中测试取 rect 要用 DOM 兜底并兼容
   `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
+- **点位放大时图标要固定像素**：SVG 覆盖层会随地图等比放大，图标也会跟着变大；需要按
+  `scale = targetDiameterPx * 1000 / (44 * baseWidth * zoom)`（1/zoom 反向抵消）重算 SVG，并用
+  实测视口基础宽度 `baseWidth`，这样 150%→320% 图标屏幕像素恒定（实测 11.76px），只拉开点位间距。
+  选中标记用单个固定像素 DOM 高亮即可。滚轮/双击/鼠标拖拽/点击在 uni-app H5 的 `view` 上模板
+  事件不保证透传（实测 `@wheel` 无效），要在渲染后用原生 `addEventListener` 绑定；拖拽滚动的是
+  scroll-view 内层 `.uni-scroll-view-scrollbar-hidden` 而不是外层 `.uni-scroll-view`，拖拽结束用
+  `Date.now() < until` 时间窗抑制合成 click，避免松手误选点。
 
 ### 10.24 2D 回放死亡事件：f.y===0 才是死亡；同场可多次死亡；地图坐标有 0.99609375 修正
 

@@ -883,6 +883,11 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   全部点位合成**一张 SVG data URI**（`md-markers__img`，3910 点约 411KB），DOM 里只保留 1 个选中标记
   （不再创建 3900+ 个 button）；点击地图按坐标 18px 内找最近死亡点显示右侧详情；实测 3910 点首屏 ~1.3s；
   快速切换地图/场次用请求序号丢弃过期响应。
+- **缩放/操作（2026-12-31）**：卡片操作区新增 `− / 100% / ＋ / 复位`，缩放档 100/150/200/300；
+  `.md-viewport` 方形视口 + `.md-scroller` 滚动容器 + `.md-canvas/.md-ratio` 等比缩放；滚轮/双击按光标
+  位置缩放，鼠标按住拖动平移（拖拽后时间窗抑制 click 误选点）。SVG 标记 `scale` 同样按
+  `targetDiameterPx*1000/(44*baseWidth*zoom)` 反向缩放，放大后标注图标像素大小固定（实测 11.76px
+  不变），只拉开点位间距，方便看局部详情；管理端下方显示操作提示。
 - **底图版权**：KRAFTON 所有（来源 pubgsh/client 的 4096 地图资源，转 WebP 以减小体积）；页脚标注。
 
 ### 1.12 PluginsView — 插件管理（`/admin/plugins`）

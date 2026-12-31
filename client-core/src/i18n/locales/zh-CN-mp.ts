@@ -301,7 +301,7 @@ export const zhCNMp: Record<MessageKey, string> = {
   'map.zoomIn': "放大",
   'map.zoomOut': "缩小",
   'map.zoomReset': "复位",
-  'map.zoomHint': "放大地图后可拖动查看局部",
+  'map.zoomHint': "滚轮或双击缩放 · 按住拖动查看局部",
   'map.legend.normal': "普通被击败",
   'map.legend.teamKill': "队友误伤",
   'map.legend.suicide': "自我淘汰 / 无对手",

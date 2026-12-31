@@ -364,6 +364,7 @@ const zoomIndex = ref(defaultZoomIndex);
 const zoom = computed(() => zoomLevels[zoomIndex.value]);
 const scrollLeft = ref(0);
 const scrollTop = ref(0);
+const mapBaseWidth = ref(0);
 let viewportWidth = 0;
 
 let overviewSeq = 0;
@@ -411,7 +412,10 @@ function measureViewportWidth(): Promise<number> {
             | { width?: number }
             | null;
           const w = Number(info?.width) || 0;
-          if (w > 0) viewportWidth = w;
+          if (w > 0) {
+            viewportWidth = w;
+            mapBaseWidth.value = w;
+          }
           resolve(viewportWidth);
         })
         .exec();
@@ -421,8 +425,8 @@ function measureViewportWidth(): Promise<number> {
   });
 }
 
-/** 缩放后把视野中心移到选中的死亡标记（无选中时移到地图中心） */
-async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
+/** 缩放后把视野中心移到指定归一化坐标（无坐标时移到地图中心） */
+async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
   const z = zoom.value;
   if (z <= 1) {
     scrollLeft.value = 0;
@@ -431,12 +435,19 @@ async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
   }
   const w = viewportWidth > 0 ? viewportWidth : await measureViewportWidth();
   if (!w) return;
-  const xn = d ? Math.min(1, Math.max(0, Number(d.xNorm) || 0)) : 0.5;
-  const yn = d ? Math.min(1, Math.max(0, Number(d.yNorm) || 0)) : 0.5;
+  const xn = Math.min(1, Math.max(0, xnRaw));
+  const yn = Math.min(1, Math.max(0, ynRaw));
   const content = w * z;
   const max = Math.max(0, content - w);
   scrollLeft.value = Math.max(0, Math.min(max, xn * content - w / 2));
   scrollTop.value = Math.max(0, Math.min(max, yn * content - w / 2));
+}
+
+async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
+  await focusMapAt(
+    d ? Number(d.xNorm) || 0 : 0.5,
+    d ? Number(d.yNorm) || 0 : 0.5,
+  );
 }
 
 function focusCurrentZoom(): void {
@@ -444,6 +455,132 @@ function focusCurrentZoom(): void {
     const target = selectedDeath.value ?? points.value[0] ?? null;
     void focusMapOn(target);
   });
+}
+
+/** 计算鼠标/触摸点相对地图的归一化坐标（用于滚轮/双击按指针位置放大） */
+function zoomAnchorFromEvent(e: {
+  clientX?: number;
+  clientY?: number;
+}): { xNorm: number; yNorm: number } | null {
+  if (typeof document === 'undefined') return null;
+  const rect = document
+    .querySelector('.map-markers--svg')
+    ?.getBoundingClientRect();
+  if (!rect || !rect.width || !rect.height) return null;
+  const x = ((e.clientX ?? 0) - rect.left) / rect.width;
+  const y = ((e.clientY ?? 0) - rect.top) / rect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { xNorm: x, yNorm: y };
+}
+
+function onMapWheel(e: WheelEvent): void {
+  if (!points.value.length || !e.deltaY) return;
+  const next = Math.max(
+    0,
+    Math.min(
+      zoomLevels.length - 1,
+      zoomIndex.value + (e.deltaY < 0 ? 1 : -1),
+    ),
+  );
+  if (next === zoomIndex.value) return;
+  const anchor = zoomAnchorFromEvent(e) ?? {
+    xNorm: selectedDeath.value?.xNorm ?? 0.5,
+    yNorm: selectedDeath.value?.yNorm ?? 0.5,
+  };
+  zoomIndex.value = next;
+  void nextTick(() => {
+    void focusMapAt(anchor.xNorm, anchor.yNorm);
+  });
+}
+
+function onMapDblClick(e: MouseEvent): void {
+  if (!points.value.length) return;
+  const next = Math.min(zoomLevels.length - 1, zoomIndex.value + 1);
+  if (next === zoomIndex.value) return;
+  const anchor = zoomAnchorFromEvent(e) ?? { xNorm: 0.5, yNorm: 0.5 };
+  zoomIndex.value = next;
+  void nextTick(() => {
+    void focusMapAt(anchor.xNorm, anchor.yNorm);
+  });
+}
+
+/** 桌面鼠标拖拽平移（触摸端仍走 scroll-view 原生滚动） */
+let panState: {
+  startX: number;
+  startY: number;
+  left: number;
+  top: number;
+  el: HTMLElement;
+  moved: boolean;
+} | null = null;
+let suppressMapClickUntil = 0;
+let mapInteractionBound = false;
+
+function getMapScrollerEl(): HTMLElement | null {
+  if (!useSvgMarkers || typeof document === 'undefined') return null;
+  // scroll-view 真正滚动的是内层带 scrollbar-hidden/overflow:auto 的 div
+  return document.querySelector(
+    '.map-scroller .uni-scroll-view.uni-scroll-view-scrollbar-hidden',
+  ) as HTMLElement | null;
+}
+
+function onMapMouseDown(e: MouseEvent): void {
+  if (!useSvgMarkers || e.button !== 0 || zoom.value <= 1) return;
+  const el = getMapScrollerEl();
+  if (!el) return;
+  panState = {
+    startX: e.clientX,
+    startY: e.clientY,
+    left: el.scrollLeft,
+    top: el.scrollTop,
+    el,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onMapPanMove);
+  window.addEventListener('mouseup', onMapPanEnd);
+}
+
+function onMapPanMove(e: MouseEvent): void {
+  if (!panState) return;
+  const dx = e.clientX - panState.startX;
+  const dy = e.clientY - panState.startY;
+  if (Math.abs(dx) + Math.abs(dy) > 3) panState.moved = true;
+  panState.el.scrollLeft = panState.left - dx;
+  panState.el.scrollTop = panState.top - dy;
+}
+
+function onMapPanEnd(): void {
+  if (!panState) return;
+  const st = panState;
+  panState = null;
+  window.removeEventListener('mousemove', onMapPanMove);
+  window.removeEventListener('mouseup', onMapPanEnd);
+  scrollLeft.value = st.el.scrollLeft;
+  scrollTop.value = st.el.scrollTop;
+  if (st.moved) suppressMapClickUntil = Date.now() + 350;
+}
+
+function handleNativeWheel(e: WheelEvent): void {
+  e.preventDefault();
+  onMapWheel(e);
+}
+
+function handleNativeDblClick(e: MouseEvent): void {
+  e.preventDefault();
+  onMapDblClick(e);
+}
+
+/** H5 原生监听：uni-app H5 的 view 模板不保证透传 wheel/dblclick/mousedown */
+function bindMapInteraction(): void {
+  if (!useSvgMarkers || mapInteractionBound || typeof document === 'undefined') {
+    return;
+  }
+  const vp = document.querySelector('.map-viewport') as HTMLElement | null;
+  if (!vp) return;
+  vp.addEventListener('wheel', handleNativeWheel, { passive: false });
+  vp.addEventListener('dblclick', handleNativeDblClick);
+  vp.addEventListener('mousedown', onMapMouseDown);
+  mapInteractionBound = true;
 }
 
 async function loadOverview(): Promise<void> {
@@ -456,6 +593,7 @@ async function loadOverview(): Promise<void> {
     const res = await fetchMapDeathOverview(name);
     if (seq !== overviewSeq || name !== nickname.value) return;
     overview.value = res;
+    void nextTick(bindMapInteraction);
     if (!res.maps.some((m) => m.mapName === selectedMap.value)) {
       selectedMap.value = res.maps[0]?.mapName ?? '';
       selectedId.value = null;
@@ -529,10 +667,12 @@ async function loadPoints(): Promise<void> {
     }
     scrollLeft.value = 0;
     scrollTop.value = 0;
-    // 等宽度/高度按新 zoom 渲染后再把视野对到选中的死亡点
+    // 等宽度/高度按新 zoom 渲染后量取基础宽度（用于固定大小标注），再把视野对到选中的死亡点
     void nextTick(() => {
-      const target = selectedDeath.value ?? res.deaths[0] ?? null;
-      void focusMapOn(target);
+      void measureViewportWidth().then(() => {
+        const target = selectedDeath.value ?? res.deaths[0] ?? null;
+        void focusMapOn(target);
+      });
     });
   } catch (e) {
     if (seq !== pointsSeq) return;
@@ -604,7 +744,13 @@ const markersSvgUrl = computed(() => {
   if (!useSvgMarkers) return '';
   const list = points.value;
   if (!list.length) return '';
-  const scale = list.length > 1200 ? 0.42 : list.length > 220 ? 0.78 : 1;
+  // 标注始终按固定 CSS 像素显示：SVG 覆盖层随地图等比例放大，
+  // 这里把图标 scale 按 1/zoom 反向抵消，放大后图标像素尺寸不变，只拉开点位间距
+  const sizeFactor = list.length > 1200 ? 0.42 : list.length > 220 ? 0.78 : 1;
+  const targetDiameterPx = 28 * sizeFactor;
+  const baseW = mapBaseWidth.value || 408;
+  const scale =
+    (targetDiameterPx * 1000) / (44 * Math.max(1, baseW) * zoom.value);
   const parts: string[] = [];
   parts.push(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">',
@@ -641,6 +787,13 @@ const markersSvgUrl = computed(() => {
 
 /** H5 点图：按点击位置找最近的死亡点（22px 内） */
 function onMapSurfaceClick(e: unknown): void {
+  if (suppressMapClickUntil) {
+    if (Date.now() < suppressMapClickUntil) {
+      suppressMapClickUntil = 0;
+      return;
+    }
+    suppressMapClickUntil = 0;
+  }
   if (!points.value.length) return;
   const anyE = e as {
     clientX?: number;

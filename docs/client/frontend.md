@@ -904,6 +904,17 @@ localStorage 后必须 `reload()` 才生效，否则首批请求仍带旧 token�
   点击时按点击坐标（22px 内）找最近死亡点，再显示/切换详情卡。实测 3910 点首屏 ~1.5s，
   滚动/缩放不卡。小程序端 `useSvgMarkers=false` 仍用 DOM 标记（SVG data URI 在小程序 image 兼容性不稳定）。
   点位上限默认 5000 / 上限 10000，保证全量历史不被截断。
+- **标注固定像素（缩放不变大）**：SVG 覆盖层随地图等比例放大，标记的 `scale` 按
+  `targetDiameterPx * 1000 / (44 * baseWidth * zoom)` 计算（1/zoom 反向抵消）：目标直径
+  普通 28px、>220 点 21.8px、>1200 点 11.8px；`mapBaseWidth` 由视口实测得到。放大 150%→220%→320%
+  时每个图标的屏幕像素大小恒定（实测 11.76px 不变），只是点位间距拉开，方便分辨局部死亡点。
+  静态底图与坐标仍然随缩放等比放大，标注坐标用 `xNorm*1000` 定位不受影响。
+- **地图操作**：按钮 `− / 百分比 / ＋ / 复位`（100/150/220/320）；H5 原生监听 wheel（滚轮按光标
+  位置缩放，`preventDefault` 防止页面滚动）、dblclick（双击按光标放大）、mousedown/mousemove 鼠标
+  拖拽平移（触摸端用 scroll-view 原生拖动）；缩放聚焦选中点或光标点，拖拽结束用时间窗抑制合成 click
+  避免误选点。点击地图按固定 22px 半径命中最近死亡点更新详情；选中标记用单 DOM 高亮并保持可见。
+  H5 事件在 `overview` 渲染后通过 `bindMapInteraction()` 原生绑定（uni-app H5 的 view 模板不保证
+  透传 wheel/dblclick/mousedown）。
 - **等比缩放（修复）**：旧实现把 `padding-top: 100%` 放在 `.map-canvas` 上，而百分比 padding
   相对的是**父容器**宽度，导致宽度变 X 倍时高度不变、底图被拉宽。现改为
   `.map-canvas { width: zoom*100% } > .map-ratio { height:0; padding-top:100% }`（相对自身

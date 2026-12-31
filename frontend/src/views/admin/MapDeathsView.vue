@@ -62,6 +62,35 @@
             · {{ t('mdata.truncated', { n: points.length, total }) }}
           </template>
         </span>
+        <span v-if="points.length" class="md-zoom">
+          <button
+            type="button"
+            class="md-zoom__btn"
+            :disabled="zoomIndex === 0"
+            title="缩小"
+            @click="zoomOut"
+          >
+            −
+          </button>
+          <span class="md-zoom__val">{{ Math.round(zoom * 100) }}%</span>
+          <button
+            type="button"
+            class="md-zoom__btn"
+            :disabled="zoomIndex === zoomLevels.length - 1"
+            title="放大"
+            @click="zoomIn"
+          >
+            ＋
+          </button>
+          <button
+            type="button"
+            class="md-zoom__reset"
+            :disabled="zoomIndex === 0"
+            @click="resetZoom"
+          >
+            复位
+          </button>
+        </span>
       </template>
 
       <div class="md-toolbar">
@@ -110,7 +139,18 @@
 
       <div class="md-layout">
         <div class="md-map-wrap">
-          <div class="md-stage" :class="{ 'md-stage--noimg': !mapImageUrl }">
+          <div
+            ref="viewportRef"
+            class="md-viewport"
+            :class="{ 'is-zoomed': zoom > 1 }"
+            @wheel.prevent="onMapWheel"
+            @dblclick.prevent="onMapDblClick"
+            @mousedown="onMapMouseDown"
+          >
+            <div ref="scrollerRef" class="md-scroller">
+              <div class="md-canvas" :style="{ width: `${zoom * 100}%` }">
+                <div class="md-ratio">
+                  <div class="md-stage" :class="{ 'md-stage--noimg': !mapImageUrl }">
             <img
               v-if="mapImageUrl"
               :src="mapImageUrl"
@@ -149,9 +189,13 @@
               <span class="md-pin-tail" aria-hidden="true"></span>
             </button>
 
-            <div v-if="loading" class="md-loading">{{ t('mdata.loading') }}</div>
-            <div v-else-if="!points.length" class="md-empty">
-              <AdEmpty :state="'empty'" :text="t('mdata.empty')" :hint="t('mdata.emptyHint')" />
+                    <div v-if="loading" class="md-loading">{{ t('mdata.loading') }}</div>
+                    <div v-else-if="!points.length" class="md-empty">
+                      <AdEmpty :state="'empty'" :text="t('mdata.empty')" :hint="t('mdata.emptyHint')" />
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -178,6 +222,7 @@
               {{ t('mdata.source.replay') }} {{ sourceCounts.replay }}
             </span>
           </div>
+          <p class="ad-hint md-zoom-hint">{{ t('mdata.zoomHint') }}</p>
         </div>
 
         <aside class="md-side">
@@ -301,7 +346,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { t } from '@/i18n';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
@@ -356,6 +401,14 @@ const truncated = ref(false);
 const mapsLoading = ref(false);
 const matchesLoading = ref(false);
 const loading = ref(false);
+
+/** 地图缩放/平移：标注图标按固定 CSS 像素渲染，放大只拉开点位间距 */
+const zoomLevels = [1, 1.5, 2, 3];
+const zoomIndex = ref(0);
+const zoom = computed(() => zoomLevels[zoomIndex.value]);
+const viewportRef = ref<HTMLElement | null>(null);
+const scrollerRef = ref<HTMLElement | null>(null);
+const mapBaseWidth = ref(0);
 
 /** 当前选中的玩家（__all__ = 全部已生成死亡笔记玩家） */
 const selectedPlayerId = computed(() =>
@@ -608,7 +661,12 @@ function dotClass(d: MapDeathPoint) {
 const markersSvgUrl = computed(() => {
   const list = points.value;
   if (!list.length) return '';
-  const scale = list.length > 1200 ? 0.42 : list.length > 250 ? 0.78 : 1;
+  // 标注固定像素大小：SVG 随地图放大，图标 scale 按 1/zoom 抵消
+  const sizeFactor = list.length > 1200 ? 0.42 : list.length > 250 ? 0.78 : 1;
+  const targetDiameterPx = 28 * sizeFactor;
+  const baseW = mapBaseWidth.value || 660;
+  const scale =
+    (targetDiameterPx * 1000) / (44 * Math.max(1, baseW) * zoom.value);
   const parts: string[] = [];
   parts.push(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">',
@@ -643,8 +701,145 @@ const markersSvgUrl = computed(() => {
   return `data:image/svg+xml;base64,${btoa(parts.join(''))}`;
 });
 
+function measureViewportWidth(): void {
+  const w = viewportRef.value?.clientWidth || 0;
+  if (w > 0) mapBaseWidth.value = w;
+}
+
+/** 缩放后把滚动视野中心移到指定归一化坐标 */
+function focusMapAt(xnRaw: number, ynRaw: number): void {
+  const z = zoom.value;
+  const el = scrollerRef.value;
+  if (!el) return;
+  if (z <= 1) {
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+    return;
+  }
+  const w = viewportRef.value?.clientWidth || mapBaseWidth.value;
+  if (!w) return;
+  const xn = Math.min(1, Math.max(0, xnRaw));
+  const yn = Math.min(1, Math.max(0, ynRaw));
+  const content = w * z;
+  const max = Math.max(0, content - w);
+  el.scrollLeft = Math.max(0, Math.min(max, xn * content - w / 2));
+  el.scrollTop = Math.max(0, Math.min(max, yn * content - w / 2));
+}
+
+function focusCurrentZoom(): void {
+  void nextTick(() => {
+    const target = selectedDeath.value;
+    focusMapAt(
+      target ? Number(target.xNorm) || 0 : 0.5,
+      target ? Number(target.yNorm) || 0 : 0.5,
+    );
+  });
+}
+
+function zoomIn(): void {
+  if (zoomIndex.value >= zoomLevels.length - 1) return;
+  zoomIndex.value += 1;
+  focusCurrentZoom();
+}
+
+function zoomOut(): void {
+  if (zoomIndex.value <= 0) return;
+  zoomIndex.value -= 1;
+  focusCurrentZoom();
+}
+
+function resetZoom(): void {
+  zoomIndex.value = 0;
+  focusCurrentZoom();
+}
+
+function mapAnchorFromEvent(e: MouseEvent): { x: number; y: number } {
+  const layer = document.querySelector('.md-markers--svg');
+  const rect = layer?.getBoundingClientRect();
+  if (!rect || !rect.width || !rect.height) return { x: 0.5, y: 0.5 };
+  const x = (e.clientX - rect.left) / rect.width;
+  const y = (e.clientY - rect.top) / rect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return { x: 0.5, y: 0.5 };
+  return { x, y };
+}
+
+function onMapWheel(e: WheelEvent): void {
+  if (!points.value.length || !e.deltaY) return;
+  const next = Math.max(
+    0,
+    Math.min(
+      zoomLevels.length - 1,
+      zoomIndex.value + (e.deltaY < 0 ? 1 : -1),
+    ),
+  );
+  if (next === zoomIndex.value) return;
+  const anchor = mapAnchorFromEvent(e);
+  zoomIndex.value = next;
+  void nextTick(() => focusMapAt(anchor.x, anchor.y));
+}
+
+function onMapDblClick(e: MouseEvent): void {
+  if (!points.value.length) return;
+  const next = Math.min(zoomLevels.length - 1, zoomIndex.value + 1);
+  if (next === zoomIndex.value) return;
+  const anchor = mapAnchorFromEvent(e);
+  zoomIndex.value = next;
+  void nextTick(() => focusMapAt(anchor.x, anchor.y));
+}
+
+let panState: {
+  startX: number;
+  startY: number;
+  left: number;
+  top: number;
+  el: HTMLElement;
+  moved: boolean;
+} | null = null;
+let suppressMapClickUntil = 0;
+
+function onMapMouseDown(e: MouseEvent): void {
+  if (e.button !== 0 || zoom.value <= 1) return;
+  const el = scrollerRef.value;
+  if (!el) return;
+  panState = {
+    startX: e.clientX,
+    startY: e.clientY,
+    left: el.scrollLeft,
+    top: el.scrollTop,
+    el,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onMapPanMove);
+  window.addEventListener('mouseup', onMapPanEnd);
+}
+
+function onMapPanMove(e: MouseEvent): void {
+  if (!panState) return;
+  const dx = e.clientX - panState.startX;
+  const dy = e.clientY - panState.startY;
+  if (Math.abs(dx) + Math.abs(dy) > 3) panState.moved = true;
+  panState.el.scrollLeft = panState.left - dx;
+  panState.el.scrollTop = panState.top - dy;
+}
+
+function onMapPanEnd(): void {
+  if (!panState) return;
+  const st = panState;
+  panState = null;
+  window.removeEventListener('mousemove', onMapPanMove);
+  window.removeEventListener('mouseup', onMapPanEnd);
+  if (st.moved) suppressMapClickUntil = Date.now() + 350;
+}
+
 /** 点击地图找最近死亡点（18px 内），显示右侧详情 */
 function onMapClick(e: MouseEvent): void {
+  if (suppressMapClickUntil) {
+    if (Date.now() < suppressMapClickUntil) {
+      suppressMapClickUntil = 0;
+      return;
+    }
+    suppressMapClickUntil = 0;
+  }
   if (!points.value.length) return;
   const el = e.currentTarget as HTMLElement | null;
   const rect = el?.getBoundingClientRect();
@@ -702,10 +897,21 @@ function sourceText(source: string): string {
 
 onMounted(async () => {
   void i18n.load();
+  void nextTick(measureViewportWidth);
+  window.addEventListener('resize', measureViewportWidth);
   await Promise.all([loadPlayers(), loadMaps()]);
   if (selectedMap.value) {
     await loadMatches(selectedMap.value);
     await loadPoints();
+  }
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', measureViewportWidth);
+  if (panState) {
+    window.removeEventListener('mousemove', onMapPanMove);
+    window.removeEventListener('mouseup', onMapPanEnd);
+    panState = null;
   }
 });
 </script>
@@ -779,6 +985,46 @@ onMounted(async () => {
   line-height: var(--ctl-h-sm);
 }
 
+.md-zoom-hint {
+  max-width: 820px;
+  margin: var(--s-2) auto 0;
+}
+
+.md-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--s-2);
+}
+
+.md-zoom__btn,
+.md-zoom__reset {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--hairline-cool);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.md-zoom__btn:disabled,
+.md-zoom__reset:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.md-zoom__val {
+  min-width: 40px;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .md-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -832,7 +1078,7 @@ onMounted(async () => {
   min-width: 0;
 }
 
-.md-stage {
+.md-viewport {
   position: relative;
   width: 100%;
   max-width: 820px;
@@ -842,6 +1088,35 @@ onMounted(async () => {
   border-radius: var(--r-lg);
   overflow: hidden;
   background: #1f1c2b;
+  user-select: none;
+}
+
+.md-viewport.is-zoomed {
+  cursor: grab;
+}
+
+.md-scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.md-canvas {
+  width: 100%;
+}
+
+.md-ratio {
+  position: relative;
+  width: 100%;
+  height: 0;
+  padding-top: 100%;
+}
+
+.md-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   user-select: none;
 }
 
