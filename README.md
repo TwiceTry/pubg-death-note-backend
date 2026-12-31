@@ -100,18 +100,31 @@ npm run build:mp-weixin        # → dist/build/mp-weixin
 
 ### Docker 部署
 
+GitHub Actions 会在 push `main`、推 `v*` tag 或手动 `workflow_dispatch` 时构建镜像并推送到
+GitHub Container Registry：`ghcr.io/twicetry/pubg-death-note-backend`（tag：`latest`、`main`、`sha-xxxx`）。
+pull_request 只构建验证、不推送。仓库是公开的；首次发布后若 Packages 里该镜像仍是 Private，
+到 GitHub → 仓库 → Packages → 镜像设置里改成 Public（或部署机先 `docker login ghcr.io`）。
+
 ```bash
 # 1. 配置环境变量（用**容器专用**模板，不是本地那份）
 cp deploy/.env.docker.example .env
 vim .env  # 填入 PUBG_API_KEY_1
 
-# 2. 构建并启动（容器启动时自动跑迁移，失败就不起服务；运行时为 Bun 1.4.5）
+# 2A. 直接拉取发布镜像并启动（服务器部署推荐；容器启动时自动跑迁移，失败就不起服务）
+docker compose pull
+docker compose up -d
+
+# 2B. 或者本地构建（改代码调试时）
 docker compose build
 docker compose up -d
 
 # 3. 查看日志
 docker compose logs -f
 ```
+
+> 单独拉取也可 `docker pull ghcr.io/twicetry/pubg-death-note-backend:latest`；
+> 指定版本可拉 `:main` 或 `:sha-<提交前 7 位>`。`docker compose pull` 拉的是 `latest`，
+> 更新后 `docker compose up -d` 重建容器，数据仍在 `./data`、`./logs`、`./game-data`。
 
 > 为什么不复用 `.env.example`：容器身份那 5 项（`NODE_ENV` / `TZ` /
 > `DATABASE_URL` / `LOG_DIR` / `GAME_DATA_DIR`）由 `docker-compose.yml` 以**固定

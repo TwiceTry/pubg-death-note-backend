@@ -1,5 +1,9 @@
 services:
   pubg-death-note:
+    # GitHub Actions 构建并推送到 GHCR 的发布镜像（push main / tag v* / 手动触发）
+    # 拉取更新：docker compose pull && docker compose up -d
+    # 本地改代码要重新构建时：docker compose build（会覆盖本地同名镜像）
+    image: ghcr.io/twicetry/pubg-death-note-backend:latest
     build:
       context: .
       target: runtime
