@@ -51,10 +51,13 @@ GET /pubg/tasks/overview
 ### 1.1.1 嫌疑人下钻（跨 target · 按账号聚合）
 
 ```
-GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
+GET /pubg/tasks/suspects?level=alarm&page=1&limit=50&search=andy
 ```
 
 `level` 省略或 `all` 时返回三个档位的全部，可选 `alarm` / `watch` / `prelim`（其它值 → 400 `BAD_LEVEL`）。
+
+- 查询参数 `search=<关键词>`：按**嫌疑人当前昵称 / 账号 ID（suspectUserId）/ 在盯的 target 昵称**
+  不区分大小写过滤（与服务端聚合后的账号行匹配）；可与 `level` / `target` 叠加，`total` / `totalPairs` 为过滤后的数量。
 
 **一个狙击仔可能同时盯多个死亡笔记玩家**（`sniper_suspects` 唯一键是
 `(targetId, suspectUserId)`，同一账号在不同 target 下会有多行）。列表**按账号
@@ -123,6 +126,7 @@ GET /pubg/tasks/suspects?level=alarm&page=1&limit=50
     "page": 1,
     "pageSize": 50,
     "total": 34,
+    "totalPages": 1,
     "totalAccounts": 34,
     "totalPairs": 37
   }
@@ -919,6 +923,9 @@ GET /pubg/tasks/player/:nickname/matches
 | `view` | query | string | — | `tpp` / `fpp` |
 | `type` | query | string | — | 对局类型：`official` / `competitive` / `event` / `arcade` / `airoyale` / `tutorialatoz` / `custom` |
 | `wins` | query | `1` | — | 只看吃鸡（**参数名是 `wins`，不是 `onlyWin`**） |
+| `search` | query | string | — | 比赛 ID 片段（不区分大小写，`matchId contains`；与其它维度筛选叠加，分面计数不受影响） |
+
+> 新前端走 `GET /pubg/tasks/players/:pubgId/matches`（按 `pubgId` 更稳定），参数与响应同上，同样支持 `search`。
 
 ### 1.23 进行中任务（任务中心）
 

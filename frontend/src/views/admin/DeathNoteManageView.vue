@@ -58,7 +58,13 @@
 
     <AdCard :title="t('players.list.title')" eyebrow="Records" :body-padding="false">
       <template #actions>
-        <input v-model="q.search" class="search" :placeholder="t('players.search')" />
+        <input
+          v-model="q.search"
+          class="search"
+          type="search"
+          :placeholder="t('players.search')"
+          :aria-label="t('players.search')"
+        />
         <AdButton
           v-if="selected.length"
           size="sm"
@@ -122,10 +128,17 @@
                 昵称不再是链接：点名字跳转容易误触（这一列是扫描用的，不是导航用的）。
                 进详情改由操作列的「详情」按钮，意图更明确。
               -->
-              <span class="nickname">{{ record.nickname }}</span>
-              <AdTag tone="muted" class="shard-tag">{{
-                record.shardId || 'steam'
-              }}</AdTag>
+              <div class="nick-line">
+                <span class="nickname">{{ record.nickname }}</span>
+                <AdCopy :text="record.nickname" :title="t('common.copyNickname')" />
+                <AdTag tone="muted" class="shard-tag">{{
+                  record.shardId || 'steam'
+                }}</AdTag>
+              </div>
+              <div class="user-id-line mono dim">
+                <span :title="record.userId">{{ shortenId(record.userId) }}</span>
+                <AdCopy :text="record.userId" :title="t('common.copyUserId')" />
+              </div>
             </td>
             <td>
               <AdTag :tone="record.isGenerated ? 'ok' : 'warn'" dot>
@@ -292,6 +305,7 @@ import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdCopy from '@/components/admin/ui/AdCopy.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
@@ -303,6 +317,7 @@ import type { DeathNoteRecord } from '@/api/types';
 import { toast } from '@/composables/useAdminToast';
 import { formatTaskResult } from '@/composables/useTaskPolling';
 import { conflictHint, errorText } from '@/api/errors';
+import { shortenId } from '@/utils/format';
 import type { Task } from '@/api/types';
 
 const store = useAdminStore();
@@ -454,7 +469,13 @@ const statusFilters = computed(() => {
 const filteredRecords = computed(() => {
   const kw = q.search.trim().toLowerCase();
   return store.deathNoteRecords.filter((r) => {
-    if (kw && !r.nickname.toLowerCase().includes(kw)) return false;
+    if (
+      kw &&
+      !r.nickname.toLowerCase().includes(kw) &&
+      !(r.userId || '').toLowerCase().includes(kw)
+    ) {
+      return false;
+    }
     if (q.status === 'generated' && !r.isGenerated) return false;
     if (q.status === 'pending' && r.isGenerated) return false;
     if (q.status === 'error') {
@@ -629,6 +650,27 @@ onMounted(() => {
 .cb-th,
 .cb-td {
   width: 40px;
+}
+
+.nick-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nick-line :deep(.shard-tag) {
+  margin-left: 0;
+}
+
+.user-id-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .nickname {

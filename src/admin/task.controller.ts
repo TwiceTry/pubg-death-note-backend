@@ -437,6 +437,8 @@ export class TaskController {
     @Query('limit') limit = '50',
     /** 按死亡笔记用户过滤（昵称）。不传 = 跨 target 汇总 */
     @Query('target') target?: string,
+    /** 关键词：嫌疑人昵称 / 账号 ID / 在盯谁（target 昵称），不区分大小写 */
+    @Query('search') search?: string,
   ): Promise<Record<string, any>> {
     // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
     const prisma = (this.pubgMatchService as any).prisma.client;
@@ -474,6 +476,7 @@ export class TaskController {
           page: p,
           pageSize: l,
           total: 0,
+          totalPages: 0,
           totalAccounts: 0,
           totalPairs: 0,
           target: null,
@@ -585,10 +588,23 @@ export class TaskController {
       prisma,
       grouped.map((g) => g.suspectUserId),
     );
-    const items = grouped.map((g) => ({
-      ...g,
-      nickname: nameMap.get(g.suspectUserId) ?? '',
-    }));
+    // 关键词过滤：嫌疑人当前昵称 / 账号 ID / 在盯谁（target 昵称），不区分大小写
+    const kw = (search || '').trim().toLowerCase();
+    const items = grouped
+      .map((g) => ({
+        ...g,
+        nickname: nameMap.get(g.suspectUserId) ?? '',
+      }))
+      .filter((g) => {
+        if (!kw) return true;
+        if (g.suspectUserId.toLowerCase().includes(kw)) return true;
+        if (g.nickname.toLowerCase().includes(kw)) return true;
+        return g.targets.some((tg: any) =>
+          String(tg.targetNickname || '')
+            .toLowerCase()
+            .includes(kw),
+        );
+      });
     const total = items.length;
     const totalPairs = items.reduce((n, g) => n + g.targets.length, 0);
 
@@ -597,6 +613,7 @@ export class TaskController {
       page: p,
       pageSize: l,
       total,
+      totalPages: Math.ceil(total / l),
       totalAccounts: total,
       totalPairs,
       target: target ?? null,

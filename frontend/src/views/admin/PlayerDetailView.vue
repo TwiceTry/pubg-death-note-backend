@@ -3,6 +3,13 @@
     <AdPageHead eyebrow="Players / Matches" :title="nickname">
       <template #sub>
         <router-link to="/admin/players" class="back">{{ t('player.back') }}</router-link>
+        <span class="ad-sep">·</span>
+        <AdCopy :text="nickname" :title="t('common.copyNickname')" />
+        <template v-if="pubgId">
+          <span class="ad-sep">·</span>
+          <span class="mono" :title="pubgId">{{ shortenId(pubgId) }}</span>
+          <AdCopy :text="pubgId" :title="t('common.copyUserId')" />
+        </template>
         <template v-if="meta">
           <span class="ad-sep">·</span>
           {{ t('player.matches', { n: meta.total.toLocaleString() }) }}
@@ -72,8 +79,21 @@
         </span>
       </template>
 
-      <!-- 二级筛选：日期 / 队伍 / 视角 / 类型，每项显示该玩家总共多少场 -->
+      <!-- 二级筛选：比赛 ID / 日期 / 队伍 / 视角 / 类型，每项显示该玩家总共多少场 -->
       <div class="dimbar">
+        <label class="field field--search">
+          <span class="field__label">{{ t('player.dim.search') }}</span>
+          <input
+            v-model="searchDraft"
+            type="search"
+            :placeholder="t('player.searchPlaceholder')"
+            :aria-label="t('player.searchPlaceholder')"
+            @keyup.enter="applySearchDim"
+            @change="applySearchDim"
+            @search="applySearchDim"
+          />
+        </label>
+
         <label class="field">
           <span class="field__label">{{ t('player.dim.date') }}</span>
           <input v-model="q.from" type="date" @change="applyDim" />
@@ -209,6 +229,10 @@
             >
               {{ t('player.excluded') }}
             </AdTag>
+            <div class="match-id-line">
+              <span class="mono dim" :title="r.matchId">{{ shortenId(r.matchId) }}</span>
+              <AdCopy :text="r.matchId" :title="t('common.copyMatchId')" />
+            </div>
           </td>
           <td class="num">
             <span v-if="r.won" class="win">{{ t('player.win') }}</span>
@@ -297,7 +321,7 @@
 
 <script setup lang="ts">
 import { t } from '@/i18n';
-import { formatNumber } from '@/utils/format';
+import { formatNumber, shortenId } from '@/utils/format';
 import { ref, computed, onMounted, watch } from 'vue';
 import { useAsyncData } from '@/composables/useAsyncData';
 import { useRoute, useRouter } from 'vue-router';
@@ -307,6 +331,7 @@ import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdPager from '@/components/admin/ui/AdPager.vue';
 import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdCopy from '@/components/admin/ui/AdCopy.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
@@ -356,7 +381,13 @@ const q = useQueryFilters({
   view: '',
   type: '',
   wins: '',
+  search: '',
 });
+
+/** 搜索框草稿：回车/失焦/清空时才写入 URL，避免逐字触发查询 */
+const searchDraft = ref(q.search);
+/** 当前玩家 pubgId（来自接口响应用户展示/复制） */
+const pubgId = ref('');
 
 const page = computed(() => Math.max(Number(q.page) || 1, 1));
 const onlyWins = computed({
@@ -373,7 +404,16 @@ const facets = ref<{
 }>({ team: {}, view: {}, type: {}, wins: 0 });
 
 const hasDim = computed(
-  () => !!(q.from || q.to || q.team || q.view || q.type || onlyWins.value),
+  () =>
+    !!(
+      q.search ||
+      q.from ||
+      q.to ||
+      q.team ||
+      q.view ||
+      q.type ||
+      onlyWins.value
+    ),
 );
 
 function sumOf(m: Record<string, number>): number {
@@ -388,7 +428,17 @@ function applyDim() {
   q.page = '1';
 }
 
+/** 提交比赛 ID 搜索（与其它维度筛选同一条 URL 同步链路） */
+function applySearchDim() {
+  const next = searchDraft.value.trim();
+  if (next === (q.search || '') && q.page === '1') return;
+  q.search = next;
+  q.page = '1';
+}
+
 function resetDim() {
+  q.search = '';
+  searchDraft.value = '';
   q.from = '';
   q.to = '';
   q.team = '';
@@ -617,11 +667,13 @@ const {
       view: q.view || undefined,
       type: q.type || undefined,
       wins: onlyWins.value || undefined,
+      search: q.search.trim() || undefined,
     }),
   {
     onSuccess: (d) => {
       if (!d.success) return;
       rows.value = d.items;
+      pubgId.value = d.userId || '';
       // 列头跟着**这个玩家**的插件开关走（关掉 sniping 的人少一列）。
       // 后端在同一个响应里给，不用再查一次 —— 也避免「列表已加载但列还是旧的」。
       pipelineStages.value = d.stages ?? [];
@@ -748,6 +800,7 @@ watch(
   () => route.params.nickname,
   () => {
     q.page = '1';
+    pubgId.value = '';
     void canonicalizeNickname();
     reload();
   },
@@ -756,8 +809,13 @@ watch(
 // URL 变了（后退/前进、或在地址栏改筛选）→ 重新取数
 watch(
   () =>
-    [q.filter, q.page, q.from, q.to, q.team, q.view, q.type, q.wins].join('|'),
-  () => reload(),
+    [q.filter, q.page, q.from, q.to, q.team, q.view, q.type, q.wins, q.search].join('|'),
+  () => {
+    if ((q.search || '') !== searchDraft.value.trim()) {
+      searchDraft.value = q.search || '';
+    }
+    reload();
+  },
 );
 </script>
 
@@ -864,6 +922,22 @@ watch(
   height: var(--ctl-h-sm);
   min-width: 92px;
   font-size: var(--t-xs);
+}
+
+.dimbar .field--search input {
+  height: var(--ctl-h-sm);
+  width: 190px;
+  font-size: var(--t-xs);
+}
+
+.match-id-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .switch {

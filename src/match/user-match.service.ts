@@ -410,6 +410,8 @@ export class UserMatchService {
       view?: string;
       type?: string;
       onlyWins?: boolean;
+      /** 比赛 ID 片段（不区分大小写，SQLite LIKE 默认行为） */
+      search?: string;
     } = {},
   ): Promise<{
     rows: any[];
@@ -472,6 +474,10 @@ export class UserMatchService {
 
     // 维度条件：可切换。分面统计不能用它们（否则选了「单排」后其它档会变 0）
     const dimParts: Prisma.UserMatchWhereInput[] = [];
+    const search = (extra.search ?? '').trim();
+    if (search) {
+      dimParts.push({ matchId: { contains: search } });
+    }
     if (extra.team) {
       dimParts.push({ match: { gameMode: { startsWith: extra.team } } });
     }

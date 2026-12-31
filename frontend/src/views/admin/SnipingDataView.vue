@@ -27,6 +27,16 @@
       <template #head>
         <div class="ad-toolbar">
           <AdFilterTabs v-model="level" :items="levelTabs" />
+          <input
+            v-model="searchInput"
+            class="sdata-search"
+            type="search"
+            :placeholder="t('sdata.searchPlaceholder')"
+            :aria-label="t('sdata.searchPlaceholder')"
+            @keyup.enter="applySearch"
+            @search="applySearch"
+          />
+          <AdButton size="sm" @click="applySearch">{{ t('common.search') }}</AdButton>
           <span class="ad-toolbar__spacer" />
           <span v-if="targetKey" class="ad-hint">{{ t('sdata.user.filtered', { name: targetKey }) }}</span>
           <span v-if="loading" class="ad-hint">{{ t('sdata.querying') }}</span>
@@ -70,17 +80,30 @@
           <td>
             <!--
               昵称现在不在 sniper_suspects 里（只有 nickname_history 是权威源），
-              接口返回的已经是「当前名」。accountId 放在 title 里，排查时能看到。
-              点击昵称打开详情抽屉（逐场证据 / LLR 分解 / 行为信号）。
+              接口返回的已经是「当前名」。点击昵称打开详情抽屉；
+              昵称与账号 ID 都提供复制，排查/联动时不用再手抄。
             -->
-            <button
-              type="button"
-              class="nick-link"
-              :title="t('sdata.detail.open', { name: r.nickname || r.suspectUserId })"
-              @click="openDetail(r)"
-            >
-              {{ r.nickname || t('sdata.unknownPlayer') }}
-            </button>
+            <div class="suspect-cell">
+              <div class="suspect-main">
+                <button
+                  type="button"
+                  class="nick-link"
+                  :title="t('sdata.detail.open', { name: r.nickname || r.suspectUserId })"
+                  @click="openDetail(r)"
+                >
+                  {{ r.nickname || t('sdata.unknownPlayer') }}
+                </button>
+                <AdCopy
+                  v-if="r.nickname"
+                  :text="r.nickname"
+                  :title="t('common.copyNickname')"
+                />
+              </div>
+              <div class="suspect-id mono dim">
+                <span :title="r.suspectUserId">{{ shortenId(r.suspectUserId) }}</span>
+                <AdCopy :text="r.suspectUserId" :title="t('common.copyUserId')" />
+              </div>
+            </div>
           </td>
           <td>
             <AdTag :tone="toneOf(r.level)">{{ levelLabel(r.level) }}</AdTag>
@@ -230,8 +253,19 @@
               <span class="dt-v mono">{{ shortDateTime(detail.suspect.firstSeenAt) }}</span>
             </div>
             <div class="dt-item">
+              <span class="dt-k">{{ t('sdata.detail.nickname') }}</span>
+              <span class="dt-v dt-copy">
+                <span>{{ detail.suspect.nickname || '—' }}</span>
+                <AdCopy
+                  v-if="detail.suspect.nickname"
+                  :text="detail.suspect.nickname"
+                  :title="t('common.copyNickname')"
+                />
+              </span>
+            </div>
+            <div class="dt-item">
               <span class="dt-k">{{ t('sdata.detail.target') }}</span>
-              <span class="dt-v">
+              <span class="dt-v dt-copy">
                 <router-link
                   :to="`/admin/players/${encodeURIComponent(detail.suspect.targetNickname)}`"
                   class="target"
@@ -239,11 +273,19 @@
                 >
                   {{ detail.suspect.targetNickname || '—' }}
                 </router-link>
+                <AdCopy
+                  v-if="detail.suspect.targetNickname"
+                  :text="detail.suspect.targetNickname"
+                  :title="t('common.copyNickname')"
+                />
               </span>
             </div>
             <div class="dt-item dt-item--wide">
               <span class="dt-k">{{ t('sdata.detail.suspectId') }}</span>
-              <span class="dt-v mono">{{ detail.suspect.suspectUserId }}</span>
+              <span class="dt-v dt-copy mono">
+                <span>{{ detail.suspect.suspectUserId }}</span>
+                <AdCopy :text="detail.suspect.suspectUserId" :title="t('common.copyUserId')" />
+              </span>
             </div>
             <div
               v-if="detail.suspect.formerNames?.length"
@@ -392,7 +434,13 @@
                 <tbody>
                   <tr v-for="e in detail.evidence" :key="e.id">
                     <td class="mono">{{ shortDateTime(e.playedAt) }}</td>
-                    <td class="ev-match">{{ fmtMatchMeta(e) }}</td>
+                    <td class="ev-match">
+                      <div>{{ fmtMatchMeta(e) }}</div>
+                      <div class="ev-match__id mono dim">
+                        <span :title="e.matchId">{{ shortenId(e.matchId) }}</span>
+                        <AdCopy :text="e.matchId" :title="t('common.copyMatchId')" />
+                      </div>
+                    </td>
                     <td class="num">{{ fmtSec(e.targetSec) }}</td>
                     <td class="num">{{ fmtMeters(e.medianDist) }}</td>
                     <td class="num">{{ e.encounters ?? 0 }}</td>
@@ -477,7 +525,8 @@ import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdPager from '@/components/admin/ui/AdPager.vue';
 import AdDrawer from '@/components/admin/ui/AdDrawer.vue';
-import { formatNumber, shortDateTime } from '@/utils/format';
+import AdCopy from '@/components/admin/ui/AdCopy.vue';
+import { formatNumber, shortDateTime, shortenId } from '@/utils/format';
 import AdTag from '@/components/admin/ui/AdTag.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
@@ -503,6 +552,9 @@ const totalPairs = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
 const level = ref('all');
+/** 搜索框草稿 + 已生效关键词（回车/查询才触发远端过滤） */
+const searchInput = ref('');
+const keyword = ref('');
 
 /**
  * 当前选中的分析对象（`''` = 全部）。
@@ -533,8 +585,19 @@ const emptyText = computed(() =>
     : t('sdata.empty'),
 );
 const emptyHint = computed(() =>
-  targetKey.value ? t('sdata.emptyUserHint') : t('sdata.emptyHint'),
+  targetKey.value
+    ? t('sdata.emptyUserHint')
+    : keyword.value
+      ? t('sdata.emptySearchHint')
+      : t('sdata.emptyHint'),
 );
+
+/** 提交搜索：回到第 1 页并按关键词重新取数（与档位/目标筛选叠加） */
+function applySearch(): void {
+  keyword.value = searchInput.value.trim();
+  page.value = 1;
+  void reload();
+}
 
 function levelLabel(lv: string): string {
   return terms.levelLabel(lv);
@@ -743,6 +806,7 @@ const { loading, error, run: reload } = useAsyncData(
       page: page.value,
       limit: pageSize.value,
       target: targetKey.value || undefined,
+      search: keyword.value || undefined,
     }),
   {
     onSuccess: (d) => {
@@ -852,6 +916,36 @@ onMounted(() => {
 .nick-link:hover {
   color: var(--c-brand);
   border-bottom-color: var(--c-brand);
+}
+
+.sdata-search {
+  width: 220px;
+  height: var(--ctl-h-sm, 28px);
+  font-size: var(--t-xs);
+}
+
+.suspect-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.suspect-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.suspect-id {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .target {
@@ -1001,6 +1095,23 @@ onMounted(() => {
 
 .ev-match {
   white-space: nowrap;
+}
+
+.ev-match__id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.dt-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .dt-more {

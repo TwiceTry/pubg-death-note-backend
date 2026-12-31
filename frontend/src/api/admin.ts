@@ -428,6 +428,8 @@ export interface SuspectListResult {
   pageSize: number
   /** 当前筛选下的账号数（列表行数） */
   total: number
+  /** 总页数（与其它分页接口统一） */
+  totalPages?: number
   /** 同 total（保留旧字段名） */
   totalAccounts: number
   /** 当前筛选下这些账号的 target 关系总数（>total 说明有人盯多个对象） */
@@ -462,12 +464,15 @@ export async function fetchSuspects(params: {
   limit?: number
   /** 只看向某个死亡笔记用户的名单（昵称）。不传 = 跨用户汇总 */
   target?: string
+  /** 关键词：嫌疑人昵称 / 账号 ID / 在盯谁（target 昵称） */
+  search?: string
 } = {}): Promise<{ success: boolean } & SuspectListResult> {
   const q = new URLSearchParams()
   if (params.level) q.set('level', params.level)
   if (params.page) q.set('page', String(params.page))
   if (params.limit) q.set('limit', String(params.limit))
   if (params.target) q.set('target', params.target)
+  if (params.search) q.set('search', params.search)
   const res = await apiFetch(`/tasks/suspects?${q.toString()}`)
   return pick(await res.json())
 }
@@ -1260,6 +1265,7 @@ export async function fetchPlayerMatches(
     view?: string
     type?: string
     wins?: boolean
+    search?: string
   } = {},
 ) {
   const qs = new URLSearchParams({ page: String(page), limit: String(limit), filter })
@@ -1269,6 +1275,7 @@ export async function fetchPlayerMatches(
   if (dims.view) qs.set('view', dims.view)
   if (dims.type) qs.set('type', dims.type)
   if (dims.wins) qs.set('wins', '1')
+  if (dims.search) qs.set('search', dims.search)
   // 请求参数用 pubgId（昵称只出现在 URL / 展示层），见 docs/player-identity.md
   const { pubgId } = await resolvePubgId(nickname, 'death-note')
   const res = await apiFetch(

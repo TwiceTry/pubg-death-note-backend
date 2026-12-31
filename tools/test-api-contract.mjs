@@ -43,7 +43,12 @@ const CASES = [
   { name: '玩家对局 limit=2', path: '/pubg/tasks/player/andySOSOS/matches?limit=2', admin: true },
   { name: '玩家对局 filter=all', path: '/pubg/tasks/player/andySOSOS/matches?filter=all', admin: true },
   { name: '玩家对局 filter=onlyWins', path: '/pubg/tasks/player/andySOSOS/matches?filter=onlyWins', admin: true },
+  { name: '玩家对局 search=比赛ID片段', path: '/pubg/tasks/player/andySOSOS/matches?search=0000', admin: true },
   { name: '玩家对局 不存在的玩家', path: '/pubg/tasks/player/NoSuchGuyXYZ/matches', admin: true, allow4xx: true },
+
+  // 嫌疑人（按账号聚合）搜索
+  { name: '嫌疑人 search=昵称/账号/目标', path: '/pubg/tasks/suspects?search=andy', admin: true },
+  { name: '嫌疑人 search=不存在', path: '/pubg/tasks/suspects?search=zzqqxxvv', admin: true, expectEmpty: true },
 
   // ============ 非分页列表 ============
   { name: 'API 请求明细 默认', path: '/pubg/api/requests', admin: true },

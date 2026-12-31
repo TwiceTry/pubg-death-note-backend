@@ -5,10 +5,13 @@
         <input
           v-model="searchInput"
           class="search"
+          type="search"
           :placeholder="t('cdata.searchPlaceholder')"
+          :aria-label="t('cdata.searchPlaceholder')"
           @keyup.enter="reload"
+          @search="reload"
         />
-        <AdButton size="sm" @click="reload">查询</AdButton>
+        <AdButton size="sm" @click="reload">{{ t('common.search') }}</AdButton>
         <AdFilterTabs v-model="filter" :items="filterTabs" />
         <span class="ad-toolbar__spacer" />
         <span v-if="loading" class="ad-hint">查询中…</span>
@@ -40,11 +43,24 @@
       <template v-for="r in rows" :key="r.clanId">
         <tr>
           <td>
-            <span v-if="r.tag" class="clan mono">[{{ r.tag }}]</span>
-            <span class="clan-name">{{ r.name || '—' }}</span>
-            <AdTag v-if="!r.lastCheckedAt" tone="warn" class="tag"
-              >未同步</AdTag
-            >
+            <div class="clan-cell">
+              <div class="clan-main">
+                <span v-if="r.tag" class="clan mono">[{{ r.tag }}]</span>
+                <span class="clan-name">{{ r.name || '—' }}</span>
+                <AdCopy
+                  v-if="r.name"
+                  :text="r.name"
+                  :title="t('common.copyClanName')"
+                />
+                <AdTag v-if="!r.lastCheckedAt" tone="warn" class="tag"
+                  >未同步</AdTag
+                >
+              </div>
+              <div class="clan-id mono dim">
+                <span :title="r.clanId">{{ shortenId(r.clanId) }}</span>
+                <AdCopy :text="r.clanId" :title="t('common.copyClanId')" />
+              </div>
+            </div>
           </td>
           <td class="mono dim">{{ r.shardId }}</td>
           <td class="num">{{ r.level ?? '—' }}</td>
@@ -106,6 +122,11 @@
                 >
                   {{ p.nickname }}
                 </router-link>
+                <AdCopy :text="p.nickname" :title="t('common.copyNickname')" />
+                <span class="mono dim" :title="p.pubgId">
+                  {{ shortenId(p.pubgId) }}
+                </span>
+                <AdCopy :text="p.pubgId" :title="t('common.copyUserId')" />
                 <span class="mono dim">{{ p.shardId || 'steam' }}</span>
                 <AdTag v-if="isBanned(p.banType)" tone="bad">{{
                   banLabel(p.banType)
@@ -141,9 +162,10 @@ import { computed, onMounted, ref, watch } from 'vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
 import AdButton from '@/components/admin/ui/AdButton.vue';
 import AdPager from '@/components/admin/ui/AdPager.vue';
-import { shortDateTime } from '@/utils/format';
+import { shortDateTime, shortenId } from '@/utils/format';
 import { banLabel, changeText, isBanned } from '@/utils/player';
 import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdCopy from '@/components/admin/ui/AdCopy.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
 import AdFilterTabs from '@/components/admin/ui/AdFilterTabs.vue';
@@ -294,6 +316,9 @@ watch(
   () => [props.search, props.filter, props.page, props.reloadToken].join('|'),
   (v, old) => {
     if (v === old) return;
+    if ((props.search || '') !== searchInput.value.trim()) {
+      searchInput.value = props.search || '';
+    }
     openId.value = '';
     load();
   },
@@ -304,16 +329,36 @@ watch(
 .search {
   width: 240px;
 }
+.clan-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.clan-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .clan {
   color: var(--ad-text-dim);
   font-size: 12px;
-  margin-right: 6px;
+  margin-right: 0;
 }
 .clan-name {
   font-weight: 500;
 }
+.clan-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
 .tag {
-  margin-left: 6px;
+  margin-left: 0;
 }
 .num {
   /* 与表头（等级 / 官方成员 / 库内玩家 的 text-align:right）对齐，展示审计 F3 同类 */
@@ -349,6 +394,7 @@ watch(
 }
 .players-item {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 12px;

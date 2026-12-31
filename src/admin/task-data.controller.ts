@@ -236,6 +236,7 @@ export class TaskDataController {
     @Query('view') view?: string,
     @Query('type') type?: string,
     @Query('wins') wins?: string,
+    @Query('search') search?: string,
   ) {
     // 旧入口：昵称（URL 可读 / 老分享链接兜底）
     const user = await this.pubgUserService
@@ -252,6 +253,7 @@ export class TaskDataController {
       view,
       type,
       wins,
+      search,
     });
   }
 
@@ -272,6 +274,7 @@ export class TaskDataController {
     @Query('view') view?: string,
     @Query('type') type?: string,
     @Query('wins') wins?: string,
+    @Query('search') search?: string,
   ) {
     return this.doPlayerMatches(pubgId, {
       page,
@@ -283,6 +286,7 @@ export class TaskDataController {
       view,
       type,
       wins,
+      search,
     });
   }
 
@@ -299,9 +303,11 @@ export class TaskDataController {
       view?: string;
       type?: string;
       wins?: string;
+      search?: string;
     },
   ) {
-    const { page, limit, filter, from, to, team, view, type, wins } = query;
+    const { page, limit, filter, from, to, team, view, type, wins, search } =
+      query;
     // PrismaService 的 model getter 已删（H7）：这里直接用 PrismaClient
     const prisma = (this.pubgMatchService as any).prisma.client;
     const user = await prisma.user.findUnique({
@@ -334,6 +340,7 @@ export class TaskDataController {
           view: view || undefined,
           type: type || undefined,
           onlyWins: wins === '1',
+          search: search || undefined,
         },
       );
 

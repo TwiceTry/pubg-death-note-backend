@@ -27,8 +27,11 @@
           <input
             v-model="searchInput"
             class="search"
-            placeholder="搜索昵称或 id"
+            type="search"
+            :placeholder="t('ppdata.searchPlaceholder')"
+            :aria-label="t('ppdata.searchPlaceholder')"
             @keyup.enter="reload"
+            @search="reload"
           />
           <label class="switch">
             <input
@@ -38,7 +41,7 @@
             />
             <span>只看改过名的</span>
           </label>
-          <AdButton size="sm" @click="reload">查询</AdButton>
+          <AdButton size="sm" @click="reload">{{ t('common.search') }}</AdButton>
           <span class="ad-toolbar__spacer" />
           <span v-if="loading" class="ad-hint">查询中…</span>
           <span v-else class="ad-hint"
@@ -71,24 +74,45 @@
         <template v-for="r in rows" :key="r.pubgId">
           <tr>
             <td>
-              <router-link
-                :to="`/admin/players/${encodeURIComponent(r.nickname)}`"
-                class="nick"
-                :class="{ changed: r.namesCount > 1 }"
-                :title="`查看 ${r.nickname} 的对局与分析`"
-              >
-                {{ r.nickname }}
-              </router-link>
-              <AdTag v-if="r.namesCount > 1" tone="info" class="tag"
-                >改过名</AdTag
-              >
+              <div class="nick-line">
+                <router-link
+                  :to="`/admin/players/${encodeURIComponent(r.nickname)}`"
+                  class="nick"
+                  :class="{ changed: r.namesCount > 1 }"
+                  :title="`查看 ${r.nickname} 的对局与分析`"
+                >
+                  {{ r.nickname }}
+                </router-link>
+                <AdCopy :text="r.nickname" :title="t('common.copyNickname')" />
+                <AdTag v-if="r.namesCount > 1" tone="info" class="tag"
+                  >改过名</AdTag
+                >
+              </div>
             </td>
-            <td class="mono dim" :title="r.pubgId">{{ shortenId(r.pubgId) }}</td>
+            <td class="mono dim">
+              <span class="id-cell">
+                <span :title="r.pubgId">{{ shortenId(r.pubgId) }}</span>
+                <AdCopy :text="r.pubgId" :title="t('common.copyUserId')" />
+              </span>
+            </td>
             <td class="mono dim">{{ r.shardId || 'steam' }}</td>
             <td>
-              <span v-if="r.clanTag" class="clan mono" :title="clanTitle(r)"
-                >[{{ r.clanTag }}]</span
-              >
+              <span v-if="r.clanTag || r.clanId" class="clan-cell">
+                <span
+                  v-if="r.clanTag"
+                  class="clan mono"
+                  :title="clanTitle(r)"
+                  >[{{ r.clanTag }}]</span
+                >
+                <span v-else class="mono dim" :title="clanTitle(r)">
+                  {{ shortenId(r.clanId || '') }}
+                </span>
+                <AdCopy
+                  v-if="r.clanId"
+                  :text="r.clanId"
+                  :title="t('common.copyClanId')"
+                />
+              </span>
               <span v-else class="ad-muted">—</span>
             </td>
             <td class="num">{{ formatNumber(r.namesCount) }}</td>
@@ -117,7 +141,7 @@
           </tr>
 
           <tr v-if="openId === r.pubgId" class="hist-row">
-            <td colspan="7">
+            <td colspan="8">
               <div v-if="historyLoading" class="hist-empty">加载中…</div>
               <ul v-else class="hist-list">
                 <li
@@ -128,6 +152,7 @@
                 >
                   <span class="hist-time mono">{{ shortDateTime(h.observedAt) }}</span>
                   <span class="hist-nick">{{ h.nickname }}</span>
+                  <AdCopy :text="h.nickname" :title="t('common.copyNickname')" />
                   <AdTag v-if="i === 0" tone="ok">当前</AdTag>
                   <!-- 变化明细：昵称 A→B / 战队 X→∅ / 封禁 ∅→TemporaryBan -->
                   <span
@@ -178,6 +203,7 @@ import AdPager from '@/components/admin/ui/AdPager.vue';
 import {shortDateTime, shortenId, formatNumber} from '@/utils/format';
 import { banLabel, changeText, isBanned } from '@/utils/player';
 import AdTag from '@/components/admin/ui/AdTag.vue';
+import AdCopy from '@/components/admin/ui/AdCopy.vue';
 import AdBanner from '@/components/admin/ui/AdBanner.vue';
 import AdEmpty from '@/components/admin/ui/AdEmpty.vue';
 import AdTable from '@/components/admin/ui/AdTable.vue';
@@ -358,6 +384,9 @@ watch(
   () => [q.search, q.changed, q.page].join('|'),
   (v, old) => {
     if (v === old) return;
+    if ((q.search || '') !== searchInput.value.trim()) {
+      searchInput.value = q.search || '';
+    }
     openId.value = '';
     load();
   },
@@ -398,7 +427,22 @@ watch(
 }
 
 .tag {
-  margin-left: var(--s-2);
+  margin-left: var(--s-1);
+}
+
+.nick-line,
+.id-cell,
+.clan-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.id-cell,
+.clan-cell {
+  gap: 6px;
 }
 
 .dim {
