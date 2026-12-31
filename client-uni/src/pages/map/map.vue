@@ -78,30 +78,61 @@
       </view>
 
       <template v-else>
-        <!-- 地图选择（横向滚动卡片，带底图缩略图与数量） -->
-        <scroll-view scroll-x class="map-tabs" :show-scrollbar="false">
-          <view class="map-tabs__inner">
-            <view
-              v-for="m in visibleMaps"
-              :key="m.mapName"
-              class="map-tab"
-              :class="{ on: m.mapName === selectedMap }"
-              @click="pickMap(m.mapName)"
-            >
-              <image
-                v-if="m.thumbUrl || m.imageUrl"
-                class="map-tab__thumb"
-                :src="assetUrl(m.thumbUrl || m.imageUrl) || ''"
-                mode="aspectFill"
-              />
-              <view v-else class="map-tab__thumb map-tab__thumb--noimg">MAP</view>
-              <view class="map-tab__meta">
-                <text class="map-tab__name">{{ m.label || i18n.translateMap(m.mapName) }}</text>
-                <text class="map-tab__count">{{ markerCountText(m) }}</text>
+        <!-- 地图选择（横向滚动卡片，带底图缩略图与数量；鼠标可点箭头/滚轮/键盘←→切换） -->
+        <view class="map-tabs-wrap" :class="{ 'has-arrows': mapTabsOverflow }">
+          <view
+            v-if="mapTabsOverflow"
+            class="map-tabs-arrow map-tabs-arrow--left"
+            :class="{ disabled: !mapTabsCanLeft }"
+            role="button"
+            :aria-label="t('map.prevMap')"
+            @click.stop="scrollMapTabs(-1)"
+          >
+            ‹
+          </view>
+          <scroll-view
+            scroll-x
+            class="map-tabs"
+            :show-scrollbar="false"
+            :scroll-left="mapTabsScrollLeft"
+            scroll-with-animation
+            @scroll="onMapTabsScroll"
+          >
+            <view class="map-tabs__inner">
+              <view
+                v-for="m in visibleMaps"
+                :key="m.mapName"
+                class="map-tab"
+                :class="{ on: m.mapName === selectedMap }"
+                role="tab"
+                :aria-selected="m.mapName === selectedMap"
+                @click="pickMap(m.mapName)"
+              >
+                <image
+                  v-if="m.thumbUrl || m.imageUrl"
+                  class="map-tab__thumb"
+                  :src="assetUrl(m.thumbUrl || m.imageUrl) || ''"
+                  mode="aspectFill"
+                />
+                <view v-else class="map-tab__thumb map-tab__thumb--noimg">MAP</view>
+                <view class="map-tab__meta">
+                  <text class="map-tab__name">{{ m.label || i18n.translateMap(m.mapName) }}</text>
+                  <text class="map-tab__count">{{ markerCountText(m) }}</text>
+                </view>
               </view>
             </view>
+          </scroll-view>
+          <view
+            v-if="mapTabsOverflow"
+            class="map-tabs-arrow map-tabs-arrow--right"
+            :class="{ disabled: !mapTabsCanRight }"
+            role="button"
+            :aria-label="t('map.nextMap')"
+            @click.stop="scrollMapTabs(1)"
+          >
+            ›
           </view>
-        </scroll-view>
+        </view>
 
         <text class="only-mine-hint">{{ t('map.onlyMineHint') }}</text>
 
@@ -408,10 +439,10 @@ const loading = ref(false);
 const overviewLoading = ref(false);
 const error = ref('');
 
-// 更细的缩放步径（25% 一档，高倍到 600% 便于查看 8K 底图局部）
+// 更细的缩放步径（100–400 每 25% 一档，高倍到 800% 便于查看 8K 底图局部）
 const zoomLevels = [
   1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.5, 5, 5.5,
-  6,
+  6, 6.5, 7, 7.5, 8,
 ];
 // 移动端屏幕窄，100% 时地图缩得太小、标记难以辨认：默认放大到 150%（index 2）
 const screenWidth = (() => {
@@ -438,6 +469,14 @@ let watermarkLumaUrl = '';
 let watermarkTimer: ReturnType<typeof setTimeout> | null = null;
 let watermarkRaf: number | null = null;
 
+// 地图卡横向滚动状态（鼠标可点箭头/滚轮，键盘 ←→ 切换选中的地图）
+const mapTabsScrollLeft = ref(0);
+const mapTabsCanLeft = ref(false);
+const mapTabsCanRight = ref(false);
+const mapTabsOverflow = ref(false);
+let mapTabsMaxScroll = 0;
+let mapTabsViewportWidth = 0;
+
 let overviewSeq = 0;
 let pointsSeq = 0;
 
@@ -458,6 +497,129 @@ const mapLabel = computed(
 
 function markerCountText(m: MapDeathMapSummary): string {
   return t('map.markers', { n: m.myDeaths });
+}
+
+function clampMapTabsScroll(value: number): number {
+  return Math.max(0, Math.min(mapTabsMaxScroll, value));
+}
+
+function updateMapTabsEdges(value = mapTabsScrollLeft.value): void {
+  mapTabsCanLeft.value = value > 1;
+  mapTabsCanRight.value = value < mapTabsMaxScroll - 1;
+  mapTabsOverflow.value = mapTabsMaxScroll > 1;
+}
+
+function measureMapTabs(): void {
+  try {
+    uni.createSelectorQuery()
+      .select('.map-tabs')
+      .boundingClientRect()
+      .select('.map-tabs__inner')
+      .boundingClientRect()
+      .exec((res: any[]) => {
+        const vp = res?.[0] as { width?: number } | null;
+        const inner = res?.[1] as { width?: number } | null;
+        const vpW = Number(vp?.width) || 0;
+        const innerW = Number(inner?.width) || 0;
+        if (!vpW || !innerW) return;
+        mapTabsViewportWidth = vpW;
+        mapTabsMaxScroll = Math.max(0, innerW - vpW);
+        mapTabsScrollLeft.value = clampMapTabsScroll(mapTabsScrollLeft.value);
+        updateMapTabsEdges();
+      });
+  } catch {
+    /* 小程序/旧端不支持链式查询时忽略，触摸横向滚动仍可通过 @scroll 同步 */
+  }
+}
+
+function onMapTabsScroll(e: unknown): void {
+  const detail = (e as { detail?: { scrollLeft?: number } })?.detail;
+  if (!detail || typeof detail.scrollLeft !== 'number') return;
+  const left = clampMapTabsScroll(detail.scrollLeft);
+  mapTabsScrollLeft.value = left;
+  updateMapTabsEdges(left);
+}
+
+function scrollMapTabs(dir: -1 | 1): void {
+  if (mapTabsMaxScroll <= 0) return;
+  const step = Math.max(160, Math.round((mapTabsViewportWidth || 360) * 0.65));
+  const next = clampMapTabsScroll(mapTabsScrollLeft.value + dir * step);
+  mapTabsScrollLeft.value = next;
+  updateMapTabsEdges(next);
+}
+
+function scrollSelectedMapTabIntoView(): void {
+  if (mapTabsMaxScroll <= 0) return;
+  const idx = visibleMaps.value.findIndex(
+    (m) => m.mapName === selectedMap.value,
+  );
+  if (idx < 0) return;
+  try {
+    uni.createSelectorQuery()
+      .select('.map-tabs')
+      .boundingClientRect()
+      .selectAll('.map-tab')
+      .boundingClientRect()
+      .exec((res: any[]) => {
+        const vp = res?.[0] as { left?: number; width?: number } | null;
+        const tabs = res?.[1] as
+          | Array<{ left?: number; width?: number }>
+          | null;
+        if (!vp || !tabs || !tabs[idx]) return;
+        const vpLeft = Number(vp.left) || 0;
+        const vpW = Number(vp.width) || mapTabsViewportWidth;
+        const tabLeft = Number(tabs[idx].left) || 0;
+        const tabWidth = Number(tabs[idx].width) || 0;
+        const relLeft = tabLeft - vpLeft;
+        const relRight = relLeft + tabWidth;
+        // 已完整可见时不滚动，避免点击可见地图卡时列表抖动
+        if (relLeft >= 12 && relRight <= vpW - 12) return;
+        const target = clampMapTabsScroll(
+          mapTabsScrollLeft.value +
+            relLeft -
+            Math.max(12, (vpW - tabWidth) / 2),
+        );
+        mapTabsScrollLeft.value = target;
+        updateMapTabsEdges(target);
+      });
+  } catch {
+    /* ignore */
+  }
+}
+
+function handleMapTabsKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  if (typeof document === 'undefined') return;
+  const tabs = document.querySelector('.map-tabs') as HTMLElement | null;
+  if (!tabs || tabs.offsetParent === null) return;
+  const ae = document.activeElement as HTMLElement | null;
+  if (
+    ae &&
+    (ae.tagName === 'INPUT' ||
+      ae.tagName === 'TEXTAREA' ||
+      ae.tagName === 'SELECT' ||
+      ae.isContentEditable)
+  ) {
+    return;
+  }
+  const list = visibleMaps.value;
+  if (list.length < 2) return;
+  const cur = list.findIndex((m) => m.mapName === selectedMap.value);
+  const next = (cur < 0 ? 0 : cur) + (e.key === 'ArrowRight' ? 1 : -1);
+  if (next < 0 || next >= list.length) return;
+  e.preventDefault();
+  pickMap(list[next].mapName);
+}
+
+function handleMapTabsWheel(e: WheelEvent): void {
+  if (!e.deltaY || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  if (mapTabsMaxScroll <= 0) return;
+  e.preventDefault();
+  const next = clampMapTabsScroll(mapTabsScrollLeft.value + e.deltaY);
+  if (next === mapTabsScrollLeft.value) return;
+  mapTabsScrollLeft.value = next;
+  updateMapTabsEdges(next);
 }
 
 function watermarkToneClass(idx: number): string {
@@ -742,6 +904,13 @@ function bindMapInteraction(): void {
       passive: true,
     });
   }
+  // 地图卡：鼠标滚轮横向滚动 + 键盘 ←→ 切换地图 + 窗口变化重新量宽度
+  const tabsEl = document.querySelector('.map-tabs') as HTMLElement | null;
+  if (tabsEl) {
+    tabsEl.addEventListener('wheel', handleMapTabsWheel, { passive: false });
+  }
+  window.addEventListener('keydown', handleMapTabsKeydown);
+  window.addEventListener('resize', measureMapTabs);
   mapInteractionBound = true;
   void ensureWatermarkLuma();
   scheduleWatermarkTones(0);
@@ -762,7 +931,11 @@ async function loadOverview(): Promise<void> {
     });
     if (seq !== overviewSeq || name !== nickname.value) return;
     overview.value = res;
-    void nextTick(bindMapInteraction);
+    void nextTick(() => {
+      bindMapInteraction();
+      measureMapTabs();
+      scrollSelectedMapTabIntoView();
+    });
     if (!res.maps.some((m) => m.mapName === selectedMap.value)) {
       selectedMap.value = res.maps[0]?.mapName ?? '';
       selectedId.value = null;
@@ -867,6 +1040,10 @@ function pickMap(mapName: string): void {
   scrollLeft.value = 0;
   scrollTop.value = 0;
   void loadPoints();
+  void nextTick(() => {
+    measureMapTabs();
+    scrollSelectedMapTabIntoView();
+  });
 }
 
 /** 时间范围变化：重新拉概览（地图卡数量/统计随区间变）与当前地图点位 */
@@ -874,6 +1051,17 @@ watch(rangeKey, () => {
   selectedId.value = null;
   void loadOverview();
 });
+
+// 地图列表变化（首次加载/时间范围变化）后重算地图卡溢出状态并定位当前选中卡
+watch(
+  () => visibleMaps.value.map((m) => m.mapName).join('|'),
+  () => {
+    void nextTick(() => {
+      measureMapTabs();
+      scrollSelectedMapTabIntoView();
+    });
+  },
+);
 
 // 地图切换 / 缩放 / 点位刷新时：重新加载缩略图亮度并更新水印配色
 watch(
@@ -1254,10 +1442,44 @@ onShow(() => {
 }
 
 /* ---------- 地图选择 ---------- */
-.map-tabs {
-  width: 100%;
-  white-space: nowrap;
+.map-tabs-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-bottom: 10px;
+}
+
+.map-tabs {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  white-space: nowrap;
+}
+
+.map-tabs-arrow {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid $c-line-2;
+  background: rgba(10, 10, 14, 0.86);
+  color: $c-text-1;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.map-tabs-arrow.disabled {
+  opacity: 0.25;
+  pointer-events: none;
 }
 
 .map-tabs__inner {

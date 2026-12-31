@@ -425,10 +425,10 @@ const mapsLoading = ref(false);
 const matchesLoading = ref(false);
 const loading = ref(false);
 
-/** 地图缩放/平移：标注图标按固定 CSS 像素渲染，放大只拉开点位间距（最高 600%） */
+/** 地图缩放/平移：标注图标按固定 CSS 像素渲染，放大只拉开点位间距（最高 800%） */
 const zoomLevels = [
   1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.5, 5, 5.5,
-  6,
+  6, 6.5, 7, 7.5, 8,
 ];
 const zoomIndex = ref(0);
 const zoom = computed(() => zoomLevels[zoomIndex.value]);

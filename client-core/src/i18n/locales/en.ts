@@ -350,6 +350,8 @@ export const en: Record<MessageKey, string> = {
   'map.rangeEmptySub': 'Try another time range, or tap All to view all history',
   'map.noImage':
     'No high-res map image for this map yet (positions still plotted in normalized coordinates)',
+  'map.prevMap': 'Previous map',
+  'map.nextMap': 'Next map',
   'map.zoomIn': 'Zoom in',
   'map.zoomOut': 'Zoom out',
   'map.zoomReset': 'Reset',

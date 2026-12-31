@@ -343,6 +343,8 @@ export const zhCN = {
   'map.rangeEmptyTitle': '这个时间范围内没有死亡位置',
   'map.rangeEmptySub': '换一个时间范围，或点「全部」查看全部历史',
   'map.noImage': '该地图暂无高清底图（坐标按世界尺寸标注）',
+  'map.prevMap': '上一张地图',
+  'map.nextMap': '下一张地图',
   'map.zoomIn': '放大',
   'map.zoomOut': '缩小',
   'map.zoomReset': '复位',
