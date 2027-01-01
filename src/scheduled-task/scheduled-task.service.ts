@@ -14,6 +14,8 @@ import { PlayerProfileService } from '../user/player-profile.service';
 import { ClanService, type ClanRefreshResult } from '../user/clan.service';
 import type { PubgPlayerInfo } from '../api-client/types';
 import { ExecutableTask, getCurrentTaskContext } from '../task/task.decorator';
+import { runWithTaskOrigin } from '../task/task-origin';
+import type { TaskTrigger } from '../task/task.types';
 import { safeJsonStringArray } from '../common/safe-json';
 import { chunkIdsIn } from '../common/query-shape.util';
 import { PUBG_DEFAULT_SHARD_FALLBACK } from '../api-client/constants';
@@ -566,7 +568,10 @@ export class ScheduledTaskService implements OnModuleInit {
       return;
     }
 
-    const r = await this.dispatchConfig(cfg, { wait: true });
+    const r = await this.dispatchConfig(cfg, {
+      wait: true,
+      trigger: 'scheduled',
+    });
     if (!r.started) {
       this.logger.warn(
         `[定时任务] ${cfg.id}（${cfg.type}）未执行：${r.reason ?? 'unknown'}`,
@@ -579,10 +584,15 @@ export class ScheduledTaskService implements OnModuleInit {
    *
    * `fireConfig`（cron 触发）与 `runNow`（手动触发）都走这里：
    * 原来两处各写一遍 if/else，加类型时容易漏。防重入检查也集中在这里。
+   *
+   * `trigger` 由调用方声明（cron → `scheduled`；「执行」按钮 → `manual`），
+   * 通过 `runWithTaskOrigin` 注入异步上下文 —— 下面创建的 Task（含增量分组
+   * 任务及其子任务、stage_run 的管线任务、巡检任务）都会自动落 `trigger` /
+   * `configId`，不需要改每个 `@ExecutableTask` 方法的签名。
    */
   private async dispatchConfig(
     cfg: { id: string; type: string },
-    opts: { wait: boolean },
+    opts: { wait: boolean; trigger: TaskTrigger },
   ): Promise<{ started: boolean; reason?: string }> {
     const meta = SCHEDULED_TYPE_META[cfg.type];
     if (!meta) return { started: false, reason: 'unknown-type' };
@@ -607,7 +617,10 @@ export class ScheduledTaskService implements OnModuleInit {
       }
     };
 
-    const p = run();
+    const p = runWithTaskOrigin(
+      { trigger: opts.trigger, configId: cfg.id },
+      run,
+    );
     if (opts.wait) await p;
     else void p;
     return { started: true };
@@ -1440,6 +1453,10 @@ export class ScheduledTaskService implements OnModuleInit {
             : false,
           // 这次会实际覆盖多少人（现算，让用户配完就知道影响面）
           scopeCount: await this.countScope(c, disabledUsers),
+          // 最近一次产生的任务（按 tasks.config_id 反查）：定时页行内显示
+          // 状态 + 一句话结果，点击跳到任务页 ?config=<id>。
+          // 加 config_id 列之前的历史任务查不到 → null，前端回退显示 lastRun。
+          lastTask: await this.taskService.getLatestTaskByConfigId(c.id),
         })),
       ),
       users: users.map((u) => ({
@@ -1874,7 +1891,7 @@ export class ScheduledTaskService implements OnModuleInit {
   async runNow(ref: string) {
     const cfg = await this.resolveConfigRef(ref);
     if (!cfg) return { started: false, reason: 'unknown-config' };
-    return this.dispatchConfig(cfg, { wait: false });
+    return this.dispatchConfig(cfg, { wait: false, trigger: 'manual' });
   }
 
   /**
@@ -1954,7 +1971,7 @@ export class ScheduledTaskService implements OnModuleInit {
       // 分组任务自己不跑数据，只靠子任务的状态聚合（见 TaskService.refreshParent）。
       const groupId = await this.taskService.createGroupTask(
         'daily_incremental_batch',
-        { params: { userCount: users.length, trigger: 'scheduled' } },
+        { params: { userCount: users.length } },
       );
 
       let successCount = 0;

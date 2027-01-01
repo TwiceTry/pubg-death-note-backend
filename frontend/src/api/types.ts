@@ -142,6 +142,12 @@ export interface Task {
   error?: string | null
   /** 是否被暂停（暂停后不再取下一个工作项，队列保留） */
   paused?: boolean
+  /** 是否已归档（超出按类型保留量、默认列表不显示） */
+  archived?: boolean
+  /** 触发来源：manual / scheduled / auto / resume */
+  trigger?: 'manual' | 'scheduled' | 'auto' | 'resume'
+  /** 定时配置 id（定时配置触发时有值，可跳回定时页定位配置） */
+  configId?: string | null
   /** 关联用户 id（用户相关任务才有） */
   userId?: string | null
   /** 父任务 id。null = 顶层任务 */

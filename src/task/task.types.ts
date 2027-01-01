@@ -87,3 +87,34 @@ export type TaskType = (typeof TASK_TYPES)[number];
 export function isTaskType(v: unknown): v is TaskType {
   return typeof v === 'string' && (TASK_TYPES as readonly string[]).includes(v);
 }
+
+/**
+ * 任务触发来源（`Task.trigger`）。
+ *
+ * ## 为什么单独一列而不是只看 `params`
+ *
+ * 原来只有 `daily_incremental_batch` 在 `params.trigger` 里写死 `'scheduled'`：
+ * 其它定时任务（昵称巡检 / 战队巡检 / 插件补跑）完全没有来源字段；而
+ * `params` 是 JSON 文本，没法按来源过滤/建索引，也区分不了「定时到点触发」
+ * 和「在定时页点『执行』手动触发」。
+ *
+ * 现在统一落到 `tasks.trigger`（+ `tasks.config_id`），任务页可以按来源筛选、
+ * 行内显示来源徽标、从定时页按配置 id 反查最近一次执行。
+ *
+ * | 值 | 含义 | 谁写入 |
+ * |---|---|---|
+ * | `manual` | 管理员手动触发（含定时页的「执行」按钮） | 默认值 |
+ * | `scheduled` | cron 到点自动触发 | `dispatchConfig({trigger:'scheduled'})`（`fireConfig`） |
+ * | `auto` | 系统内部自动接力（如本地同步后的解析接力） | `relayPipelineAfterSync` |
+ * | `resume` | 进程重启后自动续跑（`death_note_resume`） | `resumeSingleUser` |
+ */
+export const TASK_TRIGGERS = ['manual', 'scheduled', 'auto', 'resume'] as const;
+
+export type TaskTrigger = (typeof TASK_TRIGGERS)[number];
+
+/** 运行时校验（来自 query/DB 的字符串） */
+export function isTaskTrigger(v: unknown): v is TaskTrigger {
+  return (
+    typeof v === 'string' && (TASK_TRIGGERS as readonly string[]).includes(v)
+  );
+}

@@ -25,12 +25,22 @@ export const useAdminStore = defineStore('admin', () => {
     status = 'all',
     types?: string[],
     includeArchived = false,
+    trigger?: string,
+    configId?: string,
   ) {
     const my = ++taskSeq
     loading.value = true
     error.value = ''
     try {
-      const data = await fetchTaskList(page, limit, status, types, includeArchived)
+      const data = await fetchTaskList(
+        page,
+        limit,
+        status,
+        types,
+        includeArchived,
+        trigger,
+        configId,
+      )
       // 过期响应（更新的一次请求已发出）→ 丢弃，不改列表/loading
       if (my !== taskSeq) return
       if (data.success) {

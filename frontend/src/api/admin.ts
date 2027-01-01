@@ -977,6 +977,8 @@ export interface ScheduledTaskConfig {
   running: boolean
   /** 这次实际会覆盖多少人（后端现算） */
   scopeCount: number
+  /** 最近一次产生的任务（按 tasks.config_id 反查）；旧任务/未执行过为 null */
+  lastTask?: Task | null
 }
 
 export interface ScheduledUser {
@@ -1346,11 +1348,17 @@ export async function fetchTaskList(
   types?: string[],
   /** true 时连已归档的一起返回（默认只看未归档） */
   includeArchived = false,
+  /** 触发来源筛选：manual / scheduled / auto / resume（all/空 = 不筛） */
+  trigger?: string,
+  /** 定时配置 id 筛选（定时页跳过来时只看这个配置的任务） */
+  configId?: string,
 ): Promise<TaskListResponse & { counts?: Record<string, number> }> {
   const qs = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (status && status !== 'all') qs.set('status', status)
   if (types?.length) qs.set('type', types.join(','))
   if (includeArchived) qs.set('archived', '1')
+  if (trigger && trigger !== 'all') qs.set('trigger', trigger)
+  if (configId) qs.set('configId', configId)
   const res = await apiFetch(`/tasks/list?${qs.toString()}`)
   return pick(await res.json())
 }

@@ -220,7 +220,10 @@ where: {
 }
 ```
 
-接入 `AppBootstrapService`：**启动时一次 + 每 6 小时一次**。
+接入 `AppBootstrapService`：**启动时一次 + 每 6 小时一次**。同时按 `TRIM_RULES`
+调 `trimByType` 归档超量顶层任务：`sync_local_matches` / `nickname_refresh` /
+`clan_refresh` / `daily_incremental_batch` 各保留最近 20 条（其余 `archived = true`，
+不删数据；30 天后由 `purgeOldTasks` 真删）。
 
 ### 2.7 续跑：跳过最近已完成的
 
@@ -271,6 +274,33 @@ updateProgress(taskId, 42, { phase: '同步比赛文件', done: 1645, total: 391
 
 **阶段明细为什么不落库**：`phase` / `done` / `total` 只在一秒内有意义，
 结束后就是垃圾数据；加列还要 migration。
+
+### 2.10 任务归属：`trigger` / `configId`（2027-01-01）
+
+`tasks` 表新增两列（迁移 `20270101000000_task_trigger_config`，索引
+`tasks_trigger_idx` / `tasks_config_id_idx`）：
+
+| 列 | 值 | 说明 |
+|---|---|---|
+| `trigger` | `manual`（默认）/ `scheduled` / `auto` / `resume` | 触发来源，权威清单 `TASK_TRIGGERS`（`src/task/task.types.ts`） |
+| `config_id` | `scheduled_task_configs.id` 或 `NULL` | 定时配置触发时写入；**无外键**（配置可删除，历史任务保留 id 供反查） |
+
+**来源怎么传下来**：`src/task/task-origin.ts` 用 `AsyncLocalStorage` 存「本次任务来源」：
+
+- `ScheduledTaskService.fireConfig()` → `dispatchConfig(cfg, { trigger: 'scheduled' })`
+- `POST /admin/scheduled/tasks/:id/run`（`runNow`）→ `dispatchConfig(cfg, { trigger: 'manual' })`
+  （仍是手动触发，但同样写 `configId`，方便从任务反查配置）
+- `MatchTaskService.relayPipelineAfterSync()` → `runWithTaskOrigin({ trigger: 'auto' })`
+- `AppBootstrapService.resumeSingleUser()`（`death_note_resume`）→ `runWithTaskOrigin({ trigger: 'resume' })`
+
+`createTask` / `createGroupTask` 通过 `resolveOrigin()` 按
+「显式参数 > 来源上下文 > 父任务继承 > 默认 manual」解析并落库；装饰器与
+十几个任务方法签名不用改。`daily_incremental_batch` 的 `params.trigger` 已移除
+（来源改由列表达）。
+
+**保留策略**：`TRIM_RULES` 在 `AppBootstrapService` 里按类型归档超量顶层任务，
+除原有的 `sync_local_matches` / `nickname_refresh` 外，新增 `clan_refresh` 与
+`daily_incremental_batch`（各保留 20 条；两者每小时一条，30 天约 720 条会淹没列表）。
 
 
 ## 3. 任务触发：`@ExecutableTask`
@@ -355,6 +385,14 @@ const job = new CronJob(cron, async () => { /* 走 @ExecutableTask */ }, null, t
 与暴露给管理端的 `taskTypes` 都从它派生。cron 触发与手动触发统一走
 `dispatchConfig()`，加类型只改这张表；管理端表单也按 `taskTypes` 动态渲染，不再有
 第二份前端硬编码类型清单。
+
+**来源可追溯**：`fireConfig` 调 `dispatchConfig(cfg, { trigger: 'scheduled' })`，
+`runNow` 调 `{ trigger: 'manual' }`，二者都会 `runWithTaskOrigin({ trigger, configId: cfg.id })`
+包住执行入口，因此实际产生的任务（`daily_incremental_batch` 及其子任务、
+`nickname_refresh`、`clan_refresh`、`stage_run` 的 `pipeline_analyze`）都带
+`trigger` 与 `configId`。`listConfigs()` 通过 `TaskService.getLatestTaskByConfigId(id)`
+（按 `configId` 查最近一条 `parentId = null` 的顶层任务）返回 `lastTask`，
+供定时页显示「最近一次执行」。
 
 **结构校验**（新建与更新共用 `normalizeScheduledFields`）：
 - `clan_refresh` 与按场执行的 `stage_run` 没有玩家范围 → `scopeType` 只能 `all`、`scopeCategories=null`、`recentDays=null`；

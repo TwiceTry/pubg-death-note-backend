@@ -26,6 +26,13 @@
         :items="tabs"
         @update:model-value="setStatus"
       />
+      <span class="toolbar__divider" aria-hidden="true" />
+      <!-- 触发来源筛选：区分手动 / 定时 / 自动 / 续跑 -->
+      <AdFilterTabs
+        :model-value="q.trigger"
+        :items="triggerFilters"
+        @update:model-value="setTrigger"
+      />
       <span class="ad-toolbar__spacer" />
 
       <!--
@@ -81,6 +88,22 @@
     <!-- 全局暂停时给一条显眼提示，避免用户以为「服务坏了」 -->
     <div v-if="globalPaused" class="paused-banner">
       {{ t('tasks.pausedBanner') }}
+    </div>
+
+    <!-- 从定时页「最近一次执行」跳过来：只显示这个配置的任务 -->
+    <div v-if="q.config" class="config-chip">
+      <span class="config-chip__label">
+        {{ t('tasks.filter.config', { id: q.config }) }}
+      </span>
+      <router-link
+        class="config-chip__link"
+        :to="{ path: '/admin/scheduled', query: { config: q.config } }"
+      >
+        {{ t('tasks.filter.configOpen') }}
+      </router-link>
+      <button type="button" class="config-chip__clear" @click="clearConfig">
+        {{ t('tasks.filter.configClear') }}
+      </button>
     </div>
 
     <AdCard :body-padding="false">
@@ -145,22 +168,45 @@
               <span v-else class="expand expand--empty" aria-hidden="true" />
 
               <span class="dot" :class="task.status" aria-hidden="true" />
-              <button
-                type="button"
-                class="name name--btn"
-                :title="
-                  t('tasks.detail.open', { name: taskName(task) }) +
-                  '\n' +
-                  task.id +
-                  (taskSummary(task) ? '\n' + taskSummary(task) : '')
-                "
-                @click.stop="openDetail(task)"
-              >
-                {{ taskName(task) }}
-                <em v-if="taskSummary(task)" class="name__params">{{
-                  taskSummary(task)
-                }}</em>
-              </button>
+              <span class="name">
+                <button
+                  type="button"
+                  class="name__btn"
+                  :title="
+                    t('tasks.detail.open', { name: taskName(task) }) +
+                    '\n' +
+                    task.id +
+                    (taskSummary(task) ? '\n' + taskSummary(task) : '')
+                  "
+                  @click.stop="openDetail(task)"
+                >
+                  {{ taskName(task) }}
+                  <em v-if="taskSummary(task)" class="name__params">{{
+                    taskSummary(task)
+                  }}</em>
+                </button>
+                <!--
+                  触发来源徽标：定时/配置触发的任务是链接，可跳回定时页定位配置；
+                  普通手动/自动任务只是静态标签。
+                -->
+                <router-link
+                  v-if="task.configId"
+                  class="src-badge src-badge--link"
+                  :class="`src-badge--${task.trigger || 'manual'}`"
+                  :to="{ path: '/admin/scheduled', query: { config: task.configId } }"
+                  :title="t('tasks.source.linkTip')"
+                  @click.stop
+                >
+                  {{ triggerLabel(task.trigger) }}
+                </router-link>
+                <span
+                  v-else
+                  class="src-badge"
+                  :class="`src-badge--${task.trigger || 'manual'}`"
+                >
+                  {{ triggerLabel(task.trigger) }}
+                </span>
+              </span>
 
               <!--
               进度条**永远渲染**，非运行中时用 visibility 隐藏。
@@ -371,6 +417,21 @@
               <span class="dt-k">{{ t('tasks.detail.parent') }}</span>
               <span class="dt-v mono">{{ detailTask.parentId }}</span>
             </div>
+            <div class="dt-item">
+              <span class="dt-k">{{ t('tasks.detail.trigger') }}</span>
+              <span class="dt-v">{{ triggerLabel(detailTask.trigger) }}</span>
+            </div>
+            <div v-if="detailTask.configId" class="dt-item dt-item--wide">
+              <span class="dt-k">{{ t('tasks.detail.config') }}</span>
+              <span class="dt-v">
+                <router-link
+                  class="config-link"
+                  :to="{ path: '/admin/scheduled', query: { config: detailTask.configId } }"
+                >
+                  {{ detailTask.configId }}
+                </router-link>
+              </span>
+            </div>
             <div
               v-if="detailTask.childCount || detailChildren.length"
               class="dt-item"
@@ -544,7 +605,13 @@ const terms = useTermsStore();
  * 排查问题时说「我在看失败任务」对方能直接打开同一个视图；
  * 刷新也不会跳回「全部」。
  */
-const q = useQueryFilters({ status: 'all', type: 'all', archived: '0' });
+const q = useQueryFilters({
+  status: 'all',
+  type: 'all',
+  archived: '0',
+  trigger: 'all',
+  config: '',
+});
 
 /**
  * 类型分组。
@@ -584,6 +651,36 @@ function activeTypes(): string[] | undefined {
   return g === 'all' ? undefined : TYPE_GROUPS[g];
 }
 
+// ---------- 触发来源 ----------
+// 与后端 Task.trigger 的 TASK_TRIGGERS 一致（manual / scheduled / auto / resume）
+const TRIGGER_KEYS = ['all', 'manual', 'scheduled', 'auto', 'resume'];
+
+const triggerFilters = computed(() =>
+  TRIGGER_KEYS.map((key) => ({
+    key,
+    label:
+      key === 'all'
+        ? t('tasks.filter.trigger.all')
+        : t(`tasks.source.${key}`),
+  })),
+);
+
+function triggerLabel(tr?: string) {
+  const key = `tasks.source.${tr || 'manual'}`;
+  const v = t(key);
+  // 未知/缺省值兜底成「手动」（接口改前旧数据没有该字段）
+  return v === key ? t('tasks.source.manual') : v;
+}
+
+function setTrigger(k: string) {
+  q.trigger = k;
+}
+
+/** 去掉「只看某个定时配置」的筛选 */
+function clearConfig() {
+  q.config = '';
+}
+
 /**
  * 重新拉列表。
  *
@@ -593,7 +690,15 @@ function activeTypes(): string[] | undefined {
  */
 function reload(page = 1, status = q.status) {
   return store
-    .loadTasks(page, 30, status, activeTypes(), q.archived === '1')
+    .loadTasks(
+      page,
+      30,
+      status,
+      activeTypes(),
+      q.archived === '1',
+      q.trigger,
+      q.config,
+    )
     .then(() => {
       counts.value = store.taskCounts;
     });
@@ -919,6 +1024,26 @@ watch(
   },
 );
 
+let lastTrigger = q.trigger;
+watch(
+  () => q.trigger,
+  (v) => {
+    if (v === lastTrigger) return;
+    lastTrigger = v;
+    void reload(1, q.status);
+  },
+);
+
+let lastConfig = q.config;
+watch(
+  () => q.config,
+  (v) => {
+    if (v === lastConfig) return;
+    lastConfig = v;
+    void reload(1, q.status);
+  },
+);
+
 onUnmounted(() => {
   if (timer) clearInterval(timer);
 });
@@ -1110,10 +1235,51 @@ onUnmounted(() => {
 .name {
   flex: 1 1 160px;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--w-medium);
+}
+
+/* 任务名按钮：吸收剩余宽度，过长省略（来源徽标固定在右侧不被挤掉） */
+.name__btn {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: var(--w-medium);
+}
+
+/* 触发来源徽标 */
+.src-badge {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  background: var(--surface-2);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.src-badge--scheduled {
+  border-color: var(--violet);
+  background: var(--violet-wash);
+  color: var(--violet);
+}
+.src-badge--auto {
+  border-color: var(--c-brand);
+  color: var(--c-brand);
+}
+.src-badge--resume {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.src-badge--link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .prog {
@@ -1225,8 +1391,45 @@ onUnmounted(() => {
   line-height: var(--lh);
 }
 
+/* 「只看某个定时配置」提示条 */
+.config-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--violet);
+  border-radius: var(--r-sm);
+  background: var(--violet-wash);
+  font-size: var(--t-xs);
+}
+.config-chip__label {
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+.config-chip__link {
+  color: var(--violet);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.config-chip__clear {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink-2);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.config-link {
+  color: var(--c-brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* 任务名/子任务名作为详情入口 */
-.name--btn,
+.name__btn,
 .subrow__name--btn {
   appearance: none;
   border: 0;
@@ -1238,7 +1441,7 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.name--btn:hover,
+.name__btn:hover,
 .subrow__name--btn:hover {
   color: var(--c-brand);
   text-decoration: underline;

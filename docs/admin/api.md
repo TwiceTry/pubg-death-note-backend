@@ -842,6 +842,8 @@ GET /pubg/tasks/list
 | `status` | query | string | — | `pending` / `running` / `completed` / `failed` / `cancelled` |
 | `type` | query | string | — | 任务类型，**逗号分隔多个**（`pipeline_analyze,death_note_*`） |
 | `archived` | query | `1` | — | 是否包含已归档任务。归档 = 超出按类型保留量的历史任务，30 天后真删 |
+| `trigger` | query | string | `all` | 触发来源：`manual` / `scheduled` / `auto` / `resume` / `all`（非法值 400 `BAD_TRIGGER`） |
+| `configId` | query | string | — | 定时配置 id（只返回该配置触发的任务；任务页从定时页 `?config=<id>` 跳转时传） |
 
 **响应**
 
@@ -854,9 +856,13 @@ GET /pubg/tasks/list
       "type": "death_note_incremental_update",
       "status": "completed",
       "progress": 100,
+      "paused": false,
+      "archived": false,
+      "trigger": "scheduled",
+      "configId": "daily_incremental",
       "createdAt": "...",
       "completedAt": "...",
-      "message": "..."
+      "result": { "message": "..." }
     }
   ],
   "total": 42,
@@ -866,6 +872,10 @@ GET /pubg/tasks/list
   "counts": { "pending": 0, "running": 0, "completed": 40, "failed": 2 }
 }
 ```
+
+> 任务对象现在固定带 `paused` / `archived` / `trigger` / `configId` 四个字段
+> （见 `admin/data.md §2.1`）。`trigger` 用于任务页来源徽标与筛选；`configId` 是定时配置
+> 反查（定时页「最近一次执行」点击跳 `/admin/tasks?config=<id>`）。
 
 ### 1.18 单个任务
 
@@ -1400,7 +1410,18 @@ GET /admin/scheduled/tasks
       "lastRun": "2026-11-26T04:00:00.000Z",
       "nextRun": "2026-11-26T05:00:00.000Z",
       "running": false,
-      "scopeCount": 3
+      "scopeCount": 3,
+      "lastTask": {
+        "id": "cmwk4ixj...",
+        "type": "daily_incremental_batch",
+        "status": "completed",
+        "progress": 100,
+        "trigger": "scheduled",
+        "configId": "daily_incremental",
+        "createdAt": "2026-11-26T04:00:01.000Z",
+        "completedAt": "2026-11-26T04:12:30.000Z",
+        "result": { "message": "定时增量完成：2 成功 0 失败" }
+      }
     },
     {
       "id": "cmwx14flx0005vbh06badeod4",
@@ -1430,6 +1451,7 @@ GET /admin/scheduled/tasks
 | `stage` | `stage_run` 跑的插件名；其它类型为 `null` |
 | `recentDays` | user 级 `stage_run` 的时间窗（天）；`null` = 全部 |
 | `scopeCount` | 这次实际会覆盖多少人（后端现算，多类别取并集；无玩家范围/按场插件为 0） |
+| `lastTask` | 最近一次产生的顶层任务（按 `tasks.config_id` 反查，`TaskInfo` 形状）；加 `config_id` 前创建的历史任务或从未执行过为 `null`（前端回退显示 `lastRun`） |
 | `nextRun` | 现算的，不落库 |
 | `running` | 该 `type` 是否有任务在跑（防重入是按类型的） |
 | `taskTypes` | 可调度类型元信息（类型/说明/作用域形态/类别/是否支持 stage/recentDays/默认值）；管理端表单唯一来源 |
@@ -1565,6 +1587,11 @@ POST /admin/scheduled/tasks/:id/run
 
 `:id` 也接受旧的 `type`（`daily_incremental` / `nickname_refresh`）——
 退化成「取该类型的第一条配置」，外部 cron 脚本不会突然 404。
+
+手动「立即执行」与 cron 到点都会走 `dispatchConfig()`，但来源不同：
+本接口产生的任务 `trigger=manual`（仍会写 `configId` 便于反查），cron 触发
+（`fireConfig`）产生的任务 `trigger=scheduled`；本地同步后的自动解析接力是
+`trigger=auto`，启动自动续跑（`death_note_resume`）是 `trigger=resume`。
 
 **错误**
 

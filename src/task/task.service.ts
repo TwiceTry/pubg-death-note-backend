@@ -1,7 +1,8 @@
 // src/task/task.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { TaskType, TASK_TYPES } from './task.types';
+import { TaskType, TASK_TYPES, TaskTrigger } from './task.types';
+import { getTaskOrigin } from './task-origin';
 import { padIdsIn } from '../common/query-shape.util';
 import { safeJsonParse } from '../common/safe-json';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
@@ -60,6 +61,15 @@ export interface TaskInfo {
   childCount: number;
   childDone: number;
   childFailed: number;
+
+  /** 是否被暂停（暂停后不再取下一个工作项，队列保留） */
+  paused: boolean;
+  /** 是否已归档（超出按类型保留量、默认列表不显示） */
+  archived: boolean;
+  /** 触发来源：manual / scheduled / auto / resume */
+  trigger: TaskTrigger;
+  /** 定时配置 id（定时配置触发时有值） */
+  configId: string | null;
 }
 
 @Injectable()
@@ -106,6 +116,54 @@ export class TaskService {
       childCount: task.childCount ?? 0,
       childDone: task.childDone ?? 0,
       childFailed: task.childFailed ?? 0,
+      paused: task.paused ?? false,
+      archived: task.archived ?? false,
+      // 旧行/未 select 的情况按默认值兜底，保证接口形状稳定
+      trigger: (task.trigger as TaskTrigger | null) ?? 'manual',
+      configId: task.configId ?? null,
+    };
+  }
+
+  /**
+   * 解析「这次创建任务」的来源（trigger / configId）。
+   *
+   * 优先级：
+   * 1. 调用方显式传入
+   * 2. 当前异步上下文里的来源（`dispatchConfig` 的定时/手动执行）
+   * 3. 父任务行继承（子任务跟随父任务，哪怕创建时不在上下文里）
+   * 4. 默认值 `manual` / `null`
+   */
+  private async resolveOrigin(opts: {
+    parentId?: string;
+    trigger?: TaskTrigger;
+    configId?: string | null;
+  }): Promise<{ trigger: TaskTrigger; configId: string | null }> {
+    let trigger = opts.trigger;
+    let configId = opts.configId;
+
+    if (trigger === undefined || configId === undefined) {
+      const origin = getTaskOrigin();
+      if (trigger === undefined) trigger = origin?.trigger;
+      if (configId === undefined) configId = origin?.configId ?? undefined;
+    }
+
+    if (opts.parentId && (trigger === undefined || configId === undefined)) {
+      const parent = await this.prisma.client.task
+        .findUnique({
+          where: { id: opts.parentId },
+          select: { trigger: true, configId: true },
+        })
+        .catch(() => null);
+      if (parent) {
+        if (trigger === undefined)
+          trigger = (parent.trigger as TaskTrigger | null) ?? undefined;
+        if (configId === undefined) configId = parent.configId ?? undefined;
+      }
+    }
+
+    return {
+      trigger: trigger ?? 'manual',
+      configId: configId ?? null,
     };
   }
 
@@ -118,8 +176,13 @@ export class TaskService {
   async createTask(
     type: TaskType,
     userId?: string,
-    opts: { parentId?: string } = {},
+    opts: {
+      parentId?: string;
+      trigger?: TaskTrigger;
+      configId?: string | null;
+    } = {},
   ): Promise<string> {
+    const origin = await this.resolveOrigin(opts);
     const task = await this.prisma.client.task.create({
       data: {
         type,
@@ -127,6 +190,8 @@ export class TaskService {
         status: TaskStatus.PENDING,
         progress: 0,
         parentId: opts.parentId ?? null,
+        trigger: origin.trigger,
+        configId: origin.configId,
       },
     });
 
@@ -134,7 +199,8 @@ export class TaskService {
     if (opts.parentId) await this.bumpParentChildCount(opts.parentId, 1);
 
     this.logger.task(
-      `Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}`,
+      `Created task ${task.id} with type ${type}${userId ? ` for user ${userId}` : ''}` +
+        ` (trigger=${origin.trigger}${origin.configId ? `, config=${origin.configId}` : ''})`,
     );
     return task.id;
   }
@@ -453,8 +519,14 @@ export class TaskService {
    */
   async createGroupTask(
     type: TaskType,
-    opts: { params?: unknown; userId?: string } = {},
+    opts: {
+      params?: unknown;
+      userId?: string;
+      trigger?: TaskTrigger;
+      configId?: string | null;
+    } = {},
   ): Promise<string> {
+    const origin = await this.resolveOrigin(opts);
     const task = await this.prisma.client.task.create({
       data: {
         type,
@@ -466,9 +538,14 @@ export class TaskService {
         startedAt: new Date(),
         heartbeat: new Date(),
         params: opts.params === undefined ? null : JSON.stringify(opts.params),
+        trigger: origin.trigger,
+        configId: origin.configId,
       },
     });
-    this.logger.task(`Created group task ${task.id} (type=${type})`);
+    this.logger.task(
+      `Created group task ${task.id} (type=${type}, trigger=${origin.trigger}` +
+        `${origin.configId ? `, config=${origin.configId}` : ''})`,
+    );
     return task.id;
   }
 
@@ -971,6 +1048,22 @@ export class TaskService {
   }
 
   /**
+   * 某个定时配置最近一次产生的任务（定时页「最近一次执行」用）。
+   *
+   * 按 `configId` 索引查；历史任务（加 configId 列之前创建的）没有 configId，
+   * 查不到就返回 null，前端回退显示 `lastRun`。
+   */
+  async getLatestTaskByConfigId(configId: string): Promise<TaskInfo | null> {
+    const task = await this.prisma.client.task.findFirst({
+      // 只看顶层任务：定时增量会给每个玩家建子任务，它们也带同一个 configId
+      // 且 createdAt 更晚 —— 不限制 parentId 会查到最后一个子任务而不是整批任务。
+      where: { configId, parentId: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    return task ? this.mapTaskToInfo(task) : null;
+  }
+
+  /**
    * 获取任务详细信息
    * @param taskId 任务ID
    * @returns 任务信息
@@ -996,6 +1089,8 @@ export class TaskService {
     status?: string,
     topLevelOnly = true,
     includeArchived = false,
+    trigger?: string,
+    configId?: string,
   ) {
     const where: any = {};
 
@@ -1020,6 +1115,14 @@ export class TaskService {
     // 按状态筛：1363 条历史失败会把正常任务淹掉，必须能只看某一类
     if (status && status !== 'all') {
       where.status = status;
+    }
+    // 按触发来源筛：区分手动 / 定时 / 自动 / 续跑
+    if (trigger && trigger !== 'all') {
+      where.trigger = trigger;
+    }
+    // 按定时配置筛：定时页点「最近一次执行」跳过来时只显示这个配置的任务
+    if (configId) {
+      where.configId = configId;
     }
 
     const [tasks, total] = await Promise.all([

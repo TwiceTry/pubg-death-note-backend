@@ -33,9 +33,26 @@
 
 ```
 id（cuid）· type · userId（可选）· status · progress（0-100）
+trigger（manual | scheduled | auto | resume）· configId（定时配置 id，可空）
+paused（暂停标记）· archived（归档标记）
 heartbeat   最后心跳，用于检测卡死
-result / error   JSON 字符串
+params / result / error   JSON 字符串 / 错误信息
 ```
+
+`trigger` / `configId`（2027-01-01 新增，索引 `tasks_trigger_idx` / `tasks_config_id_idx`）：
+
+| 字段 | 含义 |
+|---|---|
+| `trigger=manual` | 管理员手动触发（含定时页的「执行」按钮）；历史任务默认值 |
+| `trigger=scheduled` | cron 到点自动触发（`ScheduledTaskService.fireConfig`） |
+| `trigger=auto` | 系统内部自动接力（如本地同步后的解析接力 `relayPipelineAfterSync`） |
+| `trigger=resume` | 进程重启后自动续跑（`death_note_resume`，`AppBootstrapService.resumeSingleUser`） |
+| `configId` | 产生该任务的 `scheduled_task_configs.id`（定时配置触发时有值；**不加外键**，配置删除后历史任务仍保留该 id） |
+
+来源通过 `runWithTaskOrigin()` 的 AsyncLocalStorage 上下文注入（`src/task/task-origin.ts`）：
+`dispatchConfig()` 按 `fireConfig`（`scheduled`）/ `runNow`（`manual`）包上下文，下面创建的
+分组任务、子任务、管线任务自动继承；子任务在无上下文时也会从父任务行继承 `trigger` / `configId`。
+定时页「最近一次执行」按 `tasks.config_id` 反查顶层任务（`parentId = null`）。
 
 `type` 的**权威清单**是 `src/task/task.types.ts` 的 `TASK_TYPES`（**8 种**，见
 `admin/api.md` 附录表；原来的 5 个 `reparse_*` / `sniping_rebuild` 已并入 `pipeline_analyze`），

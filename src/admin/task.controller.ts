@@ -17,6 +17,7 @@ import { SnipingService } from '../analysis/plugins/sniping/sniping.service';
 import { DeathNoteGeneratorService } from '../death-note/generation/generation.service';
 import { UserMatchService } from '../match/user-match.service';
 import { TaskService } from '../task/task.service';
+import { isTaskTrigger } from '../task/task.types';
 import { listTaskMeta } from '../task/task.meta';
 import { TaskRunner } from '../task/task-runner.service';
 import { TaskScheduler } from '../task/task-scheduler.service';
@@ -680,6 +681,10 @@ export class TaskController {
     @Query('type') type?: string,
     /** 传 1 时连已归档的一起返回（默认只看未归档） */
     @Query('archived') archived?: string,
+    /** 触发来源：manual / scheduled / auto / resume（all 或不传 = 全部） */
+    @Query('trigger') trigger?: string,
+    /** 定时配置 id（定时页点「最近一次执行」跳过来时筛这个配置的任务） */
+    @Query('configId') configId?: string,
   ): Promise<Record<string, any>> {
     const pageNum = Math.max(Number(page) || 1, 1);
     // 夹紧上限：原来 limit 直接透传，?limit=99999 会把整张表拉出来。
@@ -692,6 +697,16 @@ export class TaskController {
           .map((t) => t.trim())
           .filter(Boolean)
       : undefined;
+    const triggerFilter =
+      trigger && trigger !== 'all' ? trigger.trim() : undefined;
+    if (triggerFilter && !isTaskTrigger(triggerFilter)) {
+      this.fail(
+        HttpStatus.BAD_REQUEST,
+        'BAD_TRIGGER',
+        'trigger 只能是 manual / scheduled / auto / resume / all',
+        { trigger },
+      );
+    }
     const result = await this.taskService.getAllTasks(
       pageNum,
       pageSize,
@@ -699,6 +714,8 @@ export class TaskController {
       status,
       true,
       archived === '1' || archived === 'true',
+      triggerFilter,
+      configId?.trim() || undefined,
     );
 
     // 给「还在跑」的任务补上队列统计（done/pending/failed）。

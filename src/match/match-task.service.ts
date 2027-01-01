@@ -12,6 +12,7 @@ import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TimeUtil } from '../common/time.util';
 import { TaskRunner, TaskQueueStats } from '../task/task-runner.service';
 import { TaskService } from '../task/task.service';
+import { runWithTaskOrigin } from '../task/task-origin';
 import { ExecutableTask } from '../task/task.decorator';
 import { MatchPathService } from './match-path.service';
 import { MatchQueryService } from './match-query.service';
@@ -351,12 +352,14 @@ export class MatchTaskService {
       const effectiveStages =
         this.stagePref.resolveStageClosure(requestedStages);
       const rebuild: SyncRebuild = explicit?.rebuild ?? 'none';
-      const ret = (await this.pipeline.run({
-        scope: 'all',
-        stages: requestedStages,
-        rebuild,
-        ...(explicit?.plugin ? { plugin: explicit.plugin } : {}),
-      })) as unknown as { taskId?: string };
+      const ret = (await runWithTaskOrigin({ trigger: 'auto' }, () =>
+        this.pipeline.run({
+          scope: 'all',
+          stages: requestedStages,
+          rebuild,
+          ...(explicit?.plugin ? { plugin: explicit.plugin } : {}),
+        }),
+      )) as unknown as { taskId?: string };
       const taskId = ret?.taskId ?? null;
       this.logger.log(
         `[同步] 已接力解析任务 ${taskId ?? '(未返回 taskId)'}（${effectiveStages.join(' + ') || '默认全部'}，rebuild=${rebuild}）`,

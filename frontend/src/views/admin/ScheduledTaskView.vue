@@ -50,7 +50,7 @@
             <th scope="col" style="width: 280px">{{ t('sched.col.task') }}</th>
             <th scope="col" style="width: 190px">{{ t('sched.col.cron') }}</th>
             <th scope="col" style="width: 190px">{{ t('sched.col.scope') }}</th>
-            <th scope="col" style="width: 108px">{{ t('sched.col.lastRun') }}</th>
+            <th scope="col" style="width: 168px">{{ t('sched.col.lastRun') }}</th>
             <th scope="col" style="width: 108px">{{ t('sched.col.nextRun') }}</th>
             <th scope="col" style="width: 96px">{{ t('sched.col.status') }}</th>
             <th scope="col" style="text-align: right; width: 176px">{{ t('sched.col.ops') }}</th>
@@ -87,7 +87,7 @@
         </tr>
 
         <template v-for="c in configs" :key="c.id">
-          <tr>
+          <tr :class="{ 'row--focus': focusedConfigId === c.id }">
             <td>
               <div class="t-name">
                 {{ displayName(c) }}
@@ -112,8 +112,35 @@
               </span>
               <span v-else-if="c.type !== 'clan_refresh' && c.type !== 'stage_run'" class="t-desc">—</span>
             </td>
-            <td class="mono dim">
-              {{ c.lastRun ? shortDateTime(c.lastRun) : t('sched.never') }}
+            <td>
+              <!--
+                最近一次执行：按 tasks.config_id 反查最近任务（状态 + 时间 + 一句话结果），
+                点击跳到任务页并只看这个配置的任务（?config=<id>）。
+                旧任务没有 configId → 回退显示 lastRun 时间。
+              -->
+              <router-link
+                v-if="c.lastTask"
+                class="last-run"
+                :to="{ path: '/admin/tasks', query: { config: c.id } }"
+                :title="t('sched.lastTask.tip', { id: c.id })"
+              >
+                <span class="last-run__row">
+                  <span
+                    class="last-run__dot"
+                    :class="c.lastTask.status"
+                    aria-hidden="true"
+                  />
+                  <span class="mono dim">
+                    {{ shortDateTime(c.lastTask.createdAt) }}
+                  </span>
+                </span>
+                <span class="last-run__hint">
+                  {{ lastTaskHint(c.lastTask) }}
+                </span>
+              </router-link>
+              <span v-else class="mono dim">
+                {{ c.lastRun ? shortDateTime(c.lastRun) : t('sched.never') }}
+              </span>
             </td>
             <td class="mono dim">{{ c.nextRun ? shortDateTime(c.nextRun) : '—' }}</td>
             <td>
@@ -182,8 +209,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useAsyncData } from '@/composables/useAsyncData';
+import { useTaskDisplay } from '@/composables/useTaskDisplay';
 import AdPage from '@/components/admin/ui/AdPage.vue';
 import AdPageHead from '@/components/admin/ui/AdPageHead.vue';
 import AdCard from '@/components/admin/ui/AdCard.vue';
@@ -280,6 +309,30 @@ const taskTypes = ref<ScheduledTaskType[]>([...DEFAULT_TASK_TYPES]);
 
 /** 任务名走术语表（后端定义） */
 const terms = useTermsStore();
+const { taskHint } = useTaskDisplay();
+const route = useRoute();
+
+/**
+ * URL `?config=<id>`：从任务页来源徽标点回定时页时高亮定位对应配置。
+ * 不做成筛选（定时配置很少，整表列出更利于观察邻近计划），只做高亮 + 滚动。
+ */
+const focusedConfigId = computed(() => {
+  const v = route.query.config;
+  return typeof v === 'string' ? v : '';
+});
+
+/** 定时页「最近一次执行」一句话结果：复用任务列表的 taskHint */
+function lastTaskHint(task: NonNullable<ScheduledTaskConfig['lastTask']>) {
+  return taskHint(task);
+}
+
+function scrollToFocused() {
+  if (!focusedConfigId.value) return;
+  void nextTick(() => {
+    const el = document.querySelector('tr.row--focus');
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
 const users = ref<ScheduledUser[]>([]);
 const saving = ref(false);
 const editing = ref('');
@@ -693,7 +746,11 @@ onMounted(() => {
     // 上一轮还没回来就不叠加（审计 A3）
     if (!loading.value && configs.value.some((c) => c.running)) load();
   }, 5000);
+  scrollToFocused();
 });
+// 数据是异步回来的：列表渲染出来后再定位一次；路由切 ?config= 也要跟着滚
+watch(configs, () => scrollToFocused(), { flush: 'post' });
+watch(focusedConfigId, () => scrollToFocused());
 onUnmounted(() => {
   if (timer) clearInterval(timer);
   if (flashReloadTimer) clearTimeout(flashReloadTimer);
@@ -726,6 +783,61 @@ onUnmounted(() => {
 
 .t-scope {
   color: var(--ink);
+}
+
+/* 从任务页点来源徽标跳过来时高亮定位这一行 */
+.row--focus > td {
+  background: var(--violet-wash);
+}
+.row--focus > td:first-child {
+  box-shadow: inset 2px 0 0 var(--violet);
+}
+
+/* 「最近一次执行」单元格：状态点 + 时间 + 一句话结果 */
+.last-run {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+.last-run:hover .last-run__hint {
+  color: var(--c-brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.last-run__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.last-run__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.last-run__dot.completed {
+  background: var(--ok);
+}
+.last-run__dot.failed {
+  background: var(--bad);
+}
+.last-run__dot.running {
+  background: var(--violet);
+}
+.last-run__dot.pending {
+  background: var(--warn);
+}
+.last-run__hint {
+  display: block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
 }
 
 .edit-actions__spacer {

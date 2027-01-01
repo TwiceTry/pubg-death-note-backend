@@ -4,6 +4,7 @@ import { DeathNoteGeneratorService } from '../death-note/generation/generation.s
 import { DeathNoteGenerationService } from '../death-note/generation/record.service';
 import { DualOutputLoggerService } from '../common/dual-output-logger.service';
 import { TaskService } from '../task/task.service';
+import { runWithTaskOrigin } from '../task/task-origin';
 import { cache } from '../common/cache.utils';
 
 @Injectable()
@@ -127,6 +128,9 @@ export class AppBootstrapService implements OnModuleInit {
       > = [
         ['sync_local_matches', 20],
         ['nickname_refresh', 20],
+        // 每小时一条：30 天各约 720 条，不裁会把任务列表淹掉
+        ['clan_refresh', 20],
+        ['daily_incremental_batch', 20],
       ];
       for (const [type, keep] of TRIM_RULES) {
         await this.taskService.trimByType(type, keep);
@@ -227,7 +231,9 @@ export class AppBootstrapService implements OnModuleInit {
       return;
     }
 
-    await (this.pubgDeathNoteService as any).resumeGeneration(userId);
+    await runWithTaskOrigin({ trigger: 'resume' }, () =>
+      (this.pubgDeathNoteService as any).resumeGeneration(userId),
+    );
     this.logger.log(`Created resume task for user ${userId}`, 'Bootstrap');
   }
 }
