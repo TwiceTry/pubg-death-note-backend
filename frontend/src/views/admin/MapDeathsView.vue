@@ -177,7 +177,7 @@
           <div
             ref="viewportRef"
             class="md-viewport"
-            :class="{ 'is-zoomed': zoom > 1 }"
+            :class="{ 'is-zoomed': canPan }"
             @wheel.prevent="onMapWheel"
             @dblclick.prevent="onMapDblClick"
             @mousedown="onMapMouseDown"
@@ -524,6 +524,19 @@ const mapBaseHeight = ref(0);
 const stageSize = computed(
   () => Math.max(mapBaseWidth.value, mapBaseHeight.value || 0) * zoom.value,
 );
+/**
+ * 地图内容是否超出视口（任意方向）。
+ *
+ * 不能用 `zoom > 1` 判断：视口不一定是正方形（全屏时是矩形），
+ * 100% 缩放按长边铺满后另一方向依然超出，也需要拖动/滚动查看。
+ */
+const canPan = computed(() => {
+  const w = mapBaseWidth.value;
+  const h = mapBaseHeight.value || w;
+  if (!w || !h) return false;
+  const content = Math.max(w, h) * zoom.value;
+  return content > w + 1 || content > h + 1;
+});
 
 /** 当前选中的玩家（__all__ = 全部已生成死亡笔记玩家） */
 const selectedPlayerId = computed(() =>
@@ -1367,7 +1380,7 @@ let panState: {
 let suppressMapClickUntil = 0;
 
 function onMapMouseDown(e: MouseEvent): void {
-  if (e.button !== 0 || zoom.value <= 1) return;
+  if (e.button !== 0 || !canPan.value) return;
   const el = scrollerRef.value;
   if (!el) return;
   panState = {

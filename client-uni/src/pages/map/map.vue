@@ -204,7 +204,7 @@
             </view>
           </view>
 
-          <view class="map-viewport" :class="{ 'is-zoomed': zoom > 1 }">
+          <view class="map-viewport" :class="{ 'is-zoomed': canPan }">
             <scroll-view
               id="death-map-viewport"
               class="map-scroller"
@@ -344,7 +344,7 @@
               {{ t('map.markersTruncated', { n: points.length, total: pointsMeta.total }) }}
             </text>
           </view>
-          <text v-if="zoom > 1" class="map-hint">{{ t('map.zoomHint') }}</text>
+          <text v-if="canPan" class="map-hint">{{ t('map.zoomHint') }}</text>
         </view>
 
         <!-- 选中死亡详情 -->
@@ -522,6 +522,19 @@ let viewportHeight = 0;
 const stageSize = computed(
   () => Math.max(mapBaseWidth.value, mapBaseHeight.value || 0) * zoom.value,
 );
+/**
+ * 地图内容是否超出视口（任意方向）。
+ *
+ * 不能用 `zoom > 1` 判断：视口不一定是正方形（全屏时是矩形），
+ * 100% 缩放按长边铺满后另一方向依然超出，也需要拖动/滚动查看。
+ */
+const canPan = computed(() => {
+  const w = mapBaseWidth.value;
+  const h = mapBaseHeight.value || w;
+  if (!w || !h) return false;
+  const content = Math.max(w, h) * zoom.value;
+  return content > w + 1 || content > h + 1;
+});
 
 /** 展示模式：标注（散点图钉） / 热力图（密度渐变） */
 const viewMode = ref<'marker' | 'heatmap'>('marker');
@@ -1002,7 +1015,7 @@ function getMapScrollerEl(): HTMLElement | null {
 }
 
 function onMapMouseDown(e: MouseEvent): void {
-  if (!useCanvasMarkers || e.button !== 0 || zoom.value <= 1) return;
+  if (!useCanvasMarkers || e.button !== 0 || !canPan.value) return;
   const el = getMapScrollerEl();
   if (!el) return;
   panState = {
@@ -2430,6 +2443,11 @@ onUnmounted(() => {
   padding-top: 100%;
   background: #0b0b0b;
   overflow: hidden;
+}
+
+/* 内容超出视口（可拖动/滚动）时显示抓手光标（H5 桌面鼠标） */
+.map-viewport.is-zoomed {
+  cursor: grab;
 }
 
 /* 玩家昵称水印：铺满地图视口且固定不随缩放/平移；z-index 在底图之上、标记层(z2)之下 */

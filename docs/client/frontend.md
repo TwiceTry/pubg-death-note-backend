@@ -970,6 +970,9 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
   进入/退出全屏前记录视口中心地图点（`currentViewportCenterMapPoint()`），DOM 尺寸更新后经
   `nextTick + rAF` 放回新视口中心，`ResizeObserver` 监听 `.map-viewport` 兜底并更新
   `measureViewportSize` / 水印 / canvas；`fullscreenchange` / Esc / 再次点击按钮退出。
+  **拖动/滚动条件用 `canPan`**（`content > w + 1 || content > h + 1`，内容是否超出视口任意方向），
+  不再写死 `zoom > 1`：矩形视口（全屏或宽高不一致的窗口）在 100% 档位下按长边铺满后另一方向仍
+  超出，同样可上下或左右拖动/滚动；`is-zoomed` 类与缩放提示（`.map-hint`）也跟随 `canPan` 显示。
 - **玩家昵称水印（2026-12-31 自适应配色）**：地图截图时可能看不出是谁的死亡地图。`.map-watermark`
   固定覆盖整个地图视口（不随缩放/平移滚动，4×10=40 个斜向 `nickname`），`pointer-events:none` 且
   `z-index:1` 位于底图之上、标记层（z2）与选中标记（z6）之下。H5 用 `<watermarkTone.ts>` 读取当前地图

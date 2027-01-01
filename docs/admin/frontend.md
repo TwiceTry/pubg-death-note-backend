@@ -945,7 +945,9 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   （`viewportCenterMapPoint()`，不保留旧像素偏移），在 DOM 尺寸更新后经 `nextTick + rAF` 调
   `focusMapAnchor` 放回新视口中心；`ResizeObserver` 监听 `.md-viewport` 尺寸变化兜底（并重算
   水印与 canvas 标注层）。`fullscreenchange`（Esc / 浏览器退出）或再次点击按钮退出，`复位`在全屏
-  cover 下居中显示。
+  cover 下居中显示。**拖动/滚动条件用 `canPan`**（`content > w + 1 || content > h + 1`，内容是否超出
+  视口任意方向），不再写死 `zoom > 1`：矩形视口在 100% 档位下按长边铺满后另一方向仍超出，同样可
+  上下/左右拖动，光标 `is-zoomed` 也随之显示抓手。
 - **玩家昵称水印（2026-12-31 自适应配色）**：`.md-watermark` 固定覆盖地图视口，4×10=40 个斜向昵称，
   `pointer-events:none`、`z-index:1`（底图之上、标记层 z2 之下）；用 `utils/watermarkTone.ts` 从缩略图
   采样当前可视区域每格背景亮度，暗底白字/亮底深色，透明度按目标对比度 30/255 控制在 13%~19%，
