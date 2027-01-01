@@ -145,7 +145,7 @@
             </view>
             <view class="map-zoom">
               <view
-                v-if="useSvgMarkers"
+                v-if="useCanvasMarkers"
                 class="mode-seg"
                 role="group"
                 :aria-label="t('map.mode')"
@@ -224,20 +224,14 @@
                         mode="scaleToFill"
                       />
                     </view>
-                    <!-- H5：全部点位画在一张 SVG 图里，只保留 1 个 DOM 节点，几千点也不卡 -->
+                    <!-- H5：标注由视口 canvas 按可见区域绘制（见 drawMarkers），这里只留透明命中层 -->
                     <view
-                      v-if="points.length && useSvgMarkers && showMarkers"
-                      class="map-markers map-markers--svg"
+                      v-if="points.length && useCanvasMarkers && showMarkers"
+                      class="map-markers map-markers--hit"
                       @click="onMapSurfaceClick"
-                    >
-                      <image
-                        class="map-markers__svg-img"
-                        :src="markersSvgUrl"
-                        mode="scaleToFill"
-                      />
-                    </view>
+                    />
                     <view
-                      v-if="useSvgMarkers && selectedDeath"
+                      v-if="useCanvasMarkers && selectedDeath"
                       class="marker selected"
                       :class="[
                         markerTone(selectedDeath),
@@ -254,7 +248,7 @@
                       <view class="marker-tail"></view>
                     </view>
                     <!-- 小程序端保留 DOM 标记（SVG data URI 在小程序 image 兼容性不稳定） -->
-                    <view v-if="!useSvgMarkers && points.length" class="map-markers">
+                    <view v-if="!useCanvasMarkers && points.length" class="map-markers">
                       <view
                         v-for="d in points"
                         :key="d.id"
@@ -505,7 +499,7 @@ let viewportWidth = 0;
 /** 展示模式：标注（散点图钉） / 热力图（密度渐变） */
 const viewMode = ref<'marker' | 'heatmap'>('marker');
 const showHeatmap = computed(
-  () => useSvgMarkers && viewMode.value === 'heatmap',
+  () => useCanvasMarkers && viewMode.value === 'heatmap',
 );
 const showMarkers = computed(() => !showHeatmap.value);
 
@@ -681,7 +675,7 @@ function watermarkToneStyle(idx: number): Record<string, string> {
 }
 
 function updateWatermarkTones(): void {
-  if (!useSvgMarkers || typeof document === 'undefined') return;
+  if (!useCanvasMarkers || typeof document === 'undefined') return;
   const el = getMapScrollerEl();
   const vw = el?.clientWidth || mapBaseWidth.value || viewportWidth || 0;
   const vh = el?.clientHeight || vw;
@@ -708,7 +702,7 @@ function updateWatermarkTones(): void {
 }
 
 function scheduleWatermarkTones(delay = 55): void {
-  if (!useSvgMarkers || typeof window === 'undefined') return;
+  if (!useCanvasMarkers || typeof window === 'undefined') return;
   if (watermarkTimer != null || watermarkRaf != null) return;
   watermarkTimer = setTimeout(() => {
     watermarkTimer = null;
@@ -724,7 +718,7 @@ function scheduleWatermarkTones(delay = 55): void {
 }
 
 async function ensureWatermarkLuma(): Promise<void> {
-  if (!useSvgMarkers) return;
+  if (!useCanvasMarkers) return;
   const url = assetUrl(
     selectedMapMeta.value?.thumbUrl ||
       selectedMapMeta.value?.imageUrl ||
@@ -752,6 +746,7 @@ async function ensureWatermarkLuma(): Promise<void> {
 
 function onMapScrollForWatermark(): void {
   scheduleWatermarkTones(45);
+  scheduleMarkersDraw();
 }
 
 /**
@@ -797,6 +792,7 @@ async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
     scrollLeft.value = 0;
     scrollTop.value = 0;
     scheduleWatermarkTones(80);
+    void nextTick(() => scheduleMarkersDraw());
     return;
   }
   const w = viewportWidth > 0 ? viewportWidth : await measureViewportWidth();
@@ -808,6 +804,7 @@ async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
   scrollLeft.value = Math.max(0, Math.min(max, xn * content - w / 2));
   scrollTop.value = Math.max(0, Math.min(max, yn * content - w / 2));
   scheduleWatermarkTones(90);
+  void nextTick(() => scheduleMarkersDraw());
 }
 
 async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
@@ -831,7 +828,7 @@ function zoomAnchorFromEvent(e: {
 }): { xNorm: number; yNorm: number } | null {
   if (typeof document === 'undefined') return null;
   const rect = document
-    .querySelector('.map-markers--svg, .map-heatmap')
+    .querySelector('.map-markers--hit, .map-heatmap')
     ?.getBoundingClientRect();
   if (!rect || !rect.width || !rect.height) return null;
   const x = ((e.clientX ?? 0) - rect.left) / rect.width;
@@ -884,7 +881,7 @@ let suppressMapClickUntil = 0;
 let mapInteractionBound = false;
 
 function getMapScrollerEl(): HTMLElement | null {
-  if (!useSvgMarkers || typeof document === 'undefined') return null;
+  if (!useCanvasMarkers || typeof document === 'undefined') return null;
   // scroll-view 真正滚动的是内层带 scrollbar-hidden/overflow:auto 的 div
   return document.querySelector(
     '.map-scroller .uni-scroll-view.uni-scroll-view-scrollbar-hidden',
@@ -892,7 +889,7 @@ function getMapScrollerEl(): HTMLElement | null {
 }
 
 function onMapMouseDown(e: MouseEvent): void {
-  if (!useSvgMarkers || e.button !== 0 || zoom.value <= 1) return;
+  if (!useCanvasMarkers || e.button !== 0 || zoom.value <= 1) return;
   const el = getMapScrollerEl();
   if (!el) return;
   panState = {
@@ -939,7 +936,7 @@ function handleNativeDblClick(e: MouseEvent): void {
 
 /** H5 原生监听：uni-app H5 的 view 模板不保证透传 wheel/dblclick/mousedown */
 function bindMapInteraction(): void {
-  if (!useSvgMarkers || mapInteractionBound || typeof document === 'undefined') {
+  if (!useCanvasMarkers || mapInteractionBound || typeof document === 'undefined') {
     return;
   }
   const vp = document.querySelector('.map-viewport') as HTMLElement | null;
@@ -959,10 +956,16 @@ function bindMapInteraction(): void {
     tabsEl.addEventListener('wheel', handleMapTabsWheel, { passive: false });
   }
   window.addEventListener('keydown', handleMapTabsKeydown);
-  window.addEventListener('resize', measureMapTabs);
+  window.addEventListener('resize', handleMapResize);
   mapInteractionBound = true;
   void ensureWatermarkLuma();
   scheduleWatermarkTones(0);
+  scheduleMarkersDraw();
+}
+
+function handleMapResize(): void {
+  measureMapTabs();
+  scheduleMarkersDraw();
 }
 
 async function loadOverview(): Promise<void> {
@@ -1116,11 +1119,17 @@ watch(
 watch(
   [selectedMap, zoomIndex, () => points.value.length, mapBaseWidth],
   () => {
-    if (!useSvgMarkers) return;
+    if (!useCanvasMarkers) return;
     void ensureWatermarkLuma();
     void nextTick(() => scheduleWatermarkTones(70));
   },
 );
+
+// 点位 / 展示模式 / 缩放变化 → 下一帧重绘 canvas 标注层
+watch([points, zoomIndex, viewMode, mapBaseWidth], () => {
+  if (!useCanvasMarkers) return;
+  void nextTick(() => scheduleMarkersDraw());
+});
 
 // 当前地图 + 日期范围 + 展示模式写进地址栏/分享卡片 —— 复制链接即可精准回到这张图、这个时间段、这个模式
 function currentShareQuery(): Record<string, string> {
@@ -1180,59 +1189,253 @@ function markerStyle(d: MapDeathPoint): { left: string; top: string } {
   };
 }
 
-/** H5 用单张 SVG 渲染全部点位；小程序无 window/btoa，退回 DOM 标记 */
-const useSvgMarkers =
-  typeof window !== 'undefined' && typeof btoa === 'function';
+/** H5 用 canvas 视口层渲染标注；小程序无 canvas DOM，退回 DOM 标记 */
+const useCanvasMarkers =
+  typeof window !== 'undefined' && typeof document !== 'undefined';
 
 /**
- * 把当前地图的全部死亡点合成一张 SVG（data URI）。
- * 3910 个点也只是一个 <image>，不再创建数千个 DOM 节点，滚动/缩放不卡。
- * 每个点仍是完整数据：按类型配色、爆头加白圈、底部尖角指向精确坐标。
+ * 标注渲染：覆盖视口的 canvas 层（H5 替代原来的整图 SVG data URI）。
+ *
+ * 旧实现把全部点位拼成一张 SVG data URI 铺在整张地图上：
+ *   · 缩放时（zoom 变化）每次都要重新拼字符串 + btoa 整张图
+ *   · 图片按地图实际尺寸栅格化 —— 800% 时是视口宽度的 8 倍见方位图
+ *   · 3910 个 <use> 图钉在大画布上重新栅格化/解码非常吃内存，移动端浏览器容易卡顿甚至崩溃
+ *
+ * 现在用固定为视口尺寸的 canvas 按可见区域重绘：
+ *   · 画布大小 = 视口 × DPR（与缩放倍数无关），滚动/缩放不更换位图
+ *   · 视口裁剪：屏幕外的点直接跳过，高倍缩放时只画可见部分
+ *   · 图钉预渲染成离屏精灵，每个点一次 drawImage
+ *   · 滚动/缩放/数据变化用 requestAnimationFrame 合并为每帧一次
  */
-const markersSvgUrl = computed(() => {
-  if (!useSvgMarkers) return '';
-  const list = points.value;
-  if (!list.length) return '';
-  // 标注始终按固定 CSS 像素显示：SVG 覆盖层随地图等比例放大，
-  // 这里把图标 scale 按 1/zoom 反向抵消，放大后图标像素尺寸不变，只拉开点位间距
-  const sizeFactor = list.length > 1200 ? 0.42 : list.length > 220 ? 0.78 : 1;
-  const targetDiameterPx = 28 * sizeFactor;
-  const baseW = mapBaseWidth.value || 408;
-  const scale =
-    (targetDiameterPx * 1000) / (44 * Math.max(1, baseW) * zoom.value);
-  const parts: string[] = [];
-  parts.push(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">',
-  );
-  parts.push('<defs>');
-  parts.push(
-    '<g id="sk"><circle cx="0" cy="-31" r="11" fill="#fff"/><rect x="-6" y="-24" width="12" height="9" rx="3" fill="#fff"/><circle cx="-4.2" cy="-32" r="2.6" fill="#151515"/><circle cx="4.2" cy="-32" r="2.6" fill="#151515"/><path d="M-1.6 -27.5H1.6L0 -23.5Z" fill="#151515"/></g>',
-  );
-  const tones: Array<[string, string]> = [
-    ['p0', '#ff4757'],
-    ['p1', '#f5b942'],
-    ['p2', '#8a8f9c'],
-  ];
-  for (const [id, color] of tones) {
-    parts.push(
-      `<g id="${id}"><circle cx="0" cy="-30" r="22" fill="${color}" stroke="#fff" stroke-width="2.5"/><path d="M-9 -13H9L0 0Z" fill="${color}"/><use href="#sk"/></g>`,
-    );
+const PIN_COLORS = ['#ff4757', '#f5b942', '#8a8f9c'] as const;
+const PIN_SPRITE_SCALE = 3;
+const PIN_SPRITE_SIZE = 56; // 局部坐标范围：x[-28,28] × y[-56,0]
+const pinSprites = new Map<string, HTMLCanvasElement>();
+let markersCanvas: HTMLCanvasElement | null = null;
+let markersRaf = 0;
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+/** 预渲染一枚图钉（尖角在原点，圆牌在上方）—— 几何与旧 SVG 一致 */
+function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null {
+  const key = `${tone}:${headshot ? 1 : 0}`;
+  const cached = pinSprites.get(key);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+  const size = PIN_SPRITE_SIZE * PIN_SPRITE_SCALE;
+  const sprite = document.createElement('canvas');
+  sprite.width = size;
+  sprite.height = size;
+  const ctx = sprite.getContext('2d');
+  if (!ctx) return null;
+  const color = PIN_COLORS[tone] ?? PIN_COLORS[0];
+  ctx.translate(28 * PIN_SPRITE_SCALE, 56 * PIN_SPRITE_SCALE);
+  ctx.scale(PIN_SPRITE_SCALE, PIN_SPRITE_SCALE);
+
+  // 底部尖角
+  ctx.beginPath();
+  ctx.moveTo(-9, -13);
+  ctx.lineTo(9, -13);
+  ctx.lineTo(0, 0);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  // 圆牌（白描边）
+  ctx.beginPath();
+  ctx.arc(0, -30, 22, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#fff';
+  ctx.stroke();
+
+  // 白色骷髅：脸 + 下巴
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(0, -31, 11, 0, Math.PI * 2);
+  ctx.fill();
+  roundRectPath(ctx, -6, -24, 12, 9, 3);
+  ctx.fill();
+
+  // 眼睛 + 嘴
+  ctx.fillStyle = '#151515';
+  ctx.beginPath();
+  ctx.arc(-4.2, -32, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(4.2, -32, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-1.6, -27.5);
+  ctx.lineTo(1.6, -27.5);
+  ctx.lineTo(0, -23.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // 爆头：外圈白环
+  if (headshot) {
+    ctx.beginPath();
+    ctx.arc(0, -30, 25, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.stroke();
   }
-  parts.push(
-    '<g id="hr"><circle cx="0" cy="-30" r="25" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2"/></g>',
+
+  pinSprites.set(key, sprite);
+  return sprite;
+}
+
+/**
+ * 取得（必要时创建）叠加在地图视口上的 canvas。
+ * uni-app H5 的模板没有原生 <canvas> 直出 2D 画布，所以在 H5 侧命令式创建并挂到
+ * `.map-viewport` 下；所有样式走内联，避免 scoped CSS 选择不到动态节点。
+ */
+function ensureMarkersCanvas(): HTMLCanvasElement | null {
+  if (!useCanvasMarkers || typeof document === 'undefined') return null;
+  const vp = document.querySelector('.map-viewport') as HTMLElement | null;
+  if (!vp) return null;
+  if (markersCanvas && markersCanvas.parentElement === vp) return markersCanvas;
+  const existing = vp.querySelector(
+    'canvas.map-markers-canvas',
+  ) as HTMLCanvasElement | null;
+  if (existing) {
+    markersCanvas = existing;
+    return existing;
+  }
+  const c = document.createElement('canvas');
+  c.className = 'map-markers-canvas';
+  c.setAttribute('aria-hidden', 'true');
+  Object.assign(c.style, {
+    position: 'absolute',
+    left: '0',
+    top: '0',
+    width: '100%',
+    height: '100%',
+    zIndex: '2',
+    display: 'block',
+    pointerEvents: 'none',
+  });
+  vp.appendChild(c);
+  markersCanvas = c;
+  return c;
+}
+
+/** 合并同一帧内的多次重绘请求（滚动/缩放/数据变化） */
+function scheduleMarkersDraw(): void {
+  if (!useCanvasMarkers || typeof window === 'undefined') return;
+  if (markersRaf) return;
+  if (typeof window.requestAnimationFrame === 'function') {
+    markersRaf = window.requestAnimationFrame(() => {
+      markersRaf = 0;
+      drawMarkers();
+    });
+  } else {
+    drawMarkers();
+  }
+}
+
+function drawMarkers(): void {
+  if (!useCanvasMarkers || typeof document === 'undefined') return;
+
+  // 切到热力图 / 清空数据时把旧标注擦掉（保留 canvas 节点，切回来复用）
+  if (!points.value.length || !showMarkers.value) {
+    if (markersCanvas && markersCanvas.parentElement) {
+      const ctx = markersCanvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, markersCanvas.width, markersCanvas.height);
+      }
+    }
+    return;
+  }
+
+  const canvas = ensureMarkersCanvas();
+  const hit = document.querySelector('.map-markers--hit') as HTMLElement | null;
+  if (!canvas || !hit) return;
+
+  const canvasRect = canvas.getBoundingClientRect();
+  const cw = canvasRect.width;
+  const ch = canvasRect.height;
+  if (!cw || !ch) return;
+
+  const dpr = Math.min(
+    2,
+    (typeof window !== 'undefined' && window.devicePixelRatio) || 1,
   );
-  parts.push('</defs>');
-  for (const d of list) {
+  const bw = Math.max(1, Math.round(cw * dpr));
+  const bh = Math.max(1, Math.round(ch * dpr));
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+
+  const stageRect = hit.getBoundingClientRect();
+  const stageW = stageRect.width;
+  const stageH = stageRect.height;
+  if (!stageW || !stageH) return;
+
+  // 地图会滚动/缩放：用相对视口的偏移换算到 canvas 坐标
+  const ox = stageRect.left - canvasRect.left;
+  const oy = stageRect.top - canvasRect.top;
+
+  const list = points.value;
+  const sizeFactor = list.length > 1200 ? 0.42 : list.length > 220 ? 0.78 : 1;
+  const diameterPx = 28 * sizeFactor;
+  const pxPerUnit = diameterPx / 44;
+  const spriteSide = PIN_SPRITE_SIZE * pxPerUnit;
+  const originOffsetX = 28 * pxPerUnit;
+  const originOffsetY = 56 * pxPerUnit;
+  const margin = spriteSide;
+
+  ctx.globalAlpha = 0.72;
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i];
     const xn = Math.min(1, Math.max(0, Number(d.xNorm) || 0));
     const yn = Math.min(1, Math.max(0, Number(d.yNorm) || 0));
-    const idx = d.isSuicide ? 2 : d.isTeamKill ? 1 : 0;
-    const tf = `translate(${(xn * 1000).toFixed(1)} ${(yn * 1000).toFixed(1)}) scale(${scale})`;
-    parts.push(`<use href="#p${idx}" transform="${tf}"/>`);
-    if (d.isHeadshot) parts.push(`<use href="#hr" transform="${tf}"/>`);
+    const x = ox + xn * stageW;
+    const y = oy + yn * stageH;
+    // 视口裁剪：屏幕外的点不画（高倍缩放时只处理可见区域）
+    if (x < -margin || x > cw + margin || y < -margin || y > ch + margin) {
+      continue;
+    }
+    const tone = d.isSuicide ? 2 : d.isTeamKill ? 1 : 0;
+    const sprite = getPinSprite(tone, !!d.isHeadshot);
+    if (!sprite) continue;
+    ctx.drawImage(
+      sprite,
+      x - originOffsetX,
+      y - originOffsetY,
+      spriteSide,
+      spriteSide,
+    );
   }
-  parts.push('</svg>');
-  return `data:image/svg+xml;base64,${btoa(parts.join(''))}`;
-});
+  ctx.globalAlpha = 1;
+}
 
 /** 果冻色带：低密度淡青蓝 → 青 → 黄绿 → 黄 → 高密度橙红（低密度也着色） */
 function heatColor(v: number): [number, number, number, number] {
@@ -1333,7 +1536,7 @@ function buildHeatmapUrl(list: MapDeathPoint[]): string {
 }
 
 const heatmapUrl = computed(() => {
-  if (!useSvgMarkers) return '';
+  if (!useCanvasMarkers) return '';
   return buildHeatmapUrl(points.value);
 });
 
@@ -1363,7 +1566,7 @@ function onMapSurfaceClick(e: unknown): void {
   if (!rect && typeof document !== 'undefined') {
     rect =
       document
-        .querySelector('.map-markers--svg, .map-heatmap')
+        .querySelector('.map-markers--hit, .map-heatmap')
         ?.getBoundingClientRect() ?? undefined;
   }
   if (!rect || !rect.width || !rect.height) return;
@@ -2006,7 +2209,7 @@ onShow(() => {
   bottom: 0;
 }
 
-.map-markers--svg {
+.map-markers--hit {
   overflow: hidden;
   cursor: pointer;
 }

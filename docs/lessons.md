@@ -989,7 +989,7 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   客户端用纯 CSS 骷髅（`.skull-*`）保证 H5/小程序一致，管理端用内联 SVG；按普通/队友误伤/自杀配色，
   爆头加白圈、选中品牌橙/紫色高亮放大，密集时整体缩放。
 - **标记半透明**：圆牌是实底，地图较密时完全遮住下方地形/建筑细节。点位整体加 `opacity: 0.72`
-  （客户端 `.map-markers__svg-img` / `.marker`，管理端 `.md-markers__img` / `.md-marker`），
+  （客户端 canvas `globalAlpha` / `.marker`，管理端 canvas `globalAlpha` / `.md-marker`），
   底图细节透出来但点位仍清晰可点；选中标记单独 `opacity: 1` 保证查看单点详情时完全可见。
 - **热力图模式（果冻质感密度场）**：与标注模式二选一（`viewMode: 'marker' | 'heatmap'`，URL `view=heatmap`）。
   试过「每个点一个径向渐变圆/SVG 叠加」，几千点重叠后整图糊成橙色、底图细节全丢，且 `mix-blend-mode: screen`
@@ -997,7 +997,8 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   密度网格 → 两次可分离盒式模糊（半径 16）→ 归一化后映射果冻色带（淡青蓝→青→黄绿→黄→橙红）→ canvas 生成
   PNG data URI，靠双线性放大天然平滑。调参要点：低密度也要着色（阈值别超 0.05，gamma 0.8 左右），否则只剩
   几个热点、大片透明；alpha 已烘焙进 PNG 像素，CSS 不要再叠 `opacity`（二次压暗）。热力图容器选择器要同时
-  匹配 `.map-markers--svg, .map-heatmap`，否则点击命中回退与滚轮/双击缩放锚点取不到 rect。模式切换只切渲染层不重新请求。
+  匹配 `.map-markers--hit, .map-heatmap`（管理端 `.md-markers--hit, .md-heatmap`），否则点击命中回退与
+  滚轮/双击缩放锚点取不到 rect。模式切换只切渲染层不重新请求。
 - **客户端新增页面要同时改**：`pages.json` + `url-sync.ts`（H5 `/n/<昵称>/map` 双向映射，兼容
   `/map-deaths`）+ `MpShell.vue` tab + `client-core/src/api/*` 并 barrel 导出 + `zh-CN.ts`/`en.ts` +
   `npm run i18n:mp`（CSV 加地图页过审替换，如 死亡地图→对局地图）+ `check-runtime.mjs` URL 用例 +
@@ -1020,15 +1021,21 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   正确做法：识别绝对/相对路径，取出相对 `match-data` 的部分再拼 `{GAME_DATA_DIR}/telemetry-data/`，
   用 `resolveTelemetryFile` 的 `.zst/.gz/.json` 兜底读取。
 - **几千个地图点不能逐点建 DOM**：全量后泰戈单图 3910 个点，即使每点只有 2 个 DOM 节点也要
-  3 万+ 节点/CSS 背景图，首屏 ~7.5s、滚动卡；改成把全部点位合成**一张 SVG data URI**
+  3 万+ 节点/CSS 背景图，首屏 ~7.5s、滚动卡；第一版改成把全部点位合成**一张 SVG data URI**
   （defs 复用骷髅符号，每个点一个 `<use>`，3910 点约 411KB）+ 1 个选中标记 DOM，点击用坐标
-  命中最近点（22px/18px），首屏降到 ~1.5s。注意：SVG 覆盖层用 `use href` 在 Chrome 正常；
-  小程序 `image` 对 SVG data URI 兼容性不稳定，保留 `useSvgMarkers=false` 的 DOM 分支。
+  命中最近点（22px/18px），首屏降到 ~1.5s。**2027-01-01 进一步改为 canvas 视口重绘**：SVG 方案在
+  放大（最高 800%）时 `<img>` 要按 `zoom * 视口宽` 的尺寸栅格化，5000 个 `<use>` 生成 6000px+ 位图，
+  且每次缩放都要重拼字符串 + `btoa`；现在覆盖视口放 `<canvas>`（大小固定为视口 × DPR ≤2），用
+  `stage.getBoundingClientRect()` 换算点位并做视口裁剪，图钉预渲染成离屏精灵后 `drawImage`，
+  滚动/缩放/数据变化由 `requestAnimationFrame` 合并重绘。管理端与客户端 H5（`useCanvasMarkers`）都
+  用这套方案；小程序端仍保留 `useCanvasMarkers=false` 的 DOM 标记分支。
+  注意：SVG 覆盖层用 `use href` 在 Chrome 正常；小程序 `image` 对 SVG data URI 兼容性不稳定。
   uni-app H5 事件对象的 `currentTarget` 不可靠，命中测试取 rect 要用 DOM 兜底并兼容
   `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
 - **点位放大时图标要固定像素**：SVG 覆盖层会随地图等比放大，图标也会跟着变大；需要按
   `scale = targetDiameterPx * 1000 / (44 * baseWidth * zoom)`（1/zoom 反向抵消）重算 SVG，并用
   实测视口基础宽度 `baseWidth`，这样 100%→800% 各档位图标屏幕像素恒定（实测 11.76px），只拉开点位间距。
+  canvas 方案下 `pxPerUnit = 28*sizeFactor/44` 直接按视口像素绘制，天然不受缩放影响。
   选中标记用单个固定像素 DOM 高亮即可。滚轮/双击/鼠标拖拽/点击在 uni-app H5 的 `view` 上模板
   事件不保证透传（实测 `@wheel` 无效），要在渲染后用原生 `addEventListener` 绑定；拖拽滚动的是
   scroll-view 内层 `.uni-scroll-view-scrollbar-hidden` 而不是外层 `.uni-scroll-view`，拖拽结束用

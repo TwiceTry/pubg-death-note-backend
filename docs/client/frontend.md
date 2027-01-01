@@ -912,28 +912,36 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
 - **骷髅死亡图钉**：标记从 10px 小圆点改为白边彩底圆牌 + 白色骷髅 + 底部尖角，
   底部尖端精确对准死亡坐标；普通红 / 队友误伤橙 / 自杀灰，爆头加白圈，选中品牌橙描边放大；
   骷髅图标用 64×64 PNG 透明图（背景图）；>220 点缩到 0.78 倍，>1200 点缩到 0.42 倍。
-  点位整体带 **opacity 0.72** 半透明（SVG 覆盖层与 DOM 标记一致），底图地形/建筑细节不会被圆牌完全遮住，
-  点位仍清晰可点；选中标记（`.marker.selected`）恢复到 opacity 1 保持完全可见。
-- **标注 / 热力图 模式切换**：地图面板标题栏有分段控件（`标注` / `热力图`，仅 H5 SVG 模式显示；
-  小程序无 SVG 渲染保持标注）。热力图（`heatmapUrl` / `buildHeatmapUrl`）是**果冻质感密度场**：
+  点位整体带 **opacity 0.72** 半透明（canvas 标注层用 `globalAlpha=0.72` 与 DOM 标记一致），底图地形/建筑细节
+  不会被圆牌完全遮住，点位仍清晰可点；选中标记（`.marker.selected`）恢复到 opacity 1 保持完全可见。
+- **标注 / 热力图 模式切换**：地图面板标题栏有分段控件（`标注` / `热力图`，仅 H5 canvas 模式显示；
+  小程序无 canvas 标注渲染保持标注）。热力图（`heatmapUrl` / `buildHeatmapUrl`）是**果冻质感密度场**：
   死亡点落到 256×256 密度网格 → 两次可分离盒式模糊（半径 16，≈ 高斯）→ 按相对密度映射果冻色带
   （低密度淡青蓝 `#78dcff` → 青 `#50e6d2` → 黄绿 `#b4f078` → 黄 `#ffc846` → 高密度橙红 `#ff783c`），
   生成一张 PNG data URI 由浏览器双线性放大（天然平滑无方块感）；阈值 0.05 / gamma 0.8 让低密度区也有
   青蓝色薄雾、高密度热点橙红发亮，底图地形/建筑细节仍可见（alpha 烘焙进 PNG，CSS 不再叠加 opacity，
   也不用 `mix-blend-mode` 以免被层叠上下文隔离）。切换只切渲染层不重新拉数据；模式进 URL `view=heatmap`
   （默认标注不写），复制链接/刷新可恢复同一模式；点击地图命中最近点（22px）在两种模式下都可用。
-- **数千点性能（H5）**：全量后泰戈有 3910 个点，逐点 DOM 会创建 3 万+ 节点、渲染 ~7.5s 且滚动卡。
-  现在 H5 把全部点位合成**一张 SVG data URI**（`markersSvgUrl`，`viewBox 0 0 1000 1000`，
-  含配色/爆头圈，3910 点约 411KB），地图上只有 1 个 `<image>` 节点 + 1 个选中标记 DOM；
-  点击时按点击坐标（22px 内）找最近死亡点，再显示/切换详情卡。实测 3910 点标记渲染 ~1.5s，
-  叠加 8K 底图（7.6MB）本地首屏约 4s（受网络与解码影响），滚动/缩放不卡。小程序端
-  `useSvgMarkers=false` 仍用 DOM 标记（SVG data URI 在小程序 image 兼容性不稳定）。
-  点位上限默认 5000 / 上限 10000，保证全量历史不被截断。
-- **标注固定像素（缩放不变大）**：SVG 覆盖层随地图等比例放大，标记的 `scale` 按
-  `targetDiameterPx * 1000 / (44 * baseWidth * zoom)` 计算（1/zoom 反向抵消）：目标直径
-  普通 28px、>220 点 21.8px、>1200 点 11.8px；`mapBaseWidth` 由视口实测得到。放大到任意档位
-  每个图标的屏幕像素大小恒定（实测 11.76px 不变），只是点位间距拉开，方便分辨局部死亡点。
-  静态底图与坐标仍然随缩放等比放大，标注坐标用 `xNorm*1000` 定位不受影响。
+- **数千点性能（H5，2027-01-01 canvas 视口重绘）**：全量后泰戈有 3910 个点，逐点 DOM 会创建 3 万+ 节点、
+  渲染 ~7.5s 且滚动卡；上一版把全部点位合成一张 SVG data URI（`markersSvgUrl`）铺在整张地图上，
+  缩放时每次重拼字符串 + `btoa`，并按地图实际尺寸（最高 8×）栅格化，点位多（5000）时浏览器内存/重绘
+  压力很大，缩放拖动卡顿。现在 H5 改为**覆盖 `.map-viewport` 的 canvas 视口层**
+  （`useCanvasMarkers` / `drawMarkers` / `scheduleMarkersDraw`）：
+  - 标注命中层 `.map-markers--hit` 只是透明节点，点击仍按坐标（22px 内）找最近死亡点；
+  - canvas 由 `ensureMarkersCanvas()` 命令式创建并挂到 `.map-viewport`（内联样式 z-index 2、`pointer-events:none`），
+    大小始终等于视口 × DPR（上限 2），与缩放倍数无关；
+  - 通过 `.map-markers--hit` 的 `getBoundingClientRect()` 把归一化坐标换算到 canvas 坐标，**只画视口内的点**
+    （屏幕外直接跳过）；
+  - 图钉按「配色 × 爆头」预渲染成离屏精灵（`getPinSprite`，3 px/单位，局部几何 x[-28,28] × y[-56,0]），
+    每个点一次 `drawImage`，`globalAlpha=0.72` 半透明；
+  - 点位/缩放/模式变化、滚动（`onMapScrollForWatermark` 一并触发）、resize 都经 `requestAnimationFrame`
+    合并为每帧一次重绘；切到热力图或清空数据时清空 canvas；
+  - 选中标记仍是单个 DOM（`.marker.selected`，z-index 6）位于 canvas 之上。
+  小程序端 `useCanvasMarkers=false` 仍用 DOM 标记（无 DOM canvas）。点位上限默认 5000 / 上限 10000，
+  保证全量历史不被截断。
+- **标注固定像素（缩放不变大）**：canvas 标注按屏幕像素绘制（直径 = 普通 28px、>220 点 21.8px、
+  >1200 点 11.8px），缩放只改变点位在屏幕上的间距与视口裁剪范围，图标像素大小恒定，方便分辨局部死亡点；
+  静态底图与坐标仍随缩放等比放大，点位坐标基于 `.map-markers--hit` 的 rect 换算，不受缩放档位影响。
 - **地图底图 / 容器**：主底图使用 PUBG 官方 `pubg/api-assets` 的 8192×8192（8K）无字 High_Res 图转 WebP
   （Chimera/Summerland 官方无 8K 保留 4K）；客户端地图卡改用 256×256 缩略图
   `/maps/thumbs/<name>.webp`（`thumbUrl`），避免一次加载多张 8K 图。客户端地图容器 `.map-panel`
