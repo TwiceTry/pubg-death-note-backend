@@ -231,7 +231,7 @@
                       @click="onMapSurfaceClick"
                     />
                     <view
-                      v-if="useCanvasMarkers && selectedDeath"
+                      v-if="useCanvasMarkers && selectedDeath && showMarkers"
                       class="marker selected"
                       :class="[
                         markerTone(selectedDeath),
@@ -785,8 +785,40 @@ function measureViewportWidth(): Promise<number> {
   });
 }
 
-/** 缩放后把视野中心移到指定归一化坐标（无坐标时移到地图中心） */
-async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
+interface ZoomAnchor {
+  /** 缩放前光标/中心对应的地图归一化坐标 */
+  xNorm: number;
+  yNorm: number;
+  /** 该点在视口内的像素偏移；缺省 = 视口中心 */
+  offsetX?: number;
+  offsetY?: number;
+}
+
+/** 当前视口中心对应的地图坐标（按钮缩放时保持中心视野不动） */
+function currentViewportAnchor(): ZoomAnchor {
+  const w = viewportWidth || mapBaseWidth.value || 0;
+  if (!w) return { xNorm: 0.5, yNorm: 0.5 };
+  const content = w * zoom.value;
+  const sc = getMapScrollerEl();
+  const max = Math.max(0, content - w);
+  const left = Math.max(0, Math.min(max, sc ? sc.scrollLeft : scrollLeft.value));
+  const top = Math.max(0, Math.min(max, sc ? sc.scrollTop : scrollTop.value));
+  return {
+    xNorm: content > 0 ? (left + w / 2) / content : 0.5,
+    yNorm: content > 0 ? (top + w / 2) / content : 0.5,
+    offsetX: w / 2,
+    offsetY: w / 2,
+  };
+}
+
+/**
+ * 把指定地图坐标放到视口的指定像素偏移处。
+ *
+ * 缩放前记录「光标下的地图点 + 光标相对视口的偏移」，缩放后按新尺寸反算
+ * scrollLeft/scrollTop —— 滚轮/双击放大时**光标下的那块图保持不动**，
+ * 不再把那个点移到视口中心（旧逻辑会让画面跳一下）。
+ */
+async function focusMapAnchor(anchor: ZoomAnchor): Promise<void> {
   const z = zoom.value;
   if (z <= 1) {
     scrollLeft.value = 0;
@@ -797,14 +829,21 @@ async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
   }
   const w = viewportWidth > 0 ? viewportWidth : await measureViewportWidth();
   if (!w) return;
-  const xn = Math.min(1, Math.max(0, xnRaw));
-  const yn = Math.min(1, Math.max(0, ynRaw));
   const content = w * z;
   const max = Math.max(0, content - w);
-  scrollLeft.value = Math.max(0, Math.min(max, xn * content - w / 2));
-  scrollTop.value = Math.max(0, Math.min(max, yn * content - w / 2));
+  const xn = Math.min(1, Math.max(0, anchor.xNorm));
+  const yn = Math.min(1, Math.max(0, anchor.yNorm));
+  const offX = Math.min(w, Math.max(0, anchor.offsetX ?? w / 2));
+  const offY = Math.min(w, Math.max(0, anchor.offsetY ?? w / 2));
+  scrollLeft.value = Math.max(0, Math.min(max, xn * content - offX));
+  scrollTop.value = Math.max(0, Math.min(max, yn * content - offY));
   scheduleWatermarkTones(90);
   void nextTick(() => scheduleMarkersDraw());
+}
+
+/** 把视野中心移到指定归一化坐标（无坐标时移到地图中心） */
+async function focusMapAt(xnRaw: number, ynRaw: number): Promise<void> {
+  await focusMapAnchor({ xNorm: xnRaw, yNorm: ynRaw });
 }
 
 async function focusMapOn(d: MapDeathPoint | null): Promise<void> {
@@ -821,20 +860,33 @@ function focusCurrentZoom(): void {
   });
 }
 
-/** 计算鼠标/触摸点相对地图的归一化坐标（用于滚轮/双击按指针位置放大） */
+/** 计算鼠标/触摸点相对地图的归一化坐标与视口偏移（滚轮/双击按指针位置放大） */
 function zoomAnchorFromEvent(e: {
   clientX?: number;
   clientY?: number;
-}): { xNorm: number; yNorm: number } | null {
+}): ZoomAnchor | null {
   if (typeof document === 'undefined') return null;
   const rect = document
     .querySelector('.map-markers--hit, .map-heatmap')
     ?.getBoundingClientRect();
   if (!rect || !rect.width || !rect.height) return null;
-  const x = ((e.clientX ?? 0) - rect.left) / rect.width;
-  const y = ((e.clientY ?? 0) - rect.top) / rect.height;
+  const clientX = e.clientX ?? 0;
+  const clientY = e.clientY ?? 0;
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return null;
-  return { xNorm: x, yNorm: y };
+  const vp = document
+    .querySelector('.map-viewport')
+    ?.getBoundingClientRect();
+  if (!vp || !vp.width || !vp.height) {
+    return { xNorm: x, yNorm: y };
+  }
+  return {
+    xNorm: x,
+    yNorm: y,
+    offsetX: Math.max(0, Math.min(vp.width, clientX - vp.left)),
+    offsetY: Math.max(0, Math.min(vp.height, clientY - vp.top)),
+  };
 }
 
 function onMapWheel(e: WheelEvent): void {
@@ -847,13 +899,10 @@ function onMapWheel(e: WheelEvent): void {
     ),
   );
   if (next === zoomIndex.value) return;
-  const anchor = zoomAnchorFromEvent(e) ?? {
-    xNorm: selectedDeath.value?.xNorm ?? 0.5,
-    yNorm: selectedDeath.value?.yNorm ?? 0.5,
-  };
+  const anchor = zoomAnchorFromEvent(e) ?? currentViewportAnchor();
   zoomIndex.value = next;
   void nextTick(() => {
-    void focusMapAt(anchor.xNorm, anchor.yNorm);
+    void focusMapAnchor(anchor);
   });
 }
 
@@ -861,10 +910,10 @@ function onMapDblClick(e: MouseEvent): void {
   if (!points.value.length) return;
   const next = Math.min(zoomLevels.length - 1, zoomIndex.value + 1);
   if (next === zoomIndex.value) return;
-  const anchor = zoomAnchorFromEvent(e) ?? { xNorm: 0.5, yNorm: 0.5 };
+  const anchor = zoomAnchorFromEvent(e) ?? currentViewportAnchor();
   zoomIndex.value = next;
   void nextTick(() => {
-    void focusMapAt(anchor.xNorm, anchor.yNorm);
+    void focusMapAnchor(anchor);
   });
 }
 
@@ -1154,13 +1203,23 @@ function selectDeath(d: MapDeathPoint): void {
 }
 
 function zoomIn(): void {
-  if (zoomIndex.value < zoomLevels.length - 1) zoomIndex.value += 1;
-  focusCurrentZoom();
+  if (zoomIndex.value < zoomLevels.length - 1) {
+    const anchor = currentViewportAnchor();
+    zoomIndex.value += 1;
+    void nextTick(() => {
+      void focusMapAnchor(anchor);
+    });
+  }
 }
 
 function zoomOut(): void {
-  if (zoomIndex.value > 0) zoomIndex.value -= 1;
-  focusCurrentZoom();
+  if (zoomIndex.value > 0) {
+    const anchor = currentViewportAnchor();
+    zoomIndex.value -= 1;
+    void nextTick(() => {
+      void focusMapAnchor(anchor);
+    });
+  }
 }
 
 function resetZoom(): void {
@@ -1208,8 +1267,10 @@ const useCanvasMarkers =
  *   · 滚动/缩放/数据变化用 requestAnimationFrame 合并为每帧一次
  */
 const PIN_COLORS = ['#ff4757', '#f5b942', '#8a8f9c'] as const;
-const PIN_SPRITE_SCALE = 3;
 const PIN_SPRITE_SIZE = 56; // 局部坐标范围：x[-28,28] × y[-56,0]
+/** 密集时整体缩放：>220 点 0.82 倍、>1200 点 0.52 倍（太小描边会糊） */
+const PIN_SIZE_DENSE = 0.82;
+const PIN_SIZE_DENSE2 = 0.52;
 const pinSprites = new Map<string, HTMLCanvasElement>();
 let markersCanvas: HTMLCanvasElement | null = null;
 let markersRaf = 0;
@@ -1236,21 +1297,33 @@ function roundRectPath(
   ctx.closePath();
 }
 
-/** 预渲染一枚图钉（尖角在原点，圆牌在上方）—— 几何与旧 SVG 一致 */
-function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null {
-  const key = `${tone}:${headshot ? 1 : 0}`;
+/**
+ * 按目标设备像素渲染一枚图钉精灵（1:1 使用，不再把固定高分辨率精灵缩小）。
+ *
+ * `kd` 是每个局部几何单位对应的**设备像素**；缓存键带上缩放档与 DPR，
+ * 每档只渲染一次。小尺寸下白描边若按比例会小于 1px 而发虚，这里钳到 1 设备像素，
+ * 绘制时坐标取整并 1:1 贴图，边缘保持锐利。
+ */
+function getPinSprite(
+  tone: number,
+  headshot: boolean,
+  kd: number,
+): HTMLCanvasElement | null {
+  const scaleKey = Math.round(kd * 1000) / 1000;
+  const key = `${tone}:${headshot ? 1 : 0}:${scaleKey}`;
   const cached = pinSprites.get(key);
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
-  const size = PIN_SPRITE_SIZE * PIN_SPRITE_SCALE;
+  const size = Math.max(1, Math.ceil(PIN_SPRITE_SIZE * kd));
   const sprite = document.createElement('canvas');
   sprite.width = size;
   sprite.height = size;
   const ctx = sprite.getContext('2d');
   if (!ctx) return null;
   const color = PIN_COLORS[tone] ?? PIN_COLORS[0];
-  ctx.translate(28 * PIN_SPRITE_SCALE, 56 * PIN_SPRITE_SCALE);
-  ctx.scale(PIN_SPRITE_SCALE, PIN_SPRITE_SCALE);
+  const minStroke = 1 / kd;
+  ctx.translate(28 * kd, 56 * kd);
+  ctx.scale(kd, kd);
 
   // 底部尖角
   ctx.beginPath();
@@ -1266,7 +1339,7 @@ function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null
   ctx.arc(0, -30, 22, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = Math.max(2.5, minStroke);
   ctx.strokeStyle = '#fff';
   ctx.stroke();
 
@@ -1297,7 +1370,7 @@ function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null
   if (headshot) {
     ctx.beginPath();
     ctx.arc(0, -30, 25, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
+    ctx.lineWidth = Math.max(2, minStroke);
     ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.stroke();
   }
@@ -1391,25 +1464,29 @@ function drawMarkers(): void {
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cw, ch);
+  // 全程在设备像素坐标里绘制：精灵与画布 1:1，不产生缩放重采样
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, bw, bh);
 
   const stageRect = hit.getBoundingClientRect();
-  const stageW = stageRect.width;
-  const stageH = stageRect.height;
+  const scaleX = bw / cw;
+  const scaleY = bh / ch;
+  const stageW = stageRect.width * scaleX;
+  const stageH = stageRect.height * scaleY;
   if (!stageW || !stageH) return;
 
-  // 地图会滚动/缩放：用相对视口的偏移换算到 canvas 坐标
-  const ox = stageRect.left - canvasRect.left;
-  const oy = stageRect.top - canvasRect.top;
+  // 地图会滚动/缩放：用相对视口的偏移换算到 canvas 设备像素坐标
+  const ox = (stageRect.left - canvasRect.left) * scaleX;
+  const oy = (stageRect.top - canvasRect.top) * scaleY;
 
   const list = points.value;
-  const sizeFactor = list.length > 1200 ? 0.42 : list.length > 220 ? 0.78 : 1;
-  const diameterPx = 28 * sizeFactor;
-  const pxPerUnit = diameterPx / 44;
-  const spriteSide = PIN_SPRITE_SIZE * pxPerUnit;
-  const originOffsetX = 28 * pxPerUnit;
-  const originOffsetY = 56 * pxPerUnit;
+  const sizeFactor =
+    list.length > 1200 ? PIN_SIZE_DENSE2 : list.length > 220 ? PIN_SIZE_DENSE : 1;
+  const diameterDevice = 28 * sizeFactor * scaleX;
+  const kd = diameterDevice / 44;
+  const spriteSide = PIN_SPRITE_SIZE * kd;
+  const originOffsetX = 28 * kd;
+  const originOffsetY = 56 * kd;
   const margin = spriteSide;
 
   ctx.globalAlpha = 0.72;
@@ -1420,19 +1497,16 @@ function drawMarkers(): void {
     const x = ox + xn * stageW;
     const y = oy + yn * stageH;
     // 视口裁剪：屏幕外的点不画（高倍缩放时只处理可见区域）
-    if (x < -margin || x > cw + margin || y < -margin || y > ch + margin) {
+    if (x < -margin || x > bw + margin || y < -margin || y > bh + margin) {
       continue;
     }
     const tone = d.isSuicide ? 2 : d.isTeamKill ? 1 : 0;
-    const sprite = getPinSprite(tone, !!d.isHeadshot);
+    const sprite = getPinSprite(tone, !!d.isHeadshot, kd);
     if (!sprite) continue;
-    ctx.drawImage(
-      sprite,
-      x - originOffsetX,
-      y - originOffsetY,
-      spriteSide,
-      spriteSide,
-    );
+    // 落点对齐到整数设备像素：避免亚像素插值把边缘糊掉
+    const dx = Math.round(x - originOffsetX);
+    const dy = Math.round(y - originOffsetY);
+    ctx.drawImage(sprite, dx, dy);
   }
   ctx.globalAlpha = 1;
 }
@@ -2299,11 +2373,11 @@ onShow(() => {
 }
 
 .marker.dense {
-  transform: scale(0.78);
+  transform: scale(0.82);
 }
 
 .marker.dense2 {
-  transform: scale(0.42);
+  transform: scale(0.52);
 }
 
 .marker.selected {

@@ -205,7 +205,7 @@
               @click="onMapClick"
             />
             <button
-              v-if="selectedDeath"
+              v-if="selectedDeath && showMarkers"
               type="button"
               class="md-marker"
               :class="dotClass(selectedDeath)"
@@ -868,8 +868,10 @@ function dotClass(d: MapDeathPoint) {
  *   · 滚动/缩放/数据变化由 `requestAnimationFrame` 合并成每帧一次重绘
  */
 const PIN_COLORS = ['#cc3a54', '#e0902f', '#8a8f9c'] as const;
-const PIN_SPRITE_SCALE = 3; // 精灵分辨率：3 px / 局部单位
 const PIN_SPRITE_SIZE = 56; // 局部坐标范围：x[-28,28] × y[-56,0]
+/** 密集时整体缩放：>250 点 0.82 倍、>1200 点 0.52 倍（太小会导致描边糊成一片） */
+const PIN_SIZE_DENSE = 0.82;
+const PIN_SIZE_DENSE2 = 0.52;
 const pinSprites = new Map<string, HTMLCanvasElement>();
 
 function roundRectPath(
@@ -894,21 +896,33 @@ function roundRectPath(
   ctx.closePath();
 }
 
-/** 预渲染一枚图钉（尖角在原点，圆牌在上方）—— 几何与旧 SVG 一致 */
-function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null {
-  const key = `${tone}:${headshot ? 1 : 0}`;
+/**
+ * 按目标设备像素渲染一枚图钉精灵（1:1 使用，不再把固定高分辨率精灵缩小）。
+ *
+ * `kd` 是每个局部几何单位对应的**设备像素**；缓存键带上缩放档与 DPR，
+ * 因此每档位只渲染一次，绘制时 `drawImage(sprite, dx, dy)` 与像素 1:1 对齐。
+ * 小尺寸下白描边若按比例会小于 1px 而发虚，这里把描边下限钳到 1 设备像素。
+ */
+function getPinSprite(
+  tone: number,
+  headshot: boolean,
+  kd: number,
+): HTMLCanvasElement | null {
+  const scaleKey = Math.round(kd * 1000) / 1000;
+  const key = `${tone}:${headshot ? 1 : 0}:${scaleKey}`;
   const cached = pinSprites.get(key);
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
-  const size = PIN_SPRITE_SIZE * PIN_SPRITE_SCALE;
+  const size = Math.max(1, Math.ceil(PIN_SPRITE_SIZE * kd));
   const sprite = document.createElement('canvas');
   sprite.width = size;
   sprite.height = size;
   const ctx = sprite.getContext('2d');
   if (!ctx) return null;
   const color = PIN_COLORS[tone] ?? PIN_COLORS[0];
-  ctx.translate(28 * PIN_SPRITE_SCALE, 56 * PIN_SPRITE_SCALE);
-  ctx.scale(PIN_SPRITE_SCALE, PIN_SPRITE_SCALE);
+  const minStroke = 1 / kd;
+  ctx.translate(28 * kd, 56 * kd);
+  ctx.scale(kd, kd);
 
   // 底部尖角
   ctx.beginPath();
@@ -924,7 +938,7 @@ function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null
   ctx.arc(0, -30, 22, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = Math.max(2.5, minStroke);
   ctx.strokeStyle = '#fff';
   ctx.stroke();
 
@@ -955,7 +969,7 @@ function getPinSprite(tone: number, headshot: boolean): HTMLCanvasElement | null
   if (headshot) {
     ctx.beginPath();
     ctx.arc(0, -30, 25, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
+    ctx.lineWidth = Math.max(2, minStroke);
     ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.stroke();
   }
@@ -1002,28 +1016,32 @@ function drawMarkers(): void {
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cw, ch);
+  // 全程在设备像素坐标里绘制：精灵与画布 1:1，不产生缩放重采样
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, bw, bh);
 
   const list = points.value;
   if (!list.length || !showMarkers.value) return;
 
   const stageRect = stage.getBoundingClientRect();
-  const stageW = stageRect.width;
-  const stageH = stageRect.height;
+  const scaleX = bw / cw;
+  const scaleY = bh / ch;
+  const stageW = stageRect.width * scaleX;
+  const stageH = stageRect.height * scaleY;
   if (!stageW || !stageH) return;
 
-  // 地图会滚动/缩放：用相对视口的偏移换算到 canvas 坐标
-  const ox = stageRect.left - canvasRect.left;
-  const oy = stageRect.top - canvasRect.top;
+  // 地图会滚动/缩放：用相对视口的偏移换算到 canvas 设备像素坐标
+  const ox = (stageRect.left - canvasRect.left) * scaleX;
+  const oy = (stageRect.top - canvasRect.top) * scaleY;
 
-  const sizeFactor = list.length > 1200 ? 0.42 : list.length > 250 ? 0.78 : 1;
-  const diameterPx = 28 * sizeFactor;
+  const sizeFactor =
+    list.length > 1200 ? PIN_SIZE_DENSE2 : list.length > 250 ? PIN_SIZE_DENSE : 1;
+  const diameterDevice = 28 * sizeFactor * scaleX;
   // 图钉局部几何以圆牌直径 44 为单位
-  const pxPerUnit = diameterPx / 44;
-  const spriteSide = PIN_SPRITE_SIZE * pxPerUnit;
-  const originOffsetX = 28 * pxPerUnit;
-  const originOffsetY = 56 * pxPerUnit;
+  const kd = diameterDevice / 44;
+  const spriteSide = PIN_SPRITE_SIZE * kd;
+  const originOffsetX = 28 * kd;
+  const originOffsetY = 56 * kd;
   const margin = spriteSide;
 
   ctx.globalAlpha = 0.72;
@@ -1034,19 +1052,16 @@ function drawMarkers(): void {
     const x = ox + xn * stageW;
     const y = oy + yn * stageH;
     // 视口裁剪：屏幕外的点不画（高倍缩放时只处理可见区域）
-    if (x < -margin || x > cw + margin || y < -margin || y > ch + margin) {
+    if (x < -margin || x > bw + margin || y < -margin || y > bh + margin) {
       continue;
     }
     const tone = d.isSuicide ? 2 : d.isTeamKill ? 1 : 0;
-    const sprite = getPinSprite(tone, !!d.isHeadshot);
+    const sprite = getPinSprite(tone, !!d.isHeadshot, kd);
     if (!sprite) continue;
-    ctx.drawImage(
-      sprite,
-      x - originOffsetX,
-      y - originOffsetY,
-      spriteSide,
-      spriteSide,
-    );
+    // 落点对齐到整数设备像素：避免亚像素插值把边缘糊掉
+    const dx = Math.round(x - originOffsetX);
+    const dy = Math.round(y - originOffsetY);
+    ctx.drawImage(sprite, dx, dy);
   }
   ctx.globalAlpha = 1;
 }
@@ -1156,8 +1171,40 @@ function measureViewportWidth(): void {
   if (w > 0) mapBaseWidth.value = w;
 }
 
-/** 缩放后把滚动视野中心移到指定归一化坐标 */
-function focusMapAt(xnRaw: number, ynRaw: number): void {
+interface ZoomAnchor {
+  /** 缩放前光标/中心对应的地图归一化坐标 */
+  xNorm: number;
+  yNorm: number;
+  /** 该点在视口内的像素偏移；缺省 = 视口中心 */
+  offsetX?: number;
+  offsetY?: number;
+}
+
+/** 当前视口中心对应的地图坐标（按钮缩放时保持中心视野不动） */
+function viewportCenterAnchor(): ZoomAnchor {
+  const el = scrollerRef.value;
+  const w = viewportRef.value?.clientWidth || mapBaseWidth.value;
+  if (!el || !w) return { xNorm: 0.5, yNorm: 0.5 };
+  const content = w * zoom.value;
+  const max = Math.max(0, content - w);
+  const left = Math.max(0, Math.min(max, el.scrollLeft));
+  const top = Math.max(0, Math.min(max, el.scrollTop));
+  return {
+    xNorm: content > 0 ? (left + w / 2) / content : 0.5,
+    yNorm: content > 0 ? (top + w / 2) / content : 0.5,
+    offsetX: w / 2,
+    offsetY: w / 2,
+  };
+}
+
+/**
+ * 把指定地图坐标放到视口的指定像素偏移处。
+ *
+ * 缩放前记录「光标下的地图点 + 光标相对视口的偏移」，缩放后按新尺寸反算
+ * scrollLeft/scrollTop —— 这样滚轮/双击放大时**光标下的那块图保持不动**，
+ * 而不是把那个点移到视口中心（旧逻辑放大后画面会跳一下）。
+ */
+function focusMapAnchor(anchor: ZoomAnchor): void {
   const z = zoom.value;
   const el = scrollerRef.value;
   if (!el) return;
@@ -1169,35 +1216,29 @@ function focusMapAt(xnRaw: number, ynRaw: number): void {
   }
   const w = viewportRef.value?.clientWidth || mapBaseWidth.value;
   if (!w) return;
-  const xn = Math.min(1, Math.max(0, xnRaw));
-  const yn = Math.min(1, Math.max(0, ynRaw));
   const content = w * z;
   const max = Math.max(0, content - w);
-  el.scrollLeft = Math.max(0, Math.min(max, xn * content - w / 2));
-  el.scrollTop = Math.max(0, Math.min(max, yn * content - w / 2));
+  const xn = Math.min(1, Math.max(0, anchor.xNorm));
+  const yn = Math.min(1, Math.max(0, anchor.yNorm));
+  const offX = Math.min(w, Math.max(0, anchor.offsetX ?? w / 2));
+  const offY = Math.min(w, Math.max(0, anchor.offsetY ?? w / 2));
+  el.scrollLeft = Math.max(0, Math.min(max, xn * content - offX));
+  el.scrollTop = Math.max(0, Math.min(max, yn * content - offY));
   scheduleWatermarkTones(90);
-}
-
-function focusCurrentZoom(): void {
-  void nextTick(() => {
-    const target = selectedDeath.value;
-    focusMapAt(
-      target ? Number(target.xNorm) || 0 : 0.5,
-      target ? Number(target.yNorm) || 0 : 0.5,
-    );
-  });
 }
 
 function zoomIn(): void {
   if (zoomIndex.value >= zoomLevels.length - 1) return;
+  const anchor = viewportCenterAnchor();
   zoomIndex.value += 1;
-  focusCurrentZoom();
+  void nextTick(() => focusMapAnchor(anchor));
 }
 
 function zoomOut(): void {
   if (zoomIndex.value <= 0) return;
+  const anchor = viewportCenterAnchor();
   zoomIndex.value -= 1;
-  focusCurrentZoom();
+  void nextTick(() => focusMapAnchor(anchor));
 }
 
 /** 切换展示模式：只切渲染层，不重新拉取数据；写入 URL 支持复制/后退恢复 */
@@ -1208,18 +1249,35 @@ function setViewMode(mode: 'marker' | 'heatmap'): void {
 
 function resetZoom(): void {
   zoomIndex.value = 0;
-  focusCurrentZoom();
+  void nextTick(() => {
+    const el = scrollerRef.value;
+    if (el) {
+      el.scrollLeft = 0;
+      el.scrollTop = 0;
+    }
+    scheduleWatermarkTones(80);
+  });
 }
 
-function mapAnchorFromEvent(e: MouseEvent): { x: number; y: number } {
+function mapAnchorFromEvent(e: MouseEvent): ZoomAnchor {
+  const el = scrollerRef.value;
   // 标注模式是 .md-markers--hit，热力图模式是 .md-heatmap —— 两者同尺寸同位置
   const layer = document.querySelector('.md-markers--hit, .md-heatmap');
   const rect = layer?.getBoundingClientRect();
-  if (!rect || !rect.width || !rect.height) return { x: 0.5, y: 0.5 };
+  const fallback = viewportCenterAnchor();
+  if (!el || !rect || !rect.width || !rect.height) return fallback;
   const x = (e.clientX - rect.left) / rect.width;
   const y = (e.clientY - rect.top) / rect.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return { x: 0.5, y: 0.5 };
-  return { x, y };
+  if (x < 0 || x > 1 || y < 0 || y > 1) return fallback;
+  const vpRect = el.getBoundingClientRect();
+  const w = el.clientWidth || mapBaseWidth.value;
+  const h = el.clientHeight || w;
+  return {
+    xNorm: x,
+    yNorm: y,
+    offsetX: Math.max(0, Math.min(w, e.clientX - vpRect.left)),
+    offsetY: Math.max(0, Math.min(h, e.clientY - vpRect.top)),
+  };
 }
 
 function onMapWheel(e: WheelEvent): void {
@@ -1234,7 +1292,7 @@ function onMapWheel(e: WheelEvent): void {
   if (next === zoomIndex.value) return;
   const anchor = mapAnchorFromEvent(e);
   zoomIndex.value = next;
-  void nextTick(() => focusMapAt(anchor.x, anchor.y));
+  void nextTick(() => focusMapAnchor(anchor));
 }
 
 function onMapDblClick(e: MouseEvent): void {
@@ -1243,7 +1301,7 @@ function onMapDblClick(e: MouseEvent): void {
   if (next === zoomIndex.value) return;
   const anchor = mapAnchorFromEvent(e);
   zoomIndex.value = next;
-  void nextTick(() => focusMapAt(anchor.x, anchor.y));
+  void nextTick(() => focusMapAnchor(anchor));
 }
 
 let panState: {
@@ -1848,11 +1906,11 @@ onBeforeUnmount(() => {
 }
 
 .md-marker.is-dense {
-  transform: scale(0.78);
+  transform: scale(0.82);
 }
 
 .md-marker.is-dense2 {
-  transform: scale(0.42);
+  transform: scale(0.52);
 }
 
 .md-marker:hover {

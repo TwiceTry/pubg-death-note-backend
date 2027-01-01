@@ -998,7 +998,9 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   PNG data URI，靠双线性放大天然平滑。调参要点：低密度也要着色（阈值别超 0.05，gamma 0.8 左右），否则只剩
   几个热点、大片透明；alpha 已烘焙进 PNG 像素，CSS 不要再叠 `opacity`（二次压暗）。热力图容器选择器要同时
   匹配 `.map-markers--hit, .map-heatmap`（管理端 `.md-markers--hit, .md-heatmap`），否则点击命中回退与
-  滚轮/双击缩放锚点取不到 rect。模式切换只切渲染层不重新请求。
+  滚轮/双击缩放锚点取不到 rect。模式切换只切渲染层不重新请求。**热力图模式下必须隐藏死亡标记**
+  （管理端 `.md-marker` / 客户端 `.marker.selected` 加 `showMarkers` 条件，canvas 同步清空），否则密度场
+  上叠一排图钉。
 - **客户端新增页面要同时改**：`pages.json` + `url-sync.ts`（H5 `/n/<昵称>/map` 双向映射，兼容
   `/map-deaths`）+ `MpShell.vue` tab + `client-core/src/api/*` 并 barrel 导出 + `zh-CN.ts`/`en.ts` +
   `npm run i18n:mp`（CSV 加地图页过审替换，如 死亡地图→对局地图）+ `check-runtime.mjs` URL 用例 +
@@ -1029,6 +1031,13 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   `stage.getBoundingClientRect()` 换算点位并做视口裁剪，图钉预渲染成离屏精灵后 `drawImage`，
   滚动/缩放/数据变化由 `requestAnimationFrame` 合并重绘。管理端与客户端 H5（`useCanvasMarkers`）都
   用这套方案；小程序端仍保留 `useCanvasMarkers=false` 的 DOM 标记分支。
+  **小图钉发虚的修法（2027-01-01）**：不要渲染固定高分辨率精灵再缩小，也不要在 dpr transform 下按小数
+  CSS 坐标贴图 —— 按目标设备像素 `kd = diameterCss * scaleX / 44` 生成精灵（缓存键含 `kd`），
+  白描边下限 `Math.max(2.5, 1/kd)` 保证 ≥1 设备像素，落点 `Math.round` 到整数设备像素后 1:1 `drawImage`。
+  密集档位改为 >220/>250 点 `0.82`、>1200 点 `0.52`（太小骷髅和白边必然糊）。
+  **缩放锚点**：滚轮/双击必须保持光标下的地图点不动 —— 缩放前记录 `ZoomAnchor{xNorm,yNorm,offsetX,offsetY}`
+  （offset 相对视口左上角），缩放后 `scrollLeft = xNorm*新content - offsetX`；`+/-` 按钮取当前视口中心
+  作锚点（不要跳回选中点），否则放大后画面会突然跳一下。
   注意：SVG 覆盖层用 `use href` 在 Chrome 正常；小程序 `image` 对 SVG data URI 兼容性不稳定。
   uni-app H5 事件对象的 `currentTarget` 不可靠，命中测试取 rect 要用 DOM 兜底并兼容
   `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
