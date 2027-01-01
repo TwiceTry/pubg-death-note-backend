@@ -925,6 +925,13 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   - 选中标记仍是单个 DOM（`.md-marker`，z-index 5，位于 canvas 之上）。
   点击地图仍按坐标 18px 内找最近死亡点显示右侧详情（命中层不随标记数量变 DOM）；快速切换地图/场次用
   请求序号丢弃过期响应。`markersSvgUrl` 已删除。
+  - **底图也改为视口 canvas（2027-01-01，消除非全屏缩放卡顿）**：原来 `<img class="md-img">` 随
+    `stageSize` 改变布局尺寸，浏览器每次缩放都要重新解码/栅格化 8K 底图（trace 显示单次 100~800ms
+    ImageDecodeTask）。现在底图先预渲染到离屏缓存画布（`baseCacheCanvas`：首屏 2048 快出图，随后
+    `scheduleBaseUpgrade` 升到桌面 6144 / 移动 4096 并 `releaseBaseSource()` 释放 8K 原图解码位图），
+    再由覆盖 `.md-viewport` 的 `<canvas class="md-base-canvas">`（`drawBaseMap`）按可见区域裁剪绘制；
+    缩放/滚动只重绘视口 canvas，不再触发底图重新解码。缩放 >2× 时 `ensureBaseCacheForZoom` 尽快升级缓存。
+    实测非全屏缩放 20 档平均 ~63ms（p90 ~94ms），之前有 800ms+ 尖峰。
 - **缩放/操作**：卡片操作区提供 `− / 百分比 / ＋ / 复位`，缩放档 100%~800%
   （100–400 每 25% 一档，450/500/550/600/650/700/750/800，更高上限配合 8K 底图看局部）；`.md-viewport` 方形视口
   max-width 760（略缩小）+ `.md-scroller` 滚动容器 + `.md-canvas/.md-ratio` 等比缩放；滚轮/双击按光标

@@ -182,6 +182,13 @@
             @dblclick.prevent="onMapDblClick"
             @mousedown="onMapMouseDown"
           >
+            <!-- 底图：由视口 canvas 从离屏缓存裁剪绘制（缩放时不再重新解码/栅格化 8K 原图） -->
+            <canvas
+              v-if="mapImageUrl"
+              ref="baseCanvasRef"
+              class="md-base-canvas"
+              aria-hidden="true"
+            />
             <div ref="scrollerRef" class="md-scroller">
               <div
                 class="md-canvas"
@@ -191,14 +198,7 @@
               >
                 <div class="md-ratio">
                   <div ref="stageRef" class="md-stage" :class="{ 'md-stage--noimg': !mapImageUrl }">
-            <img
-              v-if="mapImageUrl"
-              :src="mapImageUrl"
-              class="md-img"
-              :alt="mapLabel"
-              draggable="false"
-            />
-            <div v-else class="md-placeholder">
+            <div v-if="!mapImageUrl" class="md-placeholder">
               <span class="md-placeholder__grid" aria-hidden="true" />
               <span class="md-placeholder__text">{{ t('mdata.noImage') }}</span>
             </div>
@@ -511,6 +511,7 @@ const viewportRef = ref<HTMLElement | null>(null);
 const scrollerRef = ref<HTMLElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const markersCanvasRef = ref<HTMLCanvasElement | null>(null);
+const baseCanvasRef = ref<HTMLCanvasElement | null>(null);
 const mapCardRef = ref<HTMLElement | null>(null);
 const isFullscreen = ref(false);
 let nativeFullscreenActive = false;
@@ -1022,6 +1023,189 @@ function getPinSprite(
   return sprite;
 }
 
+const BASE_CACHE_SMALL = 2048;
+const BASE_CACHE_HIGH_MOBILE = 4096;
+const BASE_CACHE_HIGH_DESKTOP = 6144;
+
+let baseSourceImg: HTMLImageElement | null = null;
+let baseCacheCanvas: HTMLCanvasElement | null = null;
+let baseCacheSize = 0;
+let baseCacheUrl = '';
+let baseLoadSeq = 0;
+let baseUpgradeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function pickBaseCacheSize(): number {
+  const w = mapBaseWidth.value || 760;
+  const h = mapBaseHeight.value || w;
+  return Math.max(w, h) <= 480
+    ? BASE_CACHE_HIGH_MOBILE
+    : BASE_CACHE_HIGH_DESKTOP;
+}
+
+/** 释放 8K 原图的解码位图（缓存建好后不再需要，可省数百 MB 内存） */
+function releaseBaseSource(): void {
+  const img = baseSourceImg;
+  baseSourceImg = null;
+  if (img) {
+    img.onload = null;
+    img.onerror = null;
+    img.src = 'data:,';
+  }
+}
+
+function buildBaseCache(size: number): boolean {
+  const img = baseSourceImg;
+  if (!img || !img.naturalWidth) return false;
+  if (baseCacheCanvas && baseCacheSize >= size) return true;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, size, size);
+  baseCacheCanvas = c;
+  baseCacheSize = size;
+  return true;
+}
+
+/**
+ * 延后把底图缓存升级到高分辨率（桌面 6144 / 移动 4096）并释放 8K 原图。
+ *
+ * 首屏先用 2048 保证快；高分辨率升级放在空闲后（或缩放 >2× 时尽快），
+ * 避免阻塞首屏和当前这一帧的缩放画面。
+ */
+function scheduleBaseUpgrade(delay: number): void {
+  if (baseUpgradeTimer) clearTimeout(baseUpgradeTimer);
+  const seq = baseLoadSeq;
+  baseUpgradeTimer = setTimeout(() => {
+    baseUpgradeTimer = null;
+    if (seq !== baseLoadSeq || !baseSourceImg) return;
+    const target = pickBaseCacheSize();
+    if (baseCacheSize < target) {
+      if (buildBaseCache(target)) scheduleMarkersDraw();
+    }
+    if (baseCacheSize >= target) releaseBaseSource();
+  }, delay);
+}
+
+/** 缩放超过 2× 时尽快升级底图缓存（一次性的，不阻塞当前这一帧） */
+function ensureBaseCacheForZoom(): void {
+  if (!baseSourceImg) return;
+  const target = zoom.value > 2 ? pickBaseCacheSize() : BASE_CACHE_SMALL;
+  if (baseCacheSize >= target) {
+    if (baseCacheSize >= pickBaseCacheSize()) releaseBaseSource();
+    return;
+  }
+  scheduleBaseUpgrade(30);
+}
+
+function loadBaseImage(): void {
+  if (typeof document === 'undefined') return;
+  const url = mapImageUrl.value;
+  if (!url) {
+    baseLoadSeq += 1;
+    if (baseUpgradeTimer) {
+      clearTimeout(baseUpgradeTimer);
+      baseUpgradeTimer = null;
+    }
+    releaseBaseSource();
+    baseCacheCanvas = null;
+    baseCacheSize = 0;
+    baseCacheUrl = '';
+    scheduleMarkersDraw();
+    return;
+  }
+  if (url === baseCacheUrl && (baseSourceImg || baseCacheCanvas)) {
+    ensureBaseCacheForZoom();
+    scheduleMarkersDraw();
+    return;
+  }
+  const seq = ++baseLoadSeq;
+  baseCacheUrl = url;
+  if (baseUpgradeTimer) {
+    clearTimeout(baseUpgradeTimer);
+    baseUpgradeTimer = null;
+  }
+  releaseBaseSource();
+  baseCacheCanvas = null;
+  baseCacheSize = 0;
+  scheduleMarkersDraw();
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    if (seq !== baseLoadSeq) return;
+    baseSourceImg = img;
+    buildBaseCache(BASE_CACHE_SMALL);
+    scheduleMarkersDraw();
+    scheduleBaseUpgrade(800);
+  };
+  img.onerror = () => {
+    if (seq !== baseLoadSeq) return;
+    baseSourceImg = null;
+    baseCacheCanvas = null;
+    baseCacheSize = 0;
+    scheduleMarkersDraw();
+  };
+  img.src = url;
+}
+
+/** 从离屏缓存裁剪可见区域画到底图 canvas（不随缩放改变位图尺寸） */
+function drawBaseMap(): void {
+  const canvas = baseCanvasRef.value;
+  if (!canvas) return;
+  const canvasRect = canvas.getBoundingClientRect();
+  const cw = canvasRect.width;
+  const ch = canvasRect.height;
+  if (!cw || !ch) return;
+  const dpr = Math.min(
+    2,
+    (typeof window !== 'undefined' && window.devicePixelRatio) || 1,
+  );
+  const bw = Math.max(1, Math.round(cw * dpr));
+  const bh = Math.max(1, Math.round(ch * dpr));
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, bw, bh);
+  const cache = baseCacheCanvas;
+  const stage = stageRef.value;
+  if (!cache || !stage) return;
+  const stageRect = stage.getBoundingClientRect();
+  const scaleX = bw / cw;
+  const scaleY = bh / ch;
+  const stageW = stageRect.width * scaleX;
+  const stageH = stageRect.height * scaleY;
+  if (!stageW || !stageH) return;
+  const ox = (stageRect.left - canvasRect.left) * scaleX;
+  const oy = (stageRect.top - canvasRect.top) * scaleY;
+  // 只绘制视口内可见的地图区域（高倍缩放时源裁剪范围很小）
+  const xa = Math.max(0, (0 - ox) / stageW);
+  const xb = Math.min(1, (bw - ox) / stageW);
+  const ya = Math.max(0, (0 - oy) / stageH);
+  const yb = Math.min(1, (bh - oy) / stageH);
+  if (xb <= xa || yb <= ya) return;
+  const size = baseCacheSize || cache.width;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    cache,
+    xa * size,
+    ya * size,
+    (xb - xa) * size,
+    (yb - ya) * size,
+    ox + xa * stageW,
+    oy + ya * stageH,
+    (xb - xa) * stageW,
+    (yb - ya) * stageH,
+  );
+}
+
 let markersRaf = 0;
 
 /** 合并同一帧内的多次重绘请求（滚动/缩放/数据变化） */
@@ -1031,9 +1215,11 @@ function scheduleMarkersDraw(): void {
   if (typeof window.requestAnimationFrame === 'function') {
     markersRaf = window.requestAnimationFrame(() => {
       markersRaf = 0;
+      drawBaseMap();
       drawMarkers();
     });
   } else {
+    drawBaseMap();
     drawMarkers();
   }
 }
@@ -1702,6 +1888,7 @@ watch(
   [zoomIndex, mapImageUrl, () => points.value.length, mapBaseWidth],
   () => {
     void ensureWatermarkLuma();
+    loadBaseImage();
     void nextTick(() => scheduleWatermarkTones(70));
   },
 );
@@ -1722,6 +1909,15 @@ onBeforeUnmount(() => {
     pendingFullscreenTimer = null;
   }
   pendingFullscreenAnchor = null;
+  if (baseUpgradeTimer) {
+    clearTimeout(baseUpgradeTimer);
+    baseUpgradeTimer = null;
+  }
+  baseLoadSeq += 1;
+  releaseBaseSource();
+  baseCacheCanvas = null;
+  baseCacheSize = 0;
+  baseCacheUrl = '';
   if (
     nativeFullscreenActive &&
     typeof document !== 'undefined' &&
@@ -2095,11 +2291,14 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-.md-img {
+/* 底图：视口级 canvas，从离屏缓存裁剪可见区域绘制（尺寸固定 = 视口 × DPR） */
+.md-base-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
-  object-fit: cover;
   pointer-events: none;
 }
 

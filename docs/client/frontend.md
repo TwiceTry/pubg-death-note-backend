@@ -942,6 +942,14 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
   - 选中标记仍是单个 DOM（`.marker.selected`，z-index 6）位于 canvas 之上。
   小程序端 `useCanvasMarkers=false` 仍用 DOM 标记（无 DOM canvas）。点位上限默认 5000 / 上限 10000，
   保证全量历史不被截断。
+  - **底图也改为视口 canvas（2027-01-01，消除非全屏缩放卡顿）**：H5 不再用随缩放改变尺寸的
+    `<image class="map-img">`（每次缩放都会重新解码 8K 底图），改为预渲染到离屏缓存画布
+    （`baseCacheCanvas`：首屏 2048，随后 `scheduleBaseUpgrade` 升到移动 4096 / 桌面 6144 并释放 8K 原图），
+    再由命令式创建的 `<canvas class="map-base-canvas">`（`ensureBaseCanvas` / `drawBaseMap`，插到
+    `.map-viewport` 最前、z-index 0）按可见区域裁剪绘制；缩放/滚动只重绘视口 canvas。小程序端
+    `useCanvasMarkers=false` 仍保留 `<image>`。注意占位层必须写成 `v-if="!mapImageUrl"` 而不是
+    `v-else`（H5 下 `<image>` 被 `v-if` 隐藏时 `v-else` 会误命中、盖住底图 canvas）。
+    实测非全屏缩放 18 档平均 ~36ms、最大 ~48ms。
 - **标注固定像素（缩放不变大）**：canvas 标注按屏幕像素绘制（直径 = 普通 28px、>220 点 ≈23px、
   >1200 点 ≈14.6px），缩放只改变点位在屏幕上的间距与视口裁剪范围，图标像素大小恒定，方便分辨局部死亡点；
   静态底图与坐标仍随缩放等比放大，点位坐标基于 `.map-markers--hit` 的 rect 换算，不受缩放档位影响。

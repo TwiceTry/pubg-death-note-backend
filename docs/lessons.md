@@ -1046,6 +1046,11 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   **可拖动判定不能用 `zoom > 1`**：矩形视口（全屏/宽高不等）在 100% 档位按长边 cover 铺满后，
   另一方向依然超出视口，但 `zoom > 1` 为假会导致拖不动 —— 必须按「内容是否超出视口」判断
   （`canPan = content > w + 1 || content > h + 1`），`is-zoomed` 光标与缩放提示也跟随它。
+  **底图不能随缩放改变布局尺寸**：`<img>` 铺在舞台上时，`stageSize` 每变一次浏览器就要重新解码/栅格化
+  8K 底图（CDP trace 里单次 ImageDecodeTask 100~800ms，表现为非全屏缩放卡顿）。修法：把底图预渲染到
+  离屏缓存画布（首屏 2048 快出图 → 空闲后升到 6144/4096 并释放 8K 原图解码位图），再由视口级
+  `<canvas>` 按可见区域 `drawImage` 裁剪绘制，缩放/滚动只重绘视口 canvas。注意 H5 模板里原本的
+  `v-if="mapImageUrl"` / `v-else` 占位在隐藏 `<image>` 后会误命中，占位要单独写 `v-if="!mapImageUrl"`。
   注意：SVG 覆盖层用 `use href` 在 Chrome 正常；小程序 `image` 对 SVG data URI 兼容性不稳定。
   uni-app H5 事件对象的 `currentTarget` 不可靠，命中测试取 rect 要用 DOM 兜底并兼容
   `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
