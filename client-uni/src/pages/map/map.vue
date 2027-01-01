@@ -214,7 +214,12 @@
               :scroll-top="scrollTop"
               :show-scrollbar="false"
             >
-              <view class="map-canvas" :style="{ width: `${zoom * 100}%` }">
+              <view
+                class="map-canvas"
+                :style="{
+                  width: stageSize > 0 ? `${stageSize}px` : `${zoom * 100}%`,
+                }"
+              >
                 <view class="map-ratio">
                   <view class="map-surface">
                     <image
@@ -510,13 +515,23 @@ const zoom = computed(() => zoomLevels[zoomIndex.value]);
 const scrollLeft = ref(0);
 const scrollTop = ref(0);
 const mapBaseWidth = ref(0);
+const mapBaseHeight = ref(0);
 let viewportWidth = 0;
+let viewportHeight = 0;
+/** 地图舞台边长：取视口长边 × 缩放倍数（正方形底图铺满矩形视口由滚动平移实现） */
+const stageSize = computed(
+  () => Math.max(mapBaseWidth.value, mapBaseHeight.value || 0) * zoom.value,
+);
 
 /** 展示模式：标注（散点图钉） / 热力图（密度渐变） */
 const viewMode = ref<'marker' | 'heatmap'>('marker');
 /** 地图面板全屏观看（H5 原生 Fullscreen API，失败时退化为页面内 fixed 全屏浮层） */
 const isMapFullscreen = ref(false);
 let nativeMapFsActive = false;
+/** 全屏切换过渡期间要保住的视口中心地图点（尺寸稳定前可能多次重算） */
+let pendingFsAnchor: ZoomAnchor | null = null;
+let pendingFsTimer: ReturnType<typeof setTimeout> | null = null;
+let viewportResizeObserver: ResizeObserver | null = null;
 const showHeatmap = computed(
   () => useCanvasMarkers && viewMode.value === 'heatmap',
 );
@@ -781,19 +796,24 @@ function assetUrl(url: string | null | undefined): string | null {
   return `${base}${url.startsWith('/') ? url : `/${url}`}`;
 }
 
-function measureViewportWidth(): Promise<number> {
+function measureViewportSize(): Promise<number> {
   return new Promise((resolve) => {
     try {
       uni.createSelectorQuery()
         .select('#death-map-viewport')
         .boundingClientRect((rect) => {
           const info = (Array.isArray(rect) ? rect[0] : rect) as
-            | { width?: number }
+            | { width?: number; height?: number }
             | null;
           const w = Number(info?.width) || 0;
+          const h = Number(info?.height) || 0;
           if (w > 0) {
             viewportWidth = w;
             mapBaseWidth.value = w;
+          }
+          if (h > 0) {
+            viewportHeight = h;
+            mapBaseHeight.value = h;
           }
           resolve(viewportWidth);
         })
@@ -802,6 +822,19 @@ function measureViewportWidth(): Promise<number> {
       resolve(viewportWidth);
     }
   });
+}
+
+/** 当前视口宽高（矩形：普通模式 1:1，全屏模式铺满屏幕；底图始终保持 1:1 用滚动平移） */
+function currentViewportSize(): { w: number; h: number } {
+  if (typeof document !== 'undefined') {
+    const vp = document.querySelector('.map-viewport') as HTMLElement | null;
+    if (vp && vp.clientWidth && vp.clientHeight) {
+      return { w: vp.clientWidth, h: vp.clientHeight };
+    }
+  }
+  const w = viewportWidth || mapBaseWidth.value || 0;
+  const h = viewportHeight || mapBaseHeight.value || w;
+  return { w, h };
 }
 
 interface ZoomAnchor {
@@ -813,49 +846,61 @@ interface ZoomAnchor {
   offsetY?: number;
 }
 
+/** 视口中心那个地图点（只保留归一化坐标，全屏/退出后放到新视口中心） */
+function currentViewportCenterMapPoint(): ZoomAnchor {
+  const c = currentViewportAnchor();
+  return { xNorm: c.xNorm, yNorm: c.yNorm };
+}
+
 /** 当前视口中心对应的地图坐标（按钮缩放时保持中心视野不动） */
 function currentViewportAnchor(): ZoomAnchor {
-  const w = viewportWidth || mapBaseWidth.value || 0;
-  if (!w) return { xNorm: 0.5, yNorm: 0.5 };
-  const content = w * zoom.value;
+  const { w, h } = currentViewportSize();
+  if (!w || !h) return { xNorm: 0.5, yNorm: 0.5 };
+  const content = Math.max(w, h) * zoom.value;
   const sc = getMapScrollerEl();
-  const max = Math.max(0, content - w);
-  const left = Math.max(0, Math.min(max, sc ? sc.scrollLeft : scrollLeft.value));
-  const top = Math.max(0, Math.min(max, sc ? sc.scrollTop : scrollTop.value));
+  const maxX = Math.max(0, content - w);
+  const maxY = Math.max(0, content - h);
+  const left = Math.max(0, Math.min(maxX, sc ? sc.scrollLeft : scrollLeft.value));
+  const top = Math.max(0, Math.min(maxY, sc ? sc.scrollTop : scrollTop.value));
   return {
     xNorm: content > 0 ? (left + w / 2) / content : 0.5,
-    yNorm: content > 0 ? (top + w / 2) / content : 0.5,
+    yNorm: content > 0 ? (top + h / 2) / content : 0.5,
     offsetX: w / 2,
-    offsetY: w / 2,
+    offsetY: h / 2,
   };
 }
 
 /**
  * 把指定地图坐标放到视口的指定像素偏移处。
  *
- * 缩放前记录「光标下的地图点 + 光标相对视口的偏移」，缩放后按新尺寸反算
- * scrollLeft/scrollTop —— 滚轮/双击放大时**光标下的那块图保持不动**，
- * 不再把那个点移到视口中心（旧逻辑会让画面跳一下）。
+ * 舞台是 `max(vw,vh) * zoom` 的正方形，视口只是看图的矩形窗口（全屏时铺满屏幕），
+ * 超出部分通过 scrollLeft/scrollTop 平移；滚动范围按宽高分别计算，
+ * 不再假设视口是正方形。
  */
 async function focusMapAnchor(anchor: ZoomAnchor): Promise<void> {
-  const z = zoom.value;
-  if (z <= 1) {
-    scrollLeft.value = 0;
-    scrollTop.value = 0;
-    scheduleWatermarkTones(80);
-    void nextTick(() => scheduleMarkersDraw());
-    return;
+  let { w, h } = currentViewportSize();
+  if (!w || !h) {
+    await measureViewportSize();
+    ({ w, h } = currentViewportSize());
   }
-  const w = viewportWidth > 0 ? viewportWidth : await measureViewportWidth();
-  if (!w) return;
-  const content = w * z;
-  const max = Math.max(0, content - w);
+  if (!w || !h) return;
+  const content = Math.max(w, h) * zoom.value;
+  const maxX = Math.max(0, content - w);
+  const maxY = Math.max(0, content - h);
   const xn = Math.min(1, Math.max(0, anchor.xNorm));
   const yn = Math.min(1, Math.max(0, anchor.yNorm));
   const offX = Math.min(w, Math.max(0, anchor.offsetX ?? w / 2));
-  const offY = Math.min(w, Math.max(0, anchor.offsetY ?? w / 2));
-  scrollLeft.value = Math.max(0, Math.min(max, xn * content - offX));
-  scrollTop.value = Math.max(0, Math.min(max, yn * content - offY));
+  const offY = Math.min(h, Math.max(0, anchor.offsetY ?? h / 2));
+  const left = Math.max(0, Math.min(maxX, xn * content - offX));
+  const top = Math.max(0, Math.min(maxY, yn * content - offY));
+  scrollLeft.value = left;
+  scrollTop.value = top;
+  // uni scroll-view 的 prop 同步有延迟/可能被内容尺寸变化重置：H5 直接同步真实滚动容器
+  const sc = getMapScrollerEl();
+  if (sc) {
+    sc.scrollLeft = left;
+    sc.scrollTop = top;
+  }
   scheduleWatermarkTones(90);
   void nextTick(() => scheduleMarkersDraw());
 }
@@ -1027,6 +1072,27 @@ function bindMapInteraction(): void {
   window.addEventListener('keydown', onMapFullscreenKeydown);
   document.addEventListener('fullscreenchange', onMapFullscreenChange);
   window.addEventListener('resize', handleMapResize);
+  if (typeof ResizeObserver !== 'undefined') {
+    const vpEl = document.querySelector('.map-viewport') as HTMLElement | null;
+    if (vpEl) {
+      viewportResizeObserver = new ResizeObserver(() => {
+        const w = vpEl.clientWidth;
+        const h = vpEl.clientHeight;
+        if (w > 0) {
+          viewportWidth = w;
+          mapBaseWidth.value = w;
+        }
+        if (h > 0) {
+          viewportHeight = h;
+          mapBaseHeight.value = h;
+        }
+        scheduleWatermarkTones(0);
+        scheduleMarkersDraw();
+        reapplyPendingFsAnchor();
+      });
+      viewportResizeObserver.observe(vpEl);
+    }
+  }
   mapInteractionBound = true;
   void ensureWatermarkLuma();
   scheduleWatermarkTones(0);
@@ -1043,13 +1109,59 @@ function getMapPanelEl(): HTMLElement | null {
   return document.getElementById('death-map');
 }
 
-/** 全屏切换后容器尺寸变化：重算视口宽度 / 水印 / canvas 标注层 */
-function syncAfterFullscreenChange(): void {
+/** 等舞台尺寸更新到 DOM 后再对齐滚动（否则滚动范围还是旧的，会被钳到 0/旧值） */
+function reapplyPendingFsAnchor(): void {
+  if (!pendingFsAnchor) return;
+  const anchor = pendingFsAnchor;
   void nextTick(() => {
-    void measureViewportWidth().then(() => {
+    if (!pendingFsAnchor) return;
+    void focusMapAnchor(anchor);
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function'
+    ) {
+      window.requestAnimationFrame(() => {
+        if (pendingFsAnchor) void focusMapAnchor(anchor);
+      });
+    }
+  });
+}
+
+function setPendingFsAnchor(anchor?: ZoomAnchor | null): void {
+  pendingFsAnchor = anchor ?? null;
+  if (pendingFsTimer) {
+    clearTimeout(pendingFsTimer);
+    pendingFsTimer = null;
+  }
+  if (pendingFsAnchor) {
+    // 全屏动画/停靠可能几帧后才稳定：尺寸一变化（ResizeObserver）就按锚点重新对齐
+    pendingFsTimer = setTimeout(() => {
+      pendingFsTimer = null;
+      pendingFsAnchor = null;
+    }, 600);
+  }
+}
+
+/**
+ * 全屏切换后容器尺寸变化：重算视口宽高 / 水印 / canvas 标注层，
+ * 并把之前视口中心的那个地图点放回新视口中心（画面不跳）。
+ */
+function syncAfterFullscreenChange(): void {
+  const apply = () => {
+    void measureViewportSize().then(() => {
       scheduleWatermarkTones(0);
       scheduleMarkersDraw();
+      reapplyPendingFsAnchor();
     });
+  };
+  void nextTick(() => {
+    apply();
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function'
+    ) {
+      window.requestAnimationFrame(apply);
+    }
   });
 }
 
@@ -1057,6 +1169,7 @@ async function toggleMapFullscreen(): Promise<void> {
   if (!useCanvasMarkers || typeof document === 'undefined') return;
   const el = getMapPanelEl();
   if (!el) return;
+  setPendingFsAnchor(currentViewportCenterMapPoint());
   if (isMapFullscreen.value) {
     if (nativeMapFsActive && document.fullscreenElement) {
       try {
@@ -1092,16 +1205,24 @@ function onMapFullscreenChange(): void {
   const active = !!el && typeof document !== 'undefined' && document.fullscreenElement === el;
   if (active) {
     nativeMapFsActive = true;
+    if (!isMapFullscreen.value) setPendingFsAnchor(currentViewportCenterMapPoint());
     isMapFullscreen.value = true;
-  } else if (nativeMapFsActive) {
+    syncAfterFullscreenChange();
+    return;
+  }
+  if (nativeMapFsActive) {
+    setPendingFsAnchor(currentViewportCenterMapPoint());
     nativeMapFsActive = false;
     isMapFullscreen.value = false;
+    syncAfterFullscreenChange();
+    return;
   }
   syncAfterFullscreenChange();
 }
 
 function onMapFullscreenKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || !isMapFullscreen.value || nativeMapFsActive) return;
+  setPendingFsAnchor(currentViewportCenterMapPoint());
   isMapFullscreen.value = false;
   syncAfterFullscreenChange();
 }
@@ -1203,7 +1324,7 @@ async function loadPoints(): Promise<void> {
     scrollTop.value = 0;
     // 等宽度/高度按新 zoom 渲染后量取基础宽度（用于固定大小标注），再把视野对到选中的死亡点
     void nextTick(() => {
-      void measureViewportWidth().then(() => {
+      void measureViewportSize().then(() => {
         const target = selectedDeath.value ?? res.deaths[0] ?? null;
         void focusMapOn(target);
         scheduleWatermarkTones(100);
@@ -1874,6 +1995,13 @@ onUnmounted(() => {
     window.removeEventListener('keydown', onMapFullscreenKeydown);
     if (markersRaf) window.cancelAnimationFrame(markersRaf);
   }
+  viewportResizeObserver?.disconnect();
+  viewportResizeObserver = null;
+  if (pendingFsTimer) {
+    clearTimeout(pendingFsTimer);
+    pendingFsTimer = null;
+  }
+  pendingFsAnchor = null;
   markersRaf = 0;
 });
 </script>
@@ -2150,7 +2278,9 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
-/* 全屏观看：原生 Fullscreen API 与页面内 fixed 浮层共用这套样式（仅 H5） */
+/* 全屏观看：原生 Fullscreen API 与页面内 fixed 浮层共用这套样式（仅 H5）。
+   全屏时地图视口铺满屏幕剩余区域（矩形窗口），方形底图保持 1:1 比例 cover 视口，
+   多出来的部分用滚动/拖动平移查看，不拉伸底图。 */
 .map-panel.is-fullscreen {
   position: fixed;
   left: 0;
@@ -2167,7 +2297,7 @@ onUnmounted(() => {
   background: #0b0b0b;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .map-panel.is-fullscreen .map-panel__head {
@@ -2175,21 +2305,16 @@ onUnmounted(() => {
 }
 
 .map-panel.is-fullscreen .map-viewport {
-  flex: none;
-  width: min(100vw, calc(100vh - 132px));
-  height: min(100vw, calc(100vh - 132px));
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto;
   padding-top: 0;
-  margin: 0 auto;
+  min-height: 0;
+  margin: 0;
 }
 
-@supports (height: 100dvh) {
-  .map-panel.is-fullscreen .map-viewport {
-    width: min(100vw, calc(100dvh - 132px));
-    height: min(100vw, calc(100dvh - 132px));
-  }
-}
-
-.map-panel.is-fullscreen .map-legend {
+.map-panel.is-fullscreen .map-legend,
+.map-panel.is-fullscreen .map-hint {
   flex: none;
 }
 

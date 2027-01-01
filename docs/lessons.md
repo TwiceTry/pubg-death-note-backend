@@ -1038,6 +1038,11 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
   **缩放锚点**：滚轮/双击必须保持光标下的地图点不动 —— 缩放前记录 `ZoomAnchor{xNorm,yNorm,offsetX,offsetY}`
   （offset 相对视口左上角），缩放后 `scrollLeft = xNorm*新content - offsetX`；`+/-` 按钮取当前视口中心
   作锚点（不要跳回选中点），否则放大后画面会突然跳一下。
+  **全屏铺满**：全屏时视口是矩形窗口，不要强行方形 min(w,h) 留黑边 —— 舞台取
+  `max(vw,vh) * zoom` 保持 1:1 cover 铺满，滚动范围按宽高分别算（`maxX=content-vw, maxY=content-vh`），
+  地图在窗口里拖动/滚动。进入/退出全屏保持的是「旧视口中心的地图归一化坐标」并放到**新视口中心**
+  （不能沿用旧像素 offset，否则中心会偏）；等舞台 DOM 尺寸更新后再写滚动（`nextTick+rAF` +
+  `ResizeObserver` 兜底，uni scroll-view 需同时直写内层滚动容器），否则会被旧滚动范围钳住。
   注意：SVG 覆盖层用 `use href` 在 Chrome 正常；小程序 `image` 对 SVG data URI 兼容性不稳定。
   uni-app H5 事件对象的 `currentTarget` 不可靠，命中测试取 rect 要用 DOM 兜底并兼容
   `clientX/clientY`、`changedTouches`、`detail.x/detail.y` 三种坐标。
