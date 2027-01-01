@@ -991,6 +991,13 @@ uni-app H5 路由是静态路径，启动时 `entry-path.ts` 必须先把地址�
 - **标记半透明**：圆牌是实底，地图较密时完全遮住下方地形/建筑细节。点位整体加 `opacity: 0.72`
   （客户端 `.map-markers__svg-img` / `.marker`，管理端 `.md-markers__img` / `.md-marker`），
   底图细节透出来但点位仍清晰可点；选中标记单独 `opacity: 1` 保证查看单点详情时完全可见。
+- **热力图模式（果冻质感密度场）**：与标注模式二选一（`viewMode: 'marker' | 'heatmap'`，URL `view=heatmap`）。
+  试过「每个点一个径向渐变圆/SVG 叠加」，几千点重叠后整图糊成橙色、底图细节全丢，且 `mix-blend-mode: screen`
+  被父层 `z-index` 层叠上下文隔离、`stop-color` 写 `rgba()` 部分 WebView 不认。最终方案：死亡点落到 256×256
+  密度网格 → 两次可分离盒式模糊（半径 16）→ 归一化后映射果冻色带（淡青蓝→青→黄绿→黄→橙红）→ canvas 生成
+  PNG data URI，靠双线性放大天然平滑。调参要点：低密度也要着色（阈值别超 0.05，gamma 0.8 左右），否则只剩
+  几个热点、大片透明；alpha 已烘焙进 PNG 像素，CSS 不要再叠 `opacity`（二次压暗）。热力图容器选择器要同时
+  匹配 `.map-markers--svg, .map-heatmap`，否则点击命中回退与滚轮/双击缩放锚点取不到 rect。模式切换只切渲染层不重新请求。
 - **客户端新增页面要同时改**：`pages.json` + `url-sync.ts`（H5 `/n/<昵称>/map` 双向映射，兼容
   `/map-deaths`）+ `MpShell.vue` tab + `client-core/src/api/*` 并 barrel 导出 + `zh-CN.ts`/`en.ts` +
   `npm run i18n:mp`（CSV 加地图页过审替换，如 死亡地图→对局地图）+ `check-runtime.mjs` URL 用例 +

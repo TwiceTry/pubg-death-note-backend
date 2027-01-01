@@ -276,6 +276,29 @@ ok(
     ms === '/n/andySOSOS/map?map=Baltic_Main&date=2026-12-27&shard=steam',
     String(ms),
   );
+  // 热力图模式：view=heatmap 进地址栏，且能从老链接解析回来
+  const hv = urlSync.prettyUrlFor('/pages/map/map', {
+    map: 'Tiger_Main',
+    view: 'heatmap',
+  });
+  ok(
+    'prettyUrlFor：地图页热力图带 view=heatmap',
+    hv === '/n/andySOSOS/map?map=Tiger_Main&view=heatmap&shard=steam',
+    String(hv),
+  );
+  const hi = parseInternal(
+    urlSync.internalFromPath(
+      '/n/andySOSOS/map',
+      'map=Tiger_Main&view=heatmap',
+    ),
+  );
+  ok(
+    'internalFromPath：地图页 view=heatmap 进内部路由',
+    hi.path === '/pages/map/map' &&
+      hi.q.map === 'Tiger_Main' &&
+      hi.q.view === 'heatmap',
+    JSON.stringify(hi.q),
+  );
   // 首页区间
   const iu = urlSync.prettyUrlFor('/pages/index/index', {
     from: '2026-12-01',

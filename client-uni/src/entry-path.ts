@@ -52,6 +52,7 @@ export function applyEntryFromPath(): boolean {
     'from',
     'to',
     'map',
+    'view',
     'focus',
     'opponent',
     'level',

@@ -118,9 +118,10 @@ export function prettyUrlFor(
       return tail(`${base}/victim`, [opponent]);
     }
     case '/pages/map/map': {
-      // 地图 + 日期范围都进地址栏 —— 复制链接就是当前这张图、这个时间段
+      // 地图 + 日期范围 + 展示模式（view=heatmap）都进地址栏 —— 复制链接就是当前这张图、这个时间段、这个模式
       const map = query.map ? `map=${enc(String(query.map))}` : '';
-      return tail(`${base}/map`, [map, ...rangeQueryParts(query)]);
+      const view = query.view ? `view=${enc(String(query.view))}` : '';
+      return tail(`${base}/map`, [map, view, ...rangeQueryParts(query)]);
     }
     case '/pages/sniping/sniping': {
       // focus = 要展开的那一场（嫌疑人页点证据跳过来）
@@ -330,8 +331,13 @@ export function internalFromPath(pathname: string, search = ''): string | null {
   }
   if (rest === '/map' || rest === '/map-deaths') {
     const map = sp.get('map') || '';
+    const view = sp.get('view') || '';
     return finish(
-      withParams('/pages/map/map', { ...(map ? { map } : {}), ...rangeParams }),
+      withParams('/pages/map/map', {
+        ...(map ? { map } : {}),
+        ...(view ? { view } : {}),
+        ...rangeParams,
+      }),
     );
   }
   if (rest === '/sniping' || rest === '/sniping/matches') {

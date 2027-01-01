@@ -63,6 +63,28 @@
           </template>
         </span>
         <span v-if="points.length" class="md-zoom">
+          <span class="md-mode" role="group" :aria-label="t('mdata.mode')">
+            <button
+              type="button"
+              class="md-mode__btn"
+              :class="{ on: viewMode === 'marker' }"
+              role="tab"
+              :aria-selected="viewMode === 'marker'"
+              @click="setViewMode('marker')"
+            >
+              {{ t('mdata.modeMarker') }}
+            </button>
+            <button
+              type="button"
+              class="md-mode__btn"
+              :class="{ on: viewMode === 'heatmap' }"
+              role="tab"
+              :aria-selected="viewMode === 'heatmap'"
+              @click="setViewMode('heatmap')"
+            >
+              {{ t('mdata.modeHeatmap') }}
+            </button>
+          </span>
           <button
             type="button"
             class="md-zoom__btn"
@@ -163,9 +185,22 @@
               <span class="md-placeholder__text">{{ t('mdata.noImage') }}</span>
             </div>
 
+            <!-- 热力图：果冻质感密度场 PNG（alpha 已烘焙），底图细节仍透出来 -->
+            <div
+              v-if="points.length && showHeatmap"
+              class="md-markers md-heatmap"
+              @click="onMapClick"
+            >
+              <img
+                class="md-markers__img md-heatmap__img"
+                :src="heatmapUrl"
+                alt=""
+                draggable="false"
+              />
+            </div>
             <!-- 全部点位合成一张 SVG，3900+ 点也只有 1 个 DOM 节点 -->
             <div
-              v-if="points.length"
+              v-if="points.length && showMarkers"
               class="md-markers md-markers--svg"
               @click="onMapClick"
             >
@@ -410,8 +445,13 @@ const selectedMatch = ref('__all__');
 const searchInput = ref('');
 const keyword = ref('');
 
-/** 当前玩家/地图/场次/关键词都进 URL —— 刷新/复制链接能回到同一张图同一场 */
-const q = useQueryFilters({ player: '', map: '', match: '', q: '' });
+/** 展示模式：标注（散点图钉） / 热力图（密度渐变） */
+const viewMode = ref<'marker' | 'heatmap'>('marker');
+const showHeatmap = computed(() => viewMode.value === 'heatmap');
+const showMarkers = computed(() => !showHeatmap.value);
+
+/** 当前玩家/地图/场次/关键词 + 展示模式都进 URL —— 刷新/复制链接能回到同一张图同一场 */
+const q = useQueryFilters({ player: '', map: '', match: '', q: '', view: '' });
 if (q.player) selectedPlayer.value = q.player;
 if (q.map) selectedMap.value = q.map;
 if (q.match) selectedMatch.value = q.match;
@@ -419,6 +459,7 @@ if (q.q) {
   searchInput.value = q.q;
   keyword.value = q.q;
 }
+if (q.view === 'heatmap') viewMode.value = 'heatmap';
 
 const points = ref<MapDeathPoint[]>([]);
 const selectedDeath = ref<MapDeathPoint | null>(null);
@@ -847,6 +888,106 @@ const markersSvgUrl = computed(() => {
   return `data:image/svg+xml;base64,${btoa(parts.join(''))}`;
 });
 
+/** 果冻色带：低密度淡青蓝 → 青 → 黄绿 → 黄 → 高密度橙红（低密度也着色） */
+function heatColor(v: number): [number, number, number, number] {
+  const stops: Array<[number, [number, number, number, number]]> = [
+    [0.0, [120, 220, 255, 0.0]],
+    [0.15, [90, 200, 255, 0.16]],
+    [0.35, [80, 230, 210, 0.3]],
+    [0.55, [180, 240, 120, 0.42]],
+    [0.75, [255, 200, 70, 0.55]],
+    [1.0, [255, 120, 60, 0.68]],
+  ];
+  for (let i = 1; i < stops.length; i++) {
+    if (v <= stops[i][0]) {
+      const [v0, c0] = stops[i - 1];
+      const [v1, c1] = stops[i];
+      const t = (v - v0) / (v1 - v0);
+      return [
+        Math.round(c0[0] + (c1[0] - c0[0]) * t),
+        Math.round(c0[1] + (c1[1] - c0[1]) * t),
+        Math.round(c0[2] + (c1[2] - c0[2]) * t),
+        c0[3] + (c1[3] - c0[3]) * t,
+      ];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+/**
+ * 热力图：死亡点累积成密度场 → 三次可分离盒式模糊（≈ 高斯）→ 按相对密度映射颜色，
+ * 生成一张 PNG data URI（256×256 放大显示，双线性插值天然平滑，没有方块感）。
+ * 低密度半透明琥珀、高密度橙红/亮黄：密度差异明显，底图地形/建筑细节仍透出来。
+ */
+function buildHeatmapUrl(list: MapDeathPoint[]): string {
+  if (typeof document === 'undefined' || !list.length) return '';
+  const SIZE = 256;
+  const density = new Float32Array(SIZE * SIZE);
+  for (const d of list) {
+    const xn = Math.min(1, Math.max(0, Number(d.xNorm) || 0));
+    const yn = Math.min(1, Math.max(0, Number(d.yNorm) || 0));
+    const x = Math.min(SIZE - 1, Math.floor(xn * SIZE));
+    const y = Math.min(SIZE - 1, Math.floor(yn * SIZE));
+    density[y * SIZE + x] += 1;
+  }
+  const clamp = (i: number) => (i < 0 ? 0 : i > SIZE - 1 ? SIZE - 1 : i);
+  const boxBlur = (src: Float32Array, radius: number): Float32Array => {
+    const win = radius * 2 + 1;
+    const tmp = new Float32Array(SIZE * SIZE);
+    const out = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y++) {
+      let sum = 0;
+      for (let x = -radius; x <= radius; x++) sum += src[y * SIZE + clamp(x)];
+      for (let x = 0; x < SIZE; x++) {
+        tmp[y * SIZE + x] = sum / win;
+        sum -= src[y * SIZE + clamp(x - radius)];
+        sum += src[y * SIZE + clamp(x + radius + 1)];
+      }
+    }
+    for (let x = 0; x < SIZE; x++) {
+      let sum = 0;
+      for (let y = -radius; y <= radius; y++) sum += tmp[clamp(y) * SIZE + x];
+      for (let y = 0; y < SIZE; y++) {
+        out[y * SIZE + x] = sum / win;
+        sum -= tmp[clamp(y - radius) * SIZE + x];
+        sum += tmp[clamp(y + radius + 1) * SIZE + x];
+      }
+    }
+    return out;
+  };
+  let field: Float32Array = density;
+  // 半径 16 × 2 次：光晕大而圆润，呈果冻质感（对比图里最平滑的一组）
+  for (let i = 0; i < 2; i++) field = boxBlur(field, 16);
+  let max = 0;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] > max) max = field[i];
+  }
+  if (max <= 0) return '';
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  const img = ctx.createImageData(SIZE, SIZE);
+  const data = img.data;
+  for (let i = 0; i < field.length; i++) {
+    // 低密度也着色（阈值 0.05）：青色薄雾铺满、高密度橙红发亮，gamma 0.8 提亮中间调
+    const raw = field[i] / max;
+    const norm = Math.max(0, Math.min(1, (raw - 0.05) / 0.95));
+    const v = Math.pow(norm, 0.8);
+    const [r, g, b, a] = heatColor(v);
+    const o = i * 4;
+    data[o] = r;
+    data[o + 1] = g;
+    data[o + 2] = b;
+    data[o + 3] = Math.round(a * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+const heatmapUrl = computed(() => buildHeatmapUrl(points.value));
+
 function measureViewportWidth(): void {
   const w = viewportRef.value?.clientWidth || 0;
   if (w > 0) mapBaseWidth.value = w;
@@ -896,13 +1037,20 @@ function zoomOut(): void {
   focusCurrentZoom();
 }
 
+/** 切换展示模式：只切渲染层，不重新拉取数据；写入 URL 支持复制/后退恢复 */
+function setViewMode(mode: 'marker' | 'heatmap'): void {
+  if (viewMode.value === mode) return;
+  viewMode.value = mode;
+}
+
 function resetZoom(): void {
   zoomIndex.value = 0;
   focusCurrentZoom();
 }
 
 function mapAnchorFromEvent(e: MouseEvent): { x: number; y: number } {
-  const layer = document.querySelector('.md-markers--svg');
+  // 标注模式是 .md-markers--svg，热力图模式是 .md-heatmap —— 两者同尺寸同位置
+  const layer = document.querySelector('.md-markers--svg, .md-heatmap');
   const rect = layer?.getBoundingClientRect();
   if (!rect || !rect.width || !rect.height) return { x: 0.5, y: 0.5 };
   const x = (e.clientX - rect.left) / rect.width;
@@ -1050,25 +1198,33 @@ function handleAdminResize(): void {
 }
 
 // 状态变化 → 写入 URL；浏览器后退/前进改了 URL → 同步状态并重新加载
-watch([selectedPlayer, selectedMap, selectedMatch, keyword], () => {
+watch([selectedPlayer, selectedMap, selectedMatch, keyword, viewMode], () => {
   q.player = selectedPlayer.value === '__all__' ? '' : selectedPlayer.value;
   q.map = selectedMap.value;
   q.match = selectedMatch.value === '__all__' ? '' : selectedMatch.value;
   q.q = keyword.value;
+  q.view = viewMode.value === 'heatmap' ? 'heatmap' : '';
 });
 watch(
-  () => [q.player, q.map, q.match, q.q].join('|'),
+  () => [q.player, q.map, q.match, q.q, q.view].join('|'),
   () => {
     const player = q.player || '__all__';
     const map = q.map || '';
     const match = q.match || '__all__';
     const kw = q.q || '';
+    const view = q.view || '';
     if (
       player === selectedPlayer.value &&
       map === selectedMap.value &&
       match === selectedMatch.value &&
       kw === keyword.value
     ) {
+      // 展示模式不重新加载数据，只切换渲染层
+      if (view === 'heatmap' && viewMode.value !== 'heatmap') {
+        viewMode.value = 'heatmap';
+      } else if (!view && viewMode.value !== 'marker') {
+        viewMode.value = 'marker';
+      }
       return;
     }
     selectedPlayer.value = player;
@@ -1076,6 +1232,11 @@ watch(
     selectedMatch.value = match;
     keyword.value = kw;
     searchInput.value = kw;
+    if (view === 'heatmap' && viewMode.value !== 'heatmap') {
+      viewMode.value = 'heatmap';
+    } else if (!view && viewMode.value !== 'marker') {
+      viewMode.value = 'marker';
+    }
     void (async () => {
       await loadMaps();
       if (selectedMap.value) {
@@ -1217,6 +1378,36 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   margin-left: var(--s-2);
+}
+
+/* 标注 / 热力图 模式切换（分段控件） */
+.md-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-cool);
+  background: var(--surface);
+}
+
+.md-mode__btn {
+  height: 20px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.md-mode__btn.on {
+  background: var(--violet);
+  color: #fff;
 }
 
 .md-zoom__btn,
@@ -1433,6 +1624,15 @@ onBeforeUnmount(() => {
   user-select: none;
   /* 标记半透明：底图细节（地形/建筑）仍然可见，点位本身仍清晰可点 */
   opacity: 0.72;
+}
+
+/* 热力图：密度场 PNG（alpha 已在像素里），不再叠加 opacity，避免二次压暗 */
+.md-heatmap {
+  cursor: pointer;
+}
+
+.md-heatmap__img {
+  opacity: 1;
 }
 
 .md-marker {

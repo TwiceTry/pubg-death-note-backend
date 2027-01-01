@@ -144,6 +144,31 @@
               <text class="mp-count">{{ t('map.markers', { n: points.length }) }}</text>
             </view>
             <view class="map-zoom">
+              <view
+                v-if="useSvgMarkers"
+                class="mode-seg"
+                role="group"
+                :aria-label="t('map.mode')"
+              >
+                <view
+                  class="mode-seg__btn"
+                  :class="{ on: viewMode === 'marker' }"
+                  role="tab"
+                  :aria-selected="viewMode === 'marker'"
+                  @click="setViewMode('marker')"
+                >
+                  {{ t('map.modeMarker') }}
+                </view>
+                <view
+                  class="mode-seg__btn"
+                  :class="{ on: viewMode === 'heatmap' }"
+                  role="tab"
+                  :aria-selected="viewMode === 'heatmap'"
+                  @click="setViewMode('heatmap')"
+                >
+                  {{ t('map.modeHeatmap') }}
+                </view>
+              </view>
               <view class="zoom-btn" :class="{ disabled: zoomIndex === 0 }" @click="zoomOut">−</view>
               <text class="zoom-val">{{ Math.round(zoom * 100) }}%</text>
               <view
@@ -187,9 +212,21 @@
                       <text class="map-placeholder__text">{{ t('map.noImage') }}</text>
                     </view>
 
+                    <!-- 热力图：果冻质感密度场 PNG（alpha 已烘焙）；仅 H5 渲染 -->
+                    <view
+                      v-if="points.length && showHeatmap"
+                      class="map-markers map-heatmap"
+                      @click="onMapSurfaceClick"
+                    >
+                      <image
+                        class="map-markers__svg-img map-heatmap__img"
+                        :src="heatmapUrl"
+                        mode="scaleToFill"
+                      />
+                    </view>
                     <!-- H5：全部点位画在一张 SVG 图里，只保留 1 个 DOM 节点，几千点也不卡 -->
                     <view
-                      v-if="points.length && useSvgMarkers"
+                      v-if="points.length && useSvgMarkers && showMarkers"
                       class="map-markers map-markers--svg"
                       @click="onMapSurfaceClick"
                     >
@@ -464,6 +501,13 @@ const scrollLeft = ref(0);
 const scrollTop = ref(0);
 const mapBaseWidth = ref(0);
 let viewportWidth = 0;
+
+/** 展示模式：标注（散点图钉） / 热力图（密度渐变） */
+const viewMode = ref<'marker' | 'heatmap'>('marker');
+const showHeatmap = computed(
+  () => useSvgMarkers && viewMode.value === 'heatmap',
+);
+const showMarkers = computed(() => !showHeatmap.value);
 
 // 水印自适应颜色：每次地图切换/缩放/平移后，按当前可视区域背景亮度重算 40 格颜色
 const watermarkTones = ref<WatermarkCellTone[]>(
@@ -787,7 +831,7 @@ function zoomAnchorFromEvent(e: {
 }): { xNorm: number; yNorm: number } | null {
   if (typeof document === 'undefined') return null;
   const rect = document
-    .querySelector('.map-markers--svg')
+    .querySelector('.map-markers--svg, .map-heatmap')
     ?.getBoundingClientRect();
   if (!rect || !rect.width || !rect.height) return null;
   const x = ((e.clientX ?? 0) - rect.left) / rect.width;
@@ -1078,10 +1122,11 @@ watch(
   },
 );
 
-// 当前地图 + 日期范围写进地址栏/分享卡片 —— 复制链接即可精准回到这张图、这个时间段
+// 当前地图 + 日期范围 + 展示模式写进地址栏/分享卡片 —— 复制链接即可精准回到这张图、这个时间段、这个模式
 function currentShareQuery(): Record<string, string> {
   return {
     ...(selectedMap.value ? { map: selectedMap.value } : {}),
+    ...(viewMode.value === 'heatmap' ? { view: 'heatmap' } : {}),
     ...dateQueryOf(range.value),
   };
 }
@@ -1118,6 +1163,12 @@ function markerTone(d: MapDeathPoint): string {
   if (d.isSuicide) return 'is-suicide';
   if (d.isTeamKill) return 'is-team';
   return 'is-normal';
+}
+
+function setViewMode(mode: 'marker' | 'heatmap'): void {
+  if (viewMode.value === mode) return;
+  viewMode.value = mode;
+  syncMapUrl();
 }
 
 function markerStyle(d: MapDeathPoint): { left: string; top: string } {
@@ -1183,6 +1234,109 @@ const markersSvgUrl = computed(() => {
   return `data:image/svg+xml;base64,${btoa(parts.join(''))}`;
 });
 
+/** 果冻色带：低密度淡青蓝 → 青 → 黄绿 → 黄 → 高密度橙红（低密度也着色） */
+function heatColor(v: number): [number, number, number, number] {
+  const stops: Array<[number, [number, number, number, number]]> = [
+    [0.0, [120, 220, 255, 0.0]],
+    [0.15, [90, 200, 255, 0.16]],
+    [0.35, [80, 230, 210, 0.3]],
+    [0.55, [180, 240, 120, 0.42]],
+    [0.75, [255, 200, 70, 0.55]],
+    [1.0, [255, 120, 60, 0.68]],
+  ];
+  for (let i = 1; i < stops.length; i++) {
+    if (v <= stops[i][0]) {
+      const [v0, c0] = stops[i - 1];
+      const [v1, c1] = stops[i];
+      const t = (v - v0) / (v1 - v0);
+      return [
+        Math.round(c0[0] + (c1[0] - c0[0]) * t),
+        Math.round(c0[1] + (c1[1] - c0[1]) * t),
+        Math.round(c0[2] + (c1[2] - c0[2]) * t),
+        c0[3] + (c1[3] - c0[3]) * t,
+      ];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+/**
+ * 热力图：死亡点累积成密度场 → 三次可分离盒式模糊（≈ 高斯）→ 按相对密度映射颜色，
+ * 生成一张 PNG data URI（256×256 放大显示，双线性插值天然平滑，没有方块感）。
+ * 低密度半透明琥珀、高密度橙红/亮黄：密度差异明显，底图地形/建筑细节仍透出来。
+ */
+function buildHeatmapUrl(list: MapDeathPoint[]): string {
+  if (typeof document === 'undefined' || !list.length) return '';
+  const SIZE = 256;
+  const density = new Float32Array(SIZE * SIZE);
+  for (const d of list) {
+    const xn = Math.min(1, Math.max(0, Number(d.xNorm) || 0));
+    const yn = Math.min(1, Math.max(0, Number(d.yNorm) || 0));
+    const x = Math.min(SIZE - 1, Math.floor(xn * SIZE));
+    const y = Math.min(SIZE - 1, Math.floor(yn * SIZE));
+    density[y * SIZE + x] += 1;
+  }
+  const clamp = (i: number) => (i < 0 ? 0 : i > SIZE - 1 ? SIZE - 1 : i);
+  const boxBlur = (src: Float32Array, radius: number): Float32Array => {
+    const win = radius * 2 + 1;
+    const tmp = new Float32Array(SIZE * SIZE);
+    const out = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y++) {
+      let sum = 0;
+      for (let x = -radius; x <= radius; x++) sum += src[y * SIZE + clamp(x)];
+      for (let x = 0; x < SIZE; x++) {
+        tmp[y * SIZE + x] = sum / win;
+        sum -= src[y * SIZE + clamp(x - radius)];
+        sum += src[y * SIZE + clamp(x + radius + 1)];
+      }
+    }
+    for (let x = 0; x < SIZE; x++) {
+      let sum = 0;
+      for (let y = -radius; y <= radius; y++) sum += tmp[clamp(y) * SIZE + x];
+      for (let y = 0; y < SIZE; y++) {
+        out[y * SIZE + x] = sum / win;
+        sum -= tmp[clamp(y - radius) * SIZE + x];
+        sum += tmp[clamp(y + radius + 1) * SIZE + x];
+      }
+    }
+    return out;
+  };
+  let field: Float32Array = density;
+  // 半径 16 × 2 次：光晕大而圆润，呈果冻质感（对比图里最平滑的一组）
+  for (let i = 0; i < 2; i++) field = boxBlur(field, 16);
+  let max = 0;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] > max) max = field[i];
+  }
+  if (max <= 0) return '';
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  const img = ctx.createImageData(SIZE, SIZE);
+  const data = img.data;
+  for (let i = 0; i < field.length; i++) {
+    // 低密度也着色（阈值 0.05）：青色薄雾铺满、高密度橙红发亮，gamma 0.8 提亮中间调
+    const raw = field[i] / max;
+    const norm = Math.max(0, Math.min(1, (raw - 0.05) / 0.95));
+    const v = Math.pow(norm, 0.8);
+    const [r, g, b, a] = heatColor(v);
+    const o = i * 4;
+    data[o] = r;
+    data[o + 1] = g;
+    data[o + 2] = b;
+    data[o + 3] = Math.round(a * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+const heatmapUrl = computed(() => {
+  if (!useSvgMarkers) return '';
+  return buildHeatmapUrl(points.value);
+});
+
 /** H5 点图：按点击位置找最近的死亡点（22px 内） */
 function onMapSurfaceClick(e: unknown): void {
   if (suppressMapClickUntil) {
@@ -1208,8 +1362,9 @@ function onMapSurfaceClick(e: unknown): void {
   let rect = anyE.currentTarget?.getBoundingClientRect?.();
   if (!rect && typeof document !== 'undefined') {
     rect =
-      document.querySelector('.map-markers--svg')?.getBoundingClientRect() ??
-      undefined;
+      document
+        .querySelector('.map-markers--svg, .map-heatmap')
+        ?.getBoundingClientRect() ?? undefined;
   }
   if (!rect || !rect.width || !rect.height) return;
   const t = anyE.changedTouches?.[0];
@@ -1294,6 +1449,7 @@ onLoad((query) => {
   const pick = (k: string) => String(query?.[k] || fallback[k] || '');
   const map = pick('map');
   if (map) selectedMap.value = map;
+  if (pick('view') === 'heatmap') viewMode.value = 'heatmap';
   const date = pick('date');
   const from = pick('from');
   const to = pick('to');
@@ -1657,6 +1813,33 @@ onShow(() => {
   flex-shrink: 0;
 }
 
+/* 标注 / 热力图 模式切换（分段控件） */
+.mode-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid $c-line-1;
+}
+
+.mode-seg__btn {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: $c-text-2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mode-seg__btn.on {
+  background: var(--c-brand);
+  color: #fff;
+}
+
 .zoom-btn {
   width: 26px;
   height: 26px;
@@ -1835,6 +2018,15 @@ onShow(() => {
   pointer-events: none;
   /* 标记半透明：底图细节（地形/建筑）仍然可见，点位本身仍清晰可点 */
   opacity: 0.72;
+}
+
+/* 热力图：密度场 PNG（alpha 已在像素里），不再叠加 opacity，避免二次压暗 */
+.map-heatmap {
+  cursor: pointer;
+}
+
+.map-heatmap__img {
+  opacity: 1;
 }
 
 /* 死亡图钉：底部尖端对准死亡坐标；圆牌里是白色骷髅 + 类型配色 */
