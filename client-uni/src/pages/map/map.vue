@@ -137,7 +137,11 @@
         <text class="only-mine-hint">{{ t('map.onlyMineHint') }}</text>
 
         <!-- 地图主体 -->
-        <view id="death-map" class="map-panel">
+        <view
+          id="death-map"
+          class="map-panel"
+          :class="{ 'is-fullscreen': isMapFullscreen }"
+        >
           <view class="map-panel__head">
             <view class="mp-title-wrap">
               <text class="mp-label">{{ mapLabel || i18n.translateMap(selectedMap) }}</text>
@@ -184,6 +188,18 @@
                 @click="resetZoom"
               >
                 {{ t('map.zoomReset') }}
+              </view>
+              <view
+                v-if="useCanvasMarkers"
+                class="zoom-reset fs-btn"
+                :title="
+                  t(isMapFullscreen ? 'map.fullscreenExit' : 'map.fullscreenEnter')
+                "
+                @click="toggleMapFullscreen"
+              >
+                {{
+                  t(isMapFullscreen ? 'map.fullscreenExit' : 'map.fullscreenEnter')
+                }}
               </view>
             </view>
           </view>
@@ -409,7 +425,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import {
   errorText,
@@ -498,6 +514,9 @@ let viewportWidth = 0;
 
 /** 展示模式：标注（散点图钉） / 热力图（密度渐变） */
 const viewMode = ref<'marker' | 'heatmap'>('marker');
+/** 地图面板全屏观看（H5 原生 Fullscreen API，失败时退化为页面内 fixed 全屏浮层） */
+const isMapFullscreen = ref(false);
+let nativeMapFsActive = false;
 const showHeatmap = computed(
   () => useCanvasMarkers && viewMode.value === 'heatmap',
 );
@@ -1005,6 +1024,8 @@ function bindMapInteraction(): void {
     tabsEl.addEventListener('wheel', handleMapTabsWheel, { passive: false });
   }
   window.addEventListener('keydown', handleMapTabsKeydown);
+  window.addEventListener('keydown', onMapFullscreenKeydown);
+  document.addEventListener('fullscreenchange', onMapFullscreenChange);
   window.addEventListener('resize', handleMapResize);
   mapInteractionBound = true;
   void ensureWatermarkLuma();
@@ -1015,6 +1036,74 @@ function bindMapInteraction(): void {
 function handleMapResize(): void {
   measureMapTabs();
   scheduleMarkersDraw();
+}
+
+function getMapPanelEl(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.getElementById('death-map');
+}
+
+/** 全屏切换后容器尺寸变化：重算视口宽度 / 水印 / canvas 标注层 */
+function syncAfterFullscreenChange(): void {
+  void nextTick(() => {
+    void measureViewportWidth().then(() => {
+      scheduleWatermarkTones(0);
+      scheduleMarkersDraw();
+    });
+  });
+}
+
+async function toggleMapFullscreen(): Promise<void> {
+  if (!useCanvasMarkers || typeof document === 'undefined') return;
+  const el = getMapPanelEl();
+  if (!el) return;
+  if (isMapFullscreen.value) {
+    if (nativeMapFsActive && document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        /* 原生退出失败仍关闭页面内全屏样式 */
+      }
+    }
+    nativeMapFsActive = false;
+    isMapFullscreen.value = false;
+    syncAfterFullscreenChange();
+    return;
+  }
+  try {
+    if (typeof el.requestFullscreen === 'function') {
+      await el.requestFullscreen();
+      nativeMapFsActive = document.fullscreenElement === el;
+      isMapFullscreen.value = true;
+    } else {
+      nativeMapFsActive = false;
+      isMapFullscreen.value = true;
+    }
+  } catch {
+    // 浏览器拒绝原生全屏（iOS Safari / 嵌入式环境）→ 页面内全屏浮层
+    nativeMapFsActive = false;
+    isMapFullscreen.value = true;
+  }
+  syncAfterFullscreenChange();
+}
+
+function onMapFullscreenChange(): void {
+  const el = getMapPanelEl();
+  const active = !!el && typeof document !== 'undefined' && document.fullscreenElement === el;
+  if (active) {
+    nativeMapFsActive = true;
+    isMapFullscreen.value = true;
+  } else if (nativeMapFsActive) {
+    nativeMapFsActive = false;
+    isMapFullscreen.value = false;
+  }
+  syncAfterFullscreenChange();
+}
+
+function onMapFullscreenKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || !isMapFullscreen.value || nativeMapFsActive) return;
+  isMapFullscreen.value = false;
+  syncAfterFullscreenChange();
 }
 
 async function loadOverview(): Promise<void> {
@@ -1776,6 +1865,17 @@ onShow(() => {
   }
   void loadOverview();
 });
+
+onUnmounted(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('fullscreenchange', onMapFullscreenChange);
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onMapFullscreenKeydown);
+    if (markersRaf) window.cancelAnimationFrame(markersRaf);
+  }
+  markersRaf = 0;
+});
 </script>
 
 <style lang="scss" scoped>
@@ -2048,6 +2148,49 @@ onShow(() => {
   background: rgba(0, 0, 0, 0.34);
   overflow: hidden;
   box-sizing: border-box;
+}
+
+/* 全屏观看：原生 Fullscreen API 与页面内 fixed 浮层共用这套样式（仅 H5） */
+.map-panel.is-fullscreen {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #0b0b0b;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.map-panel.is-fullscreen .map-panel__head {
+  flex: none;
+}
+
+.map-panel.is-fullscreen .map-viewport {
+  flex: none;
+  width: min(100vw, calc(100vh - 132px));
+  height: min(100vw, calc(100vh - 132px));
+  padding-top: 0;
+  margin: 0 auto;
+}
+
+@supports (height: 100dvh) {
+  .map-panel.is-fullscreen .map-viewport {
+    width: min(100vw, calc(100dvh - 132px));
+    height: min(100vw, calc(100dvh - 132px));
+  }
+}
+
+.map-panel.is-fullscreen .map-legend {
+  flex: none;
 }
 
 .map-panel__head {

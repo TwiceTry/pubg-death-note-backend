@@ -1012,6 +1012,8 @@ export const zhCN = {
   'mdata.noImage': '该地图暂无高清底图（坐标已按世界尺寸归一化）',
   'mdata.attribution': '底图 8192×8192（8K；Chimera/Summerland 为 4K）· 版权归 KRAFTON 所有',
   'mdata.zoomHint': '滚轮/双击缩放 · 按住拖动平移 · 点击标记查看详情',
+  'mdata.fs.enter': '全屏',
+  'mdata.fs.exit': '退出全屏',
   'mdata.mode': '展示模式',
   'mdata.modeMarker': '标注',
   'mdata.modeHeatmap': '热力图',

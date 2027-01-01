@@ -54,7 +54,12 @@
       </div>
     </div>
 
-    <AdCard :title="mapLabel || t('mdata.title')" eyebrow="Map" :body-padding="false">
+    <div
+      ref="mapCardRef"
+      class="md-map-card"
+      :class="{ 'is-fullscreen': isFullscreen }"
+    >
+      <AdCard :title="mapLabel || t('mdata.title')" eyebrow="Map" :body-padding="false">
       <template #actions>
         <span v-if="points.length" class="ad-hint">
           {{ t('mdata.markers', { n: points.length.toLocaleString() }) }}
@@ -111,6 +116,14 @@
             @click="resetZoom"
           >
             复位
+          </button>
+          <button
+            type="button"
+            class="md-zoom__reset md-fs-btn"
+            :title="t(isFullscreen ? 'mdata.fs.exit' : 'mdata.fs.enter')"
+            @click="toggleMapFullscreen"
+          >
+            {{ t(isFullscreen ? 'mdata.fs.exit' : 'mdata.fs.enter') }}
           </button>
         </span>
       </template>
@@ -395,7 +408,8 @@
           <p class="ad-hint md-attribution">{{ t('mdata.attribution') }}</p>
         </aside>
       </div>
-    </AdCard>
+      </AdCard>
+    </div>
   </AdPage>
 </template>
 
@@ -492,6 +506,9 @@ const viewportRef = ref<HTMLElement | null>(null);
 const scrollerRef = ref<HTMLElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const markersCanvasRef = ref<HTMLCanvasElement | null>(null);
+const mapCardRef = ref<HTMLElement | null>(null);
+const isFullscreen = ref(false);
+let nativeFullscreenActive = false;
 const mapBaseWidth = ref(0);
 
 /** 当前选中的玩家（__all__ = 全部已生成死亡笔记玩家） */
@@ -1419,6 +1436,83 @@ function handleAdminResize(): void {
   scheduleMarkersDraw();
 }
 
+/** 全屏切换后地图容器尺寸变化：重算视口宽度 / 水印 / canvas 标注层 */
+function syncAfterFullscreenToggle(): void {
+  void nextTick(() => {
+    handleAdminResize();
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function'
+    ) {
+      window.requestAnimationFrame(() => handleAdminResize());
+    }
+  });
+}
+
+async function toggleMapFullscreen(): Promise<void> {
+  const el = mapCardRef.value;
+  if (!el) return;
+  if (isFullscreen.value) {
+    if (
+      nativeFullscreenActive &&
+      typeof document !== 'undefined' &&
+      document.fullscreenElement
+    ) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        /* 原生退出失败时仍关闭页面内全屏样式 */
+      }
+    }
+    nativeFullscreenActive = false;
+    isFullscreen.value = false;
+    syncAfterFullscreenToggle();
+    return;
+  }
+  try {
+    if (typeof el.requestFullscreen === 'function') {
+      await el.requestFullscreen();
+      nativeFullscreenActive =
+        typeof document !== 'undefined' && document.fullscreenElement === el;
+      isFullscreen.value = true;
+    } else {
+      nativeFullscreenActive = false;
+      isFullscreen.value = true;
+    }
+  } catch {
+    // 浏览器拒绝原生全屏（权限/嵌入环境）→ 退化为页面内全屏浮层
+    nativeFullscreenActive = false;
+    isFullscreen.value = true;
+  }
+  syncAfterFullscreenToggle();
+}
+
+/** 原生全屏被 Esc / 浏览器按钮退出时同步状态 */
+function onFullscreenChange(): void {
+  const el = mapCardRef.value;
+  const active =
+    !!el &&
+    typeof document !== 'undefined' &&
+    document.fullscreenElement === el;
+  if (active) {
+    nativeFullscreenActive = true;
+    isFullscreen.value = true;
+  } else if (nativeFullscreenActive) {
+    nativeFullscreenActive = false;
+    isFullscreen.value = false;
+  }
+  syncAfterFullscreenToggle();
+}
+
+function onFullscreenKeydown(e: KeyboardEvent): void {
+  // 原生全屏由浏览器处理 Esc；页面内全屏浮层需要自己监听
+  if (e.key !== 'Escape' || !isFullscreen.value || nativeFullscreenActive) {
+    return;
+  }
+  isFullscreen.value = false;
+  syncAfterFullscreenToggle();
+}
+
 // 状态变化 → 写入 URL；浏览器后退/前进改了 URL → 同步状态并重新加载
 watch([selectedPlayer, selectedMap, selectedMatch, keyword, viewMode], () => {
   q.player = selectedPlayer.value === '__all__' ? '' : selectedPlayer.value;
@@ -1475,6 +1569,8 @@ onMounted(async () => {
   void i18n.load();
   void nextTick(measureViewportWidth);
   window.addEventListener('resize', handleAdminResize);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  window.addEventListener('keydown', onFullscreenKeydown);
   const scroller = scrollerRef.value;
   if (scroller) {
     scroller.addEventListener('scroll', onMapScrollForWatermark, {
@@ -1508,6 +1604,15 @@ watch([points, viewMode, zoom], () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleAdminResize);
+  document.removeEventListener('fullscreenchange', onFullscreenChange);
+  window.removeEventListener('keydown', onFullscreenKeydown);
+  if (
+    nativeFullscreenActive &&
+    typeof document !== 'undefined' &&
+    document.fullscreenElement
+  ) {
+    void document.exitFullscreen?.().catch(() => undefined);
+  }
   const scroller = scrollerRef.value;
   if (scroller) {
     scroller.removeEventListener('scroll', onMapScrollForWatermark);
@@ -1715,6 +1820,85 @@ onBeforeUnmount(() => {
 @media (max-width: 1000px) {
   .md-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 全屏观看：原生 Fullscreen API 与页面内 fixed 浮层共用这套样式 */
+.md-map-card.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface, #fff);
+}
+
+.md-map-card.is-fullscreen :deep(.ad-card) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface, #fff);
+}
+
+.md-map-card.is-fullscreen :deep(.ad-card__head) {
+  flex: none;
+}
+
+.md-map-card.is-fullscreen :deep(.ad-card__body) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.md-map-card.is-fullscreen .md-toolbar {
+  flex: none;
+}
+
+.md-map-card.is-fullscreen .md-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.md-map-card.is-fullscreen .md-map-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.md-map-card.is-fullscreen .md-viewport {
+  flex: 0 1 auto;
+  /* 方形地图尽量占满剩余高度：宽度受可用高度约束 */
+  width: min(100%, calc(100vh - 210px));
+  max-width: none;
+  margin: 0 auto;
+}
+
+@supports (height: 100dvh) {
+  .md-map-card.is-fullscreen .md-viewport {
+    width: min(100%, calc(100dvh - 210px));
+  }
+}
+
+.md-map-card.is-fullscreen .md-side {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 1000px) {
+  .md-map-card.is-fullscreen .md-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .md-map-card.is-fullscreen .md-side {
+    display: none;
   }
 }
 

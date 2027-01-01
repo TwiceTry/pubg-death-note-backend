@@ -935,6 +935,11 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   「光标/视口中心下的地图点 + 它在视口内的像素偏移」，缩放后由 `focusMapAnchor` 按新尺寸反算
   `scrollLeft/scrollTop`——滚轮与双击放大时**光标下的那块地图保持不动**（实测光标处地图坐标偏差
   < 0.001），`+ / −` 按钮围绕**当前视口中心**缩放（不再跳到选中点），`复位`回到 100% 并把滚动归零。
+- **全屏观看（2027-01-01）**：地图卡片操作区新增「全屏 / 退出全屏」按钮（`.md-fs-btn`），对
+  `.md-map-card` 调用原生 Fullscreen API；浏览器不支持或被拒绝时退化为 `.is-fullscreen` 页面内
+  `position: fixed` 全屏浮层。全屏时卡片头部、工具栏与侧栏保留，`.md-viewport` 宽度取
+  `min(100%, calc(100vh/100dvh - 210px))` 把方形地图尽量放大；`fullscreenchange`（Esc / 浏览器退出）或
+  再次点击按钮退出，`syncAfterFullscreenToggle` 重算视口宽度、水印配色与 canvas 标注层尺寸。
 - **玩家昵称水印（2026-12-31 自适应配色）**：`.md-watermark` 固定覆盖地图视口，4×10=40 个斜向昵称，
   `pointer-events:none`、`z-index:1`（底图之上、标记层 z2 之下）；用 `utils/watermarkTone.ts` 从缩略图
   采样当前可视区域每格背景亮度，暗底白字/亮底深色，透明度按目标对比度 30/255 控制在 13%~19%，

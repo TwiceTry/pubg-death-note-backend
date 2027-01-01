@@ -959,6 +959,12 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
   （移动端 150%）并居中到选中点。
   H5 事件在 `overview` 渲染后通过 `bindMapInteraction()` 原生绑定（uni-app H5 的 view 模板不保证
   透传 wheel/dblclick/mousedown）。
+- **全屏观看（2027-01-01，仅 H5）**：地图面板标题栏缩放区新增「全屏 / 退出」按钮（`.fs-btn`，
+  `v-if="useCanvasMarkers"`，小程序不显示），对 `#death-map`（`.map-panel`）调原生 `requestFullscreen()`；
+  iOS Safari 等不支持元素全屏或被拒绝时退化为 `.map-panel.is-fullscreen` 页面内 fixed 全屏浮层。
+  全屏时保留标题栏与图例，`.map-viewport` 取 `min(100vw, calc(100vh/100dvh - 132px))` 让方形地图
+  尽量最大化（手机竖屏仍以屏宽为边长）；`fullscreenchange` / Esc / 再次点击按钮退出，
+  `syncAfterFullscreenChange` 调 `measureViewportWidth` 并重算水印与 canvas 标注层。
 - **玩家昵称水印（2026-12-31 自适应配色）**：地图截图时可能看不出是谁的死亡地图。`.map-watermark`
   固定覆盖整个地图视口（不随缩放/平移滚动，4×10=40 个斜向 `nickname`），`pointer-events:none` 且
   `z-index:1` 位于底图之上、标记层（z2）与选中标记（z6）之下。H5 用 `<watermarkTone.ts>` 读取当前地图
