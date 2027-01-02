@@ -24,12 +24,18 @@
       <view class="stats-hero">
         <view class="hero-top">
           <view class="hero-main">
-            <text class="hero-title">{{ t('stats.title') }}</text>
+            <view class="hero-title-row">
+              <text class="hero-title">{{ t('stats.title') }}</text>
+              <view v-if="overview.refreshing" class="hero-live">
+                <view class="live-dot"></view>
+                <text class="live-text">{{ t('stats.refreshing') }}</text>
+              </view>
+            </view>
             <text class="hero-sub">{{ t('stats.sub') }}</text>
-          </view>
-          <view v-if="overview.refreshing" class="hero-live">
-            <view class="live-dot"></view>
-            <text class="live-text">{{ t('stats.refreshing') }}</text>
+            <view v-if="overview.nickname || overview.shardId" class="hero-identity">
+              <text v-if="overview.nickname" class="hero-nick">{{ overview.nickname }}</text>
+              <text v-if="overview.shardId" class="hero-shard">{{ overview.shardId }}</text>
+            </view>
           </view>
         </view>
 
@@ -93,7 +99,7 @@
                 v-for="k in seasonPrimary"
                 :key="k.label"
                 class="kpi-card"
-                :class="{ 'kpi-card--accent': k.accent }"
+                :class="[k.accent ? 'kpi-card--accent' : '', `tone-${k.tone ?? 'dim'}`]"
               >
                 <text class="kpi-value">{{ k.value }}</text>
                 <text class="kpi-label">{{ k.label }}</text>
@@ -104,7 +110,7 @@
             </view>
 
             <view class="sections">
-              <view v-for="sec in seasonSections" :key="sec.key" class="section">
+              <view v-for="sec in seasonSections" :key="sec.key" class="section" :class="`section--${sec.tone ?? 'brand'}`">
                 <view class="section-head">
                   <text class="section-title">{{ sec.title }}</text>
                 </view>
@@ -151,7 +157,7 @@
                 v-for="k in lifetimePrimary"
                 :key="k.label"
                 class="kpi-card"
-                :class="{ 'kpi-card--accent': k.accent }"
+                :class="[k.accent ? 'kpi-card--accent' : '', `tone-${k.tone ?? 'dim'}`]"
               >
                 <text class="kpi-value">{{ k.value }}</text>
                 <text class="kpi-label">{{ k.label }}</text>
@@ -162,7 +168,7 @@
             </view>
 
             <view class="sections">
-              <view v-for="sec in lifetimeSections" :key="sec.key" class="section">
+              <view v-for="sec in lifetimeSections" :key="sec.key" class="section" :class="`section--${sec.tone ?? 'brand'}`">
                 <view class="section-head">
                   <text class="section-title">{{ sec.title }}</text>
                 </view>
@@ -214,9 +220,12 @@
                   <text class="history-stat__v">{{ h.rounds }}</text>
                   <text class="history-stat__l">{{ t('stats.col.rounds') }}</text>
                 </view>
-                <view class="history-stat">
+                <view class="history-stat history-stat--bar">
                   <text class="history-stat__v">{{ h.winRate }}</text>
                   <text class="history-stat__l">{{ t('stats.col.winRate') }}</text>
+                  <view class="history-stat__bar">
+                    <view class="history-stat__fill" :style="{ width: winRateBar(h.id) + '%' }"></view>
+                  </view>
                 </view>
                 <view class="history-stat">
                   <text class="history-stat__v">{{ h.kills }}</text>
@@ -479,6 +488,8 @@ interface KpiTile {
   value: string;
   bar?: number;
   accent?: boolean;
+  /** 数值配色：brand / gold / link / ok / dim */
+  tone?: string;
 }
 
 function primaryKpis(s: PlayerModeStats): KpiTile[] {
@@ -486,20 +497,22 @@ function primaryKpis(s: PlayerModeStats): KpiTile[] {
   const winRate = rateNum(s.wins, rounds);
   const top10Rate = rateNum(s.top10s, rounds);
   return [
-    { label: t('stats.kpi.rounds'), value: formatInt(rounds), accent: true },
+    { label: t('stats.kpi.rounds'), value: formatInt(rounds), accent: true, tone: 'brand' },
     {
       label: t('stats.kpi.winRate'),
       value: pct(s.wins, rounds),
       bar: winRate ?? undefined,
+      tone: 'gold',
     },
     {
       label: t('stats.kpi.top10Rate'),
       value: pct(s.top10s, rounds),
       bar: top10Rate ?? undefined,
+      tone: 'link',
     },
-    { label: t('stats.kpi.kills'), value: formatInt(s.kills) },
-    { label: t('stats.kpi.avgKills'), value: perRound(s.kills, rounds) },
-    { label: t('stats.kpi.avgDamage'), value: perRound(s.damageDealt, rounds) },
+    { label: t('stats.kpi.kills'), value: formatInt(s.kills), tone: 'ok' },
+    { label: t('stats.kpi.avgKills'), value: perRound(s.kills, rounds), tone: 'dim' },
+    { label: t('stats.kpi.avgDamage'), value: perRound(s.damageDealt, rounds), tone: 'dim' },
   ];
 }
 
@@ -512,6 +525,8 @@ interface DetailSection {
   key: string;
   title: string;
   rows: DetailRow[];
+  /** 区块主题色：combat=brand / survival=ok / support=link / action=gold */
+  tone?: string;
 }
 
 function detailSections(s: PlayerModeStats): DetailSection[] {
@@ -520,6 +535,7 @@ function detailSections(s: PlayerModeStats): DetailSection[] {
     {
       key: 'combat',
       title: t('stats.section.combat'),
+      tone: 'brand',
       rows: [
         { label: t('stats.kpi.wins'), value: formatInt(s.wins) },
         { label: t('stats.kpi.losses'), value: formatInt(s.losses) },
@@ -534,6 +550,7 @@ function detailSections(s: PlayerModeStats): DetailSection[] {
     {
       key: 'survival',
       title: t('stats.section.survival'),
+      tone: 'ok',
       rows: [
         {
           label: t('stats.kpi.avgSurvive'),
@@ -548,6 +565,7 @@ function detailSections(s: PlayerModeStats): DetailSection[] {
     {
       key: 'support',
       title: t('stats.section.support'),
+      tone: 'link',
       rows: [
         { label: t('stats.kpi.assists'), value: formatInt(s.assists) },
         { label: t('stats.kpi.avgAssists'), value: perRound(s.assists, rounds) },
@@ -561,6 +579,7 @@ function detailSections(s: PlayerModeStats): DetailSection[] {
     {
       key: 'action',
       title: t('stats.section.action'),
+      tone: 'gold',
       rows: [
         { label: t('stats.kpi.weapons'), value: formatInt(s.weaponsAcquired) },
         { label: t('stats.kpi.vehicleDestroys'), value: formatInt(s.vehicleDestroys) },
@@ -651,6 +670,7 @@ const cachedHistory = computed(() => {
     winRate: string;
     kills: string;
     avgDamage: string;
+    winRateBar: number;
   }> = [];
   for (const s of seasonOptions.value) {
     if (!s.cached || !s.hasData) continue;
@@ -670,10 +690,16 @@ const cachedHistory = computed(() => {
       winRate: pct(stats.wins, rounds),
       kills: formatInt(stats.kills),
       avgDamage: perRound(stats.damageDealt, rounds),
+      winRateBar: rateNum(stats.wins, rounds) ?? 0,
     });
   }
   return list;
 });
+
+/** 历史行里被选中/当前赛季的胜率进度条（无数据时为 0，不显示） */
+function winRateBar(id: string): number {
+  return cachedHistory.value.find((h) => h.id === id)?.winRateBar ?? 0;
+}
 
 async function load(silent = false): Promise<void> {
   if (!nickname.value) return;
@@ -798,7 +824,7 @@ onUnmounted(() => {
 }
 
 .sk-hero {
-  height: 96px;
+  height: 104px;
   margin-bottom: 12px;
 }
 
@@ -808,7 +834,7 @@ onUnmounted(() => {
 }
 
 .sk-card {
-  height: 210px;
+  height: 220px;
   margin-bottom: 12px;
 }
 
@@ -826,8 +852,8 @@ onUnmounted(() => {
   padding: 36px 20px;
   text-align: center;
   border: 1px solid $c-line-2;
-  border-radius: $r-md;
-  background: rgba(0, 0, 0, 0.28);
+  border-radius: $r-lg;
+  background: linear-gradient(180deg, rgba(28, 28, 28, 0.9), rgba(15, 15, 15, 0.9));
 }
 
 .state-title {
@@ -853,14 +879,27 @@ onUnmounted(() => {
 
 /* ---------- 顶部：标题 + 赛季切换 ---------- */
 .stats-hero {
+  position: relative;
   margin-bottom: 12px;
-  padding: 14px 14px 10px;
+  padding: 16px 16px 12px 18px;
   border-radius: $r-lg;
   border: 1px solid $c-brand-border;
   background:
-    radial-gradient(circle at 94% 6%, rgba(255, 165, 0, 0.22), transparent 46%),
-    linear-gradient(135deg, rgba(255, 165, 0, 0.12) 0%, rgba(12, 12, 12, 0.7) 58%);
+    radial-gradient(circle at 94% 4%, rgba(255, 165, 0, 0.24), transparent 46%),
+    linear-gradient(135deg, rgba(255, 165, 0, 0.14) 0%, rgba(12, 12, 12, 0.72) 58%);
   box-sizing: border-box;
+  overflow: hidden;
+}
+
+.stats-hero::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, $c-brand-strong, $c-brand);
 }
 
 .hero-top {
@@ -875,6 +914,13 @@ onUnmounted(() => {
   flex: 1;
 }
 
+.hero-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .hero-title {
   display: block;
   color: $c-brand;
@@ -886,10 +932,38 @@ onUnmounted(() => {
 
 .hero-sub {
   display: block;
-  margin-top: 4px;
+  margin-top: 5px;
   color: $c-text-2;
   font-size: $fs-caption;
-  line-height: 1.45;
+  line-height: 1.5;
+}
+
+.hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+
+.hero-nick {
+  padding: 2px 8px;
+  border-radius: $r-sm;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid $c-line-2;
+  color: $c-text-1;
+  font-size: $fs-caption;
+  font-weight: 600;
+}
+
+.hero-shard {
+  padding: 2px 8px;
+  border-radius: $r-sm;
+  background: rgba(255, 165, 0, 0.08);
+  border: 1px solid rgba(255, 165, 0, 0.22);
+  color: $c-brand-weak;
+  font-size: $fs-caption;
+  letter-spacing: 0.5px;
 }
 
 .hero-live {
@@ -897,10 +971,10 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid $c-brand-border;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, 0.4);
 }
 
 .live-dot {
@@ -915,9 +989,11 @@ onUnmounted(() => {
   0%,
   100% {
     opacity: 0.35;
+    transform: scale(0.85);
   }
   50% {
     opacity: 1;
+    transform: scale(1);
   }
 }
 
@@ -928,7 +1004,7 @@ onUnmounted(() => {
 }
 
 .season-scroll {
-  margin-top: 12px;
+  margin-top: 14px;
   width: 100%;
   white-space: nowrap;
 }
@@ -945,30 +1021,35 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 12px;
+  height: 29px;
+  padding: 0 13px;
   border-radius: 999px;
   border: 1px solid $c-line-3;
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(0, 0, 0, 0.34);
   color: $c-text-2;
   box-sizing: border-box;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .season-chip.on {
   border-color: $c-brand;
   background: $c-brand-bg;
   color: $c-brand;
+  box-shadow: 0 0 0 3px rgba(255, 165, 0, 0.1);
 }
 
 .season-chip__label {
   font-size: $fs-caption;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .season-chip__tag {
-  padding: 1px 4px;
+  padding: 1px 5px;
   border-radius: 3px;
   background: rgba(255, 165, 0, 0.18);
   color: $c-brand-weak;
@@ -977,7 +1058,7 @@ onUnmounted(() => {
 }
 
 .season-chip.on .season-chip__tag {
-  background: rgba(255, 165, 0, 0.24);
+  background: rgba(255, 165, 0, 0.26);
   color: $c-brand;
 }
 
@@ -987,6 +1068,11 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+  padding: 9px 10px;
+  border: 1px solid $c-line-2;
+  border-radius: $r-md;
+  background: linear-gradient(180deg, rgba(24, 24, 24, 0.9), rgba(16, 16, 16, 0.9));
+  box-sizing: border-box;
 }
 
 .mode-label {
@@ -994,6 +1080,8 @@ onUnmounted(() => {
   color: $c-text-3;
   font-size: $fs-caption;
   white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.5px;
 }
 
 .mode-scroll {
@@ -1005,15 +1093,31 @@ onUnmounted(() => {
 /* ---------- 数据面板 ---------- */
 .panel {
   margin-bottom: 12px;
-  padding: 14px;
+  padding: 15px 15px 13px;
   border: 1px solid $c-line-2;
   border-radius: $r-lg;
-  background: linear-gradient(180deg, rgba(24, 24, 24, 0.92) 0%, rgba(15, 15, 15, 0.92) 100%);
+  background: linear-gradient(180deg, rgba(26, 26, 26, 0.94) 0%, rgba(15, 15, 15, 0.94) 100%);
   box-sizing: border-box;
+  animation: panel-in 0.28s ease both;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .season-panel {
-  border-color: rgba(255, 165, 0, 0.22);
+  border-color: rgba(255, 165, 0, 0.24);
+}
+
+.lifetime-panel {
+  border-color: rgba(106, 176, 255, 0.22);
 }
 
 .panel-head {
@@ -1047,6 +1151,10 @@ onUnmounted(() => {
   color: $c-brand;
 }
 
+.lifetime-panel .panel-title {
+  color: $c-link;
+}
+
 .panel-sub {
   display: block;
   margin-top: 3px;
@@ -1075,16 +1183,16 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
-  padding: 4px 8px;
+  padding: 5px 9px;
   border-radius: $r-sm;
-  border: 1px solid rgba(255, 165, 0, 0.28);
-  background: rgba(255, 165, 0, 0.08);
+  border: 1px solid rgba(255, 165, 0, 0.3);
+  background: linear-gradient(180deg, rgba(255, 165, 0, 0.14), rgba(255, 165, 0, 0.06));
 }
 
 .rank-badge__title {
   color: $c-brand;
   font-size: $fs-caption;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
 }
 
@@ -1116,17 +1224,17 @@ onUnmounted(() => {
 .kpi-card {
   flex: 0 0 calc(33.333% - 6px);
   min-width: 0;
-  padding: 10px 8px 9px;
+  padding: 11px 8px 10px;
   border: 1px solid $c-line-2;
   border-radius: $r-md;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(0, 0, 0, 0.32);
   text-align: center;
   box-sizing: border-box;
 }
 
 .kpi-card--accent {
-  border-color: rgba(255, 165, 0, 0.3);
-  background: linear-gradient(180deg, rgba(255, 165, 0, 0.1), rgba(0, 0, 0, 0.28));
+  border-color: rgba(255, 165, 0, 0.32);
+  background: linear-gradient(180deg, rgba(255, 165, 0, 0.12), rgba(0, 0, 0, 0.3));
 }
 
 .kpi-value {
@@ -1142,6 +1250,22 @@ onUnmounted(() => {
   color: $c-brand;
 }
 
+.tone-brand .kpi-value {
+  color: $c-brand;
+}
+.tone-gold .kpi-value {
+  color: #f0c05a;
+}
+.tone-link .kpi-value {
+  color: $c-link;
+}
+.tone-ok .kpi-value {
+  color: #3ddc84;
+}
+.tone-dim .kpi-value {
+  color: $c-text-1;
+}
+
 .kpi-label {
   display: block;
   margin-top: 3px;
@@ -1153,7 +1277,7 @@ onUnmounted(() => {
 }
 
 .kpi-bar {
-  margin-top: 6px;
+  margin-top: 7px;
   height: 3px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.08);
@@ -1175,7 +1299,7 @@ onUnmounted(() => {
 }
 
 .section {
-  padding: 10px;
+  padding: 11px 12px;
   border: 1px solid $c-line-1;
   border-radius: $r-md;
   background: rgba(255, 255, 255, 0.02);
@@ -1184,23 +1308,36 @@ onUnmounted(() => {
 .section-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 7px;
+  margin-bottom: 7px;
 }
 
 .section-head::before {
   content: '';
+  flex: none;
   width: 3px;
-  height: 10px;
+  height: 11px;
   border-radius: 2px;
-  background: $c-brand;
 }
 
 .section-title {
   color: $c-text-2;
   font-size: $fs-caption;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.5px;
+}
+
+.section--brand .section-head::before {
+  background: $c-brand;
+}
+.section--ok .section-head::before {
+  background: #3ddc84;
+}
+.section--link .section-head::before {
+  background: $c-link;
+}
+.section--gold .section-head::before {
+  background: #f0c05a;
 }
 
 .section-grid {
@@ -1239,7 +1376,7 @@ onUnmounted(() => {
 }
 
 .panel-empty {
-  padding: 22px 8px;
+  padding: 24px 8px;
   color: $c-text-3;
   font-size: $fs-caption;
   text-align: center;
@@ -1247,8 +1384,8 @@ onUnmounted(() => {
 }
 
 .panel-foot {
-  margin-top: 10px;
-  padding-top: 8px;
+  margin-top: 11px;
+  padding-top: 9px;
   border-top: 1px solid $c-line-1;
   color: $c-text-3;
   font-size: 10px;
@@ -1260,7 +1397,7 @@ onUnmounted(() => {
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .history-row {
@@ -1268,16 +1405,28 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 10px;
+  padding: 10px 11px;
   border: 1px solid $c-line-2;
   border-radius: $r-md;
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, 0.24);
   box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
 }
 
 .history-row.on {
   border-color: $c-brand-border;
-  background: rgba(255, 165, 0, 0.08);
+  background: linear-gradient(90deg, rgba(255, 165, 0, 0.12), rgba(0, 0, 0, 0.24));
+}
+
+.history-row.on::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: $c-brand;
 }
 
 .history-season {
@@ -1311,7 +1460,7 @@ onUnmounted(() => {
   flex: 1;
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 13px;
   min-width: 0;
 }
 
@@ -1323,10 +1472,14 @@ onUnmounted(() => {
   min-width: 0;
 }
 
+.history-stat--bar {
+  min-width: 54px;
+}
+
 .history-stat__v {
   color: $c-text-1;
   font-size: $fs-body-sm;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1337,5 +1490,20 @@ onUnmounted(() => {
   font-size: 9px;
   line-height: 1.2;
   white-space: nowrap;
+}
+
+.history-stat__bar {
+  margin-top: 3px;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.history-stat__fill {
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, $c-brand-strong, $c-brand-weak);
 }
 </style>
