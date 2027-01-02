@@ -1846,6 +1846,7 @@ export interface PlayerStatsPlayerRow {
   nickname: string
   shardId: string | null
   season: PlayerStatsSnapshotMeta | null
+  seasonCount: number
   lifetime: PlayerStatsSnapshotMeta | null
   refreshing: boolean
 }
@@ -1854,6 +1855,7 @@ export interface PlayerStatsPlayersResult {
   seasonId: string | null
   ttl: {
     seasonMinutes: number
+    historyMinutes: number
     lifetimeMinutes: number
     errorRetryMinutes: number
   }
@@ -1895,6 +1897,16 @@ export interface PlayerStatsSnapshot extends PlayerStatsSnapshotMeta {
   gameModeStats: Record<string, PlayerModeStats>
 }
 
+export interface PlayerStatsSeasonOption {
+  id: string
+  isCurrent: boolean
+  cached: boolean
+  hasData: boolean
+  stale: boolean
+  fetchedAt: string | null
+  gameModeStats?: Record<string, PlayerModeStats>
+}
+
 export interface PlayerStatsOverview {
   ready: boolean
   pubgId: string
@@ -1903,6 +1915,9 @@ export interface PlayerStatsOverview {
   hasNote: boolean
   seasonId: string | null
   season: PlayerStatsSnapshot | null
+  seasons: PlayerStatsSeasonOption[]
+  selectedSeasonId: string | null
+  selectedSeason: PlayerStatsSnapshot | null
   lifetime: PlayerStatsSnapshot | null
   refreshing: boolean
   serverTime: string
@@ -1936,11 +1951,13 @@ export async function fetchPlayerStatsPlayers(): Promise<PlayerStatsPlayersResul
   return pick(await res.json())
 }
 
-/** 某个玩家的官方战绩缓存详情（只读本地快照，不调 API） */
+/** 某个玩家的官方战绩缓存详情（只读本地快照，不调 API；可指定历史赛季） */
 export async function fetchPlayerStatsData(
   pubgId: string,
+  seasonId?: string,
 ): Promise<PlayerStatsOverview> {
   const qs = new URLSearchParams({ pubgId })
+  if (seasonId) qs.set('seasonId', seasonId)
   const res = await apiFetch(`/player-stats/data?${qs.toString()}`)
   return pick(await res.json())
 }
@@ -1952,7 +1969,7 @@ export async function fetchPlayerStatsData(
  * 不传 `pubgId` 遍历已生成玩家（默认遵守 TTL，只补缺失/过期）。
  */
 export async function refreshPlayerStats(
-  params: { pubgId?: string; force?: boolean } = {},
+  params: { pubgId?: string; force?: boolean; seasonId?: string } = {},
 ): Promise<PlayerStatsRefreshResponse> {
   const res = await apiFetch('/player-stats/refresh', {
     method: 'POST',

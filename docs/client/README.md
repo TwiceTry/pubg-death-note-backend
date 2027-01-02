@@ -26,7 +26,7 @@ MpShell 顶部 tab：死亡笔记 / 官方战绩 / 狙击分析 / 死亡地图�
 | `pages/landing/landing` | `/n/` | 落地页：站点介绍 + 推荐玩家 |
 | `pages/index/index` | `/n/<昵称>` | 死亡笔记：日历 + 按天分组的对局 |
 | `pages/victim/victim` | `/n/<昵称>/victim` | 交手记录：我杀他 / 他杀我 |
-| `pages/stats/stats` | `/n/<昵称>/stats`（兼容 `/player-stats`） | 官方战绩：本人赛季数据卡与生涯总览（模式切换、KPI + 详情、后台刷新短轮询） |
+| `pages/stats/stats` | `/n/<昵称>/stats`（兼容 `/player-stats`） | 官方战绩：本人赛季数据卡、生涯总览与历史赛季查询（赛季 chip/历史列表、模式切换、KPI + 分组详情、后台刷新短轮询） |
 | `pages/map/map` | `/n/<昵称>/map`（兼容 `/map-deaths`） | 死亡地图：只标本人全部历史死亡位置（骷髅死亡图钉）、等比缩放（移动端默认 150%）、选点详情 |
 | `pages/sniping/sniping` | `/n/<昵称>/sniping` | 同场统计（按场逐局展开） |
 | `pages/sniping/ranking` | `/n/<昵称>/sniping/ranking` | 排行榜（档位页签 + 排序） |

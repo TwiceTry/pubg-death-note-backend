@@ -1029,8 +1029,8 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
 
 > 本节描述 `client-uni/src/pages/stats/stats.vue`（现役实现），不是老 web 的已删除代码。
 
-**数据**：`fetchPlayerStats(nickname)`（`client-core/src/api/player-stats.ts`）→
-`resolvePubgId` 后请求 `GET /player-stats/id/:pubgId/overview`；接口细节见 `api.md §4`。
+**数据**：`fetchPlayerStats(nickname, seasonId?)`（`client-core/src/api/player-stats.ts`）→
+`resolvePubgId` 后请求 `GET /player-stats/id/:pubgId/overview?seasonId=`；接口细节见 `api.md §4`。
 服务端只读快照，缺失/过期时后台单飞刷新；页面在 `overview.refreshing === true` 时最多短轮询 8 次
 （每 1.5s 一次，静默刷新），拿到结果或超时即停，组件卸载时清理定时器。
 
@@ -1038,19 +1038,26 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
 
 ```
 ┌ 顶部外壳 MpShell：品牌 + 昵称 + [死亡笔记][官方战绩][狙击分析][死亡地图] ┐
-│ 官方战绩英雄卡：标题 + 当前赛季 + 「刷新中…」提示                         │
+│ 官方战绩英雄卡：标题 + 副标题 + 「刷新中…」胶囊 + 赛季 chip 横滑（S44 当前） │
 ├ 模式切换 MpSegmented：[单排][双排][四排][单排 FPP][双排 FPP][四排 FPP]     │
-├ 赛季数据卡：主 KPI 6 项（场次/吃鸡率/前十率/击杀/场均击杀/场均伤害）        │
-│           详情 24 项（吃鸡/未获胜/总伤害/爆头率/爆头击杀/最长击杀/…）        │
-│           底部：数据来源：官方接口 · 更新于 …（stale 显示角标）             │
+├ 赛季数据卡：标题 + 段位徽章（有 rankPoints 时）+ 抓取时间                    │
+│   主 KPI 6 格（场次强调 / 吃鸡率 / 前十率带进度条 / 击杀 / 场均击杀 / 场均伤害）│
+│   分组详情：战斗 / 生存 / 支援 / 行动（每块 2 列键值）                       │
+│   底部：数据来源：官方接口 · 更新于 …（stale 显示「待更新」角标）            │
 ├ 生涯总览：同结构（非 steam 显示「仅支持 PC 账号」提示）                     │
+├ 赛季历史：已缓存赛季行（S44 当前 / S43…）+ 场次/吃鸡率/击杀/场均伤害，点击切换 │
 └ 无数据/加载失败：空态与重试按钮                                           ┘
 ```
 
 **关键设计**
 
-- **只展示玩家自己的官方数据**：不含全服排行榜或其他玩家；模式按两快照中 `roundsPlayed > 0` 出现，
+- **只展示玩家自己的官方数据**：不含全服排行榜或其他玩家；模式按选中赛季与生涯快照中 `roundsPlayed > 0` 出现，
   按 `MODE_ORDER`（solo/duo/squad 及 FPP）排序，默认选场次最多的模式；切换模式只切换本地展示，不重新请求。
+- **历史战绩查询**：顶部赛季 chip（最近 12 个赛季，`overview.seasons`，按玩家区服过滤 PC/主机赛季）可切换赛季；
+  点选未缓存赛季时后端按需抓取并缓存 7 天，`refreshing: true` 时页面短轮询（最多 10 次、每 1.5s）拿到结果；
+  底部「赛季历史」汇总已缓存赛季数据（按各模式合计），点击行同样切换赛季。
+- **视觉分层**：主 KPI 用 3×2 卡片网格（场次强调色、吃鸡率/前十率带进度条），24 项明细按
+  战斗/生存/支援/行动分组，避免一屏堆砌键值对。
 - **API 节约**：客户端不直接请求官方接口，只请求后端快照；后台刷新期间 `refreshing: true`，
   页面短轮询拿到新快照后自然停止；重复进入页面不会触发额外请求（TTL 未过期时直接命中快照）。
 - **tab 与 URL**：`MpShell` 新增 `current="stats"` 与 `TABS` 项；`url-sync.ts` 双向映射

@@ -17,7 +17,7 @@
 | `NicknameHistory` | ~17 万 | 名册的昵称历史 |
 | `Match` | ~4.5 千 | 对局元数据、按天分组 |
 | `UserMatch` | ~4 千 | 玩家 ↔ 对局的关联 |
-| `PlayerSeasonStats` | 个位数 | 官方战绩页：当前赛季 `gameModeStats` 快照（TTL 6h） |
+| `PlayerSeasonStats` | 个位数 × 赛季数 | 官方战绩页：按「玩家 × 赛季」缓存的 `gameModeStats` 快照（当前赛季 TTL 6h、历史赛季 7 天按需抓取） |
 | `PlayerLifetimeStats` | 个位数 | 官方战绩页：生涯 `gameModeStats` 快照（TTL 24h；非 steam 为 `unsupported`） |
 
 客户端所有重量级查询都加了 60 秒缓存，见 `backend.md §6`。

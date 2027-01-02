@@ -827,16 +827,21 @@ frontend/src/views/admin/PlayerStatsView.vue  管理端数据页（快照列表 
 
 - **数据来源**：PUBG 官方 `players/{id}/seasons/{seasonId}`（`data.attributes.gameModeStats`）与
   `players/{id}/seasons/lifetime`；快照落 `player_season_stats` / `player_lifetime_stats` 两张表。
-- **API 节约**：本地快照 + TTL（赛季 6h、生涯 24h、失败/404 负缓存 1h 后重试）；客户端 GET 只读快照，
+- **历史战绩查询**：`player_season_stats` 按 `(pubg_id, season_id)` 多行存储；概览返回最近 12 个赛季
+  （按玩家区服过滤 PC/主机赛季）与 `selectedSeason`，`?seasonId=` 指定历史赛季。历史赛季**按需抓取**
+  （只在该赛季被点选/指定且无缓存或过期时请求官方接口），缓存 7 天；当前赛季 6h。
+- **API 节约**：本地快照 + TTL（当前赛季 6h、历史赛季 7d、生涯 24h、失败/404 负缓存 1h 后重试）；客户端 GET 只读快照，
   缺失/过期时后台单飞刷新并返回 `refreshing:true`，前端短轮询；`force:true` 仅管理端单用户/全部强制刷新才跳过 TTL；
   生涯接口只支持 PC（steam），其它区服直接记 `status:'unsupported'` 不请求官方接口；同一玩家并发刷新由
   `inflight` Map 单飞合并。
 - **user 级插件**：`scope:'user'`、`autoRun:false`，不随每场管线执行；可由 `stage_run` 定时任务或管理端
   `POST /pubg/plugins/player_stats/reanalyze`（支持指定用户，`force` 透传到 `UserAnalysisContext.force`）触发。
-- **管理端展示口径**：只列已生成死亡笔记玩家的快照（`GET /pubg/player-stats/players`），列表与详情均只读本地快照；
+- **管理端展示口径**：只列已生成死亡笔记玩家的快照（`GET /pubg/player-stats/players`），左侧用户侧栏切换玩家，
+  右侧展示选中玩家的历史赛季 tab（可点「刷新该赛季」按需抓取）与赛季/生涯模式统计表；列表与详情均只读本地快照；
   插件总览 `GET /pubg/plugins/player_stats/overview` 返回 `seasonCached / lifetimeCached / stale / seasonRounds / seasonKills / lastFetch`。
 - **客户端**：插件声明 `clientTab = { key:'player_stats', label:'官方战绩', order:12 }`；页面 `/n/:nickname/stats`
-  （兼容 `/player-stats`）只展示当前玩家自己的赛季数据卡与生涯总览，支持模式切换（solo/duo/squad 及 FPP）。
+  （兼容 `/player-stats`）只展示当前玩家自己的赛季数据卡、生涯总览与历史赛季查询（顶部赛季 chip + 赛季历史列表），
+  支持模式切换（solo/duo/squad 及 FPP）；卡片按主 KPI + 战斗/生存/支援/行动分组展示。
 - **测试**：`smoke-api.ts` 覆盖客户端 overview 解包与 `refreshing`；`tools/check-api-shape.mjs` 覆盖
   `GET /pubg/plugins/player_stats/overview` 指标；`tools/check-i18n-terms.mjs` 覆盖新增 stage `player_stats`。
 

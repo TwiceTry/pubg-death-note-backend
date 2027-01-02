@@ -10,17 +10,22 @@ import type {
 
 /**
  * 官方战绩快照的 TTL（API 节约的核心）：
- * - 赛季：6 小时；生涯：24 小时（变化慢，没必要频繁拉）
+ * - 当前赛季：6 小时；历史赛季：7 天（官方历史数据不再变化）
+ * - 生涯：24 小时（变化慢，没必要频繁拉）
  * - 失败 / 404：1 小时后再试（避免连续请求打爆配额）
  */
 export const PLAYER_STATS_TTL = {
   seasonMs: 6 * 60 * 60 * 1000,
+  historyMs: 7 * 24 * 60 * 60 * 1000,
   lifetimeMs: 24 * 60 * 60 * 1000,
   errorMs: 60 * 60 * 1000,
 } as const;
 
 /** 官方生涯接口只支持 PC（steam），其它区服直接标记 unsupported，不浪费请求 */
 const LIFETIME_SUPPORTED_SHARDS = new Set(['steam']);
+
+/** 历史赛季选择器返回的最近赛季数量（当前赛季始终包含在内） */
+const RECENT_SEASON_LIMIT = 12;
 
 export type PlayerStatsSnapshotStatus =
   | 'ok'
@@ -41,14 +46,32 @@ export interface PlayerStatsSnapshotView {
   gameModeStats: PubgGameModeStatsMap;
 }
 
+export interface PlayerStatsSeasonOption {
+  id: string;
+  isCurrent: boolean;
+  cached: boolean;
+  hasData: boolean;
+  stale: boolean;
+  fetchedAt: string | null;
+  /** 已缓存时附带各模式统计（供历史赛季列表展示） */
+  gameModeStats: PubgGameModeStatsMap;
+}
+
 export interface PlayerStatsOverviewView {
   ready: boolean;
   pubgId: string;
   nickname: string | null;
   shardId: string | null;
   hasNote: boolean;
+  /** 当前赛季 id */
   seasonId: string | null;
+  /** 当前赛季快照（与 selectedSeason 独立：看历史赛季时仍返回当前赛季） */
   season: PlayerStatsSnapshotView | null;
+  /** 最近赛季列表（含当前赛季；用于历史战绩查询） */
+  seasons: PlayerStatsSeasonOption[];
+  /** 本次查询选中的赛季（默认当前赛季） */
+  selectedSeasonId: string | null;
+  selectedSeason: PlayerStatsSnapshotView | null;
   lifetime: PlayerStatsSnapshotView | null;
   refreshing: boolean;
   serverTime: string;
@@ -69,7 +92,10 @@ export interface PlayerStatsPlayerRow {
   userId: string;
   nickname: string;
   shardId: string | null;
+  /** 当前赛季（或最近缓存的赛季）快照摘要 */
   season: PlayerStatsSnapshotMeta | null;
+  /** 已缓存且抓取成功的赛季数量 */
+  seasonCount: number;
   lifetime: PlayerStatsSnapshotMeta | null;
   refreshing: boolean;
 }
@@ -78,6 +104,7 @@ export interface PlayerStatsPlayersView {
   seasonId: string | null;
   ttl: {
     seasonMinutes: number;
+    historyMinutes: number;
     lifetimeMinutes: number;
     errorRetryMinutes: number;
   };
@@ -146,13 +173,14 @@ export class PlayerStatsService {
   /**
    * 玩家官方战绩概览（客户端与管理端共用）。
    *
+   * `seasonId` 可选：查看历史赛季（默认当前赛季），缺失时按需抓取并缓存 7 天。
    * `triggerRefresh` 只给客户端 GET 用：如果该玩家是「已生成死亡笔记」的
    * 用户且快照缺失/过期，会在**后台**触发一次单飞刷新并立刻返回旧数据
    * （`refreshing: true`），客户端不会因为等 PUBG API 而卡住。
    */
   async getOverview(
     pubgId: string,
-    opts: { triggerRefresh?: boolean } = {},
+    opts: { triggerRefresh?: boolean; seasonId?: string } = {},
   ): Promise<PlayerStatsOverviewView> {
     const uid = (pubgId ?? '').trim();
     const now = new Date();
@@ -165,13 +193,16 @@ export class PlayerStatsService {
         hasNote: false,
         seasonId: null,
         season: null,
+        seasons: [],
+        selectedSeasonId: null,
+        selectedSeason: null,
         lifetime: null,
         refreshing: false,
         serverTime: now.toISOString(),
       };
     }
 
-    const [user, generation, seasonRow, lifetimeRow, currentSeason] =
+    const [user, generation, seasonRows, lifetimeRow, currentSeason, allSeasons] =
       await Promise.all([
         this.prisma.client.user.findUnique({
           where: { pubgId: uid },
@@ -181,7 +212,7 @@ export class PlayerStatsService {
           where: { userId: uid },
           select: { isGenerated: true },
         }),
-        this.prisma.client.playerSeasonStats.findUnique({
+        this.prisma.client.playerSeasonStats.findMany({
           where: { pubgId: uid },
         }),
         this.prisma.client.playerLifetimeStats.findUnique({
@@ -191,21 +222,76 @@ export class PlayerStatsService {
           where: { isCurrent: true },
           select: { id: true },
         }),
+        this.prisma.client.season.findMany({
+          select: { id: true, isCurrent: true },
+        }),
       ]);
 
-    const currentSeasonId = currentSeason?.id ?? null;
+    const currentSeasonId =
+      currentSeason?.id ?? allSeasons.find((s) => s.isCurrent)?.id ?? null;
+    const rowsBySeason = new Map<string, SeasonSnapshotRow>();
+    for (const r of seasonRows) rowsBySeason.set(r.seasonId, r);
+
+    const shard = (user?.shardId || 'steam').trim() || 'steam';
+    const isConsole = shard === 'psn' || shard === 'xbox';
+    const platformSeasons = allSeasons.filter((s) =>
+      isConsole ? s.id.includes('console-') : s.id.includes('pc-'),
+    );
+    const sortedSeasons = [
+      ...(platformSeasons.length ? platformSeasons : allSeasons),
+    ].sort((a, b) => this.seasonOrder(b.id) - this.seasonOrder(a.id));
+    const seasonExists = new Set(sortedSeasons.map((s) => s.id));
+    const requested = (opts.seasonId ?? '').trim();
+    let selectedSeasonId: string | null =
+      requested && seasonExists.has(requested) ? requested : currentSeasonId;
+    if (!selectedSeasonId) {
+      selectedSeasonId =
+        this.sortSeasonRows(seasonRows).map((r) => r.seasonId)[0] ?? null;
+    }
+
+    const seasonRow = currentSeasonId
+      ? rowsBySeason.get(currentSeasonId) ?? null
+      : null;
+    const selectedRow = selectedSeasonId
+      ? rowsBySeason.get(selectedSeasonId) ?? null
+      : null;
     const season = seasonRow
-      ? this.seasonView(seasonRow, currentSeasonId, now)
+      ? this.seasonView(seasonRow, now)
+      : null;
+    const selectedSeason = selectedRow
+      ? this.seasonView(selectedRow, now)
       : null;
     const lifetime = lifetimeRow
       ? this.lifetimeView(lifetimeRow, now)
       : null;
     const hasNote = generation?.isGenerated === true;
 
-    const seasonNeedsRefresh =
-      !seasonRow ||
-      seasonRow.expiresAt.getTime() <= now.getTime() ||
-      (!!currentSeasonId && seasonRow.seasonId !== currentSeasonId);
+    // 最近 N 个赛季（请求的历史赛季若不在最近 N 个里也补进列表）
+    const optionIds = sortedSeasons
+      .slice(0, RECENT_SEASON_LIMIT)
+      .map((s) => s.id);
+    if (requested && seasonExists.has(requested) && !optionIds.includes(requested)) {
+      optionIds.push(requested);
+    }
+    if (selectedSeasonId && seasonExists.has(selectedSeasonId) && !optionIds.includes(selectedSeasonId)) {
+      optionIds.push(selectedSeasonId);
+    }
+    const seasons: PlayerStatsSeasonOption[] = optionIds.map((id) => {
+      const row = rowsBySeason.get(id) ?? null;
+      const view = row ? this.seasonView(row, now) : null;
+      return {
+        id,
+        isCurrent: id === currentSeasonId,
+        cached: !!row,
+        hasData: view?.hasData ?? false,
+        stale: view ? view.stale : true,
+        fetchedAt: view?.fetchedAt ?? null,
+        gameModeStats: view?.gameModeStats ?? {},
+      };
+    });
+
+    const selectedNeedsRefresh =
+      !selectedRow || selectedRow.expiresAt.getTime() <= now.getTime();
     const lifetimeNeedsRefresh =
       !lifetimeRow || lifetimeRow.expiresAt.getTime() <= now.getTime();
 
@@ -213,10 +299,13 @@ export class PlayerStatsService {
     if (
       opts.triggerRefresh &&
       hasNote &&
-      (seasonNeedsRefresh || lifetimeNeedsRefresh)
+      (selectedNeedsRefresh || lifetimeNeedsRefresh)
     ) {
       // 后台单飞刷新：不 await，避免客户端请求被 PUBG API 阻塞
-      void this.refreshPlayer(uid, { force: false }).catch((e) => {
+      void this.refreshPlayer(uid, {
+        force: false,
+        seasonId: selectedSeasonId ?? undefined,
+      }).catch((e) => {
         this.logger.warn(
           `后台刷新官方战绩失败 ${uid.slice(0, 14)}: ${this.errorText(e)}`,
         );
@@ -225,13 +314,20 @@ export class PlayerStatsService {
     }
 
     return {
-      ready: !!(season?.hasData || lifetime?.hasData),
+      ready: !!(
+        selectedSeason?.hasData ||
+        season?.hasData ||
+        lifetime?.hasData
+      ),
       pubgId: uid,
       nickname: user?.nickname ?? null,
       shardId: user?.shardId ?? null,
       hasNote,
       seasonId: currentSeasonId ?? seasonRow?.seasonId ?? null,
       season,
+      seasons,
+      selectedSeasonId,
+      selectedSeason,
       lifetime,
       refreshing,
       serverTime: now.toISOString(),
@@ -252,7 +348,7 @@ export class PlayerStatsService {
       nickname: string;
       shardId: string | null;
     }> = [];
-    const seasonBy = new Map<string, SeasonSnapshotRow>();
+    const seasonsBy = new Map<string, SeasonSnapshotRow[]>();
     const lifetimeBy = new Map<string, LifetimeSnapshotRow>();
 
     for (const chunk of chunkIdsIn(ids)) {
@@ -269,7 +365,11 @@ export class PlayerStatsService {
         }),
       ]);
       users.push(...userRows);
-      for (const r of seasonRows) seasonBy.set(r.pubgId, r);
+      for (const r of seasonRows) {
+        const list = seasonsBy.get(r.pubgId) ?? [];
+        list.push(r);
+        seasonsBy.set(r.pubgId, list);
+      }
       for (const r of lifetimeRows) lifetimeBy.set(r.pubgId, r);
     }
     users.sort((a, b) => a.nickname.localeCompare(b.nickname));
@@ -284,17 +384,21 @@ export class PlayerStatsService {
       seasonId: currentSeasonId,
       ttl: {
         seasonMinutes: Math.round(PLAYER_STATS_TTL.seasonMs / 60000),
+        historyMinutes: Math.round(PLAYER_STATS_TTL.historyMs / 60000),
         lifetimeMinutes: Math.round(PLAYER_STATS_TTL.lifetimeMs / 60000),
         errorRetryMinutes: Math.round(PLAYER_STATS_TTL.errorMs / 60000),
       },
       players: users.map((u) => {
-        const s = seasonBy.get(u.pubgId) ?? null;
+        const rows = this.sortSeasonRows(seasonsBy.get(u.pubgId) ?? []);
+        const currentRow =
+          rows.find((r) => r.seasonId === currentSeasonId) ?? rows[0] ?? null;
         const l = lifetimeBy.get(u.pubgId) ?? null;
         return {
           userId: u.pubgId,
           nickname: u.nickname,
           shardId: u.shardId,
-          season: s ? this.seasonMeta(s, currentSeasonId, now) : null,
+          season: currentRow ? this.seasonMeta(currentRow, now) : null,
+          seasonCount: rows.filter((r) => !!r.fetchedAt).length,
           lifetime: l ? this.lifetimeMeta(l, now) : null,
           refreshing: this.inflight.has(u.pubgId),
         };
@@ -311,15 +415,17 @@ export class PlayerStatsService {
    * 刷新一个玩家的官方战绩。
    *
    * 普通调用遵守 TTL（过期才请求）；`force: true` 跳过 TTL（管理端手动刷新）。
+   * `seasonId` 指定要刷新的赛季（默认当前赛季；历史赛季按 7 天 TTL 缓存）。
    * 同一玩家的并发调用共享同一个 promise（单飞）。
    */
   async refreshPlayer(
     pubgId: string,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; seasonId?: string } = {},
   ): Promise<PlayerRefreshResult> {
     const uid = (pubgId ?? '').trim();
     if (!uid) throw new Error('缺少 pubgId');
     const force = opts.force === true;
+    const seasonId = (opts.seasonId ?? '').trim() || undefined;
 
     const existing = this.inflight.get(uid);
     if (existing) {
@@ -327,7 +433,7 @@ export class PlayerStatsService {
       if (!force || existing.force) return res;
     }
 
-    const task = this.doRefresh(uid, force);
+    const task = this.doRefresh(uid, force, seasonId);
     this.inflight.set(uid, { promise: task, force });
     try {
       return await task;
@@ -396,6 +502,7 @@ export class PlayerStatsService {
   private async doRefresh(
     uid: string,
     force: boolean,
+    requestedSeasonId?: string,
   ): Promise<PlayerRefreshResult> {
     const user = await this.prisma.client.user.findUnique({
       where: { pubgId: uid },
@@ -405,16 +512,22 @@ export class PlayerStatsService {
 
     const shard = (user.shardId || 'steam').trim() || 'steam';
 
-    let seasonId: string | null = null;
+    let currentSeasonId: string | null = null;
     try {
-      seasonId = await this.resolveCurrentSeasonId();
+      currentSeasonId = await this.resolveCurrentSeasonId();
     } catch (e) {
       this.logger.warn(`获取当前赛季失败: ${this.errorText(e)}`);
     }
 
+    const targetSeasonId = requestedSeasonId ?? currentSeasonId;
+    const isHistory = !!targetSeasonId && targetSeasonId !== currentSeasonId;
+    const ttlMs = isHistory
+      ? PLAYER_STATS_TTL.historyMs
+      : PLAYER_STATS_TTL.seasonMs;
+
     const [season, lifetime] = await Promise.all([
-      seasonId
-        ? this.ensureSeason(uid, shard, seasonId, force)
+      targetSeasonId
+        ? this.ensureSeason(uid, shard, targetSeasonId, force, ttlMs)
         : Promise.resolve<PlayerKindRefreshResult>({
             action: 'error',
             status: 'error',
@@ -426,14 +539,15 @@ export class PlayerStatsService {
     const brief = (r: PlayerKindRefreshResult) =>
       `${r.action}${r.error ? `(${r.error})` : ''}`;
     this.logger.log(
-      `官方战绩 ${uid.slice(0, 14)} shard=${shard} season=${seasonId ?? '-'} ` +
+      `官方战绩 ${uid.slice(0, 14)} shard=${shard} season=${targetSeasonId ?? '-'}` +
+        `${isHistory ? '(历史)' : ''} ` +
         `赛季=${brief(season)} 生涯=${brief(lifetime)}`,
     );
 
     return {
       pubgId: uid,
       nickname: user.nickname,
-      seasonId,
+      seasonId: targetSeasonId,
       season,
       lifetime,
     };
@@ -455,16 +569,16 @@ export class PlayerStatsService {
     shard: string,
     seasonId: string,
     force: boolean,
+    ttlMs: number,
   ): Promise<PlayerKindRefreshResult> {
     const now = new Date();
     const row = await this.prisma.client.playerSeasonStats.findUnique({
-      where: { pubgId: uid },
+      where: { pubgId_seasonId: { pubgId: uid, seasonId } },
     });
     if (
       !force &&
       row &&
-      row.expiresAt.getTime() > now.getTime() &&
-      row.seasonId === seasonId
+      row.expiresAt.getTime() > now.getTime()
     ) {
       return { action: 'skipped', status: row.status, error: row.error };
     }
@@ -476,10 +590,9 @@ export class PlayerStatsService {
         shard,
       );
       const stats = this.sanitizeModes(raw);
-      const expiresAt = new Date(now.getTime() + PLAYER_STATS_TTL.seasonMs);
+      const expiresAt = new Date(now.getTime() + ttlMs);
       const data = {
         shardId: shard,
-        seasonId,
         gameModeStats: JSON.stringify(stats),
         status: 'ok',
         error: null as string | null,
@@ -488,8 +601,8 @@ export class PlayerStatsService {
         expiresAt,
       };
       await this.prisma.client.playerSeasonStats.upsert({
-        where: { pubgId: uid },
-        create: { pubgId: uid, ...data },
+        where: { pubgId_seasonId: { pubgId: uid, seasonId } },
+        create: { pubgId: uid, seasonId, ...data },
         update: data,
       });
       return { action: 'fetched', status: 'ok', error: null };
@@ -500,7 +613,7 @@ export class PlayerStatsService {
       if (row) {
         // 保留上次成功的数据与 fetchedAt，只记录本次失败和下次重试时间
         await this.prisma.client.playerSeasonStats.update({
-          where: { pubgId: uid },
+          where: { pubgId_seasonId: { pubgId: uid, seasonId } },
           data: { shardId: shard, checkedAt: now, expiresAt, status, error },
         });
       } else {
@@ -634,9 +747,20 @@ export class PlayerStatsService {
   // 内部：视图映射 / 清洗
   // ============================================================
 
+  /** 从赛季 id 末尾的数字排序（`division.bro.official.pc-2018-44` → 44） */
+  private seasonOrder(id: string): number {
+    const m = /(\d+)\s*$/.exec(id);
+    return m ? Number(m[1]) : 0;
+  }
+
+  private sortSeasonRows<T extends { seasonId: string }>(rows: T[]): T[] {
+    return [...rows].sort(
+      (a, b) => this.seasonOrder(b.seasonId) - this.seasonOrder(a.seasonId),
+    );
+  }
+
   private seasonView(
     row: SeasonSnapshotRow,
-    currentSeasonId: string | null,
     now: Date,
   ): PlayerStatsSnapshotView {
     const modes = this.parseModes(row.gameModeStats);
@@ -646,9 +770,7 @@ export class PlayerStatsService {
       fetchedAt: row.fetchedAt ? row.fetchedAt.toISOString() : null,
       checkedAt: row.checkedAt.toISOString(),
       expiresAt: row.expiresAt.toISOString(),
-      stale:
-        row.expiresAt.getTime() <= now.getTime() ||
-        (!!currentSeasonId && row.seasonId !== currentSeasonId),
+      stale: row.expiresAt.getTime() <= now.getTime(),
       hasData: !!row.fetchedAt && Object.keys(modes).length > 0,
       seasonId: row.seasonId,
       gameModeStats: modes,
@@ -674,10 +796,9 @@ export class PlayerStatsService {
 
   private seasonMeta(
     row: SeasonSnapshotRow,
-    currentSeasonId: string | null,
     now: Date,
   ): PlayerStatsSnapshotMeta {
-    const v = this.seasonView(row, currentSeasonId, now);
+    const v = this.seasonView(row, now);
     return {
       status: v.status,
       error: v.error,

@@ -965,30 +965,37 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
 
 ### 1.11.2 PlayerStatsView — 官方战绩（`/admin/data/player-stats`）
 
-**数据**：`fetchPlayerStatsPlayers` / `fetchPlayerStatsData` / `refreshPlayerStats`
-（`/pubg/player-stats/*`，需 admin token）+ `AdPluginOverview name="player_stats" :show-users="false"`
-（总览指标 + 重新解析）。列表与详情都只读后端本地快照，不直接调用官方接口。
+**数据**：`fetchPlayerStatsPlayers` / `fetchPlayerStatsData(pubgId, seasonId?)` /
+`refreshPlayerStats({ pubgId?, force?, seasonId? })`（`/pubg/player-stats/*`，需 admin token）+
+`AdPluginOverview name="player_stats" :show-users="false"`（总览指标 + 重新解析）。
+列表与详情都只读后端本地快照，不直接调用官方接口。
 
-**布局**
+**布局（左侧用户侧栏 + 右侧详情 / 表头历史赛季 tab）**
 
 ```
 ┌ PLUGIN 官方战绩 ────────────────── [刷新（遵守 TTL）] [全部强制刷新] ┐
 ├ AdPluginOverview（汇总 KPI + 重新解析）                              │
-├ 玩家快照列表：当前赛季 / TTL 说明（赛季 360 分钟 · 生涯 1440 分钟）    │
-│  玩家 | 区服 | 赛季快照（状态标签/过期/抓取时间/错误） | 生涯快照 | 操作 │
-│  …                                                       [查看] [强制刷新] │
-├ 玩家详情（选中后加载）：当前赛季 / 区服                                │
-│  SEASON 赛季数据卡：抓取/过期时间 + 各模式统计表（场次/吃鸡率/前十率/   │
-│    击杀/场均击杀/场均伤害/爆头率/最长击杀/生存时间）                   │
-│  LIFETIME 生涯总览：同结构（非 steam 显示「仅支持 PC 账号」）          │
-└───────────────────────────────────────────────────────────────┘
+├──────────────┬───────────────────────────────────────────────┤
+│ 玩家 1 位      │ 玩家详情 andySOSOS …                    [强制刷新] │
+│ [搜索昵称/ID]  │ 历史赛季 [S44 当前 已缓存] [S43 已缓存] [S42 未缓存]… │
+│ ● andySOSOS   │ 当前赛季 / 区服 / 已缓存赛季数                       │
+│  账号 / 区服   │ SEASON 赛季数据卡 · S44  [状态] [刷新该赛季]          │
+│  赛季正常/生涯  │   抓取/过期时间 + 各模式统计表                        │
+│  2 个赛季      │ LIFETIME 生涯总览：同结构（非 steam 显示「仅支持 PC」） │
+│ TTL 说明       │ HISTORY 历史赛季：已缓存赛季合计表（点击行切换赛季）     │
+└──────────────┴───────────────────────────────────────────────┘
 ```
 
 **关键设计**
 
+- **用户切换用左侧侧栏**（取代原列表「查看」按钮）：默认自动选中第一位玩家，支持按昵称 / 账号 ID 搜索；
+  每个玩家显示赛季/生涯状态点、状态文案与已缓存赛季数；窄屏（<1100px）自动折叠为上下布局。
+- **历史赛季 tab**：详情顶部展示最近 12 个赛季 chip（`S44 当前 已缓存` / `S43 已缓存` / `S42 未缓存`…），
+  点击即请求 `GET /player-stats/data?pubgId=&seasonId=`；未缓存赛季可点「刷新该赛季」按需抓取（`force:true` + `seasonId`，需确认）；
+  下方「历史赛季」表汇总已缓存赛季的总场次/吃鸡率/击杀/场均伤害，点击行也可切换赛季。
 - **API 节约**：页头「刷新（遵守 TTL）」调 `POST /player-stats/refresh` 不带 `force`（只补缺失/过期）；
-  「全部强制刷新」与行内「强制刷新」经 `confirmDialog` 确认后传 `force: true`（跳过 TTL，可能消耗配额）；
-  行内状态用 `AdTag`（`ok`/`warn`/`bad`/`muted`/`live`）显示 `status`、`stale`、`refreshing`。
+  「全部强制刷新」与「强制刷新」「刷新该赛季」经 `confirmDialog` 确认后传 `force: true`（跳过 TTL，可能消耗配额）；
+  状态用 `AdTag`（`ok`/`warn`/`bad`/`muted`/`live`）显示 `status`、`stale`、`refreshing`。
 - **模式统计表**：每个快照面板按 `MODE_ORDER`（solo/duo/squad 及 FPP）排序展示 `gameModeStats`，
   计算吃鸡率/前十率/场均击杀/场均伤害/爆头率，生存时间格式化为 `Xh YYm`；无数据/不支持时给出说明。
 - **路由与菜单**：路由 `data/player-stats`（name `admin-data-player-stats`，`PAGE_TITLES` 标题「官方战绩」），

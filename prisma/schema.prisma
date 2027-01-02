@@ -175,7 +175,7 @@ model MapDeathEvent {
 /// `expiresAt` 之前不会再次请求（成功 TTL 6h，失败/404 1h）。
 model PlayerSeasonStats {
   id            Int       @id @default(autoincrement())
-  pubgId        String    @unique @map("pubg_id")
+  pubgId        String    @map("pubg_id")
   shardId       String    @map("shard_id")
   seasonId      String    @map("season_id")
   gameModeStats String    @map("game_mode_stats")
@@ -188,6 +188,8 @@ model PlayerSeasonStats {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
+  @@unique([pubgId, seasonId])
+  @@index([pubgId])
   @@index([expiresAt])
   @@index([seasonId])
   @@index([checkedAt])

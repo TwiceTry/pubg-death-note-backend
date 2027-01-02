@@ -1330,15 +1330,16 @@ GET /pubg/map-deaths/points?mapName=&matchId=&playerId=&search=&from=&to=&limit=
 
 **API 节约策略**
 
-- 快照 TTL：赛季 6 小时、生涯 24 小时；失败/404 负缓存 1 小时后再重试（保留上次成功数据与 `fetchedAt`）；
+- 快照 TTL：当前赛季 6 小时、历史赛季 7 天（按需抓取）、生涯 24 小时；失败/404 负缓存 1 小时后再重试（保留上次成功数据与 `fetchedAt`）；
+- 历史赛季：`player_season_stats` 按 `(pubg_id, season_id)` 多行存储，只在 `seasonId` 被指定且缺失/过期时才请求官方接口；
 - 同一玩家并发刷新由 `PlayerStatsService.inflight` 单飞合并；
 - 生涯接口仅支持 PC（steam）：其它区服直接写 `status:'unsupported'`，不请求官方接口；
 - `force: true` 才跳过 TTL；普通刷新（或客户端 GET 的后台刷新）遵守 TTL，仅补缺失/过期。
 
 ```
 GET  /pubg/player-stats/players
-GET  /pubg/player-stats/data?pubgId=
-POST /pubg/player-stats/refresh      body: { pubgId?, force? }
+GET  /pubg/player-stats/data?pubgId=&seasonId=
+POST /pubg/player-stats/refresh      body: { pubgId?, force?, seasonId? }
 ```
 
 **已生成玩家快照列表响应**（`players`）
@@ -1346,7 +1347,7 @@ POST /pubg/player-stats/refresh      body: { pubgId?, force? }
 ```json
 {
   "seasonId": "division.bro.official.pc-2018-44",
-  "ttl": { "seasonMinutes": 360, "lifetimeMinutes": 1440, "errorRetryMinutes": 60 },
+  "ttl": { "seasonMinutes": 360, "historyMinutes": 10080, "lifetimeMinutes": 1440, "errorRetryMinutes": 60 },
   "players": [
     {
       "userId": "account.0593fc...",
@@ -1360,6 +1361,7 @@ POST /pubg/player-stats/refresh      body: { pubgId?, force? }
         "stale": false, "hasData": true,
         "seasonId": "division.bro.official.pc-2018-44"
       },
+      "seasonCount": 2,
       "lifetime": {
         "status": "ok", "error": null,
         "fetchedAt": "2027-01-02T09:54:00.000Z",
@@ -1375,10 +1377,11 @@ POST /pubg/player-stats/refresh      body: { pubgId?, force? }
 ```
 
 - `players` 只包含已生成死亡笔记玩家（`death_note_generations.is_generated = 1`），按昵称排序；
-- `season` / `lifetime` 为 `null` 表示尚无快照；`status`：`ok` \| `error` \| `not_found` \| `unsupported`（仅 lifetime）；
-- `stale`：赛季快照过期或 `seasonId` 不是当前赛季；生涯快照过期。
+- `season` 为当前赛季快照（无当前赛季时取最近缓存赛季），`seasonCount` 为已缓存且抓取成功的赛季数量；
+- `lifetime` 为 `null` 表示尚无快照；`status`：`ok` \| `error` \| `not_found` \| `unsupported`（仅 lifetime）；
+- `stale`：快照过期。
 
-**单玩家缓存详情响应**（`data?pubgId=`）
+**单玩家缓存详情响应**（`data?pubgId=&seasonId=`）
 
 ```json
 {
@@ -1389,6 +1392,30 @@ POST /pubg/player-stats/refresh      body: { pubgId?, force? }
   "hasNote": true,
   "seasonId": "division.bro.official.pc-2018-44",
   "season": {
+    "status": "ok", "error": null,
+    "fetchedAt": "2027-01-02T09:54:00.000Z",
+    "checkedAt": "2027-01-02T09:54:00.000Z",
+    "expiresAt": "2027-01-02T15:54:00.000Z",
+    "stale": false, "hasData": true,
+    "seasonId": "division.bro.official.pc-2018-44",
+    "gameModeStats": { "solo": { "roundsPlayed": 511, "wins": 11, "kills": 454 } }
+  },
+  "seasons": [
+    {
+      "id": "division.bro.official.pc-2018-44",
+      "isCurrent": true, "cached": true, "hasData": true, "stale": false,
+      "fetchedAt": "2027-01-02T09:54:00.000Z",
+      "gameModeStats": { "solo": { "roundsPlayed": 511, "wins": 11, "kills": 454 } }
+    },
+    {
+      "id": "division.bro.official.pc-2018-43",
+      "isCurrent": false, "cached": true, "hasData": true, "stale": false,
+      "fetchedAt": "2027-01-02T10:31:00.000Z",
+      "gameModeStats": { "solo": { "roundsPlayed": 763, "wins": 2, "kills": 453 } }
+    }
+  ],
+  "selectedSeasonId": "division.bro.official.pc-2018-44",
+  "selectedSeason": {
     "status": "ok", "error": null,
     "fetchedAt": "2027-01-02T09:54:00.000Z",
     "checkedAt": "2027-01-02T09:54:00.000Z",
@@ -1410,13 +1437,14 @@ POST /pubg/player-stats/refresh      body: { pubgId?, force? }
 }
 ```
 
-缺 `pubgId` 返回 400。`gameModeStats` 按 `solo/duo/squad/solo-fpp/duo-fpp/squad-fpp` 分组，
-只保留有限数字与 ≤64 字符的 `rankPointsTitle`。
+缺 `pubgId` 返回 400。`seasonId` 可选（历史赛季 id）；`seasons` 为最近 12 个赛季选项（按玩家区服过滤 PC/主机赛季，
+已缓存时附带 `gameModeStats`），`selectedSeason` 为本次选中赛季快照（未缓存为 `null`）。`gameModeStats` 按
+`solo/duo/squad/solo-fpp/duo-fpp/squad-fpp` 分组，只保留有限数字与 ≤64 字符的 `rankPointsTitle`。
 
 **刷新响应**（`refresh`）
 
 - 传 `pubgId`：只刷该玩家，`{ total: 1, results: [{ pubgId, nickname, ok: true, seasonId, season, lifetime }] }`，
-  `message = "已刷新 <昵称> 的官方战绩"`；
+  `message = "已刷新 <昵称> 的官方战绩"`；可同时传 `seasonId` 只刷新指定历史赛季（当前赛季未指定时刷当前赛季）；
 - 不传 `pubgId`：顺序刷新全部已生成玩家，`{ total, results: [...] }`（单项失败为 `{ pubgId, nickname, ok: false, error }`），
   `message = "已刷新 <成功数>/<总数> 位玩家的官方战绩"`；
 - 每次刷新的 `season` / `lifetime` 为 `{ action: 'fetched'|'skipped'|'not_found'|'error'|'unsupported', status, error? }`；
@@ -1425,6 +1453,7 @@ POST /pubg/player-stats/refresh      body: { pubgId?, force? }
 > 插件总览 `GET /pubg/plugins/player_stats/overview` 额外返回指标：`seasonCached`（赛季已缓存）、
 > `lifetimeCached`（生涯已缓存）、`stale`（已过期）、`seasonRounds`（赛季场次）、`seasonKills`（赛季击杀）、
 > `lastFetch`（最近刷新）；`targets[]` 按玩家给出同 key 指标，全部读本地快照不调 API。
+> 刷新全部玩家时只刷新当前赛季 + 生涯（历史赛季缓存 7 天，过期后按需在详情里「刷新该赛季」补抓）。
 >
 > `POST /pubg/plugins/player_stats/reanalyze` 支持 user 级插件：传 `user=<昵称>` 只刷该玩家且
 > `force: true`（跳过 TTL），不传则遍历全部已生成玩家（不强制）；返回 `{ taskId: null, plugin, label, user, rebuild, stages, dependencies, ran }`，

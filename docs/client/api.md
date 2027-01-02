@@ -818,26 +818,31 @@ GET /map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
 `resolvePubgId(nickname, 'death-note')` 把昵称翻译成 `pubgId`，路径按 id 访问：
 
 ```
-GET /player-stats/id/:pubgId/overview
+GET /player-stats/id/:pubgId/overview?seasonId=
 ```
 
 权限边界：公开只读，**只返回当前 `pubgId` 玩家自己的赛季数据卡与生涯总览**（官方接口聚合数据），
 不包含全服排行榜或其他玩家。
 
+**历史战绩查询**：`seasonId` 可选（默认当前赛季）。响应返回最近 12 个赛季的 `seasons[]`
+（按玩家区服过滤 PC/主机赛季）与 `selectedSeason`（本次选中的赛季快照）；历史赛季按需抓取并缓存 7 天，
+只有用户点选某个赛季时才会请求官方接口。
+
 **API 节约**：服务端只读本地快照（`player_season_stats` / `player_lifetime_stats`），不直接请求官方接口；
-快照缺失/过期（赛季 6h、生涯 24h、失败/404 负缓存 1h）且该玩家已生成死亡笔记时，服务端在后台
+快照缺失/过期（当前赛季 6h、历史赛季 7d、生涯 24h、失败/404 负缓存 1h）且该玩家已生成死亡笔记时，服务端在后台
 单飞刷新并立刻返回旧数据，响应带 `refreshing: true`，客户端短轮询即可拿到更新（通常 1~2 次）。
 生涯接口仅支持 PC（steam），非 steam 区服返回 `lifetime.status: "unsupported"`，不请求官方接口。
 
 ### 4.1 玩家官方战绩概览
 
 ```
-GET /player-stats/id/:pubgId/overview
+GET /player-stats/id/:pubgId/overview?seasonId=
 ```
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `pubgId` | path | string | 是 | 玩家稳定账号 id |
+| `seasonId` | query | string | 否 | 历史赛季 id（如 `division.bro.official.pc-2018-43`）；缺省/非法时用当前赛季 |
 
 **响应**
 
@@ -865,6 +870,38 @@ GET /player-stats/id/:pubgId/overview
         "squad-fpp": { "roundsPlayed": 0 }
       }
     },
+    "seasons": [
+      {
+        "id": "division.bro.official.pc-2018-44",
+        "isCurrent": true,
+        "cached": true,
+        "hasData": true,
+        "stale": false,
+        "fetchedAt": "2027-01-02T09:54:00.000Z",
+        "gameModeStats": { "solo": { "roundsPlayed": 511, "wins": 11, "kills": 454 } }
+      },
+      {
+        "id": "division.bro.official.pc-2018-43",
+        "isCurrent": false,
+        "cached": false,
+        "hasData": false,
+        "stale": true,
+        "fetchedAt": null,
+        "gameModeStats": {}
+      }
+    ],
+    "selectedSeasonId": "division.bro.official.pc-2018-44",
+    "selectedSeason": {
+      "status": "ok",
+      "error": null,
+      "fetchedAt": "2027-01-02T09:54:00.000Z",
+      "checkedAt": "2027-01-02T09:54:00.000Z",
+      "expiresAt": "2027-01-02T15:54:00.000Z",
+      "stale": false,
+      "hasData": true,
+      "seasonId": "division.bro.official.pc-2018-44",
+      "gameModeStats": { "solo": { "roundsPlayed": 511, "wins": 11, "kills": 454 } }
+    },
     "lifetime": {
       "status": "ok",
       "error": null,
@@ -886,7 +923,11 @@ GET /player-stats/id/:pubgId/overview
 | `ready` | 赛季或生涯任一快照有数据时为 true（都没有时页面显示空态） |
 | `hasNote` | 该玩家是否已生成死亡笔记（只有已生成玩家才会触发后台刷新） |
 | `seasonId` | 当前赛季 id（来自 `seasons.is_current`） |
-| `season` / `lifetime` | 快照视图；无快照为 `null`。`status`：`ok` \| `error` \| `not_found` \| `unsupported`（仅 lifetime）；`stale` 为过期或赛季已切换；`hasData` 为是否有可展示数据；`gameModeStats` 按 `solo/duo/squad/solo-fpp/duo-fpp/squad-fpp` 分组 |
+| `season` | 当前赛季快照（查看历史赛季时仍返回，用于顶部「当前赛季」信息） |
+| `seasons` | 最近 12 个赛季选项（按玩家区服过滤 PC/主机赛季，当前赛季在前）；`cached` 是否有快照、`hasData`、`stale`、`fetchedAt`、`gameModeStats`（已缓存时附带，用于赛季历史列表） |
+| `selectedSeasonId` / `selectedSeason` | 本次查询选中的赛季 id 与其快照（默认当前赛季；未缓存为 `null`，后台刷新时 `refreshing: true`） |
+| `lifetime` | 生涯快照；无快照为 `null` |
+| 快照通用字段 | `status`：`ok` \| `error` \| `not_found` \| `unsupported`（仅 lifetime）；`stale` 为过期；`hasData` 为是否有可展示数据；`gameModeStats` 按 `solo/duo/squad/solo-fpp/duo-fpp/squad-fpp` 分组 |
 | `refreshing` | 服务端是否正在后台刷新该玩家（客户端轮询直到为 false） |
 | `error` | 最近一次失败原因（成功时为 `null`） |
 
