@@ -577,7 +577,7 @@ readonly outputScope = 'target' as const;
 | 静态检查脚本 | ❌ 未做（靠 review） |
 | 玩家详情列的通用渲染 | ✅ `summarize()` 钩子，`buildAnalysis` 里不再有 `if (name === ...)` |
 | 可选插件 + `needsTelemetry: false`（独立重跑免读遥测） | ✅ `map_deaths`（地图死亡记录）：遥测/2D 回放双来源，`needsTelemetry:false` 时管线只读元数据+回放；带管理端数据页、客户端 `clientTab`（`key:'map_deaths'` → `/n/:nickname/map`）与公开查询 controller |
-| `kill_events` 的归属定性 | ✅ 公共表（读不限，写只经 kills 一个入口） |
+| `user` 级插件 + 独立模块 + `clientTab`（跨场官方数据） | ✅ `player_stats`（官方战绩）：`scope:'user'` / `autoRun:false` / `schedulable:true`，快照表 TTL 6h/24h + 单飞 + 负缓存；`PlayerStatsModule` 独立导入 `ApiClientModule`+`MatchModule` 避免循环依赖；管理端数据页 + 客户端 `clientTab`（`key:'player_stats'` → `/n/:nickname/stats`） |
 | 插件目录统一 | ✅ `analysis/plugins/<name>/`（2026-11 搬完） |
 | 公用的「基础采集」能力 | ✅ `player_profile`（昵称）/ `kills`（击杀），都标 `core` 不可关；另有内部虚拟条目 `match_ingest`（比赛拉取，`internal: true`，非 analyzer，`outputScope: 'target'`，出现在插件清单 / 按用户总览） |
 | 新 core 插件默认生效 | ✅ `globalEnabled()` 补 `core` 名单，不被旧白名单过滤 |

@@ -124,6 +124,8 @@ ID 策略   Match / KillEvent 用 PUBG 原始 id；业务表用 autoincrement �
 | `sniper_suspects` | ~16 万 | 3 | 每个「目标×嫌疑人」一行（物化结果）。**不存昵称** —— 读时按 `suspectUserId` 查 `nickname_history` |
 | `KillEvent` | ~8 千 | 3 | **只存与目标相关**的击杀（2026-11 起过滤；过滤前是全量，约 43 万行） |
 | `map_death_events` | ~50 万（全量时） | 3 | `map_deaths` 插件产出的全场死亡位置（遥测/2D 回放；含 `x_norm/y_norm` 归一化坐标），每场死 80~100 行 |
+| `player_season_stats` | 个位数 | 4 | `player_stats` 插件按玩家缓存的当前赛季官方 `gameModeStats` 快照（TTL 6h） |
+| `player_lifetime_stats` | 个位数 | 3 | `player_stats` 插件按玩家缓存的生涯官方 `gameModeStats` 快照（TTL 24h；非 steam 记 `unsupported`） |
 | `Match` | ~4.5 千 | 1 | 对局元数据 + 三种原始数据状态（`*_status`）+ 2D 回放摘要（`replay_*`，2026-12-19 由 `match_replays` 并入）；文件在 `game-data/` 三目录 |
 | `sniper_ingested` | ~4 千 | 1 | 已处理场次的幂等集合 |
 | `user_matches` | ~3.9 千 | 3 | 玩家 × 对局 |
@@ -414,6 +416,31 @@ matches（Match）
 - `INDEX(map_name, timestamp)`（地图/时间筛选）、`INDEX(victim_id, timestamp)`（按玩家查）；
 - 写入只经 `MapDeathsService`（map_deaths 插件），每场 `deleteMany + createMany` 交互式事务覆盖写。
 - 展示口径：表里保留全场死亡事件；管理端/客户端查询只返回已生成死亡笔记玩家自己的死亡位置（`victimId IN (已生成玩家)` / `victimId = pubgId`），不展示同场其他玩家。
+
+### 2.2.2 `player_season_stats` / `player_lifetime_stats`（模型 `PlayerSeasonStats` / `PlayerLifetimeStats`，player_stats 可选插件）
+
+官方战绩快照（API 节约：本地缓存 + TTL + 负缓存），每个玩家各一行。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | INTEGER | **PK** 自增 | 行 id |
+| `pubg_id` | TEXT | **UNIQUE** NOT NULL | 玩家账号 id |
+| `shard_id` | TEXT | NOT NULL | 区服（steam / kakao / psn / xbox） |
+| `season_id` | TEXT | NOT NULL（仅 season 表） | 当前赛季 id（如 `division.bro.official.pc-2018-44`）；赛季切换后旧快照视为 stale |
+| `game_mode_stats` | TEXT | NOT NULL, 默认 `'{}'` | 官方 `gameModeStats` JSON 字符串（按 solo/duo/squad/… 分组，只保留有限数字与 ≤64 字符的 `rankPointsTitle`） |
+| `status` | TEXT | NOT NULL | `ok` \| `error` \| `not_found`（lifetime 额外 `unsupported`：非 PC 区服不支持生涯接口） |
+| `error` | TEXT | NULL | 最近一次失败原因（成功时 NULL） |
+| `fetched_at` | DATETIME | NULL | 最近一次成功抓取时间；失败时保留旧值 |
+| `checked_at` | DATETIME | NOT NULL 默认当前时间 | 最近一次检查/请求时间 |
+| `expires_at` | DATETIME | NOT NULL | 过期时间（赛季 +6h、生涯 +24h、失败/404 +1h、unsupported +24h） |
+| `created_at` / `updated_at` | DATETIME | NOT NULL | 写入/更新时间 |
+
+约束/索引：
+
+- `UNIQUE(pubg_id)` —— 每个玩家一份快照；
+- `INDEX(expires_at)`（TTL 过期扫描）、`INDEX(checked_at)`；`player_season_stats` 另有 `INDEX(season_id)`；
+- 写入只经 `PlayerStatsService`（player_stats 插件）：`ensureSeason` / `ensureLifetime` 按 TTL 判断是否需要请求官方接口，
+  同一玩家并发刷新由内存 `inflight` Map 单飞合并；`purge()` 清空两表。
 
 ### 2.3 三种原始数据的状态列（2026-12-19 并入 `matches`）
 

@@ -13,8 +13,11 @@ import {
 } from '@nestjs/common';
 import { AdminAuthGuard } from '../common/admin-auth.guard';
 import { PluginOverviewService } from '../analysis/plugin-overview.service';
+import { AnalysisRunnerService } from '../analysis/analysis-runner.service';
 import { PipelineService } from '../match/pipeline.service';
 import { StagePrefService } from '../analysis/stage-pref.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { chunkIdsIn } from '../common/query-shape.util';
 import { successResponse } from '../common/api-response';
 
 /**
@@ -32,6 +35,8 @@ export class PluginAdminController {
     private readonly overview: PluginOverviewService,
     private readonly pipeline: PipelineService,
     private readonly stagePref: StagePrefService,
+    private readonly analysisRunner: AnalysisRunnerService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get(':name/overview')
@@ -128,6 +133,95 @@ export class PluginAdminController {
         name: s,
         label: this.stagePref.all().find((x) => x.name === s)?.label ?? s,
       }));
+
+    /**
+     * user 级插件（如 player_stats）：不经过按场管线（pipeline 只跑 match 级），
+     * 直接走 `runForUser`。
+     *
+     * - 指定用户：强制刷新（`force: true`，跳过 TTL）；
+     * - 全部用户：遵守插件 TTL（只补缺失/过期，避免一次点按钮把配额打光）。
+     */
+    if (stage.scope === 'user') {
+      const force = !!user;
+      let targets: Array<{ pubgId: string; nickname: string }> = [];
+      if (user) {
+        const found =
+          (await this.prisma.client.user.findFirst({
+            where: {
+              nickname: user,
+              generations: { some: { isGenerated: true } },
+            },
+            select: { pubgId: true, nickname: true },
+          })) ??
+          (await this.prisma.client.user.findFirst({
+            where: { nickname: user },
+            select: { pubgId: true, nickname: true },
+          }));
+        if (!found) {
+          throw new NotFoundException(`找不到昵称为「${user}」的玩家`);
+        }
+        targets = [found];
+      } else {
+        const gens = await this.prisma.client.deathNoteGeneration.findMany({
+          where: { isGenerated: true },
+          select: { userId: true },
+        });
+        const ids = [...new Set(gens.map((g) => g.userId))];
+        for (const chunk of chunkIdsIn(ids)) {
+          const rows = await this.prisma.client.user.findMany({
+            where: { pubgId: { in: chunk } },
+            select: { pubgId: true, nickname: true },
+          });
+          targets.push(...rows);
+        }
+      }
+
+      const ran: Array<{
+        userId: string;
+        nickname: string;
+        ok: boolean;
+        results: Awaited<ReturnType<AnalysisRunnerService['runForUser']>>;
+      }> = [];
+      for (const t of targets) {
+        const results = await this.analysisRunner.runForUser(
+          {
+            userId: t.pubgId,
+            nickname: t.nickname,
+            matchIds: [],
+            deps: {},
+            force,
+          },
+          { only: [name] },
+        );
+        ran.push({
+          userId: t.pubgId,
+          nickname: t.nickname,
+          ok: results.every((r) => r.ok),
+          results,
+        });
+      }
+      const failed = ran.flatMap((x) => x.results).filter((r) => !r.ok);
+      if (user && failed.length) {
+        throw new BadRequestException(
+          failed[0].error ?? failed[0].skipped ?? `插件 ${name} 执行失败`,
+        );
+      }
+      return successResponse(
+        {
+          taskId: null,
+          plugin: name,
+          label: stage.label,
+          user: user ?? null,
+          rebuild,
+          stages: resolvedStages,
+          dependencies,
+          ran,
+        },
+        user
+          ? `已刷新 ${user} 的「${stage.label}」`
+          : `已刷新全部「${stage.label}」`,
+      );
+    }
 
     const params = {
       scope: user ? ('user' as const) : ('all' as const),

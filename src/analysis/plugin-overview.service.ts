@@ -229,7 +229,149 @@ export class PluginOverviewService {
     if (name === 'sniping') return this.snipingStats(coverage);
     if (name === 'kills') return this.killStats(coverage);
     if (name === 'match_ingest') return this.matchIngestStats(coverage);
+    if (name === 'player_stats') return this.playerStatsStats();
     return { aggregate: [], targets: [] };
+  }
+
+  /**
+   * 官方战绩：快照缓存情况 + 当前赛季汇总（按玩家同 key）。
+   *
+   * 指标全部来自本地快照表，不触发任何 PUBG API 请求。
+   */
+  private async playerStatsStats(): Promise<{
+    aggregate: PluginMetric[];
+    targets: PluginTargetStat[];
+  }> {
+    const users = await this.prisma.client.user.findMany({
+      where: { generations: { some: { isGenerated: true } } },
+      select: { pubgId: true, nickname: true },
+      orderBy: { nickname: 'asc' },
+    });
+    const ids = users.map((u) => u.pubgId);
+    const seasonBy = new Map<
+      string,
+      {
+        fetchedAt: Date | null;
+        expiresAt: Date;
+        gameModeStats: string;
+      }
+    >();
+    const lifetimeBy = new Map<
+      string,
+      { fetchedAt: Date | null; expiresAt: Date; gameModeStats: string }
+    >();
+    for (const chunk of chunkIdsIn(ids)) {
+      const [seasons, lifetimes] = await Promise.all([
+        this.prisma.client.playerSeasonStats.findMany({
+          where: { pubgId: { in: chunk } },
+          select: { pubgId: true, fetchedAt: true, expiresAt: true, gameModeStats: true },
+        }),
+        this.prisma.client.playerLifetimeStats.findMany({
+          where: { pubgId: { in: chunk } },
+          select: { pubgId: true, fetchedAt: true, expiresAt: true, gameModeStats: true },
+        }),
+      ]);
+      for (const r of seasons) seasonBy.set(r.pubgId, r);
+      for (const r of lifetimes) lifetimeBy.set(r.pubgId, r);
+    }
+
+    const now = Date.now();
+    const parse = (json: string): Record<string, Record<string, unknown>> => {
+      try {
+        const v = JSON.parse(json);
+        return v && typeof v === 'object' && !Array.isArray(v)
+          ? (v as Record<string, Record<string, unknown>>)
+          : {};
+      } catch {
+        return {};
+      }
+    };
+    const sumField = (
+      modes: Record<string, Record<string, unknown>>,
+      field: string,
+    ): number =>
+      Object.values(modes).reduce((acc, m) => {
+        const n = Number(m?.[field] ?? 0);
+        return acc + (Number.isFinite(n) ? n : 0);
+      }, 0);
+
+    const shape = (
+      seasonCached: number,
+      lifetimeCached: number,
+      stale: number,
+      rounds: number,
+      kills: number,
+      lastFetch: Date | null,
+    ): PluginMetric[] => [
+      { key: 'seasonCached', label: '赛季已缓存', value: seasonCached },
+      { key: 'lifetimeCached', label: '生涯已缓存', value: lifetimeCached },
+      { key: 'stale', label: '已过期', value: stale },
+      { key: 'seasonRounds', label: '赛季场次', value: Math.round(rounds) },
+      { key: 'seasonKills', label: '赛季击杀', value: Math.round(kills) },
+      {
+        key: 'lastFetch',
+        label: '最近刷新',
+        value: lastFetch ? isoDay(lastFetch) : '—',
+      },
+    ];
+
+    let aggSeason = 0;
+    let aggLifetime = 0;
+    let aggStale = 0;
+    let aggRounds = 0;
+    let aggKills = 0;
+    let aggLast: Date | null = null;
+
+    const targets: PluginTargetStat[] = users.map((u) => {
+      const s = seasonBy.get(u.pubgId);
+      const l = lifetimeBy.get(u.pubgId);
+      const sModes = s ? parse(s.gameModeStats) : {};
+      const lModes = l ? parse(l.gameModeStats) : {};
+      const sCached = !!(s && s.fetchedAt && Object.keys(sModes).length > 0);
+      const lCached = !!(l && l.fetchedAt && Object.keys(lModes).length > 0);
+      const stale =
+        (s && s.expiresAt.getTime() <= now ? 1 : 0) +
+        (l && l.expiresAt.getTime() <= now ? 1 : 0);
+      const rounds = sCached ? sumField(sModes, 'roundsPlayed') : 0;
+      const kills = sCached ? sumField(sModes, 'kills') : 0;
+      const times = [s?.fetchedAt, l?.fetchedAt]
+        .filter((d): d is Date => !!d)
+        .map((d) => d.getTime());
+      const lastFetch = times.length ? new Date(Math.max(...times)) : null;
+
+      aggSeason += sCached ? 1 : 0;
+      aggLifetime += lCached ? 1 : 0;
+      aggStale += stale;
+      aggRounds += rounds;
+      aggKills += kills;
+      if (lastFetch && (!aggLast || lastFetch > aggLast)) aggLast = lastFetch;
+
+      return {
+        userId: u.pubgId,
+        nickname: u.nickname,
+        hasNote: true,
+        stats: shape(
+          sCached ? 1 : 0,
+          lCached ? 1 : 0,
+          stale,
+          rounds,
+          kills,
+          lastFetch,
+        ),
+      };
+    });
+
+    return {
+      aggregate: shape(
+        aggSeason,
+        aggLifetime,
+        aggStale,
+        aggRounds,
+        aggKills,
+        aggLast,
+      ),
+      targets,
+    };
   }
 
   /**

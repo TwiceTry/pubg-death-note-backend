@@ -26,6 +26,12 @@
       }
     },
     {
+      "path": "pages/stats/stats",
+      "style": {
+        "navigationBarTitleText": "官方战绩"
+      }
+    },
+    {
       "path": "pages/sniping/sniping",
       "style": {
         "navigationBarTitleText": "同场统计"

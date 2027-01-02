@@ -36,6 +36,7 @@ export const TERMS_FALLBACK: TermsShape = {
     sniping: { label: '狙击分析' },
     map_deaths: { label: '地图死亡记录' },
     player_profile: { label: '玩家档案' },
+    player_stats: { label: '官方战绩' },
     glossary: { label: '游戏词表' },
   },
   status: {

@@ -68,6 +68,12 @@ const router = createRouter({
           component: () => import('@/views/admin/MapDeathsView.vue'),
         },
         {
+          // 官方战绩：赛季数据卡 / 生涯总览的本地快照（player_stats 插件）
+          path: 'data/player-stats',
+          name: 'admin-data-player-stats',
+          component: () => import('@/views/admin/PlayerStatsView.vue'),
+        },
+        {
           // 游戏词表：地图/模式/武器的中文名。**是数据不是代码** —— 赛季一更新就要改，
           // 改它不该走发版流程。词表属于 glossary 插件，按「一插件一页」留在「数据」分组
           // （插件数据页允许该插件自己的编辑/重跑操作；跨插件批量编排在工具 → 同步）。
@@ -144,6 +150,7 @@ const PAGE_TITLES: Record<string, string> = {
   'admin-data-matches': '比赛',
   'admin-data-sniping': '狙击',
   'admin-data-map-deaths': '地图死亡记录',
+  'admin-data-player-stats': '官方战绩',
   'admin-sync': '同步与重跑',
   'admin-data-glossary': '词表',
   'admin-scheduled': '定时任务',

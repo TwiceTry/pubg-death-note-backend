@@ -812,7 +812,89 @@ GET /map-deaths/id/:pubgId/points?mapName=&from=&to=&limit=
 
 ---
 
-## 4. 系统
+## 4. 官方战绩 🔓
+
+前缀 `/player-stats`（`player_stats` 插件，可选）。供 `/n/:nickname/stats` 页面使用；客户端仍用
+`resolvePubgId(nickname, 'death-note')` 把昵称翻译成 `pubgId`，路径按 id 访问：
+
+```
+GET /player-stats/id/:pubgId/overview
+```
+
+权限边界：公开只读，**只返回当前 `pubgId` 玩家自己的赛季数据卡与生涯总览**（官方接口聚合数据），
+不包含全服排行榜或其他玩家。
+
+**API 节约**：服务端只读本地快照（`player_season_stats` / `player_lifetime_stats`），不直接请求官方接口；
+快照缺失/过期（赛季 6h、生涯 24h、失败/404 负缓存 1h）且该玩家已生成死亡笔记时，服务端在后台
+单飞刷新并立刻返回旧数据，响应带 `refreshing: true`，客户端短轮询即可拿到更新（通常 1~2 次）。
+生涯接口仅支持 PC（steam），非 steam 区服返回 `lifetime.status: "unsupported"`，不请求官方接口。
+
+### 4.1 玩家官方战绩概览
+
+```
+GET /player-stats/id/:pubgId/overview
+```
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `pubgId` | path | string | 是 | 玩家稳定账号 id |
+
+**响应**
+
+```json
+{
+  "success": true,
+  "data": {
+    "ready": true,
+    "pubgId": "account.0593fc...",
+    "nickname": "andySOSOS",
+    "shardId": "steam",
+    "hasNote": true,
+    "seasonId": "division.bro.official.pc-2018-44",
+    "season": {
+      "status": "ok",
+      "error": null,
+      "fetchedAt": "2027-01-02T09:54:00.000Z",
+      "checkedAt": "2027-01-02T09:54:00.000Z",
+      "expiresAt": "2027-01-02T15:54:00.000Z",
+      "stale": false,
+      "hasData": true,
+      "seasonId": "division.bro.official.pc-2018-44",
+      "gameModeStats": {
+        "solo": { "roundsPlayed": 511, "wins": 11, "top10s": 82, "kills": 454, "damageDealt": 51132, "headshotKills": 155, "longestKill": 214.8, "timeSurvived": 362400 },
+        "squad-fpp": { "roundsPlayed": 0 }
+      }
+    },
+    "lifetime": {
+      "status": "ok",
+      "error": null,
+      "fetchedAt": "2027-01-02T09:54:00.000Z",
+      "checkedAt": "2027-01-02T09:54:00.000Z",
+      "expiresAt": "2027-01-03T09:54:00.000Z",
+      "stale": false,
+      "hasData": true,
+      "gameModeStats": { "solo": { "roundsPlayed": 5969, "wins": 80, "kills": 3122 } }
+    },
+    "refreshing": false,
+    "serverTime": "2027-01-02T10:00:00.000Z"
+  }
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `ready` | 赛季或生涯任一快照有数据时为 true（都没有时页面显示空态） |
+| `hasNote` | 该玩家是否已生成死亡笔记（只有已生成玩家才会触发后台刷新） |
+| `seasonId` | 当前赛季 id（来自 `seasons.is_current`） |
+| `season` / `lifetime` | 快照视图；无快照为 `null`。`status`：`ok` \| `error` \| `not_found` \| `unsupported`（仅 lifetime）；`stale` 为过期或赛季已切换；`hasData` 为是否有可展示数据；`gameModeStats` 按 `solo/duo/squad/solo-fpp/duo-fpp/squad-fpp` 分组 |
+| `refreshing` | 服务端是否正在后台刷新该玩家（客户端轮询直到为 false） |
+| `error` | 最近一次失败原因（成功时为 `null`） |
+
+> 客户端官方战绩页实现见 `frontend.md §5.1`，客户端封装在 `client-core/src/api/player-stats.ts`。
+
+---
+
+## 5. 系统
 
 ### 9.1 根路径
 
@@ -826,7 +908,7 @@ GET /
 
 ## 附录 A · 接口索引
 
-共 **23 个**，全部公开（🔓）。
+共 **24 个**，全部公开（🔓）。
 
 > 2026-12 补齐：`GET /death-note/nickname/:nickname/opponents`（交手记录页的
 > 昵称/曾用名联想就靠它）、`GET /plugins/client-tabs`（客户端插件 tab）、
@@ -854,6 +936,7 @@ GET /
 | GET | `/sniping/nickname/:nickname/daily-ratio` | 每日可疑比例 |
 | GET | `/sniping/nickname/:nickname/transitions` | 档位变化 |
 | GET | `/sniping/nickname/:nickname/find` | 昵称搜索 |
+| GET | `/player-stats/id/:pubgId/overview` | 官方战绩概览（本人赛季数据卡 + 生涯总览快照） |
 | GET | `/map-deaths/id/:pubgId/overview` | 死亡地图概览（地图/本人死亡统计） |
 | GET | `/map-deaths/id/:pubgId/points` | 死亡地图点位（仅本人死亡、地图、时间范围） |
 | GET | `/` | 存活探测 |

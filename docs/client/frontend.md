@@ -11,15 +11,16 @@
 >
 > | 本文提到（已删除） | 现役（client-uni） |
 > |---|---|
-> | `views/client/ClientLayout.vue` | `components/MpShell.vue`（3 个 tab：死亡笔记/狙击分析/死亡地图，无 tabBar） |
+> | `views/client/ClientLayout.vue` | `components/MpShell.vue`（4 个 tab：死亡笔记/官方战绩/狙击分析/死亡地图，无 tabBar） |
 > | `views/client/DeathNoteView.vue` | `pages/index/index.vue` |
 > | `views/client/VictimQueryView.vue` | `pages/victim/victim.vue` |
 > | （新增）死亡地图 | `pages/map/map.vue`（`/n/<昵称>/map`，2026-12-31） |
+| （新增）官方战绩 | `pages/stats/stats.vue`（`/n/<昵称>/stats`，2027-01-02） |
 > | `plugins/sniping/SnipingView.vue`（按场 + 榜单两种视图） | `pages/sniping/sniping.vue`（按场）+ `pages/sniping/ranking.vue`（榜单），**两个独立页面** |
 > | `plugins/sniping/SnipingSuspectView.vue` | `pages/sniping/suspect.vue` |
 > | `components/{DayCard,MatchCard,KillItem,StatsPanel}.vue` | `components/MpMatchCard.vue` / `MpMatchAnalysis.vue` / `MpSignalBadges.vue` … |
 > | `components/ui/App*`（9 个） | `components/Mp*`（小程序优先，样式内联为 scss） |
-> | vue-router 路由表 | `pages.json`（7 个页面）+ `url-sync.ts`（H5 地址 ↔ 页面） |
+> | vue-router 路由表 | `pages.json`（8 个页面）+ `url-sync.ts`（H5 地址 ↔ 页面） |
 > | `composables/*` | `client-uni/src/composables/`（`useShareClipboard` / `useSnipingDateRange`）；其余逻辑在 `url-sync.ts` / `page-title.ts` / `share.ts` / `fonts.ts` / `entry-path.ts` |
 > | `stores/{calendar,death-note}`（`frontend/src/stores`） | `client-core/src/stores/{calendar,death-note,session,i18n}`（calendar 两个实例：日历页与狙击页各一份） |
 >
@@ -72,6 +73,7 @@
 | `/n/:nickname/sniping/matches` | — | 历史链接，redirect 到 `sniping` |
 | `/n/:nickname/sniping/:suspect` | `SnipingSuspectView` | 单个嫌疑人详情 |
 | `/n/:nickname/victim` | `VictimQueryView` | 交手记录（死亡笔记子页，不占 tab） |
+| `/n/:nickname/stats` | `StatsView`（`pages/stats/stats.vue`） | 官方战绩（赛季数据卡 / 生涯总览，独立 tab） |
 | `/admin` | `OverviewView` | 概览 |
 | `/admin/players` | `DeathNoteManageView` | 玩家列表 |
 | `/admin/players/:nickname` | `PlayerDetailView` | 玩家对局详情 |
@@ -1023,6 +1025,39 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
   `isMine` 恒真、归一化坐标范围、未知玩家空态、`scope=all` 被拒绝（400），以及 `from/to`
   时间范围过滤（概览与点位 total 一致）与非法日期 400。
 
+## 5.1 现役客户端补充：StatsView — 官方战绩（`/n/<昵称>/stats`，2027-01-02）
+
+> 本节描述 `client-uni/src/pages/stats/stats.vue`（现役实现），不是老 web 的已删除代码。
+
+**数据**：`fetchPlayerStats(nickname)`（`client-core/src/api/player-stats.ts`）→
+`resolvePubgId` 后请求 `GET /player-stats/id/:pubgId/overview`；接口细节见 `api.md §4`。
+服务端只读快照，缺失/过期时后台单飞刷新；页面在 `overview.refreshing === true` 时最多短轮询 8 次
+（每 1.5s 一次，静默刷新），拿到结果或超时即停，组件卸载时清理定时器。
+
+**布局**
+
+```
+┌ 顶部外壳 MpShell：品牌 + 昵称 + [死亡笔记][官方战绩][狙击分析][死亡地图] ┐
+│ 官方战绩英雄卡：标题 + 当前赛季 + 「刷新中…」提示                         │
+├ 模式切换 MpSegmented：[单排][双排][四排][单排 FPP][双排 FPP][四排 FPP]     │
+├ 赛季数据卡：主 KPI 6 项（场次/吃鸡率/前十率/击杀/场均击杀/场均伤害）        │
+│           详情 24 项（吃鸡/未获胜/总伤害/爆头率/爆头击杀/最长击杀/…）        │
+│           底部：数据来源：官方接口 · 更新于 …（stale 显示角标）             │
+├ 生涯总览：同结构（非 steam 显示「仅支持 PC 账号」提示）                     │
+└ 无数据/加载失败：空态与重试按钮                                           ┘
+```
+
+**关键设计**
+
+- **只展示玩家自己的官方数据**：不含全服排行榜或其他玩家；模式按两快照中 `roundsPlayed > 0` 出现，
+  按 `MODE_ORDER`（solo/duo/squad 及 FPP）排序，默认选场次最多的模式；切换模式只切换本地展示，不重新请求。
+- **API 节约**：客户端不直接请求官方接口，只请求后端快照；后台刷新期间 `refreshing: true`，
+  页面短轮询拿到新快照后自然停止；重复进入页面不会触发额外请求（TTL 未过期时直接命中快照）。
+- **tab 与 URL**：`MpShell` 新增 `current="stats"` 与 `TABS` 项；`url-sync.ts` 双向映射
+  `/pages/stats/stats` ↔ `/n/<昵称>/stats`（兼容 `/n/<昵称>/player-stats`）；`pages.json` 标题「官方战绩」。
+- **i18n**：新增 `title.playerStats`、`shell.tab.playerStats`、`stats.*`（`zh-CN.ts` + `en.ts`），
+  `zh-CN-mp.ts` 由 `npm --prefix client-uni run i18n:mp` 生成（击杀→击败等替换规则自动应用）。
+
 ## 6. 客户端状态进 URL（2026-12-31）
 
 所有客户端页面的可分享上下文都写入 H5 地址栏（`url-sync.ts`）：
@@ -1032,6 +1067,7 @@ H5 顶栏「分享链接」复制的是 `window.location.href`（含参数），
 | 死亡笔记 `/n/<昵称>` | `date=` 单日；`from=`+`to=` 区间（单日自动归一成 `date`） | 选中日期/区间 |
 | 交手记录 `/n/<昵称>/victim` | `opponent=<对手昵称>` | 已查询的对手（深链进入自动查询） |
 | 死亡地图 `/n/<昵称>/map` | `map=<地图 id>` + `date`/`from`+`to` | 当前地图 + 日期范围 |
+| 官方战绩 `/n/<昵称>/stats` | 无额外参数（模式选择为页面本地状态） | — |
 | 狙击按场 `/n/<昵称>/sniping` | `focus=<matchId>` + `date`/`from`+`to` | 展开的场次 + 日期范围 |
 | 狙击排行 `/n/<昵称>/sniping/ranking` | `level=<档位>` + `sort=<排序>` + `date`/`from`+`to` | 档位/排序/日期范围 |
 

@@ -1322,6 +1322,114 @@ GET /pubg/map-deaths/points?mapName=&matchId=&playerId=&search=&from=&to=&limit=
 
 > 插件总览 `GET /pubg/plugins/map_deaths/overview` 额外返回指标：`deaths`（死亡标注）、`matches`（覆盖场次）、`maps`（覆盖地图）。
 
+### 1.32 官方战绩（player_stats 插件）
+
+可选 user 级分析插件 `player_stats` 的展示与刷新接口（需 admin token）。数据来自 PUBG 官方
+`players/{id}/seasons/{seasonId}` 与 `/seasons/lifetime` 的 `gameModeStats`，落
+`player_season_stats` / `player_lifetime_stats` 快照表。页面与插件总览只读本地快照，不直接调官方接口。
+
+**API 节约策略**
+
+- 快照 TTL：赛季 6 小时、生涯 24 小时；失败/404 负缓存 1 小时后再重试（保留上次成功数据与 `fetchedAt`）；
+- 同一玩家并发刷新由 `PlayerStatsService.inflight` 单飞合并；
+- 生涯接口仅支持 PC（steam）：其它区服直接写 `status:'unsupported'`，不请求官方接口；
+- `force: true` 才跳过 TTL；普通刷新（或客户端 GET 的后台刷新）遵守 TTL，仅补缺失/过期。
+
+```
+GET  /pubg/player-stats/players
+GET  /pubg/player-stats/data?pubgId=
+POST /pubg/player-stats/refresh      body: { pubgId?, force? }
+```
+
+**已生成玩家快照列表响应**（`players`）
+
+```json
+{
+  "seasonId": "division.bro.official.pc-2018-44",
+  "ttl": { "seasonMinutes": 360, "lifetimeMinutes": 1440, "errorRetryMinutes": 60 },
+  "players": [
+    {
+      "userId": "account.0593fc...",
+      "nickname": "andySOSOS",
+      "shardId": "steam",
+      "season": {
+        "status": "ok", "error": null,
+        "fetchedAt": "2027-01-02T09:54:00.000Z",
+        "checkedAt": "2027-01-02T09:54:00.000Z",
+        "expiresAt": "2027-01-02T15:54:00.000Z",
+        "stale": false, "hasData": true,
+        "seasonId": "division.bro.official.pc-2018-44"
+      },
+      "lifetime": {
+        "status": "ok", "error": null,
+        "fetchedAt": "2027-01-02T09:54:00.000Z",
+        "checkedAt": "2027-01-02T09:54:00.000Z",
+        "expiresAt": "2027-01-03T09:54:00.000Z",
+        "stale": false, "hasData": true
+      },
+      "refreshing": false
+    }
+  ],
+  "generatedAt": "2027-01-02T10:00:00.000Z"
+}
+```
+
+- `players` 只包含已生成死亡笔记玩家（`death_note_generations.is_generated = 1`），按昵称排序；
+- `season` / `lifetime` 为 `null` 表示尚无快照；`status`：`ok` \| `error` \| `not_found` \| `unsupported`（仅 lifetime）；
+- `stale`：赛季快照过期或 `seasonId` 不是当前赛季；生涯快照过期。
+
+**单玩家缓存详情响应**（`data?pubgId=`）
+
+```json
+{
+  "ready": true,
+  "pubgId": "account.0593fc...",
+  "nickname": "andySOSOS",
+  "shardId": "steam",
+  "hasNote": true,
+  "seasonId": "division.bro.official.pc-2018-44",
+  "season": {
+    "status": "ok", "error": null,
+    "fetchedAt": "2027-01-02T09:54:00.000Z",
+    "checkedAt": "2027-01-02T09:54:00.000Z",
+    "expiresAt": "2027-01-02T15:54:00.000Z",
+    "stale": false, "hasData": true,
+    "seasonId": "division.bro.official.pc-2018-44",
+    "gameModeStats": { "solo": { "roundsPlayed": 511, "wins": 11, "kills": 454 } }
+  },
+  "lifetime": {
+    "status": "ok", "error": null,
+    "fetchedAt": "2027-01-02T09:54:00.000Z",
+    "checkedAt": "2027-01-02T09:54:00.000Z",
+    "expiresAt": "2027-01-03T09:54:00.000Z",
+    "stale": false, "hasData": true,
+    "gameModeStats": { "solo": { "roundsPlayed": 5969, "wins": 80, "kills": 3122 } }
+  },
+  "refreshing": false,
+  "serverTime": "2027-01-02T10:00:00.000Z"
+}
+```
+
+缺 `pubgId` 返回 400。`gameModeStats` 按 `solo/duo/squad/solo-fpp/duo-fpp/squad-fpp` 分组，
+只保留有限数字与 ≤64 字符的 `rankPointsTitle`。
+
+**刷新响应**（`refresh`）
+
+- 传 `pubgId`：只刷该玩家，`{ total: 1, results: [{ pubgId, nickname, ok: true, seasonId, season, lifetime }] }`，
+  `message = "已刷新 <昵称> 的官方战绩"`；
+- 不传 `pubgId`：顺序刷新全部已生成玩家，`{ total, results: [...] }`（单项失败为 `{ pubgId, nickname, ok: false, error }`），
+  `message = "已刷新 <成功数>/<总数> 位玩家的官方战绩"`；
+- 每次刷新的 `season` / `lifetime` 为 `{ action: 'fetched'|'skipped'|'not_found'|'error'|'unsupported', status, error? }`；
+- 玩家不存在/缺少 `pubgId` 等业务异常转 400。
+
+> 插件总览 `GET /pubg/plugins/player_stats/overview` 额外返回指标：`seasonCached`（赛季已缓存）、
+> `lifetimeCached`（生涯已缓存）、`stale`（已过期）、`seasonRounds`（赛季场次）、`seasonKills`（赛季击杀）、
+> `lastFetch`（最近刷新）；`targets[]` 按玩家给出同 key 指标，全部读本地快照不调 API。
+>
+> `POST /pubg/plugins/player_stats/reanalyze` 支持 user 级插件：传 `user=<昵称>` 只刷该玩家且
+> `force: true`（跳过 TTL），不传则遍历全部已生成玩家（不强制）；返回 `{ taskId: null, plugin, label, user, rebuild, stages, dependencies, ran }`，
+> 单用户失败返回 400。
+
 ---
 
 ## 2. 数据同步与解析 🔒
@@ -1978,7 +2086,7 @@ GET /pubg/admin/logs/read
 
 ## 附录 · 接口索引
 
-共 **41 个**，全部需要 `x-admin-token`（🔒）。
+共 **44 个**，全部需要 `x-admin-token`（🔒）。
 
 > 数量按 controller 统计：`pubg/tasks` 37（状态 14 + 触发 13 + 数据 10）、
 > `pubg/api` 7、`pubg/admin/logs` 2、`admin/scheduled` 6、
@@ -2075,6 +2183,14 @@ GET /pubg/admin/logs/read
 |---|---|---|
 | GET | `/pubg/replay-backfill/preview` | 统计历史对局缺失/待补 2D 回放数量与运行中任务 |
 | POST | `/pubg/replay-backfill/run` | 创建「补充 2D 回放」后台任务 |
+
+### 官方战绩（3）
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/pubg/player-stats/players` | 已生成死亡笔记玩家的赛季/生涯快照列表（只读本地） |
+| GET | `/pubg/player-stats/data` | 指定玩家（`pubgId`）的官方战绩快照详情（含 `gameModeStats`） |
+| POST | `/pubg/player-stats/refresh` | 刷新快照（可选 `pubgId` 单人、`force` 跳过 TTL；不传则遍历已生成玩家） |
 
 ### 地图死亡记录（4）
 
@@ -2386,6 +2502,11 @@ POST /api/v1/pubg/plugins/sniping/reanalyze
 `rebuild` 默认：`sniping` → `all`（累积算法，必须清空旧结果并从零重算，连带清空档位变更历史）；
 `kills` / `player_profile` / `glossary` → `none`（自己按场覆盖写）。旧值 `analysis` 兼容并入 `all`。
 重建清理只作用于本次参与且实现了 `resetState` 的插件（例如只重跑 `glossary` 不会清狙击证据）。
+
+**user 级插件（`scope: 'user'`，如 `player_stats`）**：不走管线任务，由 `runForUser` 直接执行并返回
+`{ taskId: null, plugin, label, user, rebuild, stages, dependencies, ran }`；传 `user=<昵称>` 只跑该玩家
+（`force: true`），不传则遍历全部已生成死亡笔记玩家（`force: false`，遵守 TTL）；找不到用户返回 404，
+单用户执行失败返回 400。
 
 | 错误 | HTTP | 说明 |
 |---|---|---|

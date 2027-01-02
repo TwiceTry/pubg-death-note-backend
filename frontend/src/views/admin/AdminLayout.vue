@@ -73,6 +73,7 @@ const groups = [
       { to: '/admin/data/glossary', label: '词表', name: 'admin-data-glossary' },
       { to: '/admin/data/sniping', label: '狙击', name: 'admin-data-sniping' },
       { to: '/admin/data/map-deaths', label: '地图死亡', name: 'admin-data-map-deaths' },
+      { to: '/admin/data/player-stats', label: '官方战绩', name: 'admin-data-player-stats' },
     ],
   },
   {

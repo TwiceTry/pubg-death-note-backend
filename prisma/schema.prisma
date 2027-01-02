@@ -165,6 +165,59 @@ model MapDeathEvent {
   @@map("map_death_events")
 }
 
+/// 官方赛季数据快照（player_stats 插件）。
+///
+/// 一个玩家只保留**当前赛季**一份（按 pubgId 唯一），刷新覆盖；客户端与
+/// 管理端都只读这张表，不直接触发 PUBG API 请求。
+/// `gameModeStats` 是官方 `attributes.gameModeStats` 的 JSON 字符串
+/// （键：solo / duo / squad / solo-fpp / duo-fpp / squad-fpp）。
+/// `fetchedAt` 只在成功时更新；`checkedAt` 是最近一次尝试（含失败）的时间；
+/// `expiresAt` 之前不会再次请求（成功 TTL 6h，失败/404 1h）。
+model PlayerSeasonStats {
+  id            Int       @id @default(autoincrement())
+  pubgId        String    @unique @map("pubg_id")
+  shardId       String    @map("shard_id")
+  seasonId      String    @map("season_id")
+  gameModeStats String    @map("game_mode_stats")
+  /// ok | error | not_found
+  status        String    @default("ok")
+  error         String?
+  fetchedAt     DateTime? @map("fetched_at")
+  checkedAt     DateTime  @default(now()) @map("checked_at")
+  expiresAt     DateTime  @map("expires_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([expiresAt])
+  @@index([seasonId])
+  @@index([checkedAt])
+  @@map("player_season_stats")
+}
+
+/// 官方生涯数据快照（player_stats 插件）。
+///
+/// 结构与 `player_season_stats` 对称；官方 `seasons/lifetime` 仅支持 PC（steam），
+/// 其它区服不请求 API，直接记录 `status = 'unsupported'`。
+/// `status` 额外允许 unsupported。
+model PlayerLifetimeStats {
+  id            Int       @id @default(autoincrement())
+  pubgId        String    @unique @map("pubg_id")
+  shardId       String    @map("shard_id")
+  gameModeStats String    @map("game_mode_stats")
+  /// ok | error | not_found | unsupported
+  status        String    @default("ok")
+  error         String?
+  fetchedAt     DateTime? @map("fetched_at")
+  checkedAt     DateTime  @default(now()) @map("checked_at")
+  expiresAt     DateTime  @map("expires_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([expiresAt])
+  @@index([checkedAt])
+  @@map("player_lifetime_stats")
+}
+
 // 用户表：存储用户信息，处理昵称变化
 model User {
   id        Int      @id @default(autoincrement())

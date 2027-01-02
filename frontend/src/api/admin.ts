@@ -1827,3 +1827,136 @@ export async function fetchMapDeathPoints(params: {
   const res = await apiFetch(`/map-deaths/points${suffix}`)
   return pick(await res.json())
 }
+
+// ==================== 官方战绩（player_stats 插件） ====================
+
+export interface PlayerStatsSnapshotMeta {
+  status: string
+  error: string | null
+  fetchedAt: string | null
+  checkedAt: string | null
+  expiresAt: string | null
+  stale: boolean
+  hasData: boolean
+  seasonId?: string | null
+}
+
+export interface PlayerStatsPlayerRow {
+  userId: string
+  nickname: string
+  shardId: string | null
+  season: PlayerStatsSnapshotMeta | null
+  lifetime: PlayerStatsSnapshotMeta | null
+  refreshing: boolean
+}
+
+export interface PlayerStatsPlayersResult {
+  seasonId: string | null
+  ttl: {
+    seasonMinutes: number
+    lifetimeMinutes: number
+    errorRetryMinutes: number
+  }
+  players: PlayerStatsPlayerRow[]
+  generatedAt: string
+}
+
+export interface PlayerModeStats {
+  roundsPlayed?: number
+  wins?: number
+  losses?: number
+  top10s?: number
+  kills?: number
+  assists?: number
+  dBNOs?: number
+  damageDealt?: number
+  headshotKills?: number
+  longestKill?: number
+  roundMostKills?: number
+  maxKillStreaks?: number
+  timeSurvived?: number
+  longestTimeSurvived?: number
+  heals?: number
+  boosts?: number
+  revives?: number
+  walkDistance?: number
+  rideDistance?: number
+  swimDistance?: number
+  weaponsAcquired?: number
+  vehicleDestroys?: number
+  roadKills?: number
+  teamKills?: number
+  suicides?: number
+  [key: string]: number | string | null | undefined
+}
+
+export interface PlayerStatsSnapshot extends PlayerStatsSnapshotMeta {
+  seasonId?: string | null
+  gameModeStats: Record<string, PlayerModeStats>
+}
+
+export interface PlayerStatsOverview {
+  ready: boolean
+  pubgId: string
+  nickname: string | null
+  shardId: string | null
+  hasNote: boolean
+  seasonId: string | null
+  season: PlayerStatsSnapshot | null
+  lifetime: PlayerStatsSnapshot | null
+  refreshing: boolean
+  serverTime: string
+}
+
+export interface PlayerKindRefreshResult {
+  action: string
+  status: string
+  error?: string | null
+}
+
+export interface PlayerRefreshResult {
+  pubgId: string
+  nickname: string
+  ok: boolean
+  seasonId?: string | null
+  season?: PlayerKindRefreshResult
+  lifetime?: PlayerKindRefreshResult
+  error?: string
+}
+
+export interface PlayerStatsRefreshResponse {
+  total: number
+  results: PlayerRefreshResult[]
+  message?: string
+}
+
+/** 已生成死亡笔记玩家的官方战绩快照列表（只读本地快照，不调 API） */
+export async function fetchPlayerStatsPlayers(): Promise<PlayerStatsPlayersResult> {
+  const res = await apiFetch('/player-stats/players')
+  return pick(await res.json())
+}
+
+/** 某个玩家的官方战绩缓存详情（只读本地快照，不调 API） */
+export async function fetchPlayerStatsData(
+  pubgId: string,
+): Promise<PlayerStatsOverview> {
+  const qs = new URLSearchParams({ pubgId })
+  const res = await apiFetch(`/player-stats/data?${qs.toString()}`)
+  return pick(await res.json())
+}
+
+/**
+ * 刷新官方战绩快照。
+ *
+ * 传 `pubgId` 只刷一个人；`force: true` 才跳过 TTL 强制请求官方接口。
+ * 不传 `pubgId` 遍历已生成玩家（默认遵守 TTL，只补缺失/过期）。
+ */
+export async function refreshPlayerStats(
+  params: { pubgId?: string; force?: boolean } = {},
+): Promise<PlayerStatsRefreshResponse> {
+  const res = await apiFetch('/player-stats/refresh', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  })
+  return pick(await res.json())
+}

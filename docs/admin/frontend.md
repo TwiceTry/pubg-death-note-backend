@@ -380,7 +380,7 @@ runPipeline             提交（scope:'user' + nickname，以及单场重解析
 
 **插件数据页（一插件一页）**：数据分组下的页面按插件划分，排序规则为 **core 插件在前、可插拔插件在后**；
 core 内部顺序为 比赛（`match_ingest`）→ 玩家档案（`player_profile`）→ 词表（`glossary`），
-可插拔插件（狙击 `sniping`）排在最后；`/admin/data` 默认跳转到排序后的第一个「比赛」。
+可插拔插件（狙击 `sniping` / 地图死亡 `map_deaths` / 官方战绩 `player_stats`）排在最后；`/admin/data` 默认跳转到排序后的第一个「比赛」。
 以展示为主，但允许**该插件自身**的数据维护/操作（如词表编辑保存、插件总览的「重新解析」、比赛页「补充 2D 回放」）。
 原来的「同步与重跑」卡片属于**跨插件批量编排**，已移到「工具 → 同步」（`SyncRerunView`，`/admin/sync`）；
 本页页头保留一个跳转链接「同步与重跑 →」。
@@ -962,6 +962,38 @@ fetchSuspectDetail(suspectUserId, { targetId?, limit = 200 })
   「全部已生成玩家」时展示昵称（≤3 个用 `·` 连接，更多显示前 3 个 + 等 N 人）。
 - **底图版权**：KRAFTON 所有（8K 来源官方 `pubg/api-assets` 的 `*_No_Text_High_Res.png`，转 WebP 以减小体积；
   Chimera/Summerland 沿用 pubgsh/client 4K）；页脚标注。
+
+### 1.11.2 PlayerStatsView — 官方战绩（`/admin/data/player-stats`）
+
+**数据**：`fetchPlayerStatsPlayers` / `fetchPlayerStatsData` / `refreshPlayerStats`
+（`/pubg/player-stats/*`，需 admin token）+ `AdPluginOverview name="player_stats" :show-users="false"`
+（总览指标 + 重新解析）。列表与详情都只读后端本地快照，不直接调用官方接口。
+
+**布局**
+
+```
+┌ PLUGIN 官方战绩 ────────────────── [刷新（遵守 TTL）] [全部强制刷新] ┐
+├ AdPluginOverview（汇总 KPI + 重新解析）                              │
+├ 玩家快照列表：当前赛季 / TTL 说明（赛季 360 分钟 · 生涯 1440 分钟）    │
+│  玩家 | 区服 | 赛季快照（状态标签/过期/抓取时间/错误） | 生涯快照 | 操作 │
+│  …                                                       [查看] [强制刷新] │
+├ 玩家详情（选中后加载）：当前赛季 / 区服                                │
+│  SEASON 赛季数据卡：抓取/过期时间 + 各模式统计表（场次/吃鸡率/前十率/   │
+│    击杀/场均击杀/场均伤害/爆头率/最长击杀/生存时间）                   │
+│  LIFETIME 生涯总览：同结构（非 steam 显示「仅支持 PC 账号」）          │
+└───────────────────────────────────────────────────────────────┘
+```
+
+**关键设计**
+
+- **API 节约**：页头「刷新（遵守 TTL）」调 `POST /player-stats/refresh` 不带 `force`（只补缺失/过期）；
+  「全部强制刷新」与行内「强制刷新」经 `confirmDialog` 确认后传 `force: true`（跳过 TTL，可能消耗配额）；
+  行内状态用 `AdTag`（`ok`/`warn`/`bad`/`muted`/`live`）显示 `status`、`stale`、`refreshing`。
+- **模式统计表**：每个快照面板按 `MODE_ORDER`（solo/duo/squad 及 FPP）排序展示 `gameModeStats`，
+  计算吃鸡率/前十率/场均击杀/场均伤害/爆头率，生存时间格式化为 `Xh YYm`；无数据/不支持时给出说明。
+- **路由与菜单**：路由 `data/player-stats`（name `admin-data-player-stats`，`PAGE_TITLES` 标题「官方战绩」），
+  `AdminLayout`「数据」分组新增菜单项；i18n 文案在 `frontend/src/i18n/zh-CN.ts` 的 `pstats.*`，
+  `terms-fallback.ts` 的 `stage` 增加 `player_stats: { label: '官方战绩' }`。
 
 ### 1.12 PluginsView — 插件管理（`/admin/plugins`）
 

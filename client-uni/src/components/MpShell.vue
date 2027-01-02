@@ -69,7 +69,7 @@ import { withNickQuery } from '@/url-sync';
 withDefaults(
   defineProps<{
     nickname: string;
-    current: 'deathnote' | 'sniping' | 'map';
+    current: 'deathnote' | 'sniping' | 'map' | 'stats';
     /** 是否显示顶部操作条（子页关掉，用它们自己的页头返回） */
     bar?: boolean;
     /** 是否显示「分享链接」（没有昵称时没有可分享的） */
@@ -84,13 +84,14 @@ const session = useSessionStore();
 
 const TABS = computed(() => [
   { key: 'deathnote' as const, label: t('shell.tab.deathnote'), url: '/pages/index/index' },
+  { key: 'stats' as const, label: t('shell.tab.playerStats'), url: '/pages/stats/stats' },
   { key: 'sniping' as const, label: t('shell.tab.sniping'), url: '/pages/sniping/sniping' },
   { key: 'map' as const, label: t('shell.tab.mapDeaths'), url: '/pages/map/map' },
 ]);
 
 // 导航栏标题由各页自己设（`usePageTitle`）—— 外壳不该知道「这是哪一页」。
 
-function switchTab(key: 'deathnote' | 'sniping' | 'map') {
+function switchTab(key: 'deathnote' | 'sniping' | 'map' | 'stats') {
   const target = TABS.value.find((x) => x.key === key);
   if (!target) return;
   // 等价于老实现的 router.replace：不留历史栈，避免来回切 tab 越堆越深

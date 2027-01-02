@@ -338,6 +338,7 @@ scope: 'user'        → analyzeUser(ctx)
 kills       autoRun: true,  schedulable: true   每场跑，也能单独重算
 sniping     autoRun: true,  schedulable: true   同上
 map_deaths  autoRun: true,  schedulable: true   每场跑（可选），支持仅读 2D 回放的独立重跑
+player_stats autoRun: false, schedulable: true  只在定时任务/手动重解析里跑（user 级，跨场官方数据）
 团伙检测     autoRun: false, schedulable: true   只在定时任务里跑（跨玩家统计）
 一次性修复    autoRun: false, schedulable: false  只在手动触发时跑
 ```
@@ -809,6 +810,35 @@ frontend/public/maps/thumbs/*.webp           256×256 地图卡缩略图（客�
   `readTelemetryFromDisk` 必须统一换算成 `{GAME_DATA_DIR}/telemetry-data/<rel>` 再读，否则静默 0 死亡点。
 - **测试**：`smoke-api.ts` 覆盖客户端仅本人 + `scope=all` 400；契约测试覆盖 `players` 与 `playerId` 过滤。
 - **可选**：非 core，可在「插件」页关闭；`purge()` 清空 `map_death_events`；`schedulable: true` 可做 `stage_run`。
+
+**player_stats**（官方战绩：赛季数据卡 / 生涯总览，可选；2027-01-02）
+
+```text
+src/analysis/plugins/player-stats/
+  player-stats.analyzer.ts      插件本体：order 30 / scope:'user' / autoRun:false / schedulable / purge / clientTab(player_stats)
+  player-stats.service.ts       快照读写（TTL + 单飞 + 负缓存）；getOverview / getAdminPlayers / refreshPlayer / refreshTrackedPlayers
+  player-stats.module.ts        独立模块（imports ApiClientModule + MatchModule，避免与 AnalysisModule 循环依赖）
+  player-stats.controller.ts    GET /pubg/player-stats/{players,data}、POST /pubg/player-stats/refresh（AdminAuthGuard）
+  player-stats-client.controller.ts GET /player-stats/id/:pubgId/overview（公开只读）
+client-core/src/api/player-stats.ts           客户端 API（fetchPlayerStats）
+client-uni/src/pages/stats/stats.vue          客户端页面 /n/:nickname/stats（官方战绩 tab）
+frontend/src/views/admin/PlayerStatsView.vue  管理端数据页（快照列表 + 模式统计 + 刷新）
+```
+
+- **数据来源**：PUBG 官方 `players/{id}/seasons/{seasonId}`（`data.attributes.gameModeStats`）与
+  `players/{id}/seasons/lifetime`；快照落 `player_season_stats` / `player_lifetime_stats` 两张表。
+- **API 节约**：本地快照 + TTL（赛季 6h、生涯 24h、失败/404 负缓存 1h 后重试）；客户端 GET 只读快照，
+  缺失/过期时后台单飞刷新并返回 `refreshing:true`，前端短轮询；`force:true` 仅管理端单用户/全部强制刷新才跳过 TTL；
+  生涯接口只支持 PC（steam），其它区服直接记 `status:'unsupported'` 不请求官方接口；同一玩家并发刷新由
+  `inflight` Map 单飞合并。
+- **user 级插件**：`scope:'user'`、`autoRun:false`，不随每场管线执行；可由 `stage_run` 定时任务或管理端
+  `POST /pubg/plugins/player_stats/reanalyze`（支持指定用户，`force` 透传到 `UserAnalysisContext.force`）触发。
+- **管理端展示口径**：只列已生成死亡笔记玩家的快照（`GET /pubg/player-stats/players`），列表与详情均只读本地快照；
+  插件总览 `GET /pubg/plugins/player_stats/overview` 返回 `seasonCached / lifetimeCached / stale / seasonRounds / seasonKills / lastFetch`。
+- **客户端**：插件声明 `clientTab = { key:'player_stats', label:'官方战绩', order:12 }`；页面 `/n/:nickname/stats`
+  （兼容 `/player-stats`）只展示当前玩家自己的赛季数据卡与生涯总览，支持模式切换（solo/duo/squad 及 FPP）。
+- **测试**：`smoke-api.ts` 覆盖客户端 overview 解包与 `refreshing`；`tools/check-api-shape.mjs` 覆盖
+  `GET /pubg/plugins/player_stats/overview` 指标；`tools/check-i18n-terms.mjs` 覆盖新增 stage `player_stats`。
 
 ### 10.3 目录约定
 

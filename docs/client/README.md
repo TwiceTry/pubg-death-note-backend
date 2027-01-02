@@ -15,17 +15,18 @@
 
 ---
 
-## 一、七个页面（uni-app）
+## 一、八个页面（uni-app）
 
 页面定义在 `client-uni/src/pages.json`，**无 tabBar、无分包**；H5 的地址形状由
 `client-uni/src/url-sync.ts` 双向翻译成老链接样式（`/n/<昵称>/sniping/ranking` 等）。
-MpShell 顶部 tab：死亡笔记 / 狙击分析 / 死亡地图（`shell.tab.mapDeaths`）。
+MpShell 顶部 tab：死亡笔记 / 官方战绩 / 狙击分析 / 死亡地图（`shell.tab.playerStats` / `shell.tab.mapDeaths`）。
 
 | 页面（`pages.json`） | H5 地址 | 作用 |
 |---|---|---|
 | `pages/landing/landing` | `/n/` | 落地页：站点介绍 + 推荐玩家 |
 | `pages/index/index` | `/n/<昵称>` | 死亡笔记：日历 + 按天分组的对局 |
 | `pages/victim/victim` | `/n/<昵称>/victim` | 交手记录：我杀他 / 他杀我 |
+| `pages/stats/stats` | `/n/<昵称>/stats`（兼容 `/player-stats`） | 官方战绩：本人赛季数据卡与生涯总览（模式切换、KPI + 详情、后台刷新短轮询） |
 | `pages/map/map` | `/n/<昵称>/map`（兼容 `/map-deaths`） | 死亡地图：只标本人全部历史死亡位置（骷髅死亡图钉）、等比缩放（移动端默认 150%）、选点详情 |
 | `pages/sniping/sniping` | `/n/<昵称>/sniping` | 同场统计（按场逐局展开） |
 | `pages/sniping/ranking` | `/n/<昵称>/sniping/ranking` | 排行榜（档位页签 + 排序） |
@@ -51,16 +52,18 @@ MpShell 顶部 tab：死亡笔记 / 狙击分析 / 死亡地图（`shell.tab.map
 
 ---
 
-## 二、23 个接口
+## 二、24 个接口
 
 | 分组 | 数量 | 说明 |
 |---|---:|---|
 | 死亡笔记 | 7 | 对局主数据、可用日期、狙击名单、双向击杀、**交手记录名单（`opponents`）**、游戏字典 |
 | 狙击分析 | 13 | 状态、榜单、嫌疑人详情、逐场证据、按场列表、单场分析、轻量 id、徽章、每日占比、档位变化、昵称搜索、客户端 tab |
+| 官方战绩 | 1 | 概览（本人赛季数据卡 + 生涯总览快照，只读本地缓存；缺失/过期时后台单飞刷新，`refreshing:true`） |
 | 地图死亡记录 | 2 | 概览（按玩家汇总地图/本人死亡，支持日期范围）、死亡点（仅本人 + 地图 + 可选日期范围 + 上限，默认全部历史，不支持同场全部） |
 | 系统 | 1 | 存活探测 |
 
-详见 `api.md`；地图页实现见 `frontend.md §5`，客户端接口封装在 `client-core/src/api/map-deaths.ts`。
+详见 `api.md`；地图页实现见 `frontend.md §5`，官方战绩页实现见 `frontend.md §5.1`；客户端接口封装在
+`client-core/src/api/map-deaths.ts` 与 `client-core/src/api/player-stats.ts`。
 
 ---
 
@@ -119,8 +122,8 @@ MpShell 顶部 tab：死亡笔记 / 狙击分析 / 死亡地图（`shell.tab.map
 client/
 ├── README.md       ← 你在这里
 ├── conventions.md  目录结构 / 命名 / 导出边界 / SFC 规范
-├── frontend.md     5 个页面的设计与交互
-├── api.md          18 个接口的入参出参
+├── frontend.md     页面的设计与交互（现役补充见 §5 / §5.1）
+├── api.md          24 个接口的入参出参
 ├── backend.md      数据链路、LLR 算法、缓存策略
 └── data.md         对局域 / 死亡笔记域 / 狙击域的表
 ```

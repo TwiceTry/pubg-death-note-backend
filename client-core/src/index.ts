@@ -35,6 +35,7 @@ export * from './transport/fallback';
 export * from './api/death-note';
 export * from './api/sniping';
 export * from './api/map-deaths';
+export * from './api/player-stats';
 export * from './api/plugins';
 export * from './api/identity';
 export * from './api/name-batch';

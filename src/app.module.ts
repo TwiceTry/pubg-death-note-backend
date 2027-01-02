@@ -12,6 +12,7 @@ import { LoggerModule } from './common/logger.module';
 import { TimeModule } from './common/time.module';
 import { ScheduledTaskModule } from './scheduled-task/scheduled-task.module';
 import { TaskModule } from './task/task.module';
+import { PlayerStatsModule } from './analysis/plugins/player-stats/player-stats.module';
 import { AppBootstrapService } from './bootstrap/app-bootstrap.service';
 
 @Module({
@@ -50,6 +51,7 @@ import { AppBootstrapService } from './bootstrap/app-bootstrap.service';
     DeathNoteRecordModule,
     DeathNoteGenerationModule,
     ScheduledTaskModule,
+    PlayerStatsModule,
   ],
   providers: [AppBootstrapService],
 })

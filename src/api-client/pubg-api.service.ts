@@ -20,6 +20,7 @@ import {
 } from './api-request-hooks';
 import {
   PubgClanInfo,
+  PubgGameModeStatsMap,
   PubgMatchResponse,
   PubgPlayerInfo,
   PubgSeason,
@@ -1130,12 +1131,83 @@ export class PubgApiService implements OnModuleInit {
 
     const seasons = response.data.data.map((s: any) => ({
       id: s.id,
-      isCurrent: s.attributes.isCurrent || false,
+      // 官方字段是 isCurrentSeason（不是 isCurrent）；兼容旧字段名
+      isCurrent: !!(s.attributes.isCurrentSeason ?? s.attributes.isCurrent),
       startDate: s.attributes.startDate,
       endDate: s.attributes.endDate,
     }));
 
     this.logger.log(`Found ${seasons.length} seasons`);
     return seasons;
+  }
+
+  /**
+   * 玩家赛季统计（官方 `players/{id}/seasons/{seasonId}`）。
+   *
+   * 返回 `attributes.gameModeStats`（按模式分组）；没有数据时官方 404，
+   * 由调用方按 `not_found` 负缓存处理。请求走统一限流/重试/统计。
+   */
+  async getPlayerSeasonStats(
+    playerId: string,
+    seasonId: string,
+    shard?: string,
+  ): Promise<PubgGameModeStatsMap> {
+    const region = this.resolveShard(shard);
+    const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
+    const url =
+      `https://api.pubg.com/shards/${region}/players/` +
+      `${encodeURIComponent(playerId)}/seasons/${encodeURIComponent(seasonId)}`;
+    const response = await this.makeApiRequest<any>(
+      url,
+      {
+        headers: { Accept: 'application/vnd.api+json' },
+        timeout,
+      },
+      retryCount,
+      'player-season',
+    );
+    return this.extractGameModeStats(response);
+  }
+
+  /**
+   * 玩家生涯统计（官方 `players/{id}/seasons/lifetime`）。
+   *
+   * 官方只支持 PC（steam）；其它区服由调用方直接标记 unsupported，不请求。
+   */
+  async getPlayerLifetimeStats(
+    playerId: string,
+    shard?: string,
+  ): Promise<PubgGameModeStatsMap> {
+    const region = this.resolveShard(shard);
+    const timeout = this.configService.get<number>('PUBG_API_TIMEOUT', 30000);
+    const retryCount = this.configService.get<number>(
+      'PUBG_API_RETRY_COUNT',
+      3,
+    );
+    const url =
+      `https://api.pubg.com/shards/${region}/players/` +
+      `${encodeURIComponent(playerId)}/seasons/lifetime`;
+    const response = await this.makeApiRequest<any>(
+      url,
+      {
+        headers: { Accept: 'application/vnd.api+json' },
+        timeout,
+      },
+      retryCount,
+      'player-lifetime',
+    );
+    return this.extractGameModeStats(response);
+  }
+
+  /** 从 JSON:API 响应里取 `data.attributes.gameModeStats`（非对象按空处理） */
+  private extractGameModeStats(response: any): PubgGameModeStatsMap {
+    const raw = response?.data?.data?.attributes?.gameModeStats;
+    return raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as PubgGameModeStatsMap)
+      : {};
   }
 }

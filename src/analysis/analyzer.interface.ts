@@ -43,6 +43,13 @@ export interface UserAnalysisContext {
    * 没有「上游」。留着这个字段是为了三个 context 形状一致。
    */
   deps: AnalyzerDeps;
+  /**
+   * 是否跳过缓存强制刷新（可选）。
+   *
+   * 目前只有管理端「重新解析」单个玩家时传 true；定时任务/普通执行不传，
+   * 由插件自己按 TTL 决定要不要打外部 API（API 节约）。
+   */
+  force?: boolean;
 }
 
 /**

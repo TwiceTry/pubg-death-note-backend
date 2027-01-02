@@ -67,7 +67,12 @@ export class SeasonService {
    */
   async getCurrentSeason(): Promise<PubgSeason | null> {
     const seasons = await this.getAllSeasons();
-    return seasons.find((s) => s.isCurrent) || null;
+    const current = seasons.find((s) => s.isCurrent);
+    if (current) return current;
+    // 历史缓存可能因旧映射 bug（读了 isCurrent 而不是官方的 isCurrentSeason）
+    // 把当前赛季存成全 false；这里强制刷新一次再找。
+    const fresh = await this.getAllSeasons(true);
+    return fresh.find((s) => s.isCurrent) || null;
   }
 
   // ============================================================

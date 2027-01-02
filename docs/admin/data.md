@@ -25,6 +25,7 @@
 | `ApiStats` | API 客户端 | API 监控页 | 累计不删 |
 | `ApiKey` | 管理端配置页 | API 客户端内存池 | 常驻 |
 | `Season` | 同步任务 | 同步任务 | 月级更新 |
+| `PlayerSeasonStats` / `PlayerLifetimeStats` | `player_stats` 插件（TTL 刷新） | 官方战绩数据页 / 插件总览 | 常驻，过期后重抓 |
 | `SniperIngestRun` | 增量更新 | 管理端 | 见 `../database.md §4.4` |
 
 ## 2. 任务调度域

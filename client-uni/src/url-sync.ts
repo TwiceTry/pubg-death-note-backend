@@ -123,6 +123,8 @@ export function prettyUrlFor(
       const view = query.view ? `view=${enc(String(query.view))}` : '';
       return tail(`${base}/map`, [map, view, ...rangeQueryParts(query)]);
     }
+    case '/pages/stats/stats':
+      return tail(`${base}/stats`);
     case '/pages/sniping/sniping': {
       // focus = 要展开的那一场（嫌疑人页点证据跳过来）
       const focus = query.focus ? `focus=${enc(String(query.focus))}` : '';
@@ -339,6 +341,9 @@ export function internalFromPath(pathname: string, search = ''): string | null {
         ...rangeParams,
       }),
     );
+  }
+  if (rest === '/stats' || rest === '/player-stats') {
+    return finish('/pages/stats/stats');
   }
   if (rest === '/sniping' || rest === '/sniping/matches') {
     const focus = sp.get('focus') || '';

@@ -174,3 +174,53 @@ export interface PubgSeason {
   startDate?: string;
   endDate?: string;
 }
+
+/**
+ * 官方 `gameModeStats` 单模式统计（赛季 / 生涯共用）。
+ *
+ * 字段来自官方 OpenAPI `schemas/gameModeStats.yml`；全部可选，因为不同模式/
+ * 版本可能缺字段，前端与存储都按「有值才展示」处理。`rankPointsTitle` 是
+ * 字符串（如 `title-level`），其余是数字。
+ */
+export interface PubgGameModeStats {
+  assists?: number;
+  bestRankPoint?: number;
+  boosts?: number;
+  dBNOs?: number;
+  dailyKills?: number;
+  dailyWins?: number;
+  damageDealt?: number;
+  days?: number;
+  headshotKills?: number;
+  heals?: number;
+  killPoints?: number;
+  kills?: number;
+  longestKill?: number;
+  longestTimeSurvived?: number;
+  losses?: number;
+  maxKillStreaks?: number;
+  mostSurvivalTime?: number;
+  rankPoints?: number;
+  rankPointsTitle?: string;
+  revives?: number;
+  rideDistance?: number;
+  roadKills?: number;
+  roundMostKills?: number;
+  roundsPlayed?: number;
+  suicides?: number;
+  swimDistance?: number;
+  teamKills?: number;
+  timeSurvived?: number;
+  top10s?: number;
+  vehicleDestroys?: number;
+  walkDistance?: number;
+  weaponsAcquired?: number;
+  weeklyKills?: number;
+  weeklyWins?: number;
+  winPoints?: number;
+  wins?: number;
+  [key: string]: number | string | undefined | null;
+}
+
+/** 按模式分组的官方统计（键：solo / duo / squad / solo-fpp / duo-fpp / squad-fpp） */
+export type PubgGameModeStatsMap = Record<string, PubgGameModeStats>;
